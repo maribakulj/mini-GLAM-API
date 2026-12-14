@@ -1670,3 +1670,48 @@ def test_p313_later_steps_unreachable_on_a_fresh_draft(
     assert resp.headers["location"] == "/admin/ui/setup/backend"
     assert container.config_manager.config.model_dump() == before
     assert "x1" not in {k.key_id for k in container.store.list_api_keys()}
+
+
+# ---------------------------------------------------------------------------
+# D-5 — inline backend secrets survive a restart (0600 sidecar, never YAML)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["basic", "bearer"])
+def test_d5_inline_secret_survives_restart(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    import stat
+
+    from app.config.manager import ConfigManager
+    from app.config.models import AppConfig, BackendAuthConfig
+
+    monkeypatch.setenv("EGG_HOME", str(tmp_path / "home"))
+    path = tmp_path / "egg.yaml"
+    manager = ConfigManager(path)
+    cfg = AppConfig()
+    if mode == "basic":
+        cfg.backend.auth = BackendAuthConfig(mode="basic", username="u", password="s3cr3t-pw")
+    else:
+        cfg.backend.auth = BackendAuthConfig(mode="bearer", token="s3cr3t-pw")
+    manager.save(cfg)
+
+    assert "s3cr3t-pw" not in path.read_text()
+    secret_files = list((tmp_path / "home" / "secrets").iterdir())
+    assert len(secret_files) == 1
+    assert stat.S_IMODE(secret_files[0].stat().st_mode) == 0o600
+
+    restarted = ConfigManager(path, require_existing=True)  # used to raise
+    auth = restarted.config.backend.auth
+    resolved = auth.resolve_password() if mode == "basic" else auth.resolve_token()
+    assert resolved == "s3cr3t-pw"
+
+
+@pytest.mark.parametrize("name", ["../etc/passwd", "/etc/passwd", ".hidden", "a/b"])
+def test_d5_secret_file_must_be_a_bare_name(name: str) -> None:
+    from pydantic import ValidationError
+
+    from app.config.models import BackendAuthConfig
+
+    with pytest.raises(ValidationError):
+        BackendAuthConfig(mode="basic", username="u", password_file=name)

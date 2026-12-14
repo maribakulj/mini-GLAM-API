@@ -77,6 +77,11 @@ def get_state_db_path(config_db_path: str | None = None) -> Path:
     return get_home_dir() / DEFAULT_STATE_DB_RELATIVE
 
 
+def get_secrets_dir() -> Path:
+    """Directory holding secret sidecars written by the config manager."""
+    return get_home_dir() / "secrets"
+
+
 def write_private_file(path: Path, text: str) -> None:
     """Create/replace ``path`` with mode 0600 from the first byte.
 

@@ -56,6 +56,21 @@ class SecurityProfile(BaseModel):
     max_depth: int = 2000
 
 
+_SECRET_FILE_PATTERN = r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$"  # noqa: S105 - regex
+
+
+def _read_secret_file(name: str | None) -> str | None:
+    if not name:
+        return None
+    from app.runtime_paths import get_secrets_dir
+
+    try:
+        value = (get_secrets_dir() / name).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return value or None
+
+
 class BackendAuthConfig(BaseModel):
     """How the adapter authenticates to the search backend.
 
@@ -79,29 +94,39 @@ class BackendAuthConfig(BaseModel):
     token_env: str | None = Field(
         default=None, description="Env var name holding the bearer/api_key"
     )
+    # Audit 2026-12 (D-5): inline secrets are never written to the YAML,
+    # so ``ConfigManager.save`` stores them in a 0600 file under
+    # ``EGG_HOME/secrets`` and references it here. Bare file names only:
+    # an admin cannot point the backend credentials at an arbitrary file.
+    password_file: str | None = Field(default=None, pattern=_SECRET_FILE_PATTERN)
+    token_file: str | None = Field(default=None, pattern=_SECRET_FILE_PATTERN)
 
     @model_validator(mode="after")
     def _validate_mode(self) -> BackendAuthConfig:
         if self.mode == "basic":
             if not self.username:
                 raise ValueError("backend.auth.mode='basic' requires a username")
-            if not (self.password or self.password_env):
+            if not (self.password or self.password_env or self.password_file):
                 raise ValueError(
-                    "backend.auth.mode='basic' requires either password or password_env"
+                    "backend.auth.mode='basic' requires password, password_env or password_file"
                 )
-        elif self.mode in {"bearer", "api_key"} and not (self.token or self.token_env):
-            raise ValueError(f"backend.auth.mode={self.mode!r} requires either token or token_env")
+        elif self.mode in {"bearer", "api_key"} and not (
+            self.token or self.token_env or self.token_file
+        ):
+            raise ValueError(
+                f"backend.auth.mode={self.mode!r} requires token, token_env or token_file"
+            )
         return self
 
     def resolve_password(self) -> str | None:
         if self.password_env:
             return os.getenv(self.password_env)
-        return self.password
+        return self.password or _read_secret_file(self.password_file)
 
     def resolve_token(self) -> str | None:
         if self.token_env:
             return os.getenv(self.token_env)
-        return self.token
+        return self.token or _read_secret_file(self.token_file)
 
 
 class BackendConfig(BaseModel):

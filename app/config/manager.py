@@ -99,6 +99,7 @@ class ConfigManager:
         credentials, CORS allowlists revealing partner origins).
         """
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        config = self._externalize_backend_secrets(config)
         data = self.redact(config.model_dump(mode="python"), mask=False)
         body = yaml.safe_dump(data, sort_keys=False)
         fd, tmp_name = tempfile.mkstemp(prefix=f".{self.path.name}.", dir=self.path.parent)
@@ -113,6 +114,35 @@ class ConfigManager:
                 os.unlink(tmp_name)
             raise
         self._config = config
+
+    # Sidecar names for inline backend secrets (under EGG_HOME/secrets).
+    BACKEND_PASSWORD_FILE: ClassVar[str] = "backend_password"  # noqa: S105 - file name
+    BACKEND_TOKEN_FILE: ClassVar[str] = "backend_token"  # noqa: S105 - file name
+
+    def _externalize_backend_secrets(self, config: AppConfig) -> AppConfig:
+        """Move inline backend secrets to 0600 sidecars (audit 2026-12, D-5).
+
+        The YAML never holds secrets, so a basic/bearer config entered in
+        the wizard used to be unloadable after a restart. The secret now
+        lives in ``EGG_HOME/secrets/<name>`` and the YAML references it.
+        """
+        auth = config.backend.auth
+        if not (auth.password or auth.token):
+            return config
+        from app.runtime_paths import get_secrets_dir, write_private_file
+
+        updated = config.model_copy(deep=True)
+        new_auth = updated.backend.auth
+        secrets_dir = get_secrets_dir()
+        if auth.password and auth.password != self.MASK_SENTINEL:
+            write_private_file(secrets_dir / self.BACKEND_PASSWORD_FILE, auth.password)
+            new_auth.password_file = self.BACKEND_PASSWORD_FILE
+        if auth.token and auth.token != self.MASK_SENTINEL:
+            write_private_file(secrets_dir / self.BACKEND_TOKEN_FILE, auth.token)
+            new_auth.token_file = self.BACKEND_TOKEN_FILE
+        with contextlib.suppress(OSError):
+            os.chmod(secrets_dir, stat.S_IRWXU)
+        return updated
 
     def validate_data(self, data: dict[str, object]) -> tuple[bool, str | None]:
         try:

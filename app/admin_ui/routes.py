@@ -362,6 +362,7 @@ async def config_update(request: Request):
         if backend_origin(previous.backend.url) != backend_origin(cfg.backend.url):
             auth = cfg.backend.auth
             auth.password = auth.token = auth.password_env = auth.token_env = None
+            auth.password_file = auth.token_file = None
             bind_backend_credentials(previous, cfg)
 
         target_profile = cfg.profiles[cfg.security_profile]
