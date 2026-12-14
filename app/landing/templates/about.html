@@ -12,7 +12,7 @@
     <nav>
       <a href="/">{{ t("landing.nav.home") }}</a>
       <a href="/admin/ui">{{ t("landing.nav.console") }}</a>
-      <a href="/v1/oai?verb=Identify">{{ t("landing.nav.oai") }}</a>
+      {% if oai_enabled %}<a href="/v1/oai?verb=Identify">{{ t("landing.nav.oai") }}</a>{% endif %}
       <span class="lang-switch" aria-label="{{ t('lang.switch_to') }}">
         {% for code in supported_langs %}
           {% if code == lang %}
@@ -72,7 +72,7 @@
       <ul>
         <li><a href="/admin/ui/setup">{{ t("landing.cta.setup") }}</a></li>
         <li><a href="/admin/ui">{{ t("landing.cta.console") }}</a></li>
-        <li><a href="/v1/oai?verb=Identify">{{ t("landing.nav.oai") }}</a></li>
+        {% if oai_enabled %}<li><a href="/v1/oai?verb=Identify">{{ t("landing.nav.oai") }}</a></li>{% endif %}
         <li><a href="/v1/openapi.json">OpenAPI</a></li>
       </ul>
     </div>

@@ -11,7 +11,7 @@
     <div class="brand">{{ brand }} <span class="tag">v{{ version }}</span></div>
     <nav>
       <a href="/admin/ui">{{ t("landing.nav.console") }}</a>
-      <a href="/v1/oai?verb=Identify">{{ t("landing.nav.oai") }}</a>
+      {% if oai_enabled %}<a href="/v1/oai?verb=Identify">{{ t("landing.nav.oai") }}</a>{% endif %}
       <a href="/v1/openapi.json">{{ t("landing.nav.openapi") }}</a>
       <a href="/about">{{ t("landing.nav.about") }}</a>
       <span class="lang-switch" aria-label="{{ t('lang.switch_to') }}">
@@ -51,6 +51,7 @@
           <a href="/v1/openapi.json">/v1/openapi.json</a>
         </p>
       </div>
+      {% if oai_enabled %}
       <div class="card">
         <h3>{{ t("landing.card.oai.heading") }}</h3>
         <p>
@@ -58,6 +59,7 @@
           <a href="/v1/oai?verb=Identify">/v1/oai?verb=Identify</a>
         </p>
       </div>
+      {% endif %}
     </div>
 
     <div class="section">
@@ -158,8 +160,8 @@
         <li><a href="/admin/ui/imports">Connectez une source d'import</a> —
           catalogue OAI-PMH, export MARC, export LIDO, instrument de recherche
           EAD ou CSV.</li>
-        <li><a href="/v1/oai?verb=Identify">Publiez votre endpoint OAI</a> auprès
-          des agrégateurs pour qu'ils puissent vous moissonner directement.</li>
+        {% if oai_enabled %}<li><a href="/v1/oai?verb=Identify">Publiez votre endpoint OAI</a> auprès
+          des agrégateurs pour qu'ils puissent vous moissonner directement.</li>{% endif %}
       </ul>
       {% else %}
       <ul>
@@ -167,8 +169,8 @@
           backend, proposes a mapping, helps you publish a first config.</li>
         <li><a href="/admin/ui/imports">Connect an import source</a> — OAI-PMH
           catalogue, MARC dump, LIDO DAMS export, EAD finding aid, or CSV.</li>
-        <li><a href="/v1/oai?verb=Identify">Advertise your OAI endpoint</a> to
-          aggregators so they can harvest you directly.</li>
+        {% if oai_enabled %}<li><a href="/v1/oai?verb=Identify">Advertise your OAI endpoint</a> to
+          aggregators so they can harvest you directly.</li>{% endif %}
       </ul>
       {% endif %}
     </div>

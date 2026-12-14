@@ -82,6 +82,7 @@ def _render(template_name: str, request: Request) -> HTMLResponse:
         supported_langs=SUPPORTED_LANGS,
         t=t,
         status=_liveness_status(t),
+        oai_enabled=container.config_manager.config.oai.enabled,
     )
     response = HTMLResponse(content=html)
     # Persist the operator's language pick when they used ``?lang=``.

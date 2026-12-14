@@ -169,6 +169,7 @@ def test_c2_oai_getrecord_cannot_reach_another_index(client):
     seen: list[str] = []
     container.adapter = _recording_adapter(seen)
     container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.config_manager.config.oai.enabled = True
     response = client.get(
         "/v1/oai",
         params={
@@ -185,3 +186,36 @@ def test_c2_record_id_policy_rejects_control_chars_and_oversize(client):
     container.config_manager.config.auth.public_mode = "anonymous_allowed"
     assert client.get("/v1/records/a%0Ab").status_code == 400
     assert client.get("/v1/records/" + "x" * 513).status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# C3 — OAI-PMH is opt-in and obeys the public auth mode + rate limit
+# ---------------------------------------------------------------------------
+
+_OAI_LIST = {"verb": "ListRecords", "metadataPrefix": "oai_dc"}
+
+
+def test_c3_oai_is_disabled_by_default(client):
+    assert container.config_manager.config.oai.enabled is False
+    response = client.get("/v1/oai", params=_OAI_LIST)
+    assert response.status_code == 404
+    assert "<record>" not in response.text
+
+
+def test_c3_oai_requires_a_key_in_api_key_required_mode(client, admin_headers):
+    container.config_manager.config.oai.enabled = True
+    container.config_manager.config.auth.public_mode = "api_key_required"
+    assert client.get("/v1/oai", params=_OAI_LIST).status_code == 401
+    pub = {"x-api-key": create_key(client, admin_headers, "harvester")}
+    ok = client.get("/v1/oai", params=_OAI_LIST, headers=pub)
+    assert ok.status_code == 200 and "<record>" in ok.text
+
+
+def test_c3_oai_is_rate_limited(client):
+    from app.rate_limit.limiter import InMemoryRateLimiter
+
+    container.config_manager.config.oai.enabled = True
+    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.rate_limiter = InMemoryRateLimiter(max_requests=2, window_seconds=60)
+    codes = [client.get("/v1/oai", params=_OAI_LIST).status_code for _ in range(3)]
+    assert codes == [200, 200, 429]

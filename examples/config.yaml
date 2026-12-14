@@ -74,6 +74,12 @@ cors:
   allow_methods: ["GET"]
   allow_headers: ["x-api-key", "content-type"]
 
+# Outbound OAI-PMH provider at /v1/oai. Off by default; once enabled it
+# follows auth.public_mode and the public rate limit like /v1/search, so
+# aggregators need an API key when public_mode is api_key_required.
+oai:
+  enabled: false
+
 cache:
   enabled: true
   public_max_age_seconds: 60

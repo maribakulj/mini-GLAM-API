@@ -47,7 +47,9 @@ def test_first_time_operator_journey(
     7. Hit ``/v1/search`` — public API still serves records.
     """
 
-    # 1. Landing is public and lists the nine importers.
+    # 1. Landing is public and lists the nine importers. The operator
+    #    has opted into the OAI provider (off by default since C3).
+    container.config_manager.config.oai.enabled = True
     landing = client.get("/")
     assert landing.status_code == 200
     assert "admin/ui/setup" in landing.text

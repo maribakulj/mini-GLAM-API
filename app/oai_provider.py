@@ -373,7 +373,8 @@ def _verb_list(
         )
 
     base_id, _ = _repository_identity()
-    sources, next_cursor, total = _search_page(DEFAULT_PAGE_SIZE, cursor)
+    page_size = min(DEFAULT_PAGE_SIZE, container.policy.profile.page_size_max)
+    sources, next_cursor, total = _search_page(page_size, cursor)
     if not sources and cursor is None:
         return _error(
             request_url=request_url,

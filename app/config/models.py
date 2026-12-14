@@ -204,6 +204,20 @@ class FieldMapping(BaseModel):
     criticality: Criticality = "optional"
 
 
+class OaiConfig(BaseModel):
+    """Outbound OAI-PMH provider (``/v1/oai``).
+
+    Off by default (audit 2026-12, C3): when enabled the endpoint obeys
+    the same public auth mode and rate limit as ``/v1/search``, so an
+    ``api_key_required`` deployment does not leak its whole collection
+    through an anonymous harvest.
+    """
+
+    model_config = _StrictModel
+
+    enabled: bool = False
+
+
 class AppConfig(BaseModel):
     model_config = _StrictModel
 
@@ -232,6 +246,7 @@ class AppConfig(BaseModel):
     cors: CorsConfig = Field(default_factory=CorsConfig)
     cache: CacheConfig = Field(default_factory=CacheConfig)
     rate_limit: RateLimitConfig = Field(default_factory=RateLimitConfig)
+    oai: OaiConfig = Field(default_factory=OaiConfig)
     allowed_sorts: list[str] = Field(
         default_factory=lambda: ["relevance", "date_desc", "date_asc", "title_asc"]
     )

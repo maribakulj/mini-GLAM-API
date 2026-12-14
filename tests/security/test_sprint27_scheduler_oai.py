@@ -300,6 +300,12 @@ def test_imports_ui_add_rejects_unknown_schedule(client: TestClient, admin_ui_se
 _OAI_NS = "{http://www.openarchives.org/OAI/2.0/}"
 
 
+@pytest.fixture(autouse=True)
+def _enable_oai_provider() -> None:
+    # The provider is opt-in since the 2026-12 audit (C3).
+    container.config_manager.config.oai.enabled = True
+
+
 def _xml(resp) -> ET.Element:
     assert resp.status_code == 200, resp.text
     assert resp.headers["content-type"].startswith("text/xml")

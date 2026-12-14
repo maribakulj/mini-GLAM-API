@@ -399,7 +399,7 @@ def public_schema(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
 
 
 @router.get("/oai")
-def oai_pmh_endpoint(request: Request) -> Response:
+def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=None)) -> Response:
     """OAI-PMH 2.0 provider at ``/v1/oai``.
 
     Unauthenticated by protocol contract: aggregators (Europeana,
@@ -410,6 +410,11 @@ def oai_pmh_endpoint(request: Request) -> Response:
     """
 
     from app.oai_provider import build_request_url, handle
+
+    if not container.config_manager.config.oai.enabled:
+        raise AppError("not_found", "OAI-PMH provider is disabled", status_code=404)
+    # Same gate as every other public read: auth mode + rate limit.
+    enforce_public_auth(request, x_api_key)
 
     scheme = request.url.scheme
     host = request.headers.get("host") or request.url.netloc

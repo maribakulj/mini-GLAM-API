@@ -49,6 +49,7 @@ def test_landing_index_renders_html(client: TestClient) -> None:
 
 
 def test_landing_index_links_point_at_real_surfaces(client: TestClient) -> None:
+    container.config_manager.config.oai.enabled = True
     body = client.get("/").text
     # CTA links that must exist elsewhere in the app.
     assert 'href="/admin/ui"' in body
@@ -56,6 +57,11 @@ def test_landing_index_links_point_at_real_surfaces(client: TestClient) -> None:
     assert 'href="/v1/oai?verb=Identify"' in body
     assert 'href="/v1/openapi.json"' in body
     assert 'href="/v1/search"' in body
+
+
+def test_landing_hides_oai_links_while_provider_is_disabled(client: TestClient) -> None:
+    assert "/v1/oai" not in client.get("/").text
+    assert "/v1/oai" not in client.get("/about").text
 
 
 def test_landing_status_tile_shows_ok_when_backend_reachable(
