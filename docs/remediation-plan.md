@@ -139,7 +139,9 @@ publiques ; routes fines, logique dans des services.
   signé HMAC, lié à la requête et au tri, tie-breaker configurable
   compatible ES 8 ; (c) hybride : retiré de `/v1/search`, gardé signé
   pour OAI uniquement. Dans tous les cas, retirer le tri `_id`
-  systématique (refusé par ES 8 par défaut).
+  systématique (refusé par ES 8 par défaut). *Partiellement traité par
+  P4.1 : le tri `_id` est remplacé par un tie-breaker keyword configurable ;
+  reste la décision sur le curseur lui-même.*
 
 ## Phase 3 — Moyens
 
@@ -190,9 +192,12 @@ publiques ; routes fines, logique dans des services.
 
 ## Phase 4 — Validation et documentation
 
-- [ ] **P4.1 Test d'intégration contre un vrai Elasticsearch 8** (service
+- [x] **P4.1 Test d'intégration contre un vrai Elasticsearch 8** ✅ `bf872ca` (service
   container en CI, marqueur pytest `integration` ignoré par défaut) :
   recherche, facettes, tris, filtres de date, record, OAI.
+  A révélé deux défauts invisibles aux mocks : 502 sur toute recherche
+  (tri `_id` refusé par ES 8 → `query_fields.tiebreaker`) et ids
+  contenant `/` non routés (convertisseur `recordid`).
 - [ ] **P4.2 Documentation alignée.** README, SECURITY.md, CHANGELOG,
   `docs/post-audit.md` et AGENTS.md reflètent le comportement réel ;
   retirer les promesses non tenues.
@@ -205,15 +210,17 @@ publiques ; routes fines, logique dans des services.
 - [x] **D-2 Aller-retour du masque `***`.** Un PUT de la config lue via
   `GET /admin/v1/config` enregistrait `***` comme mot de passe. Corrigé
   dans C4 (restauration à origine identique). ✅ `8b2f8ad`
-- [ ] **D-3 `*_env` arbitraires.** Un admin peut nommer n'importe quelle
+- [x] **D-3 `*_env` arbitraires.** ✅ `2fe84ba` (préfixe `EGG_BACKEND_` ou
+  `EGG_SECRET_ENV_ALLOWLIST`). Un admin peut nommer n'importe quelle
   variable d'environnement du processus dans `password_env`/`token_env`.
   Restreindre aux noms préfixés (`EGG_` ou liste configurable au
   démarrage) ou documenter explicitement le modèle de confiance admin.
-- [ ] **D-4 Lockfile périmé.** `requirements*.txt` ne contenait pas
+- [x] **D-4 Lockfile périmé.** ✅ `14331bb` (`scripts/check-lockfiles.sh`, job CI). `requirements*.txt` ne contenait pas
   `defusedxml` (corrigé dans P0.1). Ajouter un contrôle CI
   `pip-compile --dry-run` / diff pour qu'il ne dérive plus.
 
-- [ ] **D-5 Secrets inline non redémarrables.** `ConfigManager.save`
+- [x] **D-5 Secrets inline non redémarrables.** ✅ `7e54c8d` (`password_file`/
+  `token_file` 0600 sous `EGG_HOME/secrets`, écrits à la sauvegarde). `ConfigManager.save`
   retire `password`/`token` inline du YAML : après redémarrage, une
   config `basic`/`bearer` saisie dans l'assistant ne se charge plus
   (le service ne démarre pas). Choisir : fichier de secret 0600 référencé
