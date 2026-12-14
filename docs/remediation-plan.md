@@ -198,7 +198,7 @@ publiques ; routes fines, logique dans des services.
   A révélé deux défauts invisibles aux mocks : 502 sur toute recherche
   (tri `_id` refusé par ES 8 → `query_fields.tiebreaker`) et ids
   contenant `/` non routés (convertisseur `recordid`).
-- [ ] **P4.2 Documentation alignée.** README, SECURITY.md, CHANGELOG,
+- [x] **P4.2 Documentation alignée.** ✅ `d7e759b` README, SECURITY.md, CHANGELOG,
   `docs/post-audit.md` et AGENTS.md reflètent le comportement réel ;
   retirer les promesses non tenues.
 
@@ -232,4 +232,47 @@ publiques ; routes fines, logique dans des services.
 
 ## Bilan
 
-(à compléter en fin de boucle)
+Boucle terminée le 2026-12-14 : **34 tâches cochées, 1 bloquée** (P2.9).
+
+- **Critiques (C1–C4)** : toutes corrigées. Une clé partenaire ne peut
+  plus administrer. Un id ne peut plus sortir de l'index. OAI est opt-in
+  et authentifié. Les identifiants backend ne partent plus vers une
+  nouvelle origine.
+- **Élevés (P2.1–P2.8) et moyens (P3.1–P3.13)** : tous corrigés,
+  chacun avec un test dans `tests/security/test_audit_2026_12.py`.
+- **Découvertes (D-1–D-6)** : toutes traitées.
+  - D-1 : les configs d'exemple ne se chargeaient pas.
+  - D-2 : masque `***` ; D-3 : `*_env` ; D-4 : lockfile ; D-5 : secrets
+    persistés ; D-6 : base d'état sous `EGG_HOME`.
+- **Validation (P4.1)** : une suite contre un vrai Elasticsearch 8.15
+  (`tests/es8`, job CI `integration`) a révélé deux défauts que les mocks
+  masquaient :
+  - toute recherche répondait 502 (tri `_id` refusé par ES 8) ;
+  - les ids contenant `/` n'étaient pas routés.
+- **Documentation (P4.2)** : le CHANGELOG liste les ruptures de contrat :
+  - écritures et OAI désactivés par défaut ;
+  - rôles de clé ;
+  - préfixe `EGG_BACKEND_` ;
+  - tie-breaker ;
+  - `query_fields` ;
+  - ETags ;
+  - `/v1/suggest` ;
+  - `/v1/collections`.
+- **État final** :
+  - ruff, ruff format et mypy (69 fichiers) verts ;
+  - 826 tests passés, 13 ignorés (ES réel, hors `EGG_IT_ES_URL`) ;
+  - couverture 87,2 % ;
+  - 13/13 tests d'intégration verts contre ES 8.15.3.
+
+**Reste ouvert — P2.9 (décision D3)**, à trancher par le mainteneur.
+Le curseur public fonctionne et ne trie plus sur `_id`. Il contredit
+pourtant AGENTS.md (« no deep pagination workaround in v1 »). Options :
+
+- (a) le retirer ;
+- (b) le garder, signé HMAC et lié à la requête ;
+- (c) le retirer de `/v1/search` et le garder signé pour OAI seulement
+  (recommandé).
+
+**Limite connue** : le `TestClient` de Starlette décode deux fois le
+chemin. Les ids contenant un `%` littéral ne sont donc testés qu'au
+niveau de l'adaptateur. uvicorn ne décode qu'une fois.
