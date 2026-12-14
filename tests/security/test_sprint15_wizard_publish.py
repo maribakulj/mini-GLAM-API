@@ -199,9 +199,9 @@ def test_keys_create_stashes_key_in_draft(client: TestClient, admin_ui_session: 
     assert "partner_demo" in resp.text
     payload, _ = container.store.load_setup_draft("admin")  # type: ignore[misc]
     assert payload["first_key"]["key_id"] == "partner_demo"
-    # The secret is only shown to the operator on creation; the draft
-    # holds it until publication, at which point it is wiped.
-    assert payload["first_key"]["key"]
+    # The secret is only shown to the operator on creation and is never
+    # persisted in the draft (audit 2026-12, P2.6).
+    assert "key" not in payload["first_key"]
 
 
 def test_keys_skip_advances_to_test(client: TestClient, admin_ui_session: str) -> None:

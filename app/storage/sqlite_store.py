@@ -373,8 +373,13 @@ class SQLiteStore:
         return int(cur.rowcount or 0)
 
     # -- Setup wizard drafts (Sprint 14) -------------------------------------
+    # Drafts may hold a backend password typed into the wizard until it is
+    # published; an abandoned draft must not keep it forever (P2.6).
+    SETUP_DRAFT_MAX_AGE_HOURS = 24
+
     def load_setup_draft(self, key_id: str) -> tuple[dict[str, object], str] | None:
-        """Return ``(payload, step)`` for ``key_id`` or ``None`` if absent."""
+        """Return ``(payload, step)`` for ``key_id``; ``None`` if absent or expired."""
+        self.purge_expired_setup_drafts()
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT payload, step FROM setup_drafts WHERE key_id = ?",
@@ -407,6 +412,14 @@ class SQLiteStore:
                 """,
                 (key_id, serialized, step, now_iso),
             )
+
+    def purge_expired_setup_drafts(self, max_age_hours: int | None = None) -> int:
+        """Delete drafts untouched for ``max_age_hours`` (default 24 h)."""
+        hours = self.SETUP_DRAFT_MAX_AGE_HOURS if max_age_hours is None else max_age_hours
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM setup_drafts WHERE updated_at < ?", (cutoff,))
+        return int(cur.rowcount or 0)
 
     def delete_setup_draft(self, key_id: str) -> None:
         with self._connect() as conn:

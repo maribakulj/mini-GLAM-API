@@ -1474,11 +1474,10 @@ async def setup_keys_submit(request: Request):
                 status_code=exc.status_code,
             )
         # Store the label + created_at + prefix so the published screen
-        # can reference them; the raw secret is shown on this request
-        # only, then wiped so the draft can never replay it.
+        # can reference them. The raw secret is rendered on THIS response
+        # only and never written to the draft (audit 2026-12, P2.6).
         draft.first_key = {
             "key_id": created.key_id,
-            "key": created.key,
             "created_at": created.created_at,
             "prefix": created.key[:8],
         }
@@ -1489,6 +1488,7 @@ async def setup_keys_submit(request: Request):
             draft=draft,
             current_step="keys",
             message="Key created. Copy the secret now — it will not be shown again.",
+            issued_secret=created.key,
         )
 
     # Fallback: unknown action → just re-render the page.
@@ -1619,16 +1619,9 @@ async def setup_publish(request: Request):
             status_code=500,
         )
 
-    # Keep the key_id + prefix for the published page; the raw secret
-    # was already shown on the keys step and is wiped here so the
-    # draft never persists a replayable credential.
+    # The raw secret is only ever rendered on the keys step (never
+    # persisted in the draft), so the published page shows the label only.
     shared_key = draft.first_key
-    if draft.first_key and draft.first_key.get("key"):
-        draft.first_key = {
-            "key_id": draft.first_key["key_id"],
-            "prefix": draft.first_key.get("prefix"),
-            "created_at": draft.first_key.get("created_at"),
-        }
     svc.reset(key_id)
     return _render(
         "setup/published.html",

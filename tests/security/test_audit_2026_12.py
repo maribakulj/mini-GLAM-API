@@ -633,3 +633,67 @@ def test_p25_wizard_without_backend_answer_keeps_live_credentials():
     published = draft_to_config(SetupDraft(), preserve=live)
     assert published.backend.auth.mode == "basic"
     assert published.backend.auth.password_env == "ES_PW"
+
+
+# ---------------------------------------------------------------------------
+# P2.6 — the wizard never persists the first key's secret; stale drafts expire
+# ---------------------------------------------------------------------------
+
+
+def _seed_keys_step_draft() -> None:
+    container.store.save_setup_draft(
+        "admin",
+        {
+            "backend": {"type": "elasticsearch", "url": "http://x", "auth": {"mode": "none"}},
+            "source": {"index": "records"},
+            "security_profile": "prudent",
+            "public_mode": "anonymous_allowed",
+        },
+        "keys",
+    )
+
+
+def test_p26_first_key_secret_not_persisted_nor_rerendered(
+    client: TestClient, admin_ui_session: str
+) -> None:
+    import sqlite3
+
+    _seed_keys_step_draft()
+    resp = client.post(
+        "/admin/ui/setup/keys",
+        data={"csrf_token": admin_ui_session, "action": "create", "key_id": "partner_p26"},
+    )
+    assert resp.status_code == 200
+    # Secret shown exactly once, on the creation response.
+    marker = "<code>"
+    assert marker in resp.text
+    shown = resp.text.split(marker, 1)[1].split("</code>", 1)[0]
+    assert len(shown) >= 20
+
+    # Not in the persisted draft, in any column.
+    db_path = container.store.db_path
+    with sqlite3.connect(db_path) as conn:
+        rows = conn.execute("SELECT payload FROM setup_drafts").fetchall()
+    assert rows
+    assert all(shown not in row[0] for row in rows)
+
+    # Not re-rendered when the step is reloaded.
+    again = client.get("/admin/ui/setup/keys")
+    assert again.status_code == 200
+    assert shown not in again.text
+    assert "partner_p26" in again.text
+
+
+def test_p26_expired_setup_drafts_are_purged() -> None:
+    import sqlite3
+
+    container.store.save_setup_draft("admin", {"source": {"index": "old"}}, "backend")
+    with sqlite3.connect(container.store.db_path) as conn:
+        conn.execute(
+            "UPDATE setup_drafts SET updated_at = ? WHERE key_id = 'admin'",
+            ("2000-01-01T00:00:00+00:00",),
+        )
+    assert container.store.load_setup_draft("admin") is None
+    container.store.save_setup_draft("admin", {"source": {"index": "fresh"}}, "backend")
+    assert container.store.purge_expired_setup_drafts() == 0
+    assert container.store.load_setup_draft("admin") is not None

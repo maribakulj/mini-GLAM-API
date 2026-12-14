@@ -12,9 +12,9 @@
   {% if draft.first_key %}
     <div class="secret-box">
       <p><strong>Key created: {{ draft.first_key.key_id }}</strong></p>
-      {% if draft.first_key.key %}
+      {% if issued_secret %}
       <p>Secret (copy now, it will not be shown again):</p>
-      <p><code>{{ draft.first_key.key }}</code></p>
+      <p><code>{{ issued_secret }}</code></p>
       {% else %}
       <p class="help">The secret was shown on its creation and is no longer available here.</p>
       {% endif %}

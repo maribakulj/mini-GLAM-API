@@ -73,6 +73,7 @@ async def _purge_loop() -> None:
                 container.config_manager.config.storage.usage_events_retention_days
             )
             sessions = await run_in_threadpool(container.store.purge_expired_ui_sessions)
+            await run_in_threadpool(container.store.purge_expired_setup_drafts)
             events = await run_in_threadpool(
                 container.store.purge_usage_events_older_than, retention_days
             )

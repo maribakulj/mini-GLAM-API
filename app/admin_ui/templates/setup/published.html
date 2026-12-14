@@ -15,9 +15,8 @@
 
 {% if shared_key %}
 <div class="secret-box">
-  <p><strong>Remember your first public API key</strong> ({{ shared_key.key_id }}):</p>
-  <p><code>{{ shared_key.key }}</code></p>
-  <p class="help">This value is shown once. Store it in your integrator's credentials manager now.</p>
+  <p><strong>Your first public API key</strong>: {{ shared_key.key_id }}</p>
+  <p class="help">Its secret was shown once, when it was created. If it was lost, revoke the key and mint a new one from the dashboard.</p>
 </div>
 {% endif %}
 
