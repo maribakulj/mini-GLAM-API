@@ -133,7 +133,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 | **Admin API** | Config CRUD, validation, test-query + `/admin/v1/debug/translate` (DSL preview), paginated `/admin/v1/usage`, `/admin/v1/storage/stats` |
 | **Observability** | Prometheus `/metrics` (auth-gated in prod), structured JSON logs with `request_id` / `key_id` / `trace_id` / `span_id` / `latency_ms`; opt-in OpenTelemetry via `EGG_OTEL_ENDPOINT` |
 | **Storage** | SQLite state DB with hot-path indexes; versioned migrations (`egg-api migrate`); background retention purge |
-| **Backends** | Elasticsearch (7+) or OpenSearch (1+) via `backend.type`; `BackendAdapter` Protocol for adding new backends (see `docs/backends.md`). Solr is planned (`app/TODO.md`). |
+| **Backends** | Elasticsearch 7.17 and 8.15, OpenSearch 1.3 and 2.19 (the versions the CI matrix runs against; others are untested) via `backend.type`; `BackendAdapter` Protocol for adding new backends (see `docs/backends.md`). Solr is planned (`app/TODO.md`). |
 
 ---
 
@@ -184,7 +184,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 ## Requirements
 
 - **Python 3.10+** (3.12 recommended).
-- Read-only access to an Elasticsearch cluster (version **7+**) for real queries. Write access is only needed if you opt into imports (`imports.enabled: true`).
+- Read-only access to an Elasticsearch (**7.17** or **8.15**) or OpenSearch (**1.3** or **2.19**) cluster for real queries; these are the versions tested in CI, other versions are untested. Write access is only needed if you opt into imports (`imports.enabled: true`).
 - POSIX filesystem for the SQLite state DB and the bootstrap admin key sidecar file (0600 perms).
 
 The test suite runs fully offline with an in-memory fake adapter and `httpx.MockTransport` — no backend is required to develop or CI.
@@ -630,13 +630,17 @@ egg-api run
 ./scripts/setup.sh         # create virtualenv + editable install
 make test                  # run the full test suite (pytest)
 pytest tests/security/     # run just the security regression suites
-EGG_IT_ES_URL=http://localhost:9200 pytest -m integration --no-cov tests/es8
-                           # against a real, disposable Elasticsearch 8
+EGG_IT_BACKEND_URL=http://localhost:9200 EGG_IT_BACKEND_TYPE=elasticsearch \
+  pytest -m integration --no-cov tests/real_backend
+                           # against a real, disposable cluster
 ```
 
-The `tests/es8` suite is skipped unless `EGG_IT_ES_URL` is set. It creates
-and drops its own `egg-it-*` index; CI runs it against an
-`elasticsearch:8.15.3` service container.
+The `tests/real_backend` suite is skipped unless `EGG_IT_BACKEND_URL` is
+set (`EGG_IT_BACKEND_TYPE` is `elasticsearch` or `opensearch`). It creates
+and drops its own `egg-it-*` indices. CI runs it once per announced
+version — Elasticsearch 7.17.29 and 8.15.3, OpenSearch 1.3.20 and
+2.19.8 — and `EGG_IT_EXPECT_VERSION` fails the job if the container is
+not that version.
 
 The suite ships **~840 tests** (count grows with each sprint; run
 ``pytest`` locally for the current figure), organized as follows:

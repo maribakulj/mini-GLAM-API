@@ -93,24 +93,54 @@ jobs:
           if-no-files-found: warn
 
   integration:
-    # Runs the public API against a real Elasticsearch 8: catches what the
-    # mocks cannot (``_id`` fielddata ban, keyword sub-fields, id encoding).
-    name: Integration (Elasticsearch 8)
+    # Runs the public API, OAI-PMH and the wizard's capability check against
+    # every backend version the README announces (phase 2, R2.17 / DP-5):
+    # catches what the mocks cannot (``_id`` fielddata ban, keyword
+    # sub-fields, ``_field_caps`` shapes, id encoding).
+    name: Integration (${{ matrix.name }})
     runs-on: ubuntu-latest
-    services:
-      elasticsearch:
-        image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
-        env:
-          discovery.type: single-node
-          xpack.security.enabled: "false"
-          ES_JAVA_OPTS: "-Xms512m -Xmx512m"
-        ports:
-          - 9200:9200
-        options: >-
-          --health-cmd "curl -fs http://localhost:9200/_cluster/health?wait_for_status=yellow"
-          --health-interval 10s --health-timeout 5s --health-retries 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Elasticsearch 7.17
+            type: elasticsearch
+            version: "7.17"
+            image: docker.elastic.co/elasticsearch/elasticsearch:7.17.29
+            settings: -e xpack.security.enabled=false
+          - name: Elasticsearch 8.15
+            type: elasticsearch
+            version: "8.15"
+            image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+            settings: -e xpack.security.enabled=false
+          - name: OpenSearch 1.3
+            type: opensearch
+            version: "1.3"
+            image: opensearchproject/opensearch:1.3.20
+            settings: -e DISABLE_SECURITY_PLUGIN=true -e DISABLE_INSTALL_DEMO_CONFIG=true
+          - name: OpenSearch 2.19
+            type: opensearch
+            version: "2.19"
+            image: opensearchproject/opensearch:2.19.8
+            settings: -e DISABLE_SECURITY_PLUGIN=true -e DISABLE_INSTALL_DEMO_CONFIG=true
     steps:
       - uses: actions/checkout@v6
+
+      - name: Start ${{ matrix.name }}
+        run: |
+          docker run -d --name backend -p 9200:9200 \
+            -e discovery.type=single-node \
+            -e "ES_JAVA_OPTS=-Xms512m -Xmx512m" \
+            -e "OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m" \
+            ${{ matrix.settings }} ${{ matrix.image }}
+          for _ in $(seq 1 60); do
+            if curl -fs "http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          docker logs backend | tail -100
+          exit 1
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -126,5 +156,7 @@ jobs:
 
       - name: Run integration tests
         env:
-          EGG_IT_ES_URL: http://localhost:9200
-        run: pytest -m integration --no-cov tests/es8
+          EGG_IT_BACKEND_URL: http://localhost:9200
+          EGG_IT_BACKEND_TYPE: ${{ matrix.type }}
+          EGG_IT_EXPECT_VERSION: ${{ matrix.version }}
+        run: pytest -m integration --no-cov tests/real_backend

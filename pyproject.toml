@@ -75,7 +75,7 @@ testpaths = ["tests"]
 # is fragile under GitHub Actions / xdist.
 pythonpath = ["."]
 markers = [
-    "integration: needs a real Elasticsearch (EGG_IT_ES_URL); skipped otherwise",
+    "integration: needs a real backend (EGG_IT_BACKEND_URL); skipped otherwise",
 ]
 
 [tool.coverage.run]

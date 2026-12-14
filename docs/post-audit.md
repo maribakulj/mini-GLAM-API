@@ -71,7 +71,7 @@ addressed it. Numbering follows the audit sections (§1 critiques, §2
 | 5.3 | No event-loop blocking test | ✅ fixed | S3.8 |
 | 5.4 | `test_c3_invalid_key_falls_back_to_client_host` incomplete | ✅ fixed | S1.1 tests |
 | 5.5 | CORS tests only cover `off` | ✅ fixed | S5.10 |
-| 5.6 | No integration with real ES | ✅ fixed | audit 2026-12 P4.1 (`tests/es8`, CI `integration` job) |
+| 5.6 | No integration with real ES | ✅ fixed | audit 2026-12 P4.1 (`tests/real_backend`, CI `integration` matrix) |
 | 5.7 | `test_rate_limiting_behavior` mutates globals | 🟡 acceptable | isolated via autouse fixture |
 | 5.8 | No coverage floor | ✅ fixed | S0 (80% gate) |
 

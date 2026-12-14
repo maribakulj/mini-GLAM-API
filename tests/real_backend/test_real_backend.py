@@ -1,14 +1,18 @@
-"""End-to-end tests against a real Elasticsearch 8 (audit 2026-12, P4.1).
+"""End-to-end tests against a real search backend (audit 2026-12 P4.1, phase 2 R2.17).
 
 Everything else in the suite runs against ``FakeAdapter`` or
 ``httpx.MockTransport``, which is how the original audit found request
 shapes that a real cluster rejects. These tests only run when
-``EGG_IT_ES_URL`` points at a disposable cluster (security disabled),
-e.g. the CI ``integration`` job's service container:
+``EGG_IT_BACKEND_URL`` points at a disposable cluster (security disabled).
+CI runs them once per supported backend version (the ``integration``
+matrix); ``EGG_IT_EXPECT_VERSION`` makes the run fail if the cluster is
+not the version the matrix announces:
 
-    EGG_IT_ES_URL=http://localhost:9200 pytest -m integration --no-cov tests/es8
+    EGG_IT_BACKEND_URL=http://localhost:9200 EGG_IT_BACKEND_TYPE=opensearch \
+    EGG_IT_EXPECT_VERSION=2.19 pytest -m integration --no-cov tests/real_backend
 
-Each run creates its own index and deletes it afterwards.
+``EGG_IT_ES_URL`` is accepted as an alias of ``EGG_IT_BACKEND_URL``. Each
+run creates its own indices and deletes them afterwards.
 """
 
 from __future__ import annotations
@@ -30,11 +34,13 @@ from app.mappers.schema_mapper import SchemaMapper
 from app.query_policy.engine import QueryPolicyEngine
 from tests._xsd import xsd_errors
 
-ES_URL = os.getenv("EGG_IT_ES_URL", "").rstrip("/")
+BACKEND_URL = (os.getenv("EGG_IT_BACKEND_URL") or os.getenv("EGG_IT_ES_URL") or "").rstrip("/")
+BACKEND_TYPE = os.getenv("EGG_IT_BACKEND_TYPE", "elasticsearch")
+EXPECTED_VERSION = os.getenv("EGG_IT_EXPECT_VERSION", "")
 
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.skipif(not ES_URL, reason="EGG_IT_ES_URL not set (needs a real Elasticsearch)"),
+    pytest.mark.skipif(not BACKEND_URL, reason="EGG_IT_BACKEND_URL not set (needs a real backend)"),
 ]
 
 _OAI = "{http://www.openarchives.org/OAI/2.0/}"
@@ -92,7 +98,7 @@ def _docs() -> list[dict[str, Any]]:
 @pytest.fixture(scope="module")
 def es_index() -> Iterator[str]:
     index = f"egg-it-{uuid.uuid4().hex[:10]}"
-    with httpx.Client(base_url=ES_URL, timeout=30) as es:
+    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
         es.put(f"/{index}", json=_MAPPING).raise_for_status()
         cfg = _config(index)
         adapter = build_adapter(cfg)
@@ -109,7 +115,7 @@ def es_index() -> Iterator[str]:
 def _config(index: str) -> AppConfig:
     cfg = AppConfig.model_validate(
         {
-            "backend": {"type": "elasticsearch", "url": ES_URL, "index": index, "max_retries": 0},
+            "backend": {"type": BACKEND_TYPE, "url": BACKEND_URL, "index": index, "max_retries": 0},
             "allowed_facets": ["type", "subject"],
             "allowed_sorts": ["relevance", "title_asc", "date_desc", "date_asc"],
             "query_fields": {"fields": {"title": "title.keyword"}},
@@ -141,6 +147,16 @@ def live(es_index: str) -> Iterator[TestClient]:
     container.policy = QueryPolicyEngine(cfg)
     with TestClient(app) as client:
         yield client
+
+
+def test_backend_is_the_announced_distribution_and_version(es_index: str) -> None:
+    """The matrix tests what the README announces, not whatever was pulled."""
+    detected = build_adapter(_config(es_index)).detect()
+    version = detected["version"]
+    distribution = version.get("distribution") or "elasticsearch"
+    assert distribution == BACKEND_TYPE
+    if EXPECTED_VERSION:
+        assert str(version["number"]).startswith(EXPECTED_VERSION + "."), version
 
 
 def test_search_full_text_and_facets(live: TestClient) -> None:
@@ -259,7 +275,7 @@ def test_oai_incremental_harvest_returns_exactly_the_modified_record(
     assert len(full) == 30
     start = datetime.now(timezone.utc).replace(microsecond=0)
     original = next(d for d in _docs() if d["id"] == "rec-029")["modified"]
-    with httpx.Client(base_url=ES_URL, timeout=30) as es:
+    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
         try:
             es.post(
                 f"/{es_index}/_update/rec-029?refresh=true",
@@ -295,7 +311,7 @@ def test_external_write_is_visible_to_a_revalidating_client(
     etag = first.headers["ETag"]
     assert live.get(path, headers={"If-None-Match": etag}).status_code == 304
     original = first.json()["title"]
-    with httpx.Client(base_url=ES_URL, timeout=30) as es:
+    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
         try:
             es.post(
                 f"/{es_index}/_update/rec-007?refresh=true",
@@ -328,7 +344,7 @@ def id_only(es_index: str) -> Iterator[TestClient]:
             }
         }
     }
-    with httpx.Client(base_url=ES_URL, timeout=30) as es:
+    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
         es.put(f"/{index}", json=mapping).raise_for_status()
         for i in range(3):
             es.put(

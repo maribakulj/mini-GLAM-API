@@ -114,8 +114,12 @@ Every item below has a regression test in
 
 - `scripts/check-lockfiles.sh` and a CI `lockfile` job fail when
   `requirements*.txt` drift from `pyproject.toml`.
-- New `tests/es8` suite against a real Elasticsearch 8 (marker
-  `integration`), run in CI by an `integration` job.
+- New `tests/real_backend` suite (formerly `tests/es8`) against a real
+  backend (marker `integration`). The CI `integration` job is a matrix:
+  Elasticsearch 7.17 and 8.15, OpenSearch 1.3 and 2.19, each checked to
+  be the announced version. `EGG_IT_ES_URL` becomes `EGG_IT_BACKEND_URL`
+  (old name still read) plus `EGG_IT_BACKEND_TYPE`. Only these versions
+  are announced as supported (DP-5).
 - CI tests Python 3.13; installs from the lockfile.
 
 

@@ -94,8 +94,12 @@ recommandation affichée par l'assistant.
 
 La README annonçait « Elasticsearch 7+ » et « OpenSearch 1+ » sans test réel.
 **Retenu** (R2.17) : n'annoncer que les versions passées en CI, soit
-Elasticsearch 7.17 et 8.x, OpenSearch 1.3 et 2.x. Elasticsearch 9 n'est
-pas annoncé tant qu'il n'est pas dans la matrice.
+Elasticsearch 7.17 (7.17.29) et 8.15 (8.15.3), OpenSearch 1.3 (1.3.20) et
+2.19 (2.19.8). Chaque job vérifie la distribution et la version du
+conteneur (`EGG_IT_EXPECT_VERSION`) avant de lancer la suite. Les autres
+versions (Elasticsearch 8.16+ et 9, OpenSearch 3) ne sont pas annoncées
+tant qu'elles ne sont pas dans la matrice ; `detect()` ne les refuse pas
+pour autant.
 
 ---
 
