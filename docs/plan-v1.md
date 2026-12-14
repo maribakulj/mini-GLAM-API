@@ -52,6 +52,8 @@ Le projet n'ayant jamais été déployé, les ruptures de contrat ne coûtent ri
 - le test Briefcase compare les `requires` aux `dependencies` du `pyproject`, la liste qui fait foi, plutôt qu'aux imports de `app.main` ;
 - le healthcheck Docker reste sur `livez` : une panne du backend ne doit pas marquer le conteneur malade. La readiness Kubernetes est sur `readyz` (SPECS §11.4).
 
+**Revue indépendante L0-bis** (relecture du diff par un agent distinct, sans accès à mes conclusions) : 9 constats, tous corrigés dans `f9d0002` avec un test chacun. Les quatre importants : `date_parser` plantait sur l'année `0000` ; un objet `links` entier, `rights.uri` et les URL de `media` échappaient au contrôle des liens ; `readyz` lisait la santé du cluster entier (une panne d'un autre index ou l'absence du privilège `monitor` retirait Silene du service) et n'était pas protégé contre un afflux de sondes ; la doc renvoyait à `/admin/v1/status` pour un détail qui n'y était pas.
+
 ## L1 — Politique de publication
 
 **Objectif :** une frontière de publication unique, appliquée **avant** toute requête au backend, sur toutes les surfaces. C'est le préalable de tout nouveau connecteur (§16).
