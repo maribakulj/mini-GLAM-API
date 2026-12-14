@@ -14,6 +14,7 @@ from app.auth.api_keys import ApiKeyManager
 from app.config.credential_binding import bind_backend_credentials
 from app.config.manager import ConfigManager
 from app.config.models import AppConfig
+from app.errors import AppError
 from app.mappers.schema_mapper import MappingHealthService, SchemaMapper
 from app.query_policy.engine import QueryPolicyEngine
 from app.rate_limit.limiter import InMemoryRateLimiter
@@ -155,11 +156,25 @@ class Container:
         successfully ingested document to avoid rotating ETags when a
         whole batch failed (no state actually changed).
         """
+        self.require_imports_enabled()
         ingested, failed = self.adapter.bulk_index(docs)
         if ingested > 0:
             with self._index_epoch_lock:
                 self._index_epoch += 1
         return ingested, failed
+
+    def imports_enabled(self) -> bool:
+        return bool(self.config_manager.config.imports.enabled)
+
+    def require_imports_enabled(self) -> None:
+        """Raise ``imports_disabled`` unless backend writes are opted in (D1)."""
+        if not self.imports_enabled():
+            raise AppError(
+                "imports_disabled",
+                "Backend writes are disabled. Set `imports.enabled: true` in the "
+                "configuration to run imports.",
+                status_code=409,
+            )
 
     @property
     def public_lockout(self) -> PublicAuthLockout:

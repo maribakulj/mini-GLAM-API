@@ -184,7 +184,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 ## Requirements
 
 - **Python 3.10+** (3.12 recommended).
-- Read-only access to an Elasticsearch cluster (version **7+**) for real queries.
+- Read-only access to an Elasticsearch cluster (version **7+**) for real queries. Write access is only needed if you opt into imports (`imports.enabled: true`).
 - POSIX filesystem for the SQLite state DB and the bootstrap admin key sidecar file (0600 perms).
 
 The test suite runs fully offline with an in-memory fake adapter and `httpx.MockTransport` — no backend is required to develop or CI.
@@ -486,7 +486,11 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   when ES lives on a known internal hostname. Nothing reaches
   `config/egg.yaml` until the operator clicks *Publish*; drafts are
   per-admin and survive disconnects.
-- `/admin/ui/imports` — **Data imports** (Sprint 22-26): harvest
+- `/admin/ui/imports` — **Data imports** (Sprint 22-26), **off by
+  default**: set `imports.enabled: true` to allow any backend write.
+  While disabled, *Run now* (UI and `POST /admin/v1/imports/{id}/run`)
+  answers `409 imports_disabled` and the scheduler is not started.
+  When enabled, the importers harvest
   records into the active backend from the exchange formats commonly
   produced by library, museum and archive software (Koha, PMB, AtoM,
   Axiell, MuseumPlus, TMS, Micromusée, Mobydoc, CollectionSpace,
@@ -521,8 +525,9 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   ``every 6 hours`` / ``daily`` / ``weekly``; Sprint 27). A
   background polling thread picks due sources automatically — set
   the cadence once and EGG keeps the catalogue fresh without the
-  operator touching the button. ``EGG_SCHEDULER=off`` disables the
-  polling loop per deployment; ``EGG_SCHEDULER_TICK_SECONDS`` tunes
+  operator touching the button. The loop only starts when
+  ``imports.enabled`` is true and re-checks the flag every tick;
+  ``EGG_SCHEDULER=off`` additionally disables it per deployment; ``EGG_SCHEDULER_TICK_SECONDS`` tunes
   how often it polls (default ``60``).
 - `/admin/ui/help` — glossary of the technical terms used across the
   console, written for non-technical operators.
@@ -648,7 +653,7 @@ EGG-API/
 
 ### V1 (shipped)
 
-- Elasticsearch **and OpenSearch** adapters, read-only.
+- Elasticsearch **and OpenSearch** adapters, read-only unless imports are explicitly enabled.
 - Public `/v1/*` with query-policy enforcement, including `/v1/suggest`.
 - Admin `/admin/v1/*` and operator UI under `/admin/*`.
 - YAML configuration with cross-field validation.

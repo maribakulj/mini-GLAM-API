@@ -705,6 +705,12 @@ async def imports_run(request: Request, source_id: int):
     if csrf_error is not None:
         return csrf_error
 
+    if not container.imports_enabled():
+        return _render_imports(
+            request,
+            error="Backend writes are disabled. Set imports.enabled: true to run imports.",
+            status_code=409,
+        )
     src = container.store.get_import_source(source_id)
     if src is None or not src.url:
         return _render_imports(request, error="Unknown or unsupported source.", status_code=404)

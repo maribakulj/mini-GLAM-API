@@ -107,8 +107,11 @@ async def _lifespan(_: FastAPI):
     # daemon so shutdown is atomic even if the hosting process dies
     # mid-tick, and ``EGG_SCHEDULER=off`` lets ops turn it off per
     # deployment (e.g. when running a read-only replica).
+    # Audit 2026-12 (D1): backend writes are opt-in, so the scheduler only
+    # starts when ``imports.enabled`` is true; ``run_pending`` re-checks
+    # the flag every tick so a reload that turns imports off takes effect.
     scheduler = None
-    if os.getenv("EGG_SCHEDULER", "on").strip().lower() != "off":
+    if container.imports_enabled() and os.getenv("EGG_SCHEDULER", "on").strip().lower() != "off":
         from app.scheduler import Scheduler
 
         scheduler = Scheduler(
@@ -117,6 +120,7 @@ async def _lifespan(_: FastAPI):
             # call so a successful scheduled run bumps the ETag epoch and
             # clients see fresh data at the next /v1/search.
             bulk_index=container.ingest,
+            is_enabled=container.imports_enabled,
             tick_seconds=float(os.getenv("EGG_SCHEDULER_TICK_SECONDS", "60") or 60),
         )
         scheduler.start()

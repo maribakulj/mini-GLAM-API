@@ -192,6 +192,7 @@ def run_source(source_id: int) -> RunResult:
             status_code=404,
         )
 
+    container.require_imports_enabled()
     run_id = container.store.start_import_run(source_id)
     try:
         # ``container.ingest`` wraps ``adapter.bulk_index`` and bumps the

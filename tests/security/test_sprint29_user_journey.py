@@ -29,7 +29,7 @@ def _write_csv(path: Path) -> None:
 
 
 def test_first_time_operator_journey(
-    client: TestClient, admin_ui_session: str, tmp_path: Path
+    imports_enabled: None, client: TestClient, admin_ui_session: str, tmp_path: Path
 ) -> None:
     """Walk the product exactly like a new operator would.
 

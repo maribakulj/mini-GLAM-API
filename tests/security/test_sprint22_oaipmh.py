@@ -347,7 +347,10 @@ def test_imports_api_create_list_delete(client: TestClient, admin_headers: dict[
 
 
 def test_imports_api_run_happy_path(
-    client: TestClient, admin_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    imports_enabled: None,
+    client: TestClient,
+    admin_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     created = client.post(
         "/admin/v1/imports",
@@ -378,7 +381,10 @@ def test_imports_api_run_happy_path(
 
 
 def test_imports_api_run_records_failure(
-    client: TestClient, admin_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    imports_enabled: None,
+    client: TestClient,
+    admin_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     created = client.post(
         "/admin/v1/imports",

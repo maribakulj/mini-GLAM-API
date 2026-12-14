@@ -80,6 +80,12 @@ cors:
 oai:
   enabled: false
 
+# Backend writes (importers + scheduler). Off by default: EGG stays a
+# read-only facade until you opt in. While false, "Run now" (UI and
+# admin API) answers 409 imports_disabled and the scheduler never starts.
+imports:
+  enabled: false
+
 cache:
   enabled: true
   public_max_age_seconds: 60

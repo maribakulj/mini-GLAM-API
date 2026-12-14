@@ -227,6 +227,21 @@ class OaiConfig(BaseModel):
     enabled: bool = False
 
 
+class ImportsConfig(BaseModel):
+    """Backend writes (harvest imports + scheduler).
+
+    Off by default (audit 2026-12, D1): EGG-API is a read-only facade
+    unless the operator explicitly opts in. While disabled every write
+    path — admin API ``run``, admin UI ``Run now`` and the background
+    scheduler — refuses with ``imports_disabled`` and nothing reaches
+    ``bulk_index``.
+    """
+
+    model_config = _StrictModel
+
+    enabled: bool = False
+
+
 class AppConfig(BaseModel):
     model_config = _StrictModel
 
@@ -256,6 +271,7 @@ class AppConfig(BaseModel):
     cache: CacheConfig = Field(default_factory=CacheConfig)
     rate_limit: RateLimitConfig = Field(default_factory=RateLimitConfig)
     oai: OaiConfig = Field(default_factory=OaiConfig)
+    imports: ImportsConfig = Field(default_factory=ImportsConfig)
     allowed_sorts: list[str] = Field(
         default_factory=lambda: ["relevance", "date_desc", "date_asc", "title_asc"]
     )

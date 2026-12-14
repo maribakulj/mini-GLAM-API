@@ -193,7 +193,9 @@ def test_etag_folds_in_index_epoch(client: TestClient) -> None:
     assert f":v{container.index_epoch}" in etag
 
 
-def test_ingest_bumps_index_epoch_and_rotates_etag(client: TestClient) -> None:
+def test_ingest_bumps_index_epoch_and_rotates_etag(
+    imports_enabled: None, client: TestClient
+) -> None:
     # 1. Capture the ETag for a given query.
     before = client.get("/v1/search?q=x").headers["ETag"]
     epoch_before = container.index_epoch
@@ -211,7 +213,7 @@ def test_ingest_bumps_index_epoch_and_rotates_etag(client: TestClient) -> None:
     assert f":v{container.index_epoch}" in after
 
 
-def test_failed_ingest_does_not_bump_epoch(client: TestClient) -> None:
+def test_failed_ingest_does_not_bump_epoch(imports_enabled: None, client: TestClient) -> None:
     # An empty batch commits nothing — the epoch must stay put so
     # bench-marking / retry loops don't uselessly rotate caches.
     epoch_before = container.index_epoch

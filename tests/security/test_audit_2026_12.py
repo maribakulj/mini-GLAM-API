@@ -705,7 +705,10 @@ def test_p26_expired_setup_drafts_are_purged() -> None:
 
 
 def test_p27_ui_run_now_uses_threadpool_and_bumps_etag_epoch(
-    client: TestClient, admin_ui_session: str, monkeypatch: pytest.MonkeyPatch
+    imports_enabled: None,
+    client: TestClient,
+    admin_ui_session: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import asyncio
 
@@ -731,3 +734,90 @@ def test_p27_ui_run_now_uses_threadpool_and_bumps_etag_epoch(
     assert resp.status_code == 200, resp.text
     assert seen["on_loop"] is False
     assert container.index_epoch == before + 1
+
+
+# ---------------------------------------------------------------------------
+# P2.8 — backend writes are disabled by default (D1)
+# ---------------------------------------------------------------------------
+
+
+class _WriteSpy:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self, docs: list[dict[str, Any]]) -> tuple[int, int]:
+        self.calls += 1
+        return len(docs), 0
+
+
+def test_p28_default_config_disables_imports() -> None:
+    from app.config.models import AppConfig
+
+    assert AppConfig().imports.enabled is False
+
+
+def test_p28_no_write_path_reaches_bulk_index_by_default(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    admin_ui_session: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from app.errors import AppError
+    from app.scheduler import Scheduler
+
+    spy = _WriteSpy()
+    monkeypatch.setattr(container.adapter, "bulk_index", spy)
+    src = container.store.add_import_source(
+        label="p28",
+        kind="oaipmh",
+        url="https://oai.example.org/oai",
+        schedule="hourly",
+        next_run_at="2000-01-01T00:00:00+00:00",
+    )
+
+    # Container helper.
+    with pytest.raises(AppError) as excinfo:
+        container.ingest([{"id": "x"}])
+    assert excinfo.value.code == "imports_disabled"
+
+    # Admin API.
+    resp = client.post(f"/admin/v1/imports/{src.id}/run", headers=admin_headers)
+    assert resp.status_code == 409
+    assert resp.json()["error"]["code"] == "imports_disabled"
+
+    # Admin UI.
+    resp = client.post(f"/admin/ui/imports/{src.id}/run", data={"csrf_token": admin_ui_session})
+    assert resp.status_code == 409
+
+    # Scheduler: due source is left alone.
+    sched = Scheduler(
+        store=container.store,
+        bulk_index=container.ingest,
+        is_enabled=container.imports_enabled,
+    )
+    later = datetime.now(timezone.utc) + timedelta(days=1)
+    assert sched.run_pending(now=later) == []
+
+    assert spy.calls == 0
+    assert container.store.list_import_runs(src.id) == []
+
+
+def test_p28_lifespan_does_not_start_scheduler_when_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.scheduler as scheduler_mod
+    from app.main import app as fastapi_app
+
+    started: list[bool] = []
+    monkeypatch.setattr(scheduler_mod.Scheduler, "start", lambda self: started.append(True))
+    monkeypatch.setenv("EGG_SCHEDULER", "on")
+    with TestClient(fastapi_app):
+        pass
+    assert started == []
+
+    container.config_manager.config.imports.enabled = True
+    with TestClient(fastapi_app):
+        pass
+    assert started == [True]
