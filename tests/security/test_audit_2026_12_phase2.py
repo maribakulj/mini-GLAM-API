@@ -1134,3 +1134,51 @@ def test_r2_16_non_blocking_warning_is_shown_after_publication(
     assert resp.status_code == 200, resp.text
     assert 'id="capability-warnings"' in resp.text
     assert "order of equal results is not guaranteed" in resp.text
+
+
+# ---------------------------------------------------------------------------
+# R2.20 — found by the heritage corpus: nested backend sources
+# ---------------------------------------------------------------------------
+
+from app.config.models import FieldMapping  # noqa: E402
+from app.mappers.schema_mapper import MappingHealthService, SchemaMapper  # noqa: E402
+
+
+def _nested_cfg() -> AppConfig:
+    cfg = AppConfig()
+    for part in ("display", "start", "end"):
+        cfg.mapping[f"date.{part}"] = FieldMapping(source=f"date.{part}", mode="direct")
+    cfg.mapping["subjects"] = FieldMapping(source="meta.subjects.labels", mode="direct")
+    cfg.mapping["creators"] = FieldMapping(source="meta.creators", mode="split_list")
+    return cfg
+
+
+def test_r2_20_dotted_sources_read_nested_objects() -> None:
+    doc = {
+        "id": "1",
+        "type": "book",
+        "date": {"display": "vers 1880", "start": "1875-01-01", "end": "1885-12-31"},
+        "meta": {"subjects": {"labels": ["Paris", "Gravure"]}, "creators": "A;B"},
+    }
+    record = SchemaMapper(_nested_cfg()).map_record(doc)
+    assert (record.date.display, record.date.start, record.date.end) == (
+        "vers 1880",
+        "1875-01-01",
+        "1885-12-31",
+    )
+    assert record.subjects == ["Paris", "Gravure"]
+    assert record.creators == ["A", "B"]
+
+
+def test_r2_20_literal_dotted_keys_still_win() -> None:
+    doc = {"id": "1", "type": "book", "date.display": "flat", "date": {"display": "nested"}}
+    assert SchemaMapper(_nested_cfg()).map_record(doc).date.display == "flat"
+
+
+def test_r2_20_mapping_health_sees_nested_sources() -> None:
+    cfg = _nested_cfg()
+    doc = {"id": "1", "type": "t", "date": {"display": "1900"}, "meta": {}}
+    health = MappingHealthService().classify(cfg.mapping, doc)
+    assert health["date.display"] == "ok"
+    assert health["date.start"] == "degraded"  # absent, optional
+    assert health["subjects"] == "degraded"

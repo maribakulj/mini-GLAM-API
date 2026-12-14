@@ -57,6 +57,10 @@ Every item below has a regression test in
   without `keyword`), an explicit search field that does not exist, or
   an OAI datestamp that is not a `date`. An unreachable backend blocks
   publication instead of publishing an unverified configuration.
+- **Nested backend fields map.** A mapping source such as `date.start`
+  now reads the nested object Elasticsearch returns in `_source`
+  (`{"date": {"start": …}}`); it used to look up a flat `date.start` key
+  and silently publish an empty field. A literal flat key still wins.
 - **Query names go through `query_fields`.** Filters, facets, sorts and
   dates use the configured backend fields, `q` searches an explicit
   `search_fields` list (never `*`), and date sorts use `date.start`.
