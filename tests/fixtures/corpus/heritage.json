@@ -1,0 +1,632 @@
+{
+ "description": "Synthetic heritage corpus for integration tests (phase 2, R2.20). Records are invented or paraphrased catalogue-style descriptions; no personal data.",
+ "records": [
+  {
+   "id": "ark:/12148/bpt6k5455262s",
+   "type": "book",
+   "title": "Les Misérables",
+   "domain": "library",
+   "description": "Roman en cinq parties.",
+   "creator_csv": "Hugo, Victor",
+   "subject": [
+    "Roman français",
+    "Paris"
+   ],
+   "language": [
+    "fre"
+   ],
+   "date": {
+    "display": "1862",
+    "start": "1862-01-01",
+    "end": "1862-12-31"
+   },
+   "modified": "2024-01-10T08:00:00Z"
+  },
+  {
+   "id": "ark:/12148/btv1b9006325x",
+   "type": "manuscript",
+   "title": "Œuvres complètes — brouillons",
+   "domain": "library",
+   "description": "Manuscrit autographe, ratures.",
+   "creator_csv": "Hugo, Victor;Meurice, Paul",
+   "subject": [
+    "Manuscrits autographes"
+   ],
+   "language": [
+    "fre"
+   ],
+   "date": {
+    "display": "vers 1880",
+    "start": "1875-01-01",
+    "end": "1885-12-31"
+   },
+   "modified": "2024-01-10T08:00:00Z"
+  },
+  {
+   "id": "MS Latin 1234",
+   "type": "manuscript",
+   "title": "Psalterium cum glossa",
+   "domain": "library",
+   "description": "Psautier glosé, parchemin.",
+   "subject": [
+    "Bible",
+    "Enluminure"
+   ],
+   "language": [
+    "lat"
+   ],
+   "date": {
+    "display": "XIIIe siècle",
+    "start": "1201-01-01",
+    "end": "1300-12-31"
+   },
+   "modified": "2024-02-01T09:30:00Z"
+  },
+  {
+   "id": "ark:/12148/cb32757974m",
+   "type": "periodical",
+   "title": "Le Petit Journal. Supplément du dimanche",
+   "domain": "library",
+   "description": "Périodique illustré.",
+   "subject": [
+    "Presse",
+    "Faits divers"
+   ],
+   "language": [
+    "fre"
+   ],
+   "date": {
+    "display": "1890-1920",
+    "start": "1890-01-01",
+    "end": "1920-12-31"
+   },
+   "modified": "2024-02-01T09:30:00Z"
+  },
+  {
+   "id": "ISBN 978-2-07-036024-5",
+   "type": "book",
+   "title": "L'Étranger",
+   "domain": "library",
+   "creator_csv": "Camus, Albert",
+   "subject": [
+    "Roman français"
+   ],
+   "language": [
+    "fre"
+   ],
+   "date": {
+    "display": "1942",
+    "start": "1942-01-01",
+    "end": "1942-12-31"
+   },
+   "modified": "2024-03-05T12:00:00Z"
+  },
+  {
+   "id": "grc-iliad-1504",
+   "type": "book",
+   "title": "Ἰλιάς",
+   "domain": "library",
+   "description": "Editio princeps aldine.",
+   "creator_csv": "Homère;Manuce, Alde",
+   "subject": [
+    "Épopée",
+    "Littérature grecque"
+   ],
+   "language": [
+    "grc",
+    "lat"
+   ],
+   "date": {
+    "display": "1504",
+    "start": "1504-01-01",
+    "end": "1504-12-31"
+   },
+   "modified": "2024-03-05T12:00:00Z"
+  },
+  {
+   "id": "ru-moskva-1913",
+   "type": "book",
+   "title": "Москва: путеводитель",
+   "domain": "library",
+   "creator_csv": "Сытин, Иван",
+   "subject": [
+    "Guides de voyage",
+    "Moscou"
+   ],
+   "language": [
+    "rus"
+   ],
+   "date": {
+    "display": "1913"
+   },
+   "modified": "2024-03-06T00:00:00Z"
+  },
+  {
+   "id": "thesis/2019/0042",
+   "type": "thesis",
+   "title": "Les herbiers de Lamarck : histoire d'une collection",
+   "domain": "library",
+   "creator_csv": "Dupont, Anne",
+   "subject": [],
+   "language": [
+    "fre",
+    "eng"
+   ],
+   "date": {
+    "display": "2019",
+    "start": "2019-01-01",
+    "end": "2019-12-31"
+   },
+   "modified": "2024-04-01T10:00:00Z"
+  },
+  {
+   "id": "hdl:10670/1.abc123",
+   "type": "book",
+   "title": "Atlas du littoral (édition révisée)",
+   "domain": "library",
+   "subject": [
+    "Cartographie"
+   ],
+   "date": {
+    "display": "s.d."
+   }
+  },
+  {
+   "id": "ark:/12148/btv1b8490076p",
+   "type": "map",
+   "title": "Carte de Cassini, feuille n° 1 : Paris",
+   "domain": "library",
+   "creator_csv": "Cassini de Thury, César-François",
+   "subject": [
+    "Cartographie",
+    "Paris"
+   ],
+   "language": [
+    "fre"
+   ],
+   "date": {
+    "display": "1756",
+    "start": "1756-01-01",
+    "end": "1756-12-31"
+   },
+   "modified": "2024-04-01T10:00:00Z"
+  },
+  {
+   "id": "music-score-1830-07",
+   "type": "score",
+   "title": "Symphonie fantastique, op. 14",
+   "domain": "library",
+   "creator_csv": "Berlioz, Hector",
+   "subject": [
+    "Musique symphonique"
+   ],
+   "date": {
+    "display": "1830",
+    "start": "1830-01-01",
+    "end": "1830-12-31"
+   },
+   "modified": "2024-04-02T10:00:00Z"
+  },
+  {
+   "id": "photo:BnF/Nadar/001",
+   "type": "photograph",
+   "title": "Portrait de Sarah Bernhardt",
+   "domain": "library",
+   "creator_csv": "Nadar",
+   "subject": [
+    "Théâtre",
+    "Portraits"
+   ],
+   "date": {
+    "display": "vers 1864",
+    "start": "1860-01-01",
+    "end": "1868-12-31"
+   },
+   "modified": "2024-04-02T10:00:00Z"
+  },
+  {
+   "id": "inv. 1987.4.12",
+   "type": "object",
+   "title": "Carte postale : Bécon-les-Bruyères",
+   "domain": "museum",
+   "description": "Tirage photomécanique.",
+   "creator_csv": "Éditions Lévy",
+   "subject": [
+    "Cartes postales",
+    "Banlieue"
+   ],
+   "date": {
+    "display": "1905",
+    "start": "1905-01-01",
+    "end": "1905-12-31"
+   },
+   "modified": "2024-05-01T08:00:00Z"
+  },
+  {
+   "id": "RF 1977-12",
+   "type": "painting",
+   "title": "Le Déjeuner sur l'herbe (esquisse)",
+   "domain": "museum",
+   "creator_csv": "Manet, Édouard",
+   "subject": [
+    "Peinture",
+    "Nu"
+   ],
+   "date": {
+    "display": "1863",
+    "start": "1863-01-01",
+    "end": "1863-12-31"
+   },
+   "modified": "2024-05-01T08:00:00Z"
+  },
+  {
+   "id": "MNAAG EO 3120",
+   "type": "print",
+   "title": "東海道五十三次 — Nihonbashi",
+   "domain": "museum",
+   "description": "Estampe ukiyo-e, gravure sur bois.",
+   "creator_csv": "Utagawa Hiroshige",
+   "subject": [
+    "Estampes japonaises",
+    "Paysages"
+   ],
+   "language": [
+    "jpn"
+   ],
+   "date": {
+    "display": "1833-1834",
+    "start": "1833-01-01",
+    "end": "1834-12-31"
+   },
+   "modified": "2024-05-02T08:00:00Z"
+  },
+  {
+   "id": "OA 10418",
+   "type": "object",
+   "title": "Aiguière en cristal de roche",
+   "domain": "museum",
+   "subject": [
+    "Orfèvrerie"
+   ],
+   "date": {
+    "display": "Xe siècle",
+    "start": "0901-01-01",
+    "end": "1000-12-31"
+   },
+   "modified": "2024-05-02T08:00:00Z"
+  },
+  {
+   "id": "E 11624",
+   "type": "object",
+   "title": "Statuette d'Osiris",
+   "domain": "museum",
+   "subject": [
+    "Égypte ancienne",
+    "Bronze"
+   ],
+   "date": {
+    "display": "Basse Époque",
+    "start": "-0664-01-01",
+    "end": "-0332-12-31"
+   },
+   "modified": "2024-05-03T08:00:00Z"
+  },
+  {
+   "id": "MNHN-P-P00123456",
+   "type": "specimen",
+   "title": "Silene vulgaris (Moench) Garcke",
+   "domain": "museum",
+   "description": "Part d'herbier.",
+   "creator_csv": "Lamarck, Jean-Baptiste de",
+   "subject": [
+    "Botanique",
+    "Caryophyllaceae"
+   ],
+   "language": [
+    "lat"
+   ],
+   "date": {
+    "display": "1789",
+    "start": "1789-06-01",
+    "end": "1789-06-30"
+   },
+   "modified": "2024-05-03T08:00:00Z"
+  },
+  {
+   "id": "2005.0.1/a-b",
+   "type": "object",
+   "title": "Paire de sabots",
+   "domain": "museum",
+   "description": "Bois de hêtre ; a : gauche, b : droit.",
+   "subject": [
+    "Costume",
+    "Vie rurale"
+   ],
+   "date": {
+    "display": "XIXe siècle",
+    "start": "1801-01-01",
+    "end": "1900-12-31"
+   },
+   "modified": "2024-05-04T08:00:00Z"
+  },
+  {
+   "id": "D.2010.3.7",
+   "type": "drawing",
+   "title": "Étude de mains",
+   "domain": "museum",
+   "creator_csv": "Anonyme",
+   "subject": [
+    "Dessin"
+   ],
+   "modified": "2024-05-04T08:00:00Z"
+  },
+  {
+   "id": "sculpt-100% bronze",
+   "type": "object",
+   "title": "Le Penseur (réduction)",
+   "domain": "museum",
+   "creator_csv": "Rodin, Auguste",
+   "subject": [
+    "Sculpture",
+    "Bronze"
+   ],
+   "date": {
+    "display": "1903",
+    "start": "1903-01-01",
+    "end": "1903-12-31"
+   },
+   "modified": "2024-05-05T08:00:00Z"
+  },
+  {
+   "id": "numis:FR-1793-0001",
+   "type": "coin",
+   "title": "Écu de six livres, an II",
+   "domain": "museum",
+   "subject": [
+    "Numismatique",
+    "Révolution française"
+   ],
+   "date": {
+    "display": "1793",
+    "start": "1793-01-01",
+    "end": "1793-12-31"
+   }
+  },
+  {
+   "id": "tex/2001/15",
+   "type": "textile",
+   "title": "Toile de Jouy : « Les travaux de la manufacture »",
+   "domain": "museum",
+   "creator_csv": "Oberkampf, Christophe-Philippe;Huet, Jean-Baptiste",
+   "subject": [
+    "Textile",
+    "Indiennes"
+   ],
+   "date": {
+    "display": "1783",
+    "start": "1783-01-01",
+    "end": "1783-12-31"
+   },
+   "modified": "2024-05-06T08:00:00Z"
+  },
+  {
+   "id": "photo-négatif 12/1931",
+   "type": "photograph",
+   "title": "Exposition coloniale, vue générale",
+   "domain": "museum",
+   "subject": [
+    "Expositions universelles"
+   ],
+   "date": {
+    "display": "1931",
+    "start": "1931-05-01",
+    "end": "1931-11-30"
+   },
+   "modified": "2024-05-06T08:00:00Z"
+  },
+  {
+   "id": "FRAD075_3Fi_12",
+   "type": "photograph",
+   "title": "Pont Neuf, crue de 1910",
+   "domain": "archives",
+   "description": "Tirage argentique.",
+   "creator_csv": "Anonyme",
+   "subject": [
+    "Inondations",
+    "Paris"
+   ],
+   "date": {
+    "display": "1910-01",
+    "start": "1910-01-01",
+    "end": "1910-01-31"
+   },
+   "modified": "2024-06-01T08:00:00Z"
+  },
+  {
+   "id": "FRAN_IR_001234",
+   "type": "fonds",
+   "title": "Fonds de la famille de Talleyrand",
+   "domain": "archives",
+   "description": "Papiers de famille, correspondance.",
+   "subject": [
+    "Archives familiales"
+   ],
+   "language": [
+    "fre"
+   ],
+   "date": {
+    "display": "1650-1850",
+    "start": "1650-01-01",
+    "end": "1850-12-31"
+   },
+   "modified": "2024-06-01T08:00:00Z"
+  },
+  {
+   "id": "AN/AE/II/1234",
+   "type": "document",
+   "title": "Traité de Westphalie (copie)",
+   "domain": "archives",
+   "subject": [
+    "Diplomatie"
+   ],
+   "language": [
+    "lat",
+    "fre"
+   ],
+   "date": {
+    "display": "1648",
+    "start": "1648-10-24",
+    "end": "1648-10-24"
+   },
+   "modified": "2024-06-02T08:00:00Z"
+  },
+  {
+   "id": "ADBR 3 E 123/45",
+   "type": "register",
+   "title": "Registre paroissial de Strasbourg — baptêmes",
+   "domain": "archives",
+   "subject": [
+    "État civil",
+    "Registres paroissiaux"
+   ],
+   "language": [
+    "ger",
+    "lat"
+   ],
+   "date": {
+    "display": "1702-1720",
+    "start": "1702-01-01",
+    "end": "1720-12-31"
+   },
+   "modified": "2024-06-02T08:00:00Z"
+  },
+  {
+   "id": "ADBR 3 E 123/46",
+   "type": "register",
+   "title": "Registre paroissial de Strasbourg — mariages",
+   "domain": "archives",
+   "subject": [
+    "État civil",
+    "Registres paroissiaux"
+   ],
+   "language": [
+    "ger",
+    "lat"
+   ],
+   "date": {
+    "display": "1702-1720",
+    "start": "1702-01-01",
+    "end": "1720-12-31"
+   },
+   "modified": "2024-06-02T08:00:00Z"
+  },
+  {
+   "id": "cote: 1 J 25 (1)",
+   "type": "document",
+   "title": "Cahier de doléances de la paroisse de Saint-Martin",
+   "domain": "archives",
+   "subject": [
+    "Révolution française"
+   ],
+   "language": [
+    "fre"
+   ],
+   "date": {
+    "display": "1789",
+    "start": "1789-03-01",
+    "end": "1789-04-30"
+   },
+   "modified": "2024-06-03T08:00:00Z"
+  },
+  {
+   "id": "plan/1/Fi/0099",
+   "type": "map",
+   "title": "Plan cadastral napoléonien, section A",
+   "domain": "archives",
+   "subject": [
+    "Cadastre"
+   ],
+   "date": {
+    "display": "1825",
+    "start": "1825-01-01",
+    "end": "1825-12-31"
+   },
+   "modified": "2024-06-03T08:00:00Z"
+  },
+  {
+   "id": "audio:INA/1968/05/10",
+   "type": "sound",
+   "title": "Reportage radiophonique, 10 mai 1968",
+   "domain": "archives",
+   "subject": [
+    "Mai 68"
+   ],
+   "language": [
+    "fre"
+   ],
+   "date": {
+    "display": "1968-05-10",
+    "start": "1968-05-10",
+    "end": "1968-05-10"
+   },
+   "modified": "2024-06-04T08:00:00Z"
+  },
+  {
+   "id": "..",
+   "type": "document",
+   "title": "Pièce à cote vide (test de robustesse)",
+   "domain": "archives",
+   "subject": [],
+   "modified": "2024-06-04T08:00:00Z"
+  },
+  {
+   "id": "film 35mm n°7",
+   "type": "film",
+   "title": "Actualités, défilé du 14 juillet",
+   "domain": "archives",
+   "subject": [
+    "Fêtes nationales"
+   ],
+   "date": {
+    "display": "1919-07-14",
+    "start": "1919-07-14",
+    "end": "1919-07-14"
+   },
+   "modified": "2024-06-05T08:00:00Z"
+  },
+  {
+   "id": "ms/arabe/2211",
+   "type": "manuscript",
+   "title": "كتاب الشفاء",
+   "domain": "archives",
+   "creator_csv": "ابن سينا",
+   "subject": [
+    "Médecine",
+    "Philosophie"
+   ],
+   "language": [
+    "ara"
+   ],
+   "date": {
+    "display": "XIIIe siècle",
+    "start": "1201-01-01",
+    "end": "1300-12-31"
+   },
+   "modified": "2024-06-05T08:00:00Z"
+  },
+  {
+   "id": "affiche/1936/BAL",
+   "type": "poster",
+   "title": "Bal populaire du Front populaire",
+   "domain": "archives",
+   "subject": [
+    "Affiches"
+   ],
+   "date": {
+    "display": "1936",
+    "start": "1936-01-01",
+    "end": "1936-12-31"
+   }
+  }
+ ]
+}

@@ -1182,3 +1182,8 @@ def test_r2_20_mapping_health_sees_nested_sources() -> None:
     assert health["date.display"] == "ok"
     assert health["date.start"] == "degraded"  # absent, optional
     assert health["subjects"] == "degraded"
+
+
+def test_r2_20_public_search_counts_past_ten_thousand() -> None:
+    adapter = _id_only_adapter(lambda _r: httpx.Response(200, json={}))
+    assert adapter.translate_query(NormalizedQuery(q="x"))["track_total_hits"] is True

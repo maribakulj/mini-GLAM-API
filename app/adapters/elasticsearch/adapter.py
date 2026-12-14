@@ -486,6 +486,10 @@ class ElasticsearchAdapter:
             # a stable order from one page to the next.
             "sort": self._parse_sort(query.sort),
             "from": (query.page - 1) * query.page_size,
+            # Without it Elasticsearch/OpenSearch stop counting at 10 000
+            # and ``total`` silently became 10 000 for larger result sets
+            # (phase 2, R2.20). Exact counts are affordable at GLAM scale.
+            "track_total_hits": True,
         }
         if include_aggs and query.facets:
             body["aggs"] = {

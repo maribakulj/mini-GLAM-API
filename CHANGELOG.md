@@ -57,6 +57,9 @@ Every item below has a regression test in
   without `keyword`), an explicit search field that does not exist, or
   an OAI datestamp that is not a `date`. An unreachable backend blocks
   publication instead of publishing an unverified configuration.
+- **`total` is exact past 10 000 results.** Searches now send
+  `track_total_hits: true`; Elasticsearch and OpenSearch otherwise stop
+  counting at 10 000 and `total` was silently capped there.
 - **Nested backend fields map.** A mapping source such as `date.start`
   now reads the nested object Elasticsearch returns in `_source`
   (`{"date": {"start": …}}`); it used to look up a flat `date.start` key
@@ -124,6 +127,12 @@ Every item below has a regression test in
   be the announced version. `EGG_IT_ES_URL` becomes `EGG_IT_BACKEND_URL`
   (old name still read) plus `EGG_IT_BACKEND_TYPE`. Only these versions
   are announced as supported (DP-5).
+- Heritage corpus (`tests/fixtures/corpus/heritage.json`: library,
+  museum and archive records with diacritics, non-Latin scripts,
+  multi-valued fields, partial and BCE dates, missing fields) and a
+  20 000-record volume scenario (exact totals, depth limit, complete
+  OAI-PMH harvest) in `tests/real_backend`, run on every backend of the
+  matrix.
 - `scripts/docker-e2e.sh` and the CI `docker-e2e` job: build, start,
   configure, publish, search, restart, and in-place migration of a state
   volume created by the previous release.
