@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.auth.dependencies import require_admin_key
 from app.dependencies import container
 from app.errors import AppError
-from app.importers import OAIPMH_KINDS, run_import
+from app.importers import OAIPMH_KINDS
 from app.importers.oaipmh import identify as oai_identify
 
 router = APIRouter(
@@ -186,10 +186,9 @@ def identify_endpoint(source_id: int) -> dict[str, str]:
 
 @router.post("/{source_id}/run", response_model=RunResult)
 def run_source(source_id: int) -> RunResult:
-    """Trigger a synchronous harvest + bulk index.
+    """Run a source: frozen until the local store exists (decision D-2).
 
-    Synchronous by design in S22 so the UI can show immediate
-    feedback. S27 wires the scheduler loop on top.
+    Answers ``409 imports_unavailable`` for any known source.
     """
     src = container.store.get_import_source(source_id)
     if src is None:
@@ -200,50 +199,5 @@ def run_source(source_id: int) -> RunResult:
             status_code=404,
         )
 
-    container.require_imports_enabled()
-    run_id = container.store.start_import_run(source_id)
-    try:
-        # ``container.ingest`` is the single guarded write path
-        # (imports.enabled is enforced there).
-        result = run_import(src, bulk_index=container.ingest)
-    except ValueError as exc:
-        container.store.finish_import_run(
-            run_id,
-            status="failed",
-            records_ingested=0,
-            records_failed=0,
-            error_message=str(exc),
-        )
-        raise AppError(
-            "invalid_parameter",
-            str(exc),
-            {"kind": src.kind},
-            status_code=400,
-        ) from exc
-    except Exception as exc:
-        container.store.finish_import_run(
-            run_id,
-            status="failed",
-            records_ingested=0,
-            records_failed=0,
-            error_message=str(exc),
-        )
-        raise
-
-    from app.importers import run_status
-
-    status = run_status(result)
-    container.store.finish_import_run(
-        run_id,
-        status=status,
-        records_ingested=result.ingested,
-        records_failed=result.failed,
-        error_message=result.error,
-    )
-    return RunResult(
-        run_id=run_id,
-        status=status,
-        records_ingested=result.ingested,
-        records_failed=result.failed,
-        error=result.error,
-    )
+    container.refuse_imports()
+    raise AssertionError("unreachable")  # pragma: no cover

@@ -113,9 +113,3 @@ def admin_ui_session(client: TestClient, admin_headers: dict[str, str]) -> str:
     session_token = client.cookies.get("silene_admin_session")
     assert session_token, "login should set the session cookie"
     return _csrf_for_session(session_token)
-
-
-@pytest.fixture
-def imports_enabled() -> None:
-    """Opt into backend writes (off by default since the 2026-12 audit, D1)."""
-    container.config_manager.config.imports.enabled = True

@@ -34,6 +34,7 @@ from app.dependencies import container
 from app.mappers.schema_mapper import SchemaMapper
 from app.publication.models import FieldUsage
 from app.query_policy.engine import QueryPolicyEngine
+from tests._seed import seed
 from tests._xsd import xsd_errors
 
 BACKEND_URL = (os.getenv("SILENE_IT_BACKEND_URL") or os.getenv("SILENE_IT_ES_URL") or "").rstrip(
@@ -106,12 +107,7 @@ def es_index() -> Iterator[str]:
     index = f"silene-it-{uuid.uuid4().hex[:10]}"
     with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
         es.put(f"/{index}", json=_MAPPING).raise_for_status()
-        cfg = _config(index)
-        adapter = build_adapter(cfg)
-        cfg.imports.enabled = True
-        ingested, failed = adapter.bulk_index(_docs())
-        assert (ingested, failed) == (len(_docs()), 0)
-        es.post(f"/{index}/_refresh").raise_for_status()
+        seed(es, index, _docs())
         try:
             yield index
         finally:

@@ -753,112 +753,46 @@ def test_p26_expired_setup_drafts_are_purged() -> None:
 
 
 # ---------------------------------------------------------------------------
-# P2.7 — UI "Run now" runs off the event loop and goes through container.ingest
+# P2.7 / P2.8, superseded by decision D-2: imports are frozen, nothing writes
+# to the engine Silene reads
 # ---------------------------------------------------------------------------
 
 
-def test_p27_ui_run_now_uses_threadpool_and_container_ingest(
-    imports_enabled: None,
-    client: TestClient,
-    admin_ui_session: str,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import asyncio
-
-    import app.importers as importers
-
-    seen: dict[str, Any] = {}
-
-    def fake_run_import(source: Any, *, bulk_index: Any) -> Any:
-        try:
-            asyncio.get_running_loop()
-            seen["on_loop"] = True
-        except RuntimeError:
-            seen["on_loop"] = False
-        bulk_index([{"id": "p27", "type": "object", "title": "x"}])
-        return importers.ImportDispatchResult(1, 0, None)
-
-    monkeypatch.setattr(importers, "run_import", fake_run_import)
-    src = container.store.add_import_source(
-        label="p27", kind="oaipmh", url="https://oai.example.org/oai"
-    )
-    resp = client.post(f"/admin/ui/imports/{src.id}/run", data={"csrf_token": admin_ui_session})
-    assert resp.status_code == 200, resp.text
-    assert seen["on_loop"] is False
-    assert [d["id"] for d in container.adapter.stored] == ["p27"]
-
-
-# ---------------------------------------------------------------------------
-# P2.8 — backend writes are disabled by default (D1)
-# ---------------------------------------------------------------------------
-
-
-class _WriteSpy:
-    def __init__(self) -> None:
-        self.calls = 0
-
-    def __call__(self, docs: list[dict[str, Any]]) -> tuple[int, int]:
-        self.calls += 1
-        return len(docs), 0
-
-
-def test_p28_default_config_disables_imports() -> None:
-    from app.config.models import AppConfig
-
-    assert AppConfig().imports.enabled is False
-
-
-def test_p28_no_write_path_reaches_bulk_index_by_default(
+def test_d2_no_write_path_reaches_the_backend(
     client: TestClient,
     admin_headers: dict[str, str],
     admin_ui_session: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from datetime import datetime, timedelta, timezone
+    import app.importers as importers
+    from app.adapters.base import BackendAdapter
+    from app.config.models import AppConfig
 
-    from app.errors import AppError
-    from app.scheduler import Scheduler
+    assert "bulk_index" not in dir(BackendAdapter)
+    assert not hasattr(container, "ingest")
+    assert "imports" not in AppConfig.model_fields
 
-    spy = _WriteSpy()
-    monkeypatch.setattr(container.adapter, "bulk_index", spy)
+    def must_not_run(*_: Any, **__: Any) -> Any:  # pragma: no cover - the failure
+        raise AssertionError("an import ran")
+
+    monkeypatch.setattr(importers, "run_import", must_not_run)
     src = container.store.add_import_source(
-        label="p28",
+        label="d2",
         kind="oaipmh",
         url="https://oai.example.org/oai",
         schedule="hourly",
         next_run_at="2000-01-01T00:00:00+00:00",
     )
-
-    # Container helper.
-    with pytest.raises(AppError) as excinfo:
-        container.ingest([{"id": "x"}])
-    assert excinfo.value.code == "imports_disabled"
-
-    # Admin API.
     resp = client.post(f"/admin/v1/imports/{src.id}/run", headers=admin_headers)
     assert resp.status_code == 409
-    assert resp.json()["error"]["code"] == "imports_disabled"
-
-    # Admin UI.
+    assert resp.json()["error"]["code"] == "imports_unavailable"
     resp = client.post(f"/admin/ui/imports/{src.id}/run", data={"csrf_token": admin_ui_session})
     assert resp.status_code == 409
-
-    # Scheduler: due source is left alone.
-    sched = Scheduler(
-        store=container.store,
-        bulk_index=container.ingest,
-        is_enabled=container.imports_enabled,
-    )
-    later = datetime.now(timezone.utc) + timedelta(days=1)
-    assert sched.run_pending(now=later) == []
-
-    assert spy.calls == 0
+    assert "local store" in resp.text
     assert container.store.list_import_runs(src.id) == []
 
 
-def test_p28_lifespan_does_not_start_scheduler_when_disabled(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_d2_lifespan_never_starts_the_scheduler(monkeypatch: pytest.MonkeyPatch) -> None:
     import app.scheduler as scheduler_mod
     from app.main import app as fastapi_app
 
@@ -869,10 +803,14 @@ def test_p28_lifespan_does_not_start_scheduler_when_disabled(
         pass
     assert started == []
 
-    container.config_manager.config.imports.enabled = True
-    with TestClient(fastapi_app):
-        pass
-    assert started == [True]
+
+def test_d2_configs_with_an_imports_block_are_refused() -> None:
+    from pydantic import ValidationError
+
+    from app.config.models import AppConfig
+
+    with pytest.raises(ValidationError):
+        AppConfig.model_validate({"imports": {"enabled": True}})
 
 
 # ---------------------------------------------------------------------------
@@ -1604,42 +1542,13 @@ def test_p311_rest_create_rejects_inconsistent_prefix(
     assert resp.json()["error"]["code"] == "invalid_parameter"
 
 
-def test_p311_rejected_documents_mark_the_run_partial_or_failed(
-    imports_enabled: None,
-    client: TestClient,
-    admin_headers: dict[str, str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_p311_rejected_documents_mark_the_run_partial_or_failed() -> None:
     import app.importers as importers
 
-    results = iter([importers.ImportDispatchResult(3, 2), importers.ImportDispatchResult(0, 4)])
-    import app.admin_api.imports as imports_api
-
-    monkeypatch.setattr(imports_api, "run_import", lambda src, bulk_index: next(results))
-    src = container.store.add_import_source(label="p311", kind="oaipmh", url="https://x/oai")
-    first = client.post(f"/admin/v1/imports/{src.id}/run", headers=admin_headers).json()
-    second = client.post(f"/admin/v1/imports/{src.id}/run", headers=admin_headers).json()
-    assert first["status"] == "partial"
-    assert second["status"] == "failed"
-
-
-def test_p311_bulk_never_sends_documents_without_id() -> None:
-    sent: list[bytes] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        sent.append(request.content)
-        return httpx.Response(200, json={"errors": False, "items": [{"index": {"status": 201}}]})
-
-    adapter = mock_es_adapter(handler)
-    ingested, failed = adapter.bulk_index([{"id": "a", "t": 1}, {"t": 2}, {"id": "", "t": 3}])
-    assert (ingested, failed) == (1, 2)
-    assert len(sent) == 1
-    lines = sent[0].decode().strip().split("\n")
-    assert len(lines) == 2
-    assert '"_id":"a"' in lines[0]
-
-    assert adapter.bulk_index([{"t": 4}]) == (0, 1)
-    assert len(sent) == 1
+    assert importers.run_status(importers.ImportDispatchResult(3, 2)) == "partial"
+    assert importers.run_status(importers.ImportDispatchResult(0, 4)) == "failed"
+    assert importers.run_status(importers.ImportDispatchResult(3, 0)) == "succeeded"
+    assert importers.run_status(importers.ImportDispatchResult(0, 0, "boom")) == "failed"
 
 
 # ---------------------------------------------------------------------------

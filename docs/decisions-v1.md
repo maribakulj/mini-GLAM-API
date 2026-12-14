@@ -131,7 +131,8 @@ garde le mode direct sur son propre moteur (SYN-02).
   - Facettes : `GROUP BY` sur `doc_values` restreint à l'ensemble filtré,
     avec des comptes exacts (`total_relation: eq`).
   - Suggestions : intervalle de préfixe sur `value_norm`, compté et trié
-    par fréquence.
+    par fréquence. Le résultat suit le contrat `suggest` de L2-a : un
+    document minimal `{champ: valeur}` par valeur distincte.
   - La profondeur de pagination est celle de la politique.
 - **Connexions.**
   - Une seule connexion d'écriture, tenue par l'exécuteur de jobs (I-4).
@@ -155,8 +156,10 @@ garde le mode direct sur son propre moteur (SYN-02).
     2 Gio libres.
 
 **Conséquences.** L3 est débloqué et L4 repose sur ce magasin. L'adaptateur
-miroir implémente le `ReadAdapter` de L2. Son mapping s'applique à
-l'ingestion, pas à la lecture.
+miroir implémente le `ReadAdapter` et l'`OwnedIndexWriter` de L2-a
+(`app/connectors/contracts.py`). Son mapping s'applique à l'ingestion : il
+renvoie le Record stocké comme `Document`, et le mapper du mode miroir est
+l'identité, générée par Silene.
 
 AGENTS.md (règle « read-only against backend ») est à réaligner dans la PR
 de L3 : la seule écriture devient le magasin détenu par Silene.
@@ -413,6 +416,9 @@ est-il en L2, plus tard, ou hors V1 ?
 - Puis **L2-S, adaptateur Solr direct.**
 
 Ordre de la boucle : **L2 → L3 → L4 → L2-S → L7 → L6 → L5 → L8.**
+
+Dans le plan, le sous-lot L2-f (« Solr selon D-7 ») devient L2-S et passe
+après L4. L2 se clôt sans lui.
 
 **Solr (L2-S).**
 - Versions **9.11.0** et **10.1.0** en matrice CI (images `solr`

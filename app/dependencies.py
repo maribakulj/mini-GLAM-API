@@ -147,29 +147,20 @@ class Container:
         self._state: ContainerState = _build_state(config_manager)
         self._public_lockout = _build_public_lockout(config_manager.config)
 
-    def ingest(self, docs: list[dict[str, Any]]) -> tuple[int, int]:
-        """Index ``docs`` via the adapter: the single backend write path.
+    @staticmethod
+    def refuse_imports() -> None:
+        """Imports are frozen until Silene's own store exists (decision D-2).
 
-        Every write (scheduler, manual ``Run now``) goes through this
-        helper so the ``imports.enabled`` guard cannot be bypassed. Cached
-        HTTP representations need no invalidation: ETags are digests of
-        the rendered body (phase 2, R2.11).
+        They used to write into the index Silene reads; nothing writes to
+        an external engine any more. Running a source answers ``409
+        imports_unavailable`` until lot L3 retargets the parsers at the
+        local store.
         """
-        self.require_imports_enabled()
-        return self.adapter.bulk_index(docs)
-
-    def imports_enabled(self) -> bool:
-        return bool(self.config_manager.config.imports.enabled)
-
-    def require_imports_enabled(self) -> None:
-        """Raise ``imports_disabled`` unless backend writes are opted in (D1)."""
-        if not self.imports_enabled():
-            raise AppError(
-                "imports_disabled",
-                "Backend writes are disabled. Set `imports.enabled: true` in the "
-                "configuration to run imports.",
-                status_code=409,
-            )
+        raise AppError(
+            "imports_unavailable",
+            "Imports are available with Silene's local store (not in this version).",
+            status_code=409,
+        )
 
     @property
     def public_lockout(self) -> PublicAuthLockout:

@@ -19,7 +19,6 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
-from starlette.concurrency import run_in_threadpool
 
 from app.admin_ui.auth import (
     CSRF_FORM_FIELD,
@@ -790,8 +789,6 @@ async def imports_add(request: Request) -> Response:
 
 @router.post("/ui/imports/{source_id}/run", response_class=HTMLResponse)
 async def imports_run(request: Request, source_id: int) -> Response:
-    from app.importers import run_import
-
     guard = _require_login(request)
     if guard is not None:
         return guard
@@ -799,62 +796,14 @@ async def imports_run(request: Request, source_id: int) -> Response:
     if csrf_error is not None:
         return csrf_error
 
-    if not container.imports_enabled():
-        return _render_imports(
-            request,
-            error="Backend writes are disabled. Set imports.enabled: true to run imports.",
-            status_code=409,
-        )
-    src = container.store.get_import_source(source_id)
-    if src is None or not src.url:
-        return _render_imports(request, error="Unknown or unsupported source.", status_code=404)
-
-    run_id = container.store.start_import_run(source_id)
-    try:
-        # Harvesting is blocking network + bulk I/O: run it off the event
-        # loop, and through ``container.ingest``, the single guarded write
-        # path (audit 2026-12, P2.7).
-        result = await run_in_threadpool(run_import, src, bulk_index=container.ingest)
-    except ValueError as exc:
-        container.store.finish_import_run(
-            run_id,
-            status="failed",
-            records_ingested=0,
-            records_failed=0,
-            error_message=str(exc),
-        )
-        return _render_imports(request, error=f"Import failed: {exc}", status_code=400)
-    except Exception as exc:
-        container.store.finish_import_run(
-            run_id,
-            status="failed",
-            records_ingested=0,
-            records_failed=0,
-            error_message=str(exc),
-        )
-        return _render_imports(request, error=f"Import failed: {exc}", status_code=500)
-
-    from app.importers import run_status
-
-    status = run_status(result)
-    container.store.finish_import_run(
-        run_id,
-        status=status,
-        records_ingested=result.ingested,
-        records_failed=result.failed,
-        error_message=result.error,
-    )
-    if result.error:
-        return _render_imports(
-            request,
-            error=f"Import finished with errors: {result.error}",
-            status_code=200,
-        )
+    del source_id  # every source answers the same while imports are frozen (D-2)
     return _render_imports(
         request,
-        message=(
-            f"Imported {result.ingested} record(s) from {src.label} ({result.failed} failure(s))."
+        error=(
+            "Imports are frozen: they will run into Silene's local store, "
+            "which arrives in a later version. Nothing is written to your backend."
         ),
+        status_code=409,
     )
 
 

@@ -13,9 +13,9 @@ Adding an engine:
        BackendAdapter)``) and in ``tests/real_backend`` against the real
        engine.
 
-``bulk_index`` is the write path of the legacy importers into the engine
-they read; it leaves with lot L3, when the importers write to the index
-Silene owns (decision D-2).
+Direct engines are read-only: nothing in Silene writes to them (decision
+D-2). Writing belongs to :class:`~app.connectors.contracts.OwnedIndexWriter`,
+which only the store Silene owns implements (lot L3).
 """
 
 from __future__ import annotations
@@ -60,6 +60,3 @@ class BackendAdapter(ReadAdapter, HarvestAdapter, Protocol):
         ...
 
     # Legacy write path (removed in L3) -----------------------------------
-    def bulk_index(self, docs: list[dict[str, Any]]) -> tuple[int, int]:
-        """Index a batch of documents; ``(ingested, failed)``."""
-        ...

@@ -27,6 +27,7 @@ from app.importers import oaipmh
 # ---------------------------------------------------------------------------
 # Fixtures: OAI-PMH response factories
 # ---------------------------------------------------------------------------
+from tests._fakes import ListSink
 
 
 def _dc_record_xml(identifier: str, *, title: str = "", creators=(), deleted: bool = False) -> str:
@@ -350,67 +351,6 @@ def test_imports_api_create_list_delete(client: TestClient, admin_headers: dict[
     assert resp.status_code == 204
 
 
-def test_imports_api_run_happy_path(
-    imports_enabled: None,
-    client: TestClient,
-    admin_headers: dict[str, str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    created = client.post(
-        "/admin/v1/imports",
-        json={"label": "run-test", "kind": "oaipmh", "url": "https://example.org/oai"},
-        headers=admin_headers,
-    ).json()
-    source_id = created["id"]
-
-    # Stub the dispatcher to avoid any HTTP call.
-    from app.admin_api import imports as imports_mod
-    from app.importers import ImportDispatchResult
-
-    def _fake_run(source, *, bulk_index):
-        # Use the passed-in bulk_index so we can assert it's wired.
-        bulk_index([{"id": "stub-1", "title": "stub"}])
-        return ImportDispatchResult(ingested=1, failed=0)
-
-    monkeypatch.setattr(imports_mod, "run_import", _fake_run)
-
-    resp = client.post(f"/admin/v1/imports/{source_id}/run", headers=admin_headers)
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body["status"] == "succeeded"
-    assert body["records_ingested"] == 1
-
-    runs = client.get(f"/admin/v1/imports/{source_id}/runs", headers=admin_headers).json()
-    assert runs and runs[0]["status"] == "succeeded"
-
-
-def test_imports_api_run_records_failure(
-    imports_enabled: None,
-    client: TestClient,
-    admin_headers: dict[str, str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    created = client.post(
-        "/admin/v1/imports",
-        json={"label": "fail-test", "kind": "oaipmh", "url": "https://example.org/oai"},
-        headers=admin_headers,
-    ).json()
-    source_id = created["id"]
-
-    from app.admin_api import imports as imports_mod
-    from app.importers import ImportDispatchResult
-
-    def _fake_run(source, *, bulk_index):
-        return ImportDispatchResult(ingested=0, failed=0, error="unreachable")
-
-    monkeypatch.setattr(imports_mod, "run_import", _fake_run)
-    resp = client.post(f"/admin/v1/imports/{source_id}/run", headers=admin_headers)
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["status"] == "failed"
-    assert body["error"] == "unreachable"
-
-
 def test_imports_api_delete_unknown_returns_404(
     client: TestClient, admin_headers: dict[str, str]
 ) -> None:
@@ -463,7 +403,7 @@ def test_imports_ui_add_and_delete(client: TestClient, admin_ui_session: str) ->
 # ---------------------------------------------------------------------------
 
 
-def test_ingest_end_to_end_stores_records_in_fake_adapter() -> None:
+def test_ingest_end_to_end_hands_records_to_the_sink() -> None:
     page = _list_records_xml(
         [
             _dc_record_xml("e2e-1", title="E2E one"),
@@ -471,16 +411,10 @@ def test_ingest_end_to_end_stores_records_in_fake_adapter() -> None:
         ]
     )
     client = _mock_client([page])
-    adapter = container.adapter
-    # Drop any previous state the FakeAdapter accumulated.
-    adapter.stored = []  # type: ignore[attr-defined]
+    sink = ListSink()
     try:
-        result = oaipmh.ingest(
-            url="https://example.org/oai",
-            bulk_index=adapter.bulk_index,
-            client=client,
-        )
+        result = oaipmh.ingest(url="https://example.org/oai", bulk_index=sink, client=client)
     finally:
         client.close()
     assert result.ingested == 2
-    assert {d["id"] for d in adapter.stored} == {"e2e-1", "e2e-2"}  # type: ignore[attr-defined]
+    assert {d["id"] for d in sink.docs} == {"e2e-1", "e2e-2"}

@@ -37,13 +37,9 @@ class FakeAdapter:
     tests (search / records / facets / suggest) can run without a real
     Elasticsearch backend. Kept intentionally simple — a single hit,
     one facet, one suggestion family.
-
-    ``bulk_index`` appends incoming documents to :attr:`stored` so
-    Sprint 22 importer tests can assert what the importer sent.
     """
 
     def __init__(self) -> None:
-        self.stored: list[dict[str, Any]] = []
         # Index mapping seen by ``field_caps`` (R2.15/R2.16). Tests edit it.
         self.mapped_fields: dict[str, str] = {
             "id": "keyword",
@@ -204,10 +200,6 @@ class FakeAdapter:
             for i in range(min(suggestion.limit, 3))
         ]
 
-    def bulk_index(self, docs: list[dict[str, Any]]) -> tuple[int, int]:
-        self.stored.extend(dict(d) for d in docs)
-        return len(docs), 0
-
 
 class PermissiveCapsAdapter(FakeAdapter):
     """Every field exists and can be searched, sorted and aggregated.
@@ -240,3 +232,18 @@ def harvest_page(
         page_size=size,
     )
     return adapter.next(session, tuple(search_after) if search_after else None)  # type: ignore[no-any-return]
+
+
+class ListSink:
+    """Collects what a parser would write (the parsers' ``bulk_index`` callable).
+
+    Imports never write to the engine Silene reads (decision D-2); parser
+    tests hand them this sink instead.
+    """
+
+    def __init__(self) -> None:
+        self.docs: list[dict[str, Any]] = []
+
+    def __call__(self, docs: list[dict[str, Any]]) -> tuple[int, int]:
+        self.docs.extend(dict(d) for d in docs)
+        return len(docs), 0

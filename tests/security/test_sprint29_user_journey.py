@@ -16,6 +16,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app.dependencies import container
+from tests._fakes import ListSink
 
 
 def _write_csv(path: Path) -> None:
@@ -29,7 +30,7 @@ def _write_csv(path: Path) -> None:
 
 
 def test_first_time_operator_journey(
-    imports_enabled: None, client: TestClient, admin_ui_session: str, tmp_path: Path
+    client: TestClient, admin_ui_session: str, tmp_path: Path
 ) -> None:
     """Walk the product exactly like a new operator would.
 
@@ -42,8 +43,9 @@ def test_first_time_operator_journey(
     4. Logged-in visit to ``/admin/ui/imports`` — imports dashboard
        renders with the nine importer kinds and the schedule picker.
     5. Add a CSV source via ``/admin/ui/imports/add`` — row created.
-    6. Run the CSV source via ``/admin/ui/imports/{id}/run`` — docs
-       hit the adapter's ``bulk_index``.
+    6. Run the source via ``/admin/ui/imports/{id}/run`` — imports are
+       frozen until the local store exists (decision D-2): 409, nothing
+       written.
     7. Hit ``/v1/search`` — public API still serves records.
     """
 
@@ -95,14 +97,13 @@ def test_first_time_operator_journey(
     created = next(s for s in sources if s.label == "journey-csv")
     assert created.kind == "csv_file"
 
-    # 6. Run the importer and assert the records hit ``bulk_index``.
+    # 6. Running it is refused while imports are frozen (decision D-2).
     run_resp = client.post(
         f"/admin/ui/imports/{created.id}/run",
         data={"csrf_token": admin_ui_session},
     )
-    assert run_resp.status_code == 200
-    indexed_ids = {d["id"] for d in container.adapter.stored if "id" in d}
-    assert {"rec-1", "rec-2", "rec-3"} <= indexed_ids
+    assert run_resp.status_code == 409
+    assert container.store.list_import_runs(created.id) == []
 
     # 7. Public search still works for anonymous visitors. Using an
     # explicit ``q`` keeps the test compatible with the default
@@ -172,7 +173,7 @@ def test_journey_scheduler_rescheduling_after_run(
         schedule="daily",
         next_run_at=(datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat(),
     )
-    sched = Scheduler(store=container.store, bulk_index=container.adapter.bulk_index)
+    sched = Scheduler(store=container.store, bulk_index=ListSink())
     touched = sched.run_pending()
     assert src.id in touched
 

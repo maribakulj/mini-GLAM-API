@@ -34,7 +34,7 @@ from app.importers.lido import (
 # ---------------------------------------------------------------------------
 # LIDO XML factories
 # ---------------------------------------------------------------------------
-
+from tests._fakes import ListSink
 
 _LIDO_NS = 'xmlns:lido="http://www.lido-schema.org"'
 
@@ -521,8 +521,7 @@ def test_imports_api_rejects_unknown_kind(
     assert resp.status_code == 422  # Pydantic literal mismatch
 
 
-def test_imports_api_run_lido_file_end_to_end(
-    imports_enabled: None,
+def test_import_source_dispatch_lido_file_end_to_end(
     client: TestClient,
     admin_headers: dict[str, str],
     tmp_path: Path,
@@ -540,12 +539,17 @@ def test_imports_api_run_lido_file_end_to_end(
         headers=admin_headers,
     ).json()
 
-    resp = client.post(f"/admin/v1/imports/{created['id']}/run", headers=admin_headers)
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body["status"] == "succeeded"
-    assert body["records_ingested"] == 1
-    assert body["error"] is None
+    # Imports are frozen (decision D-2): the source is dispatched to its
+    # parser directly, into a sink, never into the backend.
+    from app.dependencies import container
+    from app.importers import run_import, run_status
+
+    source = container.store.get_import_source(created["id"])
+    sink = ListSink()
+    result = run_import(source, bulk_index=sink)
+    assert run_status(result) == "succeeded"
+    assert result.ingested == len(sink.docs) == 1
+    assert result.error is None
 
 
 def test_imports_api_identify_refuses_lido_file(

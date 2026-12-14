@@ -29,6 +29,7 @@ from app.mappers.schema_mapper import SchemaMapper
 from app.oai_provider import _LOCAL_ID_SAFE
 from app.publication.models import FieldUsage
 from app.query_policy.engine import QueryPolicyEngine
+from tests._seed import seed
 from tests._xsd import xsd_errors
 from tests.real_backend.test_real_backend import BACKEND_URL, _config, pytestmark  # noqa: F401
 
@@ -82,10 +83,7 @@ def corpus_index() -> Iterator[str]:
     index = f"silene-it-corpus-{uuid.uuid4().hex[:10]}"
     with httpx.Client(base_url=BACKEND_URL, timeout=60) as es:
         es.put(f"/{index}", json=_MAPPING).raise_for_status()
-        cfg = _corpus_config(index)
-        cfg.imports.enabled = True
-        assert build_adapter(cfg).bulk_index(CORPUS) == (len(CORPUS), 0)
-        es.post(f"/{index}/_refresh").raise_for_status()
+        seed(es, index, CORPUS)
         try:
             yield index
         finally:

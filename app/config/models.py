@@ -492,21 +492,6 @@ def search_fields_from_mapping(mapping: dict[str, FieldMapping]) -> list[str]:
     return out
 
 
-class ImportsConfig(BaseModel):
-    """Backend writes (harvest imports + scheduler).
-
-    Off by default (audit 2026-12, D1): Silene is a read-only facade
-    unless the operator explicitly opts in. While disabled every write
-    path — admin API ``run``, admin UI ``Run now`` and the background
-    scheduler — refuses with ``imports_disabled`` and nothing reaches
-    ``bulk_index``.
-    """
-
-    model_config = _StrictModel
-
-    enabled: bool = False
-
-
 class AppConfig(BaseModel):
     model_config = _StrictModel
 
@@ -536,7 +521,6 @@ class AppConfig(BaseModel):
     cache: CacheConfig = Field(default_factory=CacheConfig)
     rate_limit: RateLimitConfig = Field(default_factory=RateLimitConfig)
     oai: OaiConfig = Field(default_factory=OaiConfig)
-    imports: ImportsConfig = Field(default_factory=ImportsConfig)
     # What leaves Silene, for whom and how (spec V1 §8, lot L1).
     publication: PublicationConfig = Field(default_factory=PublicationConfig)
     query_fields: QueryFieldsConfig = Field(default_factory=QueryFieldsConfig)

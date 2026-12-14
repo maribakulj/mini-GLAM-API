@@ -111,35 +111,12 @@ async def _purge_loop() -> None:
 @contextlib.asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     task = asyncio.create_task(_purge_loop())
-    # Sprint 27: start the import scheduler so sources with a cadence
-    # run without the operator clicking "Run now". The thread is a
-    # daemon so shutdown is atomic even if the hosting process dies
-    # mid-tick, and ``SILENE_SCHEDULER=off`` lets ops turn it off per
-    # deployment (e.g. when running a read-only replica).
-    # Audit 2026-12 (D1): backend writes are opt-in, so the scheduler only
-    # starts when ``imports.enabled`` is true; ``run_pending`` re-checks
-    # the flag every tick so a reload that turns imports off takes effect.
-    scheduler = None
-    if container.imports_enabled() and env_str("SCHEDULER", "on").strip().lower() != "off":
-        from app.scheduler import Scheduler
-
-        scheduler = Scheduler(
-            store=container.store,
-            # Go through ``container.ingest``, the single guarded write
-            # path (imports.enabled is re-checked on every batch).
-            bulk_index=container.ingest,
-            is_enabled=container.imports_enabled,
-            tick_seconds=float(env_str("SCHEDULER_TICK_SECONDS", "60") or 60),
-        )
-        scheduler.start()
     try:
         yield
     finally:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
-        if scheduler is not None:
-            scheduler.stop()
 
 
 # Hide the interactive explorers in production: they list every route

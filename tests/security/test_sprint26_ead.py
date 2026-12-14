@@ -34,11 +34,12 @@ from app.importers.ead import (
     oai_record_to_docs,
     parse_ead_bytes,
 )
-from tests._publication import showing
 
 # ---------------------------------------------------------------------------
 # EAD XML factories — cover both the 2002 (no namespace) and EAD3 shapes
 # ---------------------------------------------------------------------------
+from tests._fakes import ListSink
+from tests._publication import showing
 
 
 def _ead_2002(with_components: bool = True) -> bytes:
@@ -531,8 +532,8 @@ def test_imports_api_accepts_oaipmh_ead(client: TestClient, admin_headers: dict[
     assert resp.status_code == 201
 
 
-def test_imports_api_run_ead_file_end_to_end(
-    imports_enabled: None, client: TestClient, admin_headers: dict[str, str], tmp_path: Path
+def test_import_source_dispatch_ead_file_end_to_end(
+    client: TestClient, admin_headers: dict[str, str], tmp_path: Path
 ) -> None:
     path = tmp_path / "fa.xml"
     path.write_bytes(_ead_2002())
@@ -546,11 +547,16 @@ def test_imports_api_run_ead_file_end_to_end(
         },
         headers=admin_headers,
     ).json()
-    resp = client.post(f"/admin/v1/imports/{created['id']}/run", headers=admin_headers)
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["status"] == "succeeded"
-    assert body["records_ingested"] == 3
+    # Imports are frozen (decision D-2): the source is dispatched to its
+    # parser directly, into a sink, never into the backend.
+    from app.dependencies import container
+    from app.importers import run_import, run_status
+
+    source = container.store.get_import_source(created["id"])
+    sink = ListSink()
+    result = run_import(source, bulk_index=sink)
+    assert run_status(result) == "succeeded"
+    assert result.ingested == len(sink.docs) == 3
 
 
 def test_imports_api_identify_works_for_oaipmh_ead(
