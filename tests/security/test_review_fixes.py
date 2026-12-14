@@ -121,23 +121,6 @@ def test_r1_translate_query_always_emits_sort_without_cursor(
     assert "search_after" not in body
 
 
-def test_r1_translate_query_sort_survives_cursor_transition(
-    adapter: ElasticsearchAdapter,
-) -> None:
-    # The symbolic sort (``date_desc``) must be preserved when the caller
-    # switches to cursor mode — a client paging through a date-sorted feed
-    # cannot afford to silently swap sort order mid-scroll.
-    from app.adapters.elasticsearch.adapter import _encode_cursor
-
-    cursor = _encode_cursor(["2024-01-01", "doc-1"])
-    body = adapter.translate_query(
-        NormalizedQuery(q="x", page=1, page_size=10, sort="date_desc", cursor=cursor)
-    )
-    assert body["sort"] == [{"date.start": "desc"}, {"id": "asc"}]
-    assert body["search_after"] == ["2024-01-01", "doc-1"]
-    assert "from" not in body
-
-
 # ---------------------------------------------------------------------------
 # R2 — Date range filter (interval-overlap on date.start / date.end)
 # ---------------------------------------------------------------------------

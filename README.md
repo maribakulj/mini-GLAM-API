@@ -66,7 +66,7 @@ roadmap in early sprints are now in the codebase:
 
 **Maturity honesty.** EGG-API is past prototype but not yet packaged as
 a shrink-wrapped appliance: the Python / Docker install path is
-solid, the OAI-PMH provider, OpenAPI public schema, cursor pagination,
+solid, the OAI-PMH provider, OpenAPI public schema, bounded pagination,
 sort / date / include_fields query parameters, and secret redaction
 in admin endpoints all have regression tests. Tracking the real
 feature-by-feature state lives in [CHANGELOG.md](./CHANGELOG.md); read
@@ -121,7 +121,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 | --- | --- |
 | **Public API** | `GET /v1/search`, `/v1/records/{id}`, `/v1/facets`, `/v1/suggest`, `/v1/collections`, `/v1/schema`, `/v1/auth/whoami`, `/v1/livez`, `/v1/readyz`, `/v1/openapi.json` |
 | **Response formats** | JSON default; `?format=csv` on `/v1/search`; JSON-LD via `Accept: application/ld+json` or `?format=jsonld` |
-| **Pagination** | `page` + `page_size` under `max_depth`; opaque `cursor` (base64 of `search_after`) above it, with `next_cursor` in the response |
+| **Pagination** | `page` + `page_size`, always bounded by `max_depth` (no cursor, no deep-pagination bypass). Exhaustive traversal is only offered to harvesters through OAI-PMH resumption tokens. |
 | **Query policy** | Unknown-param rejection, sort/facet/field allowlists, hard caps on `q`/filter/`include_fields`, strict boolean parsing |
 | **Mapping** | 9 modes (`direct`, `constant`, `split_list`, `first_non_empty`, `template`, `nested_object`, `date_parser`, `boolean_cast`, `url_passthrough`) with dispatch-dict handlers |
 | **Caching** | `Cache-Control` + `Vary: Accept` + **weak** `ETag` (`W/"…"`, a hash of the normalized query, negotiated format, index epoch and a per-process nonce) + `If-None-Match` → `304` (`*` is never honoured); `private` when auth is required, `public` when anonymous is allowed. A successful ingest or a config reload bumps the index epoch so cached 304s rotate automatically. **Limit:** writes made to the index outside EGG (another indexer, a reindex) are invisible to the epoch — keep `cache.public_max_age_seconds` short or disable caching in that case. |
@@ -711,9 +711,9 @@ EGG-API/
 
 - Solr adapter (planned, tracked in `app/TODO.md`).
 - Multi-tenant isolation.
-- **Point-in-Time** pagination. ES ``search_after`` ships today behind
-  the opaque ``cursor`` token; PIT (held-open consistent snapshots
-  across many pages) remains future work.
+- Deep pagination in the public API (no cursor; see
+  `docs/decisions-phase2.md`). Point-in-Time snapshots for OAI-PMH were
+  considered and rejected (DP-1).
 - Native MCP server (SPECS explicitly lists this as future work).
 - **Signed** desktop installer. The unsigned Briefcase bundle is
   available experimentally under *Current delivery*; signing +

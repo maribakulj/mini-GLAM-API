@@ -56,7 +56,7 @@ addressed it. Numbering follows the audit sections (§1 critiques, §2
 |---|---------|--------|--------|
 | 4.1 | `configuration_error` → `bad_gateway` on malformed record | ✅ fixed | S1.3 (S5.4 confirmation) |
 | 4.2 | `/v1/suggest` + `/v1/manifest/{id}` = 501 stubs | ✅ fixed | S5.5 (retired) + S8.3 (re-implemented) |
-| 4.3 | No cursor pagination | 🟡 under review | S8.1; contract pending decision D3 (`docs/remediation-plan.md` P2.9) |
+| 4.3 | No cursor pagination | ℹ️ by design | Public cursor removed (decision D3, phase 2 R2.1); deep traversal only via OAI-PMH |
 | 4.4 | `Record` fields with no mapper path (`contributors`, `media`, `raw_identifiers`) | ✅ fixed | S5.6 |
 | 4.5 | `Record.id: str` required with no fallback | ✅ fixed | S1.3 |
 | 4.6 | No content-negotiation (only JSON) | ✅ fixed | S5.8 (CSV) + S8.4 (JSON-LD) |
@@ -111,9 +111,6 @@ for a future minor release:
 - **8.5** (config reload rebuilds everything): the rebuild is now
   transactional (a failed reload changes nothing) and keeps rate-limit and
   lockout counters; a shared-nothing handler shape is tracked for post-1.0.
-- **4.3** (cursor pagination): the cursor works and no longer sorts on
-  `_id`, but whether it stays public conflicts with AGENTS.md ("no deep
-  pagination workaround in v1"); see decision D3 in the remediation plan.
 - **8.4** (fully async): ADR-001 documents why Option A (threadpool)
   was picked. Revisit when the single-node RPS ceiling becomes a
   concern.

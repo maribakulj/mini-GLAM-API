@@ -15,6 +15,11 @@ Every item below has a regression test in
 
 #### Breaking changes — read before upgrading
 
+- **No public cursor** (decision D3). `cursor` is now an unknown
+  parameter (`400`) and `next_cursor` is gone from JSON, sparse and
+  JSON-LD search responses and from OpenAPI. Every search is bounded by
+  `max_depth`; exhaustive traversal is reserved to OAI-PMH harvesting.
+
 - **Backend writes are off by default.** New `imports.enabled: false`.
   While off, `POST /admin/v1/imports/{id}/run` and the UI *Run now*
   answer `409 imports_disabled` and the scheduler does not start. Set it

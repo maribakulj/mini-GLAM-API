@@ -420,7 +420,6 @@ def run_probe_search(adapter: BackendAdapter, query: str) -> dict[str, Any]:
         date_to=None,
         has_digital=None,
         has_iiif=None,
-        cursor=None,
     )
     raw = adapter.search(nq)
     hits = (raw.get("hits") or {}).get("hits") or []

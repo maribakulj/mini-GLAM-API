@@ -46,6 +46,7 @@ from typing import Any
 from urllib.parse import quote
 from xml.sax.saxutils import escape as xml_escape
 
+from app.adapters.elasticsearch.adapter import _decode_cursor, _encode_cursor
 from app.dependencies import container
 from app.errors import AppError
 from app.schemas.query import NormalizedQuery
@@ -135,8 +136,6 @@ _MAX_TOKEN_LENGTH = 2048
 
 def _cursor_is_well_formed(cursor: str) -> bool:
     """A forged token must fail as badResumptionToken, not as a backend error."""
-    from app.adapters.elasticsearch.adapter import _decode_cursor
-
     try:
         values = _decode_cursor(cursor)
     except AppError:
@@ -322,7 +321,7 @@ def _repository_identity() -> tuple[str, str]:
     return base_id, repo_name
 
 
-def _build_query(*, page_size: int, cursor: str | None) -> NormalizedQuery:
+def _build_query(*, page_size: int) -> NormalizedQuery:
     return NormalizedQuery(
         q=None,
         page=1,
@@ -330,7 +329,6 @@ def _build_query(*, page_size: int, cursor: str | None) -> NormalizedQuery:
         facets=[],
         include_fields=[],
         filters={},
-        cursor=cursor or None,
     )
 
 
@@ -340,8 +338,9 @@ def _search_page(
     """Return (records, next_cursor, total)."""
 
     page_size = max(1, min(MAX_PAGE_SIZE, page_size))
-    nq = _build_query(page_size=page_size, cursor=cursor)
-    payload = container.adapter.search(nq)
+    nq = _build_query(page_size=page_size)
+    after = _decode_cursor(cursor) if cursor else None
+    payload = container.adapter.search_after_page(nq, after)
     hits = payload.get("hits", {}).get("hits", [])
     sources = [h.get("_source", {}) for h in hits]
     total = int(payload.get("hits", {}).get("total", {}).get("value", len(sources)))
@@ -349,12 +348,7 @@ def _search_page(
     if hits and len(hits) >= page_size:
         last_sort = hits[-1].get("sort")
         if last_sort:
-            try:
-                from app.adapters.elasticsearch.adapter import _encode_cursor
-
-                next_cursor = _encode_cursor(last_sort)
-            except Exception:
-                next_cursor = None
+            next_cursor = _encode_cursor(last_sort)
     return sources, next_cursor, total
 
 

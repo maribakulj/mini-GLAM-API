@@ -42,7 +42,6 @@ class QueryPolicyEngine:
         "facet",
         "include_fields",
         "format",
-        "cursor",
         "type",
         "collection",
         "language",
@@ -108,11 +107,11 @@ class QueryPolicyEngine:
                 "page_size exceeds policy",
                 {"max": self.profile.page_size_max, "requested": page_size},
             )
-        # Deep pagination is forbidden via ``from+size`` but fine via the
-        # ``cursor`` token — ES ``search_after`` is unbounded by design.
-        cursor = qp.get("cursor") or None
+        # No deep pagination workaround in the public API (AGENTS.md,
+        # decision D3): ``max_depth`` bounds every search. Exhaustive
+        # traversal is reserved to the OAI-PMH provider.
         requested_depth = page * page_size
-        if cursor is None and requested_depth > self.profile.max_depth:
+        if requested_depth > self.profile.max_depth:
             raise AppError(
                 "unsupported_operation",
                 "Deep pagination is not supported",
@@ -199,7 +198,6 @@ class QueryPolicyEngine:
             date_to=date_to,
             has_digital=self._parse_bool(qp.get("has_digital")),
             has_iiif=self._parse_bool(qp.get("has_iiif")),
-            cursor=cursor,
         )
 
     SUGGEST_PARAMS: ClassVar[frozenset[str]] = frozenset({"q", "limit"})

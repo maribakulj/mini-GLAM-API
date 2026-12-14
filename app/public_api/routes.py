@@ -173,17 +173,6 @@ def search(
 
     facets = container.adapter.extract_facets(payload) if nq.facets else {}
     total_value = payload.get("hits", {}).get("total", {}).get("value", len(results))
-    # Emit next_cursor when we returned a full page via search_after: the
-    # trailing hit's sort tail is the token for the next call. The encode
-    # helper is adapter-local; we reach for it lazily to keep the public
-    # route free of backend-specific imports.
-    next_cursor: str | None = None
-    if hits and len(hits) >= nq.page_size:
-        last_sort = hits[-1].get("sort")
-        if last_sort:
-            from app.adapters.elasticsearch.adapter import _encode_cursor
-
-            next_cursor = _encode_cursor(last_sort)
     if fmt == "jsonld":
         body_payload = search_to_jsonld(
             results,
@@ -191,7 +180,6 @@ def search(
             page=nq.page,
             page_size=nq.page_size,
             facets=facets,
-            next_cursor=next_cursor,
         )
         jsonld_response = Response(
             content=json.dumps(body_payload),
@@ -211,7 +199,6 @@ def search(
             "page_size": nq.page_size,
             "results": pruned_results,
             "facets": facets,
-            "next_cursor": next_cursor,
         }
         sparse_response = JSONResponse(content=envelope)
         copy_cache_headers(response, sparse_response)
@@ -222,7 +209,6 @@ def search(
         page_size=nq.page_size,
         results=results,
         facets=facets,
-        next_cursor=next_cursor,
     )
 
 

@@ -467,16 +467,11 @@ class ElasticsearchAdapter:
         body: dict[str, Any] = {
             "size": size,
             "query": {"bool": {"must": must or [{"match_all": {}}], "filter": filter_clauses}},
-            # Sort is emitted unconditionally: it's the precondition for
-            # cursor bootstrap (first hit.sort tail → next_cursor token).
+            # Sort always ends with the tie-breaker so equal-score hits keep
+            # a stable order from one page to the next.
             "sort": self._parse_sort(query.sort),
+            "from": (query.page - 1) * query.page_size,
         }
-        if query.cursor:
-            # search_after mode: stable over very deep scroll; ``from``
-            # is forbidden in this mode.
-            body["search_after"] = _decode_cursor(query.cursor)
-        else:
-            body["from"] = (query.page - 1) * query.page_size
         if include_aggs and query.facets:
             body["aggs"] = {
                 facet: {"terms": {"field": self._field(facet), "size": bucket_size}}
@@ -486,6 +481,27 @@ class ElasticsearchAdapter:
 
     def search(self, query: NormalizedQuery) -> dict[str, Any]:
         payload = self.translate_query(query)
+        response = self._request(
+            "POST",
+            f"{self.base_url}/{self.index}/_search",
+            json=payload,
+            headers=self._outgoing_headers(),
+        )
+        self._ensure_ok(response, "Backend search failed")
+        return self._json(response)
+
+    def search_after_page(
+        self, query: NormalizedQuery, search_after: list[Any] | None
+    ) -> dict[str, Any]:
+        """Internal deep pagination, for the OAI-PMH provider only.
+
+        The public API has no cursor (decision D3); ``search_after`` values
+        come from a server-issued resumption token, never from a client.
+        """
+        payload = self.translate_query(query, include_aggs=False)
+        payload.pop("from", None)
+        if search_after:
+            payload["search_after"] = search_after
         response = self._request(
             "POST",
             f"{self.base_url}/{self.index}/_search",

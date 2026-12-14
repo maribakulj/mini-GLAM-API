@@ -65,7 +65,6 @@ def search_to_jsonld(
     page: int,
     page_size: int,
     facets: dict[str, dict[str, int]],
-    next_cursor: str | None,
 ) -> dict[str, Any]:
     """Wrap a result set in a ``SearchResultList`` JSON-LD envelope."""
     return {
@@ -76,5 +75,4 @@ def search_to_jsonld(
         "page_size": page_size,
         "results": [record_to_jsonld(r) for r in results],
         "facets": facets,
-        "next_cursor": next_cursor,
     }

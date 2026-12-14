@@ -62,6 +62,11 @@ class FakeAdapter:
             "aggregations": {"type": {"buckets": [{"key": "object", "doc_count": 1}]}},
         }
 
+    def search_after_page(
+        self, query: NormalizedQuery, search_after: list[Any] | None
+    ) -> dict[str, Any]:
+        return self.search(query)
+
     def get_record(self, record_id: str) -> dict[str, Any] | None:
         if record_id == "missing":
             return None

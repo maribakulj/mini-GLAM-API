@@ -65,27 +65,19 @@ def test_s8_1_decode_malformed_raises_invalid_parameter() -> None:
     assert exc.value.code == "invalid_parameter"
 
 
-def test_s8_1_cursor_bypasses_max_depth(client) -> None:
-    # Profile max_depth=2000 with the default config; page*page_size would
-    # exceed it, but the cursor path must still pass.
+def test_s8_1_cursor_is_no_longer_public(client) -> None:
+    # Decision D3 (phase 2, R2.1): the public API has no cursor; max_depth
+    # bounds every search and ``cursor`` is an unknown parameter.
     cursor = _encode_cursor(["last-id"])
-    response = client.get(
-        f"/v1/search?q=x&page=999&page_size=50&cursor={cursor}",
-    )
-    # Rejected without cursor, accepted with cursor.
-    assert response.status_code == 200
+    response = client.get(f"/v1/search?q=x&page=999&page_size=50&cursor={cursor}")
+    assert response.status_code == 400
 
 
-def test_s8_1_translate_query_emits_search_after_with_cursor() -> None:
+def test_s8_1_search_after_page_is_internal_only() -> None:
     adapter = ElasticsearchAdapter("http://es.local", "records")
-    # Two-element cursor: the sort is [primary, _id], so a real ``search_after``
-    # token carries both values. A caller that round-trips ``next_cursor`` from
-    # the previous page gets this shape automatically.
-    cursor = _encode_cursor([1.0, "abc"])
-    body = adapter.translate_query(NormalizedQuery(q="x", cursor=cursor))
-    assert "from" not in body
-    assert body["search_after"] == [1.0, "abc"]
-    # Default sort is relevance + _id tie-breaker (stable across shards).
+    body = adapter.translate_query(NormalizedQuery(q="x"))
+    assert body["from"] == 0
+    assert "search_after" not in body
     assert body["sort"] == [{"_score": "desc"}, {"id": "asc"}]
 
 
