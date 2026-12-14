@@ -1074,3 +1074,53 @@ def test_p35_reload_keeps_rate_limit_and_lockout_counters() -> None:
     assert "ip:198.51.100.7" in container.rate_limiter.buckets  # type: ignore[attr-defined]
     assert "ip:198.51.100.7" in container.login_rate_limiter.buckets  # type: ignore[attr-defined]
     assert len(container.public_lockout._events["198.51.100.7"]) == 3
+
+
+# ---------------------------------------------------------------------------
+# P3.6 — no URL credentials in logs
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("http://elastic:s3cr3t@es:9200/x", "http://***@es:9200/x"),
+        ("redis://:pw@cache:6379/0", "redis://***@cache:6379/0"),
+        ("GET https://u:p@h/a and https://v:q@k/b", "GET https://***@h/a and https://***@k/b"),
+        ("http://es:9200/_search?q=a@b", "http://es:9200/_search?q=a@b"),
+    ],
+)
+def test_p36_redact_url(raw: str, expected: str) -> None:
+    from app.logging import redact_url
+
+    assert redact_url(raw) == expected
+
+
+def test_p36_logging_pipeline_redacts_and_silences_httpx() -> None:
+    import logging
+
+    import structlog
+
+    from app.logging import configure, redact_secrets_processor
+
+    configure()
+    assert redact_secrets_processor in structlog.get_config()["processors"]
+    formatters = [
+        h.formatter
+        for h in logging.getLogger().handlers
+        if isinstance(h.formatter, structlog.stdlib.ProcessorFormatter)
+    ]
+    if not formatters:
+        pytest.skip("root logging handler replaced by the test harness")
+    formatter = formatters[0]
+    record = logging.LogRecord(
+        "egg.test", logging.WARNING, __file__, 1, "backend %s down", ("http://u:pw@es",), None
+    )
+    rendered = formatter.format(record)
+    assert "pw" not in rendered
+    assert "***@es" in rendered
+    assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
+    event = redact_secrets_processor(
+        None, "info", {"event": "x", "url": "http://a:b@h", "nested": {"u": ["http://c:d@h"]}}
+    )
+    assert event == {"event": "x", "url": "http://***@h", "nested": {"u": ["http://***@h"]}}

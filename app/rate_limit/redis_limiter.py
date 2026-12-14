@@ -21,6 +21,7 @@ import os
 import time
 from typing import Any
 
+from app.logging import redact_url
 from app.metrics import rate_limit_redis_errors
 from app.rate_limit.limiter import InMemoryRateLimiter
 
@@ -98,10 +99,10 @@ def build_rate_limiter(
     except Exception:
         logger.warning(
             "EGG_RATE_LIMIT_REDIS_URL=%s rejected our ping; falling back to in-memory limiter.",
-            url,
+            redact_url(url),
         )
         return InMemoryRateLimiter(max_requests=max_requests, window_seconds=window_seconds)
-    logger.info("rate_limit_redis_enabled url=%s scope=%s", url, scope)
+    logger.info("rate_limit_redis_enabled url=%s scope=%s", redact_url(url), scope)
     return RedisRateLimiter(
         redis_client=client,
         max_requests=max_requests,
