@@ -143,48 +143,48 @@ publiques ; routes fines, logique dans des services.
 
 ## Phase 3 — Moyens
 
-- [ ] **P3.1 Traduction des requêtes par la config.** Config
+- [x] **P3.1 Traduction des requêtes par la config.** ✅ `ad9e380` Config
   `query_fields` : nom public → champ backend pour filtres, facettes,
   tris et dates (défaut identité, validé au chargement). Champs de date
   cohérents entre tri et filtre. `simple_query_string` reçoit une liste
   `search_fields` explicite (par défaut : sources du mapping), jamais
   `*`.
-- [ ] **P3.2 `/v1/suggest` via `QueryPolicyEngine`.** Longueur de `q`
+- [x] **P3.2 `/v1/suggest` via `QueryPolicyEngine`.** ✅ `75ecefc` Longueur de `q`
   plafonnée, paramètres inconnus refusés, auth + limite de débit
   inchangées.
-- [ ] **P3.3 Cache HTTP correct.** ETag incluant le format négocié et
+- [x] **P3.3 Cache HTTP correct.** ✅ `92ff108` ETag incluant le format négocié et
   une version de config ; `Vary: Accept` ; pas de 304 sur `*` sans
   ressource ; id haché dans l'ETag (plus de 500 Unicode) ; reload →
   bump d'epoch. Documenter la limite (écritures externes à ES).
-- [ ] **P3.4 Fuites d'information.** Page d'accueil : pas de version ni
+- [x] **P3.4 Fuites d'information.** ✅ `765d5bb` Page d'accueil : pas de version ni
   build ES, pas d'appel backend non mis en cache ; `/v1/collections` :
   libellé configurable, pas le nom d'index brut.
-- [ ] **P3.5 Métriques et limiteurs.** Label `endpoint="unmatched"` pour
+- [x] **P3.5 Métriques et limiteurs.** ✅ `9fa65ae` Label `endpoint="unmatched"` pour
   les routes inconnues ; éviction des buckets vides du limiteur et du
   verrouillage ; compteurs conservés lors d'un reload.
-- [ ] **P3.6 Logs sans secrets.** Masquer l'userinfo des URL (backend,
+- [x] **P3.6 Logs sans secrets.** ✅ `0d19813` Masquer l'userinfo des URL (backend,
   Redis) dans tous les logs ; logger httpx au niveau WARNING.
-- [ ] **P3.7 request_id unique par requête.** Calculé une fois
+- [x] **P3.7 request_id unique par requête.** ✅ `9dab38a` Calculé une fois
   (`request.state`), renvoyé en en-tête `X-Request-ID`, identique dans
   le corps d'erreur, les logs et `usage_events` ; plus d'écho brut de
   l'en-tête.
-- [ ] **P3.8 XML OAI conforme.** Échappement d'attributs (`quoteattr`),
+- [x] **P3.8 XML OAI conforme.** ✅ `ea76cb5` Échappement d'attributs (`quoteattr`),
   suppression des caractères illégaux XML 1.0, validation
   `from`/`until`/`set` (`badArgument`), arguments inconnus/répétés
   refusés, jeton final vide correct, `badResumptionToken` pour un jeton
   forgé, datestamps convertis en UTC.
-- [ ] **P3.9 Robustesse du moissonneur OAI.** Détection de jeton
+- [x] **P3.9 Robustesse du moissonneur OAI.** ✅ `508f9f3` Détection de jeton
   répété, plafond de pages, taille de réponse maximale, délai global.
-- [ ] **P3.10 Importeur CSV.** Parsing via `csv.reader(io.StringIO(…))`
+- [x] **P3.10 Importeur CSV.** ✅ `deba905` Parsing via `csv.reader(io.StringIO(…))`
   (cellules multilignes) ; encodage explicite configurable, erreur claire
   si décodage UTF-8 impossible.
-- [ ] **P3.11 Contrats d'import.** Préfixe par défaut correct pour
+- [x] **P3.11 Contrats d'import.** ✅ `1724513` Préfixe par défaut correct pour
   LIDO/EAD via l'API REST ; statut `failed`/`partial` si des documents
   échouent ; pas de retry de `_bulk` pour des documents sans id.
-- [ ] **P3.12 Fichiers d'état.** Base SQLite résolue sous `EGG_HOME`,
+- [x] **P3.12 Fichiers d'état.** ✅ `fac8380` Base SQLite résolue sous `EGG_HOME`,
   créée en 0600 (avec `-wal`/`-shm`) ; fichiers de clé créés directement
   en 0600.
-- [ ] **P3.13 Assistant.** Décocher toutes les facettes/tris est
+- [x] **P3.13 Assistant.** ✅ `89fbe78` Décocher toutes les facettes/tris est
   respecté (liste vide) ; gardes d'étape réelles (étape franchie, pas
   valeur par défaut).
 
@@ -219,7 +219,7 @@ publiques ; routes fines, logique dans des services.
   (le service ne démarre pas). Choisir : fichier de secret 0600 référencé
   (`password_file`) écrit par l'assistant, ou refus explicite des secrets
   inline persistés avec message vers `*_env`.
-- [ ] **D-6 Base d'état dans le répertoire courant.** Les tests et le
+- [x] **D-6 Base d'état dans le répertoire courant.** ✅ `fac8380` (P3.12) Les tests et le
   CLI créent `./data/egg_state.sqlite3` dans le dépôt ; sous xdist les
   workers partagent ce fichier (instabilité). Traité par P3.12.
 
