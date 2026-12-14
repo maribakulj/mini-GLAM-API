@@ -535,6 +535,29 @@ class ElasticsearchAdapter:
         self._ensure_ok(response, "Backend search failed")
         return self._json(response)
 
+    def datestamp_stats(self, datestamp_field: str) -> dict[str, Any]:
+        """Earliest datestamp (epoch ms) and count of records without one."""
+        body = {
+            "size": 0,
+            "track_total_hits": True,
+            "aggs": {
+                "earliest": {"min": {"field": datestamp_field}},
+                "missing": {"missing": {"field": datestamp_field}},
+            },
+        }
+        response = self._request(
+            "POST",
+            f"{self.base_url}/{self.index}/_search",
+            json=body,
+            headers=self._outgoing_headers(),
+        )
+        self._ensure_ok(response, "Backend search failed")
+        aggs = (self._json(response) or {}).get("aggregations", {}) or {}
+        return {
+            "earliest": (aggs.get("earliest") or {}).get("value"),
+            "missing": int((aggs.get("missing") or {}).get("doc_count", 0) or 0),
+        }
+
     def get_record(self, record_id: str) -> dict[str, Any] | None:
         response = self._request(
             "GET",

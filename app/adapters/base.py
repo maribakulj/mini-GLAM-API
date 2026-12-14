@@ -77,6 +77,9 @@ class BackendAdapter(Protocol):
     ) -> dict[str, Any]:
         """OAI-PMH page ordered by (datestamp, tie-breaker). Internal only."""
 
+    def datestamp_stats(self, datestamp_field: str) -> dict[str, Any]:
+        """``{"earliest": epoch ms | None, "missing": int}`` for OAI Identify."""
+
     def get_record(self, record_id: str) -> dict[str, Any] | None:
         """Fetch a single record's ``_source`` payload, or ``None`` if missing."""
 

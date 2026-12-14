@@ -532,15 +532,42 @@ def _record_block(
     return f"<record>{header}<metadata>{metadata}</metadata></record>"
 
 
+# Lower bound published when the repository holds no datestamped record:
+# OAI-PMH only requires earliestDatestamp to be <= every datestamp.
+_EMPTY_REPOSITORY_EARLIEST = "1970-01-01T00:00:00Z"
+
+
+def _earliest_datestamp() -> str:
+    """Real minimum datestamp of the repository (phase 2, R2.7).
+
+    Also reports, in the log, how many records the provider leaves out
+    because they carry no datestamp (decision DP-2).
+    """
+    datestamp_field, _ = _harvest_fields()
+    stats = container.adapter.datestamp_stats(datestamp_field)
+    missing = int(stats.get("missing") or 0)
+    if missing:
+        logger.warning(
+            "oai_records_without_datestamp missing=%s field=%s (not harvested, see DP-2)",
+            missing,
+            datestamp_field,
+        )
+    earliest = stats.get("earliest")
+    if earliest is None:
+        return _EMPTY_REPOSITORY_EARLIEST
+    return _sort_value_to_datestamp(earliest) or _EMPTY_REPOSITORY_EARLIEST
+
+
 def _verb_identify(request_url: str, params: dict[str, str]) -> str:
     base_id, repo_name = _repository_identity()
+    earliest = _earliest_datestamp()
     body = (
         "<Identify>"
         f"<repositoryName>{_esc(repo_name)}</repositoryName>"
         f"<baseURL>{_esc(request_url.split('?', 1)[0])}</baseURL>"
         "<protocolVersion>2.0</protocolVersion>"
         "<adminEmail>admin@localhost</adminEmail>"
-        "<earliestDatestamp>1970-01-01T00:00:00Z</earliestDatestamp>"
+        f"<earliestDatestamp>{_esc(earliest)}</earliestDatestamp>"
         "<deletedRecord>no</deletedRecord>"
         "<granularity>YYYY-MM-DDThh:mm:ssZ</granularity>"
         f'<description><oai-identifier xmlns="http://www.openarchives.org/OAI/2.0/oai-identifier" '

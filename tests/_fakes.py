@@ -108,6 +108,16 @@ class FakeAdapter:
         hits = [{"_source": dict(doc), "sort": key} for key, doc in rows[:size]]
         return {"hits": {"total": {"value": total}, "hits": hits}}
 
+    def datestamp_stats(self, datestamp_field: str) -> dict[str, Any]:
+        stamps = []
+        for doc in self.oai_docs:
+            raw = doc.get(datestamp_field)
+            if isinstance(raw, str):
+                parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                stamps.append(parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc))
+        earliest = min(stamps).timestamp() * 1000 if stamps else None
+        return {"earliest": earliest, "missing": len(self.oai_docs) - len(stamps)}
+
     def get_record(self, record_id: str) -> dict[str, Any] | None:
         if record_id == "missing":
             return None

@@ -367,3 +367,54 @@ def test_r2_6_backend_rejection_of_a_resumed_query_is_bad_token(
 
     monkeypatch.setattr(oai, "harvest_page", rejected)
     assert _resume_error(client, token) == "badResumptionToken"
+
+
+# ---------------------------------------------------------------------------
+# R2.7 — no invented datestamps
+# ---------------------------------------------------------------------------
+
+
+def test_r2_7_records_without_datestamp_are_not_harvested(client: TestClient, oai: Any) -> None:
+    oai.oai_docs = [
+        *_docs(2),
+        {"id": "undated", "type": "object", "title": "No date"},
+        {"id": "garbage", "type": "object", "modified": "vers 1880"},
+    ]
+    assert sorted(_harvest_all(client)) == ["r000", "r001"]
+
+
+def test_r2_7_get_record_without_datestamp_is_id_does_not_exist(
+    client: TestClient, oai: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(oai, "get_record", lambda rid: {"id": rid, "type": "object"})
+    response = client.get(
+        "/v1/oai",
+        params={"verb": "GetRecord", "metadataPrefix": "oai_dc", "identifier": "oai:x:undated"},
+    )
+    assert ET.fromstring(response.text).find(f"{_OAI}error").get("code") == "idDoesNotExist"
+    # Twice in a row: nothing time-dependent leaks into the answer.
+    assert "datestamp" not in response.text
+
+
+def test_r2_7_datestamp_is_stable_across_requests(
+    client: TestClient, oai: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import oai_provider
+
+    oai.oai_docs = _docs(1)
+    first = client.get("/v1/oai", params={"verb": "ListIdentifiers", "metadataPrefix": "oai_dc"})
+    monkeypatch.setattr(oai_provider, "_utcnow", lambda: datetime(2030, 1, 1, tzinfo=timezone.utc))
+    second = client.get("/v1/oai", params={"verb": "ListIdentifiers", "metadataPrefix": "oai_dc"})
+    stamp = lambda r: ET.fromstring(r.text).find(f".//{_OAI}datestamp").text  # noqa: E731
+    assert stamp(first) == stamp(second) == "2024-01-01T00:00:00Z"
+
+
+def test_r2_7_earliest_datestamp_is_the_real_minimum(
+    client: TestClient, oai: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    oai.oai_docs = [*_docs(3, day="2019-03-04"), {"id": "undated", "type": "object"}]
+    with caplog.at_level("WARNING", logger="egg.oai_provider"):
+        response = client.get("/v1/oai", params={"verb": "Identify"})
+    earliest = ET.fromstring(response.text).find(f".//{_OAI}earliestDatestamp").text
+    assert earliest == "2019-03-04T00:00:00Z"
+    assert "missing=1" in caplog.text
