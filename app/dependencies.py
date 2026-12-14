@@ -356,8 +356,17 @@ class Container:
             new_lockout = _build_public_lockout(config)
             new_lockout.inherit(self._public_lockout)
             self._public_lockout = new_lockout
-            # Release the orphaned httpx client so we don't leak FDs.
-            _close_adapter(previous.adapter)
+            # Release the orphaned httpx client so we don't leak FDs, but
+            # only once the requests still using it are done (R2.14).
+            _retire_adapter(previous.adapter)
+
+
+def _retire_adapter(adapter: Any) -> None:
+    retire = getattr(adapter, "retire", None)
+    if callable(retire):
+        retire()
+    else:
+        _close_adapter(adapter)
 
 
 def _close_adapter(adapter: Any) -> None:

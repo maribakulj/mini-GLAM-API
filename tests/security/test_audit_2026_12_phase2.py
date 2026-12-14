@@ -714,3 +714,88 @@ def test_r2_13_migration_scrubs_legacy_draft_secrets(tmp_path: Any) -> None:
     assert "egg_live_SECRET" not in rows["fresh"]
     assert json.loads(rows["fresh"])["first_key"] == {"key_id": "partner"}
     assert max(m.version for m in MIGRATIONS) in versions
+
+
+# ---------------------------------------------------------------------------
+# R2.14 — a reload never closes an adapter that is still serving requests
+# ---------------------------------------------------------------------------
+
+
+class _SlowBackend:
+    """Real HTTP server answering every search after ``delay`` seconds."""
+
+    def __init__(self, delay: float) -> None:
+        import http.server
+        import threading
+
+        backend = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802 - stdlib API
+                import time
+
+                length = int(self.headers.get("content-length") or 0)
+                self.rfile.read(length)
+                time.sleep(backend.delay)
+                body = json.dumps({"hits": {"total": {"value": 0}, "hits": []}}).encode()
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args: Any) -> None:
+                return
+
+        self.delay = delay
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def test_r2_14_in_flight_request_survives_a_reload(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+    import time
+
+    from app.adapters.factory import build_adapter
+    from app.schemas.query import NormalizedQuery
+
+    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    backend = _SlowBackend(delay=0.6)
+    try:
+        cfg = container.config_manager.config.model_copy(deep=True)
+        cfg.backend.url = backend.url
+        cfg.backend.max_retries = 0
+        old = build_adapter(cfg)
+        container.adapter = old
+        outcome: dict[str, Any] = {}
+
+        def in_flight() -> None:
+            try:
+                outcome["result"] = container.adapter.search(NormalizedQuery(q="x"))
+            except Exception as exc:  # pragma: no cover - the failure being tested
+                outcome["error"] = exc
+
+        worker = threading.Thread(target=in_flight)
+        worker.start()
+        time.sleep(0.2)  # the request is now waiting on the backend
+        container.reload(cfg)
+        assert container.adapter is not old
+        worker.join(timeout=10)
+        assert "error" not in outcome, outcome.get("error")
+        assert outcome["result"]["hits"]["total"]["value"] == 0
+        deadline = time.monotonic() + 10
+        while not old.client.is_closed and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert old.client.is_closed  # released once idle: no descriptor leak
+    finally:
+        backend.close()

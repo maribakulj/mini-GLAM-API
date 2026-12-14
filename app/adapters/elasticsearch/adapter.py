@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import json
 import random
+import threading
 import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
@@ -212,6 +213,42 @@ class ElasticsearchAdapter:
             follow_redirects=False,
             auth=basic_auth,
         )
+        # In-flight accounting for retire() (phase 2, R2.14).
+        self._inflight = 0
+        self._inflight_lock = threading.Lock()
+        self._retired_at: float | None = None
+
+    # Minimum time a retired adapter stays open. It covers the window
+    # between a handler reading ``container.adapter`` and entering
+    # ``_request`` (which increments the in-flight counter).
+    RETIRE_GRACE_SECONDS = 1.0
+
+    def retire(self) -> None:
+        """Stop being the live adapter; close once no request uses it.
+
+        A config reload used to close the old ``httpx.Client`` at once,
+        failing every request still waiting on the backend through it.
+        The client is now closed by the last in-flight request to finish,
+        or by a timer once the adapter has been idle for the grace period.
+        """
+        with self._inflight_lock:
+            if self._retired_at is not None:
+                return
+            self._retired_at = time.monotonic()
+        timer = threading.Timer(self.RETIRE_GRACE_SECONDS, self._close_if_idle)
+        timer.daemon = True
+        timer.start()
+
+    def _close_if_idle(self) -> None:
+        with self._inflight_lock:
+            if self._retired_at is None or self._inflight > 0 or self.client.is_closed:
+                return
+            if time.monotonic() - self._retired_at < self.RETIRE_GRACE_SECONDS:
+                return
+        try:
+            self.client.close()
+        except Exception:  # pragma: no cover - best effort
+            logger.exception("adapter_close_failed")
 
     def _outgoing_headers(self) -> dict[str, str]:
         """Merge tracing + configured backend auth headers for one request.
@@ -241,6 +278,17 @@ class ElasticsearchAdapter:
         return max(0.0, capped + random.uniform(-jitter, jitter))  # noqa: S311
 
     def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        with self._inflight_lock:
+            self._inflight += 1
+        try:
+            return self._request_with_retries(method, url, **kwargs)
+        finally:
+            with self._inflight_lock:
+                self._inflight -= 1
+            if self._retired_at is not None:
+                self._close_if_idle()
+
+    def _request_with_retries(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         """Issue a request with bounded retries on transient failures/5xx.
 
         Retries are capped by ``max_retries`` *and* by ``retry_deadline_seconds``:
