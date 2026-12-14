@@ -10,6 +10,34 @@
   <div class="card"><h3>Source index</h3><p>{{ status.source }}</p></div>
   <div class="card"><h3>Publication</h3><p>{{ status.publication }} (revision {{ status.revision }})</p></div>
 </div>
+<section class="card" aria-labelledby="support-title">
+  <h3 id="support-title">Support level</h3>
+  {% set a = support.assessment %}
+  {% if a %}
+  <p><strong class="level level-{{ a.level }}">Level {{ a.level }}</strong> &mdash; {{ a.label }}
+    ({{ a.product or 'unknown source' }}{% if a.version %} {{ a.version }}{% endif %}; checked {{ a.assessed_at }}).</p>
+  <ul>
+    {% for reason in a.reasons %}<li>{{ reason }}</li>{% endfor %}
+    {% for note in a.notes %}<li>{{ note }}</li>{% endfor %}
+  </ul>
+  {% if a.level == 'B' %}<p>Compatible under conditions: validate the mapping and the visibility rule before publishing.</p>{% endif %}
+  {% else %}
+  <p>Not checked since Silene started.</p>
+  {% endif %}
+  <form method="post" action="/admin/ui/support-level/check" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <button type="submit">Check the source now</button>
+  </form>
+</section>
+<section class="card" aria-labelledby="security-title">
+  <h3 id="security-title">Security</h3>
+  {% if support.override %}
+  <p>Level C acknowledged on {{ support.override.acknowledged_at }}: {{ support.override.reason }}</p>
+  {% else %}
+  <p>No level acknowledgement: a level C source is not published.</p>
+  {% endif %}
+  {% if status.suspension_reason %}<p>Suspended by Silene: {{ status.suspension_reason }}</p>{% endif %}
+</section>
 {% if status.publication == 'suspended' %}
 <form method="post" action="/admin/ui/publication/resume" class="inline-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />

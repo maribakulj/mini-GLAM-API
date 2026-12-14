@@ -53,11 +53,14 @@ class FakeAdapter:
             {"id": "1", "type": "object", "title": "Test title", "modified": "2024-01-01T00:00:00Z"}
         ]
         self.harvest_calls = 0
+        # Root version ``detect`` reports: in the tested 8.15 line, so a
+        # serving configuration is level B (decision I-2). Tests change it.
+        self.version_number = "8.15.3"
         # Every publication scope the fake was asked to enforce, in order.
         self.scopes: list[PublicationScope] = []
 
     def detect(self) -> dict[str, Any]:
-        return {"detected": True, "version": {"number": "8.0.0"}}
+        return {"detected": True, "version": {"number": self.version_number}}
 
     def health(self) -> dict[str, Any]:
         return {"status": "green"}

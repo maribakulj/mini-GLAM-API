@@ -12,7 +12,7 @@ from app.auth.dependencies import require_admin_key
 from app.config.models import AppConfig
 from app.dependencies import container
 from app.errors import AppError
-from app.publication.service import apply_config, resume, suspend
+from app.publication.service import apply_config, reassess, resume, suspend
 
 router = APIRouter(prefix="/admin/v1", tags=["admin"], dependencies=[Depends(require_admin_key)])
 
@@ -109,7 +109,37 @@ def _validated(payload: dict[str, object]) -> AppConfig:
 def publication_state() -> dict[str, object]:
     """Publication status, revision and the status a resume would restore."""
     pub = container.config_manager.config.publication
-    return {"status": pub.status, "revision": pub.revision, "resume_status": pub.resume_status}
+    return {
+        "status": pub.status,
+        "revision": pub.revision,
+        "resume_status": pub.resume_status,
+        "suspension_reason": pub.suspension_reason,
+    }
+
+
+def _support_level_payload() -> dict[str, object]:
+    pub = container.config_manager.config.publication
+    record = container.support_assessment
+    return {
+        "assessment": record.as_dict() if record is not None else None,
+        "level_override": (
+            pub.level_override.model_dump(mode="json") if pub.level_override is not None else None
+        ),
+        "publication": {"status": pub.status, "suspension_reason": pub.suspension_reason},
+    }
+
+
+@router.get("/support-level")
+def support_level_state() -> dict[str, object]:
+    """Last support-level assessment (A-D, decision I-2) and its acknowledgement."""
+    return _support_level_payload()
+
+
+@router.post("/support-level/check")
+def support_level_check() -> dict[str, object]:
+    """Measure the source's level now; a serving publication at D is suspended."""
+    reassess()
+    return _support_level_payload()
 
 
 @router.post("/publication/suspend")

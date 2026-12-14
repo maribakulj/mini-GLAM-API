@@ -26,6 +26,7 @@ proposal under review; `SPECS.md` stays the specification in force.
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L2; arbitrations in
 [docs/decisions-v1.md](./docs/decisions-v1.md). Tests:
 `tests/security/test_v1_l2_contracts.py`, `tests/security/test_v1_l2_0.py`,
+`tests/security/test_v1_l2_levels.py`,
 and typed contracts on real Elasticsearch and OpenSearch.
 
 - **Typed connector contracts (L2-a).** Adapters return `SearchPage`
@@ -58,6 +59,19 @@ and typed contracts on real Elasticsearch and OpenSearch.
   the URL). New admin endpoint `POST /admin/v1/setup/identify`. Zero
   false positives on a corpus of recorded engine roots and negatives
   (`tests/fixtures/detection/`).
+- **Support levels A-D (L2-d, spec V1 §2.1, decision I-2).** A pure
+  `support_level(detection, entry, capabilities, visibility)` grades the
+  source; the single apply path measures it before publishing. D (no
+  usable connector, access refused, no visibility proof) is refused, C
+  (experimental, out-of-range or unknown version, a capability the
+  registry promises missing) is refused unless
+  `publication.level_override` acknowledges it. New code
+  `support_level_refused` (400). Registry entries declare the
+  `capabilities` they promise. The dashboard shows the level, its reasons
+  and the generic fallback of a non-certified profile, with a *Check the
+  source now* button and a Security zone; a serving publication found at
+  D is suspended with `publication.suspension_reason`. New endpoints
+  `GET /admin/v1/support-level` and `POST /admin/v1/support-level/check`.
 - **Credentials only over TLS (CON-05).** A backend with credentials on a
   plain `http://` address other than loopback is refused at validation,
   including on a private Docker network. The wizard's *Detect* button

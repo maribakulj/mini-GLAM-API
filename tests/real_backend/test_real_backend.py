@@ -688,3 +688,20 @@ def test_detection_confirms_the_real_engine() -> None:
     assert result.best is not None and result.best.product == BACKEND_TYPE
     if EXPECTED_VERSION:
         assert str(result.best.version).startswith(EXPECTED_VERSION + ".")
+
+
+def test_support_level_of_the_real_engine(es_index: str) -> None:
+    """Lot L2-d: a certified engine in its tested line is level B, never A."""
+    from app.adapters.factory import build_adapter
+    from app.publication import level_check
+
+    cfg = _config(es_index)
+    adapter = build_adapter(cfg)
+    try:
+        assessment = level_check.assess(cfg, adapter)
+    finally:
+        adapter.client.close()  # type: ignore[attr-defined]
+    assert assessment.level == "B", assessment
+    assert assessment.product == BACKEND_TYPE
+    if EXPECTED_VERSION:
+        assert str(assessment.version).startswith(EXPECTED_VERSION + ".")

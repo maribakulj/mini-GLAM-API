@@ -28,6 +28,7 @@ limits: >-
   no deep pagination outside OAI-PMH.
 sync_and_deletions: >-
   Direct reads: no synchronisation; deletions are not reported.
+capabilities: [text_search, lookup, filters, facets, sorts, date_range, enumeration, exact_totals]
 qualification:
   status: certified
   tested_versions:

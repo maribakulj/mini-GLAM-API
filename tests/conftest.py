@@ -57,6 +57,7 @@ def reset_container(tmp_path, monkeypatch) -> None:
     reset_tracing()
 
     container.adapter = FakeAdapter()
+    container.support_assessment = None
     # A configuration that serves records is checked against its index
     # before it applies (lot L1). A new backend is reached through
     # ``capability_check.build_adapter``: tests that are not about that

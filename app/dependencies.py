@@ -4,7 +4,7 @@ import logging
 import sys
 import threading
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Request
 
@@ -24,6 +24,9 @@ from app.rate_limit.lockout import PublicAuthLockout
 from app.rate_limit.redis_limiter import RedisRateLimiter, build_rate_limiter
 from app.runtime_paths import get_state_db_path, resolve_bootstrap_admin_key
 from app.storage.sqlite_store import SQLiteStore
+
+if TYPE_CHECKING:  # pragma: no cover - type-only
+    from app.publication.level_check import AssessmentRecord
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +149,9 @@ class Container:
         config_manager = ConfigManager(require_existing=False)
         self._state: ContainerState = _build_state(config_manager)
         self._public_lockout = _build_public_lockout(config_manager.config)
+        # Last support-level assessment (decision I-2), for the dashboard;
+        # ``None`` until a publication check or "check now" runs.
+        self.support_assessment: AssessmentRecord | None = None
 
     @staticmethod
     def refuse_imports() -> None:

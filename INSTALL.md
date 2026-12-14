@@ -100,6 +100,11 @@ into any browser — the server itself is unaffected.
   wizard (step *Access*: status and how Silene tells public records from
   internal ones; step *Fields*: what each field may be used for), or
   set the `publication` block of the config (see README, *Publication*).
+- Publishing measures the source's support level (README, *Support
+  level*): Elasticsearch and OpenSearch in a supported version are level
+  B; a version outside the supported range is level C and needs
+  `publication.level_override` (a reason and a date); no visibility
+  proof or refused credentials is level D and never publishes.
 - Emergency stop: *Suspend publication* on the dashboard, or
   `POST /admin/v1/publication/suspend`; resume the same way.
 - Liveness: `GET /v1/livez`

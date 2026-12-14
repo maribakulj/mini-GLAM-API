@@ -30,6 +30,7 @@ limits: >-
 sync_and_deletions: >-
   Direct reads: no synchronisation; a deleted document is simply gone, so
   OAI-PMH announces deletedRecord=no.
+capabilities: [text_search, lookup, filters, facets, sorts, date_range, enumeration, exact_totals]
 qualification:
   status: certified
   tested_versions:

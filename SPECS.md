@@ -1243,6 +1243,7 @@ Le système doit toujours répondre avec un code métier stable.
 - `unpublished` (rien n'est publié)
 - `publication_suspended` (suspension d'urgence)
 - `capability_check_failed` (l'index ne peut pas servir la configuration)
+- `support_level_refused` (niveau D, ou niveau C sans acquittement expert, décision I-2)
 - `conflict` (reprise sans suspension)
 - `imports_unavailable` (imports gelés jusqu'au magasin local, décision D-2)
 - `backend_access_denied` (la source refuse nos identifiants)
@@ -1259,7 +1260,7 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 
 ### 24.2 Correspondance HTTP
 
-- `400` → `invalid_parameter`, `missing_parameter`, `capability_check_failed`
+- `400` → `invalid_parameter`, `missing_parameter`, `capability_check_failed`, `support_level_refused`
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`

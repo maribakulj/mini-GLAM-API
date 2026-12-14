@@ -295,6 +295,20 @@ publication:
   `anonymous_capabilities`). `suspended` cuts every surface at once
   (`503 publication_suspended`); resuming restores the previous status.
   Any serving status needs a declared visibility.
+- **Support level (A-D).** Publishing measures the source: who answers
+  (version, product), what it can do, and whether visibility is proven,
+  against the connector registry. **A** is a certified application
+  profile on a tested version; **B** ("compatible under conditions") a
+  certified engine or protocol, or a supported but untested version:
+  Elasticsearch and OpenSearch cap at B, since the software that fills
+  the index is unknown. **C** (experimental connector, version outside
+  the supported range, missing capability) is refused with `400
+  support_level_refused` unless `publication.level_override` acknowledges
+  it (`reason`, `acknowledged_at`; it moves the revision and shows in the
+  dashboard's Security zone). **D** (no usable connector, access refused,
+  no visibility proof) is never published; a serving publication found at
+  D by *Check the source now* (or `POST /admin/v1/support-level/check`) is
+  suspended with its reason. An unreachable source changes nothing.
 - **Scope.** The visibility predicate, and the collection predicates when
   `?collection=` narrows a request, are compiled into **every** backend
   request: search, facets, suggestions, record lookups, OAI-PMH lists,
@@ -572,6 +586,8 @@ All admin routes require `x-api-key: <admin-key>`.
 | `GET  /admin/v1/publication` | Status, revision and resume status |
 | `POST /admin/v1/publication/suspend` | Emergency suspension of every public surface (idempotent) |
 | `POST /admin/v1/publication/resume` | Restore the status in force before the suspension (`409` if not suspended) |
+| `GET  /admin/v1/support-level` | Last support-level assessment (A-D), the level C acknowledgement and any automatic suspension reason |
+| `POST /admin/v1/support-level/check` | Measure the source now; a serving publication at level D is suspended |
 | `GET  /admin/v1/logs?…` | Filterable structured-log query (SPECS §13.12) |
 | `GET  /admin/v1/export-config` | Dump the active config as redacted YAML |
 | `POST /admin/v1/import-config` | Validate + swap to a new config body (JSON) |
@@ -604,7 +620,9 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   rest. Use the CLI instead of hand-crafting URLs.
 - `/admin/ui` — dashboard (service + backend health, publication status
   and revision with a *Suspend publication* / *Resume publication*
-  button, usage summary).
+  button, support level A-D with *Check the source now*, a Security zone
+  showing a level C acknowledgement or an automatic suspension, usage
+  summary).
 - `/admin/ui/setup` — **setup wizard** (8 steps, SPECS §26): a guided
   flow covering backend → source → mapping → access (publication
   status and visibility) → fields (one row per field, one checkbox per

@@ -322,8 +322,16 @@ def dashboard(request: Request) -> Response:
         "publication": cfg.publication.status,
         "revision": cfg.publication.revision,
         "resume_status": cfg.publication.resume_status,
+        "suspension_reason": cfg.publication.suspension_reason,
     }
-    return _render("dashboard.html", request, status=status, release=_release_state())
+    record = container.support_assessment
+    support = {
+        "assessment": record.as_dict() if record is not None else None,
+        "override": cfg.publication.level_override,
+    }
+    return _render(
+        "dashboard.html", request, status=status, release=_release_state(), support=support
+    )
 
 
 def _release_state() -> dict[str, Any]:
@@ -367,6 +375,23 @@ async def release_check_toggle(request: Request) -> Response:
         return _render("error.html", request, status_code=exc.status_code, message=_error_text(exc))
     releases._invalidate_cache()
     logger.info("release_check_toggled", enabled=enabled, key_id=get_ui_key_id(request))
+    return RedirectResponse("/admin/ui", status_code=303)
+
+
+@router.post("/ui/support-level/check", response_class=HTMLResponse)
+async def support_level_check(request: Request) -> Response:
+    """Measure the source's level now (decision I-2); D suspends publication."""
+    guard = _require_login(request)
+    if guard is not None:
+        return guard
+    csrf_error = await _enforce_csrf(request)
+    if csrf_error is not None:
+        return csrf_error
+    try:
+        assessment = publication_service.reassess()
+    except AppError as exc:
+        return _render("error.html", request, status_code=exc.status_code, message=_error_text(exc))
+    logger.info("support_level_checked", level=assessment.level, key_id=get_ui_key_id(request))
     return RedirectResponse("/admin/ui", status_code=303)
 
 

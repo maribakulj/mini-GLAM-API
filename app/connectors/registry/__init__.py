@@ -38,6 +38,20 @@ VisibilityStrategy = Literal[
 ]
 Protocol = Literal["es_rest", "solr_rest", "oai_pmh", "sru", "rest_json", "file", "sqlite_fts5"]
 Credentials = Literal["anonymous_preferred", "anonymous_only", "basic_or_bearer", "none"]
+# The boolean fields of :class:`app.connectors.contracts.Capabilities` an
+# entry may promise; a promised one missing on the source is level C (I-2).
+CapabilityName = Literal[
+    "text_search",
+    "lookup",
+    "filters",
+    "facets",
+    "sorts",
+    "suggest",
+    "date_range",
+    "enumeration",
+    "exact_totals",
+    "deletions",
+]
 
 _VERSION_RE = re.compile(r"^\d+(\.\d+){0,2}$")
 
@@ -189,6 +203,9 @@ class RegistryEntry(BaseModel):
     limits: str
     sync_and_deletions: str
     qualification: Qualification
+    # Capabilities every source of this kind offers; the live check
+    # measures them on the configured source (decision I-2, CON-06).
+    capabilities: tuple[CapabilityName, ...] = ()
     # A generic entry this one falls back to when it is not eligible for A
     # (decision I-2): e.g. Koha → oai-pmh.
     fallback: str | None = None
