@@ -256,6 +256,44 @@ def _m011_api_keys_role(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE api_keys SET role = 'admin' WHERE key_id = 'admin'")
 
 
+# Wizard drafts expire after this many hours (mirrors SQLiteStore).
+_SETUP_DRAFT_MAX_AGE_HOURS = 24
+
+
+def _m012_scrub_setup_draft_secrets(conn: sqlite3.Connection) -> None:
+    """Phase 2, R2.13: drafts written before P2.6 may hold a raw API key.
+
+    The wizard used to store the first public key's secret in
+    ``setup_drafts.payload.first_key.key``. Drop every such secret, and
+    every draft already past its 24 h lifetime (which may also hold an
+    inline backend password typed on step 1).
+    """
+    import json
+    from datetime import datetime, timedelta, timezone
+
+    has_table = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='setup_drafts'"
+    ).fetchone()
+    if not has_table:
+        return
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=_SETUP_DRAFT_MAX_AGE_HOURS)).isoformat()
+    conn.execute("DELETE FROM setup_drafts WHERE updated_at < ?", (cutoff,))
+    rows = conn.execute("SELECT key_id, payload FROM setup_drafts").fetchall()
+    for row in rows:
+        try:
+            payload = json.loads(row["payload"])
+        except (TypeError, ValueError):
+            conn.execute("DELETE FROM setup_drafts WHERE key_id = ?", (row["key_id"],))
+            continue
+        first_key = payload.get("first_key") if isinstance(payload, dict) else None
+        if isinstance(first_key, dict) and "key" in first_key:
+            first_key.pop("key", None)
+            conn.execute(
+                "UPDATE setup_drafts SET payload = ? WHERE key_id = ?",
+                (json.dumps(payload), row["key_id"]),
+            )
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline", _m001_baseline),
     Migration(2, "ui_sessions_expires_at", _m002_ui_sessions_expires_at),
@@ -272,6 +310,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(9, "import_sources_and_runs", _m009_import_sources_and_runs),
     Migration(10, "import_sources_schedule", _m010_import_sources_schedule),
     Migration(11, "api_keys_role", _m011_api_keys_role),
+    Migration(12, "scrub_setup_draft_secrets", _m012_scrub_setup_draft_secrets),
 )
 
 

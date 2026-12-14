@@ -106,6 +106,8 @@ class ConfigManager:
         with FileTransaction() as tx:
             for path, content in secret_files.items():
                 tx.write(path, content)
+            for path in self._orphaned_secret_files(config):
+                tx.delete(path)
             tx.write(self.path, body)
             tx.commit()
         self._secure_secrets_dir()
@@ -138,6 +140,23 @@ class ConfigManager:
             files[secrets_dir / self.BACKEND_TOKEN_FILE] = auth.token
             new_auth.token_file = self.BACKEND_TOKEN_FILE
         return updated, files
+
+    def _orphaned_secret_files(self, config: AppConfig) -> list[Path]:
+        """Sidecars EGG wrote that the new config no longer references (R2.13).
+
+        Switching from basic to bearer auth (or to none) must not leave
+        the old password on disk. Only EGG's own sidecar names are
+        managed; operator-provided ``*_file`` secrets are never deleted.
+        """
+        from app.runtime_paths import get_secrets_dir
+
+        auth = config.backend.auth
+        referenced = {auth.password_file, auth.token_file}
+        return [
+            get_secrets_dir() / name
+            for name in (self.BACKEND_PASSWORD_FILE, self.BACKEND_TOKEN_FILE)
+            if name not in referenced
+        ]
 
     @staticmethod
     def _secure_secrets_dir() -> None:

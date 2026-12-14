@@ -640,3 +640,77 @@ def test_r2_12_saved_files_are_private(tmp_path: Any, monkeypatch: pytest.Monkey
     manager.save(_basic_auth_config("pw"))
     for path in (tmp_path / "config" / "egg.yaml", tmp_path / "secrets" / "backend_password"):
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+# ---------------------------------------------------------------------------
+# R2.13 — stale secrets and drafts are purged
+# ---------------------------------------------------------------------------
+
+
+def test_r2_13_switching_auth_mode_removes_the_old_secret(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config.manager import ConfigManager
+
+    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    manager = ConfigManager(tmp_path / "config" / "egg.yaml", require_existing=False)
+    manager.save(_basic_auth_config("old-password"))
+    password_file = tmp_path / "secrets" / "backend_password"
+    assert password_file.exists()
+
+    bearer = AppConfig()
+    bearer.backend.auth.mode = "bearer"
+    bearer.backend.auth.token = "tok"
+    manager.save(bearer)
+    assert not password_file.exists()
+    assert (tmp_path / "secrets" / "backend_token").read_text() == "tok"
+
+    manager.save(AppConfig())  # auth: none
+    assert list((tmp_path / "secrets").iterdir()) == []
+
+
+def test_r2_13_operator_secret_files_are_never_deleted(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config.manager import ConfigManager
+
+    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    (tmp_path / "secrets").mkdir()
+    own = tmp_path / "secrets" / "vault_password"
+    own.write_text("operator-managed")
+    manager = ConfigManager(tmp_path / "config" / "egg.yaml", require_existing=False)
+    manager.save(AppConfig())
+    assert own.read_text() == "operator-managed"
+
+
+def test_r2_13_migration_scrubs_legacy_draft_secrets(tmp_path: Any) -> None:
+    import sqlite3
+    from datetime import datetime, timedelta, timezone
+
+    from app.storage.migrations import MIGRATIONS
+    from app.storage.sqlite_store import SQLiteStore
+
+    db = tmp_path / "legacy.sqlite3"
+    store = SQLiteStore(db)
+    store.initialize()
+    with sqlite3.connect(db) as conn:
+        conn.execute("DELETE FROM schema_version WHERE version = 12")
+        now = datetime.now(timezone.utc)
+        legacy = {"first_key": {"key_id": "partner", "key": "egg_live_SECRET"}, "step": "keys"}
+        conn.execute(
+            "INSERT INTO setup_drafts (key_id, payload, step, updated_at) VALUES (?, ?, ?, ?)",
+            ("fresh", json.dumps(legacy), "keys", now.isoformat()),
+        )
+        stale = {"backend": {"auth": {"mode": "basic", "password": "pw"}}}
+        conn.execute(
+            "INSERT INTO setup_drafts (key_id, payload, step, updated_at) VALUES (?, ?, ?, ?)",
+            ("stale", json.dumps(stale), "backend", (now - timedelta(days=3)).isoformat()),
+        )
+    SQLiteStore(db).initialize()  # runs pending migrations
+    with sqlite3.connect(db) as conn:
+        rows = dict(conn.execute("SELECT key_id, payload FROM setup_drafts").fetchall())
+        versions = {v for (v,) in conn.execute("SELECT version FROM schema_version")}
+    assert set(rows) == {"fresh"}
+    assert "egg_live_SECRET" not in rows["fresh"]
+    assert json.loads(rows["fresh"])["first_key"] == {"key_id": "partner"}
+    assert max(m.version for m in MIGRATIONS) in versions
