@@ -320,8 +320,8 @@ def test_test_run_exercises_probe_and_stores_result(
     _seed_mapped_draft()
     import app.admin_ui.routes as routes_mod
 
-    original = routes_mod.build_probe_adapter
-    routes_mod.build_probe_adapter = lambda _d, _live: container.adapter  # type: ignore[assignment]
+    original = routes_mod.build_candidate_adapter
+    routes_mod.build_candidate_adapter = lambda _c, _live: container.adapter  # type: ignore[assignment]
     try:
         resp = client.post(
             "/admin/ui/setup/test",
@@ -332,7 +332,7 @@ def test_test_run_exercises_probe_and_stores_result(
             },
         )
     finally:
-        routes_mod.build_probe_adapter = original
+        routes_mod.build_candidate_adapter = original
     assert resp.status_code == 200
     payload, _ = container.store.load_setup_draft("admin")  # type: ignore[misc]
     assert payload["test_result"]["query"] == "matisse"
@@ -527,15 +527,15 @@ def test_test_run_failure_surfaces_error(client: TestClient, admin_ui_session: s
     def _boom(_d, _live):  # type: ignore[no-untyped-def]
         raise RuntimeError("probe is unreachable")
 
-    original = routes_mod.build_probe_adapter
-    routes_mod.build_probe_adapter = _boom  # type: ignore[assignment]
+    original = routes_mod.build_candidate_adapter
+    routes_mod.build_candidate_adapter = _boom  # type: ignore[assignment]
     try:
         resp = client.post(
             "/admin/ui/setup/test",
             data={"csrf_token": admin_ui_session, "q": "x", "action": "run"},
         )
     finally:
-        routes_mod.build_probe_adapter = original
+        routes_mod.build_candidate_adapter = original
     assert resp.status_code == 400
     assert "Unexpected error" in resp.text or "Test failed" in resp.text
 

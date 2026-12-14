@@ -29,6 +29,7 @@ import httpx
 
 from app.adapters.base import BackendAdapter, hit_document
 from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
+from app.adapters.factory import build_adapter
 from app.adapters.opensearch.adapter import OpenSearchAdapter
 from app.config.credential_binding import bind_backend_credentials
 from app.config.models import AppConfig, BackendAuthConfig
@@ -36,7 +37,12 @@ from app.env import env_str
 from app.errors import AppError
 from app.logging import get_logger
 from app.mappers.schema_mapper import SchemaMapper
-from app.publication.models import FieldUsage, PublicationConfig, default_field_usage
+from app.publication.models import (
+    FIELD_USES,
+    FieldUsage,
+    PublicationConfig,
+    default_field_usage,
+)
 from app.publication.policy import PublicationPolicy
 from app.runtime_paths import get_secrets_dir, write_private_file
 from app.schemas.query import NormalizedQuery
@@ -58,11 +64,6 @@ WIZARD_STEPS: tuple[str, ...] = (
     "done",
 )
 
-
-# Uses offered per field on the exposure screen (spec V1 §8.2): the
-# operator approves each use explicitly; nothing is published by default
-# beyond what :func:`default_field_matrix` pre-checks.
-FIELD_USES: tuple[str, ...] = ("display", "search", "filter", "facet", "sort", "suggest")
 
 # Publication modes the wizard offers. ``private`` is the default
 # (INS-05): only keys with the ``preview`` capability see the API.
@@ -384,6 +385,18 @@ def build_probe_adapter(draft: SetupDraft, live: AppConfig) -> BackendAdapter:
     if btype == "opensearch":
         return OpenSearchAdapter(url, str(index), **kwargs)
     return ElasticsearchAdapter(url, str(index), **kwargs)
+
+
+def build_candidate_adapter(candidate: AppConfig, live: AppConfig) -> BackendAdapter:
+    """The adapter the published ``candidate`` would run (INS-12).
+
+    Unlike :func:`build_probe_adapter`, which only reaches the backend
+    for connection and field scans, this one carries the candidate's
+    search fields, ``query_fields`` and tie-breaker, so the wizard's live
+    test sends what the published API would. Credentials are bound to the
+    live origin first, as for a publication.
+    """
+    return build_adapter(bind_backend_credentials(live, candidate))
 
 
 def _flatten_es_properties(properties: dict[str, Any], prefix: str = "") -> dict[str, str]:

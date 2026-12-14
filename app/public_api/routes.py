@@ -333,34 +333,22 @@ def whoami(
 ) -> dict[str, object]:
     """Return metadata about the API key carried on the current request.
 
-    Anonymous callers (no ``x-api-key``, or a key that failed validation)
-    get ``{"authenticated": false}`` — never an error. Authenticated
-    callers get their public ``key_id``, creation timestamp, and last
-    successful use. The raw secret is never echoed back.
+    Gated like every public route (lot L1): ``503`` while nothing is
+    published or the publication is suspended, ``401`` for an invalid
+    key or an anonymous caller of a keyed publication, ``403`` for an
+    admin key, and rate-limited (otherwise a free oracle for guessing
+    keys). No capability is needed: it reports what the caller may do.
+    The raw secret is never echoed back.
     """
-    identity = container.api_keys.get_identity(x_api_key) if x_api_key else None
-    client_ip = request.client.host if request.client else "anonymous"
-    subject = f"key:{identity.key_id}" if identity is not None else f"ip:{client_ip}"
-    # Rate-limited like every public read: otherwise it is a free oracle
-    # for guessing keys (L0-bis review).
-    if not container.rate_limiter.allow(subject):
-        window = container.config_manager.config.rate_limit.public_window_seconds
-        raise AppError(
-            "quota_exceeded",
-            "Rate limit exceeded",
-            status_code=429,
-            headers={"Retry-After": str(max(1, int(window)))},
-        )
-    if identity is not None and identity.role == "admin":
-        # Not even "is this a valid admin key?" is answered here (SEC-07).
-        raise AppError(
-            "forbidden", "Admin keys are not accepted on the public API", status_code=403
-        )
+    identity = authorize_public_caller(request, x_api_key, None)
+    publication = container.config_manager.config.publication
     if identity is None:
+        client_ip = request.client.host if request.client else "anonymous"
         return {
             "authenticated": False,
             "subject": f"ip:{client_ip}",
-            "publication": container.config_manager.config.publication.status,
+            "capabilities": list(publication.anonymous_capabilities),
+            "publication": publication.status,
         }
     return {
         "authenticated": True,
@@ -369,7 +357,7 @@ def whoami(
         "created_at": identity.created_at,
         "last_used_at": identity.last_used_at,
         "capabilities": list(identity.capabilities),
-        "publication": container.config_manager.config.publication.status,
+        "publication": publication.status,
     }
 
 
@@ -482,6 +470,9 @@ def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=No
     from app.oai_provider import build_request_url, handle
 
     if not container.config_manager.config.oai.enabled:
+        # The publication gate first, so the answer is the same as on any
+        # other public route (503 while unpublished, 401 for a bad key).
+        authorize_public_caller(request, x_api_key, None)
         raise AppError("not_found", "OAI-PMH provider is disabled", status_code=404)
     # Same gate as every other public read, with the ``oai`` capability.
     authorize_public_caller(request, x_api_key, "oai")

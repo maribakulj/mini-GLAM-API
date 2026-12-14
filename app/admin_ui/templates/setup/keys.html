@@ -8,6 +8,11 @@
     your own front-end). You can skip this step if your profile allows
     anonymous access.
   </p>
+  <p class="help">
+    This key may search and read records{% if draft.publication_status == 'private' %},
+    and preview the private publication{% endif %}. Grant CSV export or
+    OAI-PMH harvesting later on the <em>API keys</em> page.
+  </p>
 
   {% if draft.first_key %}
     <div class="secret-box">

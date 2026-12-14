@@ -48,6 +48,16 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <button type="submit" title="Generate a new secret and revoke the old one">Rotate</button>
         </form>
+        {% if key.role != 'admin' %}
+        <form class="inline-form" method="post" action="/admin/ui/keys/{{ key.key_id }}/access">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          {% for cap in ['search', 'csv', 'oai', 'preview'] %}
+          <label><input type="checkbox" name="capability" value="{{ cap }}"{% if cap in key.capabilities %} checked{% endif %} /> {{ cap }}</label>
+          {% endfor %}
+          <label>Quota <input name="quota" type="number" min="1" value="{{ key.quota or '' }}" placeholder="default" /></label>
+          <button type="submit">Save access</button>
+        </form>
+        {% endif %}
       </td>
     </tr>
     {% endfor %}

@@ -39,11 +39,12 @@ class PublicationPolicy:
         self.config = config
 
     # -- Who may ask -------------------------------------------------------
-    def gate(self, identity: CallerIdentity | None, capability: str) -> None:
+    def gate(self, identity: CallerIdentity | None, capability: str | None) -> None:
         """Refuse the request before it reaches the backend, or return.
 
         ``identity`` is a resolved, active, non-admin key, or ``None`` for
-        an anonymous caller.
+        an anonymous caller. ``capability`` ``None`` checks the status and
+        the caller only (``/v1/auth/whoami``).
         """
         pub = self.config.publication
         if pub.status == "unpublished":
@@ -67,7 +68,7 @@ class PublicationPolicy:
                 )
         else:
             capabilities = set(pub.anonymous_capabilities)
-        if capability not in capabilities:
+        if capability is not None and capability not in capabilities:
             raise AppError(
                 "forbidden",
                 f"This caller may not use {capability}",
@@ -101,6 +102,15 @@ class PublicationPolicy:
         The ``collection`` filter names collections of the scope (D-3): it
         narrows the scope instead of reaching the backend as a field.
         """
+        if query.q and not self.config.effective_search_fields():
+            # Full-text search is a use like any other: refused when no
+            # field is approved for it, before the backend is asked.
+            raise AppError(
+                "forbidden",
+                "Full-text search is not enabled",
+                {"hint": "no field is approved for search (publication.fields)"},
+                status_code=400,
+            )
         filters = dict(query.filters)
         collection_ids = filters.pop("collection", None)
         bound = query.model_copy(update={"filters": filters})

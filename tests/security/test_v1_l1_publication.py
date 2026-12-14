@@ -383,8 +383,33 @@ def test_d4_admin_translation_shows_the_scope(
 def test_sec03_out_of_scope_record_is_indistinguishable_from_a_missing_one(
     client: TestClient,
 ) -> None:
+    """The index holds ``private-1``: only the scope keeps it out."""
     _use(published({"publication": {"scope": {"visibility": VISIBILITY}}}))
-    container.adapter = _recording_es([])
+    stored = {"private-1": {"id": "private-1", "type": "object", "visibility": "internal"}}
+
+    def engine(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else {}
+        wanted = json.dumps(body)
+        hits = [
+            {"_id": rid, "_source": doc}
+            for rid, doc in stored.items()
+            # Like the engine: the scope filter drops non-public documents.
+            if rid in wanted
+            and (SCOPE_CLAUSE not in _filters(body) or doc["visibility"] == "public")
+        ]
+        return httpx.Response(200, json={"hits": {"total": {"value": len(hits)}, "hits": hits}})
+
+    container.adapter = ElasticsearchAdapter(
+        "http://es:9200",
+        "records",
+        client=httpx.Client(transport=httpx.MockTransport(engine)),
+        max_retries=0,
+    )
+    # Without the scope the lookup would find it: the mock is not inert.
+    from app.publication.scope import _ISSUER as issuer, PublicationScope as Scope
+
+    unscoped = Scope(revision=1, required=(), any_of=(), _token=issuer)
+    assert container.adapter.get_record("private-1", unscoped) is not None
     hidden = client.get("/v1/records/private-1")
     missing = client.get("/v1/records/never-existed")
     assert hidden.status_code == missing.status_code == 404
@@ -710,8 +735,7 @@ def test_put_config_is_refused_when_the_index_cannot_serve_it(
     container.adapter.mapped_fields = {"id": "keyword", "type": "keyword", "title": "text"}  # type: ignore[attr-defined]
     payload = before.model_dump(mode="json")
     # ``title`` is text without a keyword sub-field: it cannot be sorted.
-    payload["backend"]["index"] = before.backend.index
-    payload["publication"]["fields"]["description"]["display"] = False
+    payload["publication"]["fields"]["description"]["search"] = False
     response = client.put("/admin/v1/config", json=payload, headers=admin_headers)
     assert response.status_code == 400, response.text
     error = response.json()["error"]
@@ -757,15 +781,15 @@ def test_wizard_live_test_runs_the_candidate_scope(
         "test",
     )
     probe = FakeAdapter()
-    original = routes_mod.build_probe_adapter
-    routes_mod.build_probe_adapter = lambda _d, _live: probe  # type: ignore[assignment]
+    original = routes_mod.build_candidate_adapter
+    routes_mod.build_candidate_adapter = lambda _c, _live: probe  # type: ignore[assignment]
     try:
         response = client.post(
             "/admin/ui/setup/test",
             data={"csrf_token": admin_ui_session, "q": "x", "action": "run"},
         )
     finally:
-        routes_mod.build_probe_adapter = original
+        routes_mod.build_candidate_adapter = original
     assert response.status_code == 200, response.text
     scope = probe.scopes[-1]
     assert [(c.field, c.values) for c in scope.required] == [("visibility", ("public",))]
@@ -778,3 +802,176 @@ def test_approve_helper_is_consistent_with_validation() -> None:
         "title_asc",
         "title_desc",
     ]
+
+
+# ---------------------------------------------------------------------------
+# Independent review of lot L1
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("use", ["search", "filter", "facet", "sort", "suggest"])
+def test_review_every_use_needs_display(use: str) -> None:
+    """A field that is not published serves no other use (plan V1, L1)."""
+    defaults = AppConfig().model_dump(mode="python")
+    fields = {**defaults["publication"]["fields"], "subjects": {"display": False, use: True}}
+    if use == "suggest":
+        fields["title"]["suggest"] = False
+    with pytest.raises(ValueError, match="not for display"):
+        published(
+            {"mapping": {**defaults["mapping"], "subjects": {"source": "internal_note"}}},
+            fields=fields,
+        )
+
+
+def test_review_wizard_refuses_a_hidden_facet() -> None:
+    from app.admin_ui.setup_service import SetupDraft, draft_to_config
+
+    draft = SetupDraft(
+        backend={"type": "elasticsearch", "url": "http://x", "auth": {"mode": "none"}},
+        source={"index": "records"},
+        mapping={
+            "id": {"source": "id", "mode": "direct", "criticality": "required"},
+            "type": {"source": "type", "mode": "direct", "criticality": "required"},
+            "subjects": {"source": "internal_note", "mode": "direct"},
+        },
+        visibility=VISIBILITY,
+        field_matrix={"subjects": {"facet": True}},
+    )
+    with pytest.raises(ValueError, match="not for display"):
+        draft_to_config(draft)
+
+
+def test_review_suspension_wins_over_a_change_checked_meanwhile(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    """A change checked against the index while a suspension lands is refused."""
+    from app.publication import service
+
+    candidate = container.config_manager.config.model_copy(deep=True)
+    candidate.publication.scope.collections[0].label = "Renamed"
+
+    def slow_check(_candidate: AppConfig, *, previous: AppConfig) -> list[Any]:
+        # The operator hits Suspend while the index is being asked.
+        assert (
+            client.post("/admin/v1/publication/suspend", headers=admin_headers).status_code == 200
+        )
+        return []
+
+    with pytest.raises(AppError) as excinfo:
+        service.apply_config(candidate, verify=slow_check)
+    assert excinfo.value.status_code == 409
+    assert excinfo.value.code == "conflict"
+    live = container.config_manager.config.publication
+    assert (live.status, live.resume_status) == ("suspended", "public")
+
+
+def test_review_keyed_answers_never_go_to_shared_caches(client: TestClient) -> None:
+    anonymous = client.get("/v1/search?q=x")
+    assert anonymous.headers["Cache-Control"].startswith("public")
+    exporter = {"x-api-key": _key(("search", "csv"))}
+    csv = client.get("/v1/search?q=x&format=csv", headers=exporter)
+    assert csv.status_code == 200
+    assert csv.headers["Cache-Control"].startswith("private")
+    keyed = client.get("/v1/search?q=x", headers={"x-api-key": _key()})
+    assert keyed.headers["Cache-Control"].startswith("private")
+
+
+def test_review_wizard_first_key_can_preview_a_private_publication(
+    client: TestClient, admin_ui_session: str
+) -> None:
+    container.store.save_setup_draft(
+        "admin",
+        {
+            "backend": {"type": "elasticsearch", "url": "http://x", "auth": {"mode": "none"}},
+            "source": {"index": "records"},
+            "mapping": {
+                "id": {"source": "id", "mode": "direct", "criticality": "required"},
+                "type": {"source": "type", "mode": "direct", "criticality": "required"},
+            },
+            "publication_status": "private",
+            "visibility": VISIBILITY,
+        },
+        "keys",
+    )
+    response = client.post(
+        "/admin/ui/setup/keys",
+        data={"csrf_token": admin_ui_session, "key_id": "first", "action": "create"},
+    )
+    assert response.status_code == 200, response.text
+    record = next(k for k in container.api_keys.list_keys() if k.key_id == "first")
+    assert set(record.capabilities) == {"search", "preview"}
+
+
+def test_review_admin_ui_changes_a_key_access(client: TestClient, admin_ui_session: str) -> None:
+    _key()
+    key_id = container.api_keys.list_keys()[-1].key_id
+    page = client.get("/admin/ui/keys")
+    assert f"/admin/ui/keys/{key_id}/access" in page.text
+    response = client.post(
+        f"/admin/ui/keys/{key_id}/access",
+        data={"csrf_token": admin_ui_session, "capability": ["search", "oai"], "quota": "7"},
+    )
+    assert response.status_code == 200, response.text
+    record = next(k for k in container.api_keys.list_keys() if k.key_id == key_id)
+    assert (set(record.capabilities), record.quota) == ({"search", "oai"}, 7)
+    refused = client.post(
+        f"/admin/ui/keys/{key_id}/access",
+        data={"csrf_token": admin_ui_session, "capability": ["root"]},
+    )
+    assert refused.status_code == 400
+
+
+def test_review_live_test_adapter_is_the_candidates() -> None:
+    from app.admin_ui.setup_service import build_candidate_adapter
+
+    defaults = AppConfig().model_dump(mode="python")
+    candidate = published(
+        {
+            "mapping": {
+                "id": {"source": "ref", "mode": "direct", "criticality": "required"},
+                "type": {"source": "type", "mode": "direct", "criticality": "required"},
+                "title": {"source": "dc_title", "mode": "direct"},
+            },
+        },
+        fields={"id": {"display": True}, "title": {"display": True, "search": True}},
+    )
+    adapter = build_candidate_adapter(candidate, AppConfig.model_validate(defaults))
+    assert adapter.search_fields == ["dc_title"]  # type: ignore[attr-defined]
+    assert adapter.id_field == "ref"  # type: ignore[attr-defined]
+
+
+def test_review_full_text_without_a_search_field_is_refused(client: TestClient) -> None:
+    counting = _CountingAdapter()
+    container.adapter = counting
+    fields = {name: {"display": True} for name in ("id", "type", "title")}
+    _use(published(fields=fields))
+    response = client.get("/v1/search?q=x")
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "forbidden"
+    assert counting.calls == 0
+
+
+def test_review_whoami_and_disabled_oai_follow_the_gate(client: TestClient) -> None:
+    _use(AppConfig())
+    for path in ("/v1/auth/whoami", "/v1/oai?verb=Identify"):
+        response = client.get(path)
+        assert response.status_code == 503, path
+        assert response.json()["error"]["code"] == "unpublished"
+
+
+def test_review_suspended_needs_a_status_to_resume() -> None:
+    with pytest.raises(ValueError, match="resume_status"):
+        published(status="suspended")
+    assert published(status="suspended", resume_status="partners").publication.status == "suspended"
+
+
+def test_review_date_sort_may_name_its_field() -> None:
+    defaults = AppConfig().model_dump(mode="python")
+    cfg = published(
+        {
+            "mapping": {**defaults["mapping"], "date.sort": {"source": "year"}},
+            "query_fields": {"fields": {"date": "year"}},
+        },
+        fields={**defaults["publication"]["fields"], "date": {"display": True, "sort": True}},
+    )
+    assert cfg.resolved_query_fields().sort_backend_field("date_desc") == ("year", "desc")

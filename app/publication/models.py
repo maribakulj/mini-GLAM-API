@@ -53,6 +53,11 @@ DATE_FIELD = "date"
 STRUCTURAL_FIELDS: frozenset[str] = frozenset({"id", "type"})
 
 
+# The uses a field may be approved for (spec V1 §8.2), in display order.
+# Every use but ``display`` requires ``display`` (plan V1, L1).
+FIELD_USES: tuple[str, ...] = ("display", "search", "filter", "facet", "sort", "suggest")
+
+
 class FieldUsage(BaseModel):
     """Uses one public field is approved for (spec V1 §8.2).
 
@@ -193,6 +198,11 @@ class PublicationConfig(BaseModel):
             )
         if self.resume_status in {"suspended"}:
             raise ValueError("publication.resume_status cannot be 'suspended'")
+        if self.status == "suspended" and self.resume_status is None:
+            raise ValueError(
+                "publication.status 'suspended' needs publication.resume_status: the "
+                "status to restore when the suspension is lifted"
+            )
         suggest = [name for name, usage in self.fields.items() if usage.suggest]
         if len(suggest) > 1:
             raise ValueError(f"publication.fields: only one field may have suggest: {suggest}")

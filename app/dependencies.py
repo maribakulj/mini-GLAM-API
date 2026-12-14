@@ -341,9 +341,23 @@ class Container:
         return self._state.last_purge_state
 
     # --- Atomic reload -------------------------------------------------
-    def reload(self, config: AppConfig) -> None:
+    def reload(self, config: AppConfig, *, expected: AppConfig | None = None) -> None:
+        """Swap to ``config``.
+
+        With ``expected``, a compare-and-swap: refused (``409 conflict``)
+        when the live configuration is no longer ``expected``, so a change
+        prepared from a stale base (e.g. checked against the index while an
+        emergency suspension landed) can never undo the newer one.
+        """
         with self._reload_lock:
             previous = self._state
+            if expected is not None and previous.config_manager.config is not expected:
+                raise AppError(
+                    "conflict",
+                    "The configuration changed while this change was being prepared; "
+                    "reload it and try again",
+                    status_code=409,
+                )
             # Refuse to carry stored backend credentials to a new origin
             # (audit 2026-12, C4) and restore masked "***" secrets.
             config = bind_backend_credentials(previous.config_manager.config, config)

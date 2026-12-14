@@ -44,10 +44,11 @@ def test_s8_2_whoami_authenticated(client) -> None:
     assert partner not in json.dumps(body)
 
 
-def test_s8_2_whoami_invalid_key_is_anonymous(client) -> None:
+def test_s8_2_whoami_invalid_key_is_401(client) -> None:
+    # Lot L1: an invalid key is never treated as anonymous, here either.
     response = client.get("/v1/auth/whoami", headers={"x-api-key": "not-a-real-key"})
-    assert response.status_code == 200
-    assert response.json()["authenticated"] is False
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "invalid_api_key"
 
 
 # ---------------------------------------------------------------------------

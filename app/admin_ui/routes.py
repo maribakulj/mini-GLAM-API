@@ -39,6 +39,7 @@ from app.admin_ui.setup_service import (
     WIZARD_STEPS,
     SetupDraft,
     SetupDraftService,
+    build_candidate_adapter,
     build_probe_adapter,
     default_field_matrix,
     discover_backend_candidates,
@@ -516,16 +517,9 @@ async def create_key(request: Request) -> Response:
     raw = (await request.body()).decode("utf-8", errors="replace")
     parsed = parse_qs(raw, keep_blank_values=True)
     key_id_input = (parsed.get("key_id") or [""])[0].strip()
-    capabilities = tuple(parsed.get("capability") or [])
-    quota_raw = (parsed.get("quota") or [""])[0].strip()
     try:
-        if quota_raw and not quota_raw.isdigit():
-            raise AppError("invalid_parameter", "Quota must be a whole number", status_code=400)
-        created = _key_service().create(
-            key_id_input,
-            capabilities=capabilities,
-            quota=int(quota_raw) if quota_raw else None,
-        )
+        capabilities, quota = _parse_key_access(parsed)
+        created = _key_service().create(key_id_input, capabilities=capabilities, quota=quota)
     except AppError as exc:
         return _render_keys(request, error=exc.message, status_code=exc.status_code)
     except Exception:
@@ -540,6 +534,33 @@ async def create_key(request: Request) -> Response:
         message="API key created. Copy it now; it will not be shown again.",
         new_key=created,
     )
+
+
+def _parse_key_access(parsed: dict[str, list[str]]) -> tuple[tuple[str, ...], int | None]:
+    """Capabilities (checkboxes) and quota (blank = default) of a key form."""
+    capabilities = tuple(parsed.get("capability") or [])
+    quota_raw = (parsed.get("quota") or [""])[0].strip()
+    if quota_raw and not quota_raw.isdigit():
+        raise AppError("invalid_parameter", "Quota must be a whole number", status_code=400)
+    return capabilities, int(quota_raw) if quota_raw else None
+
+
+@router.post("/ui/keys/{key_id}/access", response_class=HTMLResponse)
+async def key_access_action(request: Request, key_id: str) -> Response:
+    """Change what an existing partner key may do (spec V1 §1.3)."""
+    guard = _require_login(request)
+    if guard is not None:
+        return guard
+    csrf_error = await _enforce_csrf(request)
+    if csrf_error is not None:
+        return csrf_error
+    raw = (await request.body()).decode("utf-8", errors="replace")
+    try:
+        capabilities, quota = _parse_key_access(parse_qs(raw, keep_blank_values=True))
+        _key_service().set_access(key_id, capabilities=capabilities, quota=quota)
+    except AppError as exc:
+        return _render_keys(request, error=exc.message, status_code=exc.status_code)
+    return _render_keys(request, message=f"Access of key '{key_id}' updated.")
 
 
 @router.post("/ui/keys/{key_id}/rotate", response_class=HTMLResponse)
@@ -1619,8 +1640,11 @@ async def setup_keys_submit(request: Request) -> Response:
 
     if action == "create":
         label = (data.get("key_id") or "").strip()
+        # The first key must be able to use what is being published: a
+        # private publication (the wizard's default) needs ``preview``.
+        first_caps = ("search", "preview") if draft.publication_status == "private" else ("search",)
         try:
-            created = _key_service().create(label)
+            created = _key_service().create(label, capabilities=first_caps)
         except AppError as exc:
             return _render_wizard(
                 request,
@@ -1688,9 +1712,16 @@ async def setup_test_submit(request: Request) -> Response:
         query = (data.get("q") or "").strip()
         try:
             live = container.config_manager.config
-            adapter = build_probe_adapter(draft, live)
-            # The test runs the complete candidate configuration (INS-12).
-            result = run_probe_search(adapter, draft_to_config(draft, preserve=live), query)
+            # The test runs the complete candidate configuration (INS-12):
+            # its adapter settings and its publication policy.
+            candidate = draft_to_config(draft, preserve=live)
+            adapter = build_candidate_adapter(candidate, live)
+            try:
+                result = run_probe_search(adapter, candidate, query)
+            finally:
+                close = getattr(getattr(adapter, "client", None), "close", None)
+                if callable(close):
+                    close()
         except AppError as exc:
             return _render_wizard(
                 request,

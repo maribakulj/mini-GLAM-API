@@ -63,13 +63,18 @@ def apply_config(
     candidate: AppConfig,
     *,
     verify: Callable[..., list[CapabilityIssue]] | None = None,
+    base: AppConfig | None = None,
 ) -> list[CapabilityIssue]:
     """Validate, check and swap to ``candidate``; return the warnings.
 
     Raises :class:`AppError` (400, ``capability_check_failed``) with the
-    blocking issues when the index cannot serve the configuration.
+    blocking issues when the index cannot serve the configuration, and
+    (409, ``conflict``) when the live configuration changed since
+    ``base`` (default: the live configuration when the call starts) —
+    the index check runs outside the reload lock, and a suspension that
+    lands meanwhile must not be undone.
     """
-    previous = container.config_manager.config
+    previous = base if base is not None else container.config_manager.config
     candidate = bind_backend_credentials(previous, candidate)
     candidate = with_revision(previous, candidate)
     issues: list[CapabilityIssue] = []
@@ -83,7 +88,7 @@ def apply_config(
                 {"issues": blocking},
                 status_code=400,
             )
-    container.reload(candidate)
+    container.reload(candidate, expected=previous)
     return [i for i in issues if not i.blocking]
 
 
@@ -99,7 +104,7 @@ def suspend() -> AppConfig:
     publication = live.publication.model_copy(
         update={"status": "suspended", "resume_status": resume_status}
     )
-    apply_config(AppConfig.model_validate(_with_publication(live, publication)))
+    apply_config(AppConfig.model_validate(_with_publication(live, publication)), base=live)
     return container.config_manager.config
 
 
@@ -115,7 +120,9 @@ def resume() -> tuple[AppConfig, list[CapabilityIssue]]:
             status_code=409,
         )
     publication = pub.model_copy(update={"status": pub.resume_status, "resume_status": None})
-    warnings = apply_config(AppConfig.model_validate(_with_publication(live, publication)))
+    warnings = apply_config(
+        AppConfig.model_validate(_with_publication(live, publication)), base=live
+    )
     return container.config_manager.config, warnings
 
 

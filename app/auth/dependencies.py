@@ -18,7 +18,7 @@ def require_admin_key(x_api_key: str | None = Header(default=None)) -> str:
 
 
 def authorize_public_caller(
-    request: Request, x_api_key: str | None, capability: str = "search"
+    request: Request, x_api_key: str | None, capability: str | None = "search"
 ) -> ApiKeyRecord | None:
     """Gate a public request before it reaches the backend (lot L1).
 

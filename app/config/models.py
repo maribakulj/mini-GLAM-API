@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.env import env_str
 from app.publication.models import (
+    FIELD_USES,
     FILTER_PARAM_FIELDS,
     FLAG_PARAM_FIELDS,
     STRUCTURAL_FIELDS,
@@ -711,16 +712,20 @@ class AppConfig(BaseModel):
         suggest = pub.uses("suggest")
         if suggest and self.suggest_source() is None:
             problems.append(f"{suggest[0]!r} is approved for suggest but is not a plain copy")
-        # Suggestions publish the field's values: they are read through the
-        # mapper exactly as displayed, so the field must be displayed.
-        problems += [
-            f"{name!r} is approved for suggest but not for display"
-            for name in suggest
-            if not pub.displays(name)
-        ]
+        # A field that is not published serves no other use either (plan
+        # V1, L1): a facet, a filter, a sort or a search on it would reveal
+        # its values through buckets, counts or order, and suggestions
+        # publish them outright.
+        for name, usage in pub.fields.items():
+            extra = [u for u in FIELD_USES if u != "display" and getattr(usage, u)]
+            if extra and not usage.display:
+                problems.append(f"{name!r} is approved for {', '.join(extra)} but not for display")
         if problems:
             raise ValueError("publication.fields: " + "; ".join(problems))
         known = set(self._approved_params())
+        if "date" in pub.uses("sort"):
+            # ``date_asc``/``date_desc`` may name their field explicitly.
+            known.add("date")
         stray = sorted(set(self.query_fields.fields) - known)
         if stray:
             raise ValueError(

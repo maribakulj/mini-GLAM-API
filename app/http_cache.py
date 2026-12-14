@@ -17,8 +17,10 @@ is bounded by ``max-age``.
 
 The ``Cache-Control`` directive follows the publication status:
 
-- ``public`` → ``public, max-age=N`` (safe for shared caches).
-- ``partners``/``private`` → ``private, max-age=N``. The
+- ``public``, anonymous request → ``public, max-age=N`` (safe for shared
+  caches).
+- ``partners``/``private``, or any request carrying a key →
+  ``private, max-age=N``. The
   response is keyed to a caller holding a specific API key; shared caches
   MUST NOT store it. Dropping the old ``Vary: x-api-key`` in favor of
   ``private`` is both more correct (intermediaries ignore ``Vary`` on secret
@@ -79,11 +81,14 @@ def _etag_matches(header_value: str, etag: str) -> bool:
     return any(_strip_weak_prefix(c) == target for c in candidates)
 
 
-def _cache_control_directive(max_age: int) -> str:
-    # Only an open publication may sit in shared caches: a private or
-    # partners publication is answered per key.
+def _cache_control_directive(request: Request, max_age: int) -> str:
+    # Only an anonymous answer of an open publication may sit in shared
+    # caches. A keyed request may have been allowed by the key's own
+    # capabilities (csv, oai, search beyond ``anonymous_capabilities``): a
+    # shared cache must never hand it to a caller without them.
     status = container.config_manager.config.publication.status
-    directive = "public" if status == "public" else "private"
+    anonymous = not request.headers.get("x-api-key")
+    directive = "public" if status == "public" and anonymous else "private"
     return f"{directive}, max-age={max_age}"
 
 
@@ -106,7 +111,7 @@ def cacheable_response(
     if not cache_cfg.enabled:
         return response
     max_age = max(0, int(cache_cfg.public_max_age_seconds))
-    response.headers["Cache-Control"] = _cache_control_directive(max_age)
+    response.headers["Cache-Control"] = _cache_control_directive(request, max_age)
     etag = etag_for(kind, media_type, body, container.config_manager.config.publication.revision)
     response.headers["ETag"] = etag
     # The representation depends on content negotiation (JSON vs JSON-LD).
