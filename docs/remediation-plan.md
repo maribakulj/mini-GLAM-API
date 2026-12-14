@@ -41,20 +41,20 @@ publiques ; routes fines, logique dans des services.
 
 ## Phase 0 — Socle
 
-- [ ] **P0.1 Outillage reproductible.** CI (lint + tests) installe depuis
+- [x] ** ✅ `9f7a0b0`P0.1 Outillage reproductible.** CI (lint + tests) installe depuis
   `requirements-dev.txt` puis `pip install --no-deps -e .` ; le Dockerfile
   installe `requirements.txt` (hashes) avant la wheel. Corriger les 2
   erreurs ruff (SIM102) et le formatage signalés par la version courante.
   Ajouter 3.13 à la matrice de tests.
   *Accepté si* : `ruff check`, `ruff format --check`, `mypy`, `pytest`
   verts localement ; workflows modifiés cohérents.
-- [ ] **P0.2 Fichier de tests d'audit.** Créer
+- [x] ** ✅ `4796211`P0.2 Fichier de tests d'audit.** Créer
   `tests/security/test_audit_2026_12.py` avec des helpers communs
   (création de clé partenaire, adaptateur ES sur `httpx.MockTransport`).
 
 ## Phase 1 — Critiques
 
-- [ ] **C1 Rôles sur les clés API.** Migration : colonne `role`
+- [x] ** ✅ `4796211`C1 Rôles sur les clés API.** Migration : colonne `role`
   (`admin` | `public`, défaut `public`) ; la clé bootstrap `admin` reçoit
   `admin`. `require_admin_key`, la connexion à l'UI admin, `/metrics` et
   `/v1/readyz` exigent `role == admin`. `POST /admin/v1/keys` accepte
@@ -64,7 +64,7 @@ publiques ; routes fines, logique dans des services.
   *Accepté si* : tests reproduisant l'audit (GET config, POST keys,
   PATCH admin rotate, login UI, /metrics) renvoient 401/403 avec une clé
   publique et 2xx avec la clé admin.
-- [ ] **C2 Encodage des identifiants vers ES/OpenSearch.** Tout segment
+- [x] ** ✅ `eeda801`C2 Encodage des identifiants vers ES/OpenSearch.** Tout segment
   de chemin construit à partir d'une donnée externe passe par
   `urllib.parse.quote(value, safe="")`. Validation en amont de
   `record_id` (longueur ≤ 512, pas de caractères de contrôle) avec erreur
@@ -72,13 +72,13 @@ publiques ; routes fines, logique dans des services.
   *Accepté si* : `../../autre_index/_doc/1`, `abc?x=1`, `..` et `a/b`
   produisent un chemin ES confiné à `/{index}/_doc/<id encodé>` (via
   `/v1/records`, `/v1/manifest` et OAI GetRecord).
-- [ ] **C3 OAI-PMH opt-in et authentifié (D2).** Config `oai.enabled`
+- [x] ** ✅ `8c3f097`C3 OAI-PMH opt-in et authentifié (D2).** Config `oai.enabled`
   (défaut `false`) ; désactivé → 404. Activé → `enforce_public_auth`
   (auth + limite de débit) ; la taille de page respecte
   `page_size_max` du profil.
   *Accepté si* : désactivé par défaut ; activé + `api_key_required` sans
   clé → 401 ; limite de débit appliquée.
-- [ ] **C4 Identifiants backend liés à l'hôte.** Changer l'origine
+- [x] ** ✅ `8b2f8ad`C4 Identifiants backend liés à l'hôte.** Changer l'origine
   (schéma, hôte, port) de `backend.url` sans ressaisir les identifiants
   dans la même requête → erreur de validation explicite (API admin, UI,
   assistant). Aucun envoi des anciens identifiants vers la nouvelle
@@ -199,7 +199,19 @@ publiques ; routes fines, logique dans des services.
 
 ## Découvertes
 
-(à compléter par la boucle)
+- [x] **D-1 Configs d'exemple invalides.** `mode: off` non quoté est lu
+  comme booléen par PyYAML : `examples/config*.yaml` et la ConfigMap k8s
+  étaient refusés au chargement. ✅ `fe53254`
+- [x] **D-2 Aller-retour du masque `***`.** Un PUT de la config lue via
+  `GET /admin/v1/config` enregistrait `***` comme mot de passe. Corrigé
+  dans C4 (restauration à origine identique). ✅ `8b2f8ad`
+- [ ] **D-3 `*_env` arbitraires.** Un admin peut nommer n'importe quelle
+  variable d'environnement du processus dans `password_env`/`token_env`.
+  Restreindre aux noms préfixés (`EGG_` ou liste configurable au
+  démarrage) ou documenter explicitement le modèle de confiance admin.
+- [ ] **D-4 Lockfile périmé.** `requirements*.txt` ne contenait pas
+  `defusedxml` (corrigé dans P0.1). Ajouter un contrôle CI
+  `pip-compile --dry-run` / diff pour qu'il ne dérive plus.
 
 ## Bilan
 
