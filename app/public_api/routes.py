@@ -312,9 +312,13 @@ def whoami(
 
 @router.get("/collections")
 def collections(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
-    """Return publicly exposed collections (SPECS §12.1)."""
-    sources = container.adapter.list_sources()
-    return {"collections": [{"id": name, "label": name} for name in sources]}
+    """Return publicly exposed collections (SPECS §12.1).
+
+    Published from config, never from the backend: the raw index name is
+    an internal detail (audit 2026-12, P3.4).
+    """
+    coll = container.config_manager.config.collection
+    return {"collections": [{"id": coll.id, "label": coll.label}]}
 
 
 @router.get("/manifest/{record_id}")

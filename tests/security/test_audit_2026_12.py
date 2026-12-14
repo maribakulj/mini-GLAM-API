@@ -982,3 +982,34 @@ def test_p33_reload_invalidates_etags(client: TestClient) -> None:
     after = client.get("/v1/search?q=x", headers={"If-None-Match": etag})
     assert after.status_code == 200
     assert after.headers["ETag"] != etag
+
+
+# ---------------------------------------------------------------------------
+# P3.4 — no backend fingerprint or index name on public surfaces
+# ---------------------------------------------------------------------------
+
+
+def test_p34_landing_hides_backend_version_and_caches_probe(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+
+    def detect() -> dict[str, Any]:
+        calls.append(1)
+        return {"flavor": "elasticsearch", "version": "8.13.4", "build_hash": "deadbeefcafe"}
+
+    monkeypatch.setattr(container.adapter, "detect", detect)
+    for _ in range(5):
+        body = client.get("/").text
+        assert "8.13.4" not in body
+        assert "deadbeefcafe" not in body
+    assert len(calls) == 1
+
+
+def test_p34_collections_uses_configured_label_not_index(client: TestClient) -> None:
+    from app.config.models import CollectionConfig
+
+    container.config_manager.config.collection = CollectionConfig(id="fonds", label="Fonds X")
+    body = client.get("/v1/collections").json()
+    assert body == {"collections": [{"id": "fonds", "label": "Fonds X"}]}
+    assert container.config_manager.config.backend.index not in str(body)

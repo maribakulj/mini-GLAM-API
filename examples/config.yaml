@@ -90,6 +90,12 @@ imports:
 # text field to its keyword sub-field to sort/facet on it with ES 8.
 # `q` searches `search_fields` (default: the sources used in `mapping`,
 # never `*`). Date filters use interval overlap on date_start/date_end.
+# Public identity of the collection listed by /v1/collections (the raw
+# backend index name is never published).
+collection:
+  id: main
+  label: Main collection
+
 query_fields:
   fields: {}
     # title: title.keyword

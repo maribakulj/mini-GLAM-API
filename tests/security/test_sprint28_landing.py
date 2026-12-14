@@ -74,7 +74,9 @@ def test_landing_status_tile_shows_ok_when_backend_reachable(
     )
     body = client.get("/").text
     assert "status-pill ok" in body
-    assert "elasticsearch 8.10.0" in body or "elasticsearch" in body
+    # Flavour and version are never published (audit 2026-12, P3.4).
+    assert "8.10.0" not in body
+    assert "reachable" in body
 
 
 def test_landing_status_tile_degrades_when_backend_fails(

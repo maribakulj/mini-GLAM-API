@@ -290,6 +290,19 @@ def search_fields_from_mapping(mapping: dict[str, FieldMapping]) -> list[str]:
     return out
 
 
+class CollectionConfig(BaseModel):
+    """Public identity of the collection served by ``/v1/collections``.
+
+    Audit 2026-12 (P3.4): the endpoint used to echo the raw backend index
+    name; it now only publishes this operator-chosen id and label.
+    """
+
+    model_config = _StrictModel
+
+    id: str = Field(default="main", pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+    label: str = Field(default="Main collection", min_length=1, max_length=200)
+
+
 class ImportsConfig(BaseModel):
     """Backend writes (harvest imports + scheduler).
 
@@ -335,6 +348,7 @@ class AppConfig(BaseModel):
     rate_limit: RateLimitConfig = Field(default_factory=RateLimitConfig)
     oai: OaiConfig = Field(default_factory=OaiConfig)
     imports: ImportsConfig = Field(default_factory=ImportsConfig)
+    collection: CollectionConfig = Field(default_factory=CollectionConfig)
     query_fields: QueryFieldsConfig = Field(default_factory=QueryFieldsConfig)
 
     def effective_search_fields(self) -> list[str]:
