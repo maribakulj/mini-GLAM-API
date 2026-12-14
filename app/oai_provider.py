@@ -37,6 +37,8 @@ returning HTTP 4xx confuses the older tools.
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import json
 import logging
 import re
@@ -46,7 +48,7 @@ from typing import Any
 from urllib.parse import quote
 from xml.sax.saxutils import escape as xml_escape
 
-from app.adapters.elasticsearch.adapter import _decode_cursor, _dotted_get, _encode_cursor
+from app.adapters.elasticsearch.adapter import _dotted_get
 from app.dependencies import container
 from app.errors import AppError
 
@@ -69,7 +71,7 @@ XSI_NS = "http://www.w3.org/2001/XMLSchema-instance"
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return _utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 # Characters XML 1.0 forbids even when escaped (§2.2): C0 controls other
@@ -158,67 +160,122 @@ def _to_utc_datestamp(value: Any) -> str | None:
 
 
 _MAX_TOKEN_LENGTH = 2048
+TOKEN_VERSION = "v1"  # noqa: S105 - format tag, not a secret
+TOKEN_TTL = timedelta(hours=24)
+_TOKEN_RE = re.compile(r"^v1\.([A-Za-z0-9_-]{1,1800})\.([A-Za-z0-9_-]{43})$")
 
 
-def _cursor_is_well_formed(cursor: str) -> bool:
-    """A forged token must fail as badResumptionToken, not as a backend error."""
-    try:
-        values = _decode_cursor(cursor)
-    except AppError:
-        return False
-    return 0 < len(values) <= 4 and all(
-        v is None or isinstance(v, (str, int, float)) for v in values
+def _b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _unb64(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def _search_after_is_well_formed(values: Any) -> bool:
+    return (
+        isinstance(values, list)
+        and 0 < len(values) <= 4
+        and all(v is None or isinstance(v, (str, int, float)) for v in values)
+        and not any(isinstance(v, bool) for v in values)
     )
+
+
+def _list_context() -> str:
+    """Fingerprint of what a token's ``search_after`` values mean.
+
+    Repository, backend index, datestamp field and tie-breaker: if any of
+    them changes, outstanding tokens would resume a different list, so
+    they are refused instead (decision DP-7).
+    """
+    cfg = container.config_manager.config
+    base_id, _ = _repository_identity()
+    datestamp_field, tiebreaker = _harvest_fields()
+    material = json.dumps([base_id, cfg.backend.index, datestamp_field, tiebreaker])
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:24]
 
 
 @dataclass
 class _Token:
-    cursor: str
+    """Signed, versioned, expiring resumption token (phase 2, R2.2).
+
+    ``v1.<payload>.<HMAC-SHA256>``, both base64url. The payload binds the
+    token to the verb, metadataPrefix, from/until, the frozen upper bound,
+    the list context (repository, index, sort) and an expiry, so a token
+    cannot be replayed on another list, edited, or used forever.
+    """
+
+    verb: str
     metadata_prefix: str
+    search_after: list[Any]
+    bound: str
     from_: str | None = None
     until: str | None = None
-    bound: str = ""
     offset: int = 0
+    expires: int = 0
+    context: str = ""
+
+    @staticmethod
+    def _sign(body: str) -> str:
+        from app.runtime_paths import resolve_oai_token_key
+
+        mac = hmac.new(resolve_oai_token_key(), f"{TOKEN_VERSION}.{body}".encode(), "sha256")
+        return _b64(mac.digest())
 
     def encode(self) -> str:
         payload = {
-            "c": self.cursor,
+            "v": self.verb,
             "m": self.metadata_prefix,
+            "a": self.search_after,
+            "b": self.bound,
             "f": self.from_,
             "u": self.until,
-            "b": self.bound,
             "o": self.offset,
+            "e": self.expires,
+            "c": self.context,
         }
-        raw = json.dumps(payload).encode("utf-8")
-        return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+        body = _b64(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+        return f"{TOKEN_VERSION}.{body}.{self._sign(body)}"
 
     @classmethod
-    def decode(cls, raw: str) -> _Token | None:
-        if not raw or len(raw) > _MAX_TOKEN_LENGTH:
+    def decode(cls, raw: str, *, verb: str, context: str, now: datetime) -> _Token | None:
+        """Return the token, or ``None`` for anything not issued for this list."""
+        match = _TOKEN_RE.match(raw or "") if len(raw or "") <= _MAX_TOKEN_LENGTH else None
+        if match is None:
+            return None
+        body, signature = match.groups()
+        if not hmac.compare_digest(signature, cls._sign(body)):
             return None
         try:
-            padding = "=" * (-len(raw) % 4)
-            data = base64.urlsafe_b64decode(raw + padding)
-            payload = json.loads(data.decode("utf-8"))
+            payload = json.loads(_unb64(body).decode("utf-8"))
             token = cls(
-                cursor=str(payload["c"]),
+                verb=str(payload["v"]),
                 metadata_prefix=str(payload["m"]),
-                from_=payload.get("f"),
-                until=payload.get("u"),
+                search_after=payload["a"],
                 bound=str(payload["b"]),
+                from_=payload["f"],
+                until=payload["u"],
                 offset=int(payload["o"]),
+                expires=int(payload["e"]),
+                context=str(payload["c"]),
             )
-        except Exception:
+        except (ValueError, KeyError, TypeError, UnicodeDecodeError):
             return None
-        if token.offset < 0 or not _SECOND_RE.match(token.bound):
+        if (
+            token.verb != verb
+            or token.context != context
+            or token.expires <= int(now.timestamp())
+            or token.offset < 0
+            or not _SECOND_RE.match(token.bound)
+            or not _search_after_is_well_formed(token.search_after)
+        ):
             return None
         for bound in (token.from_, token.until):
             if bound is not None and (
                 not isinstance(bound, str) or _parse_oai_date(bound, end_of_day=False) is None
             ):
                 return None
-        if not _cursor_is_well_formed(token.cursor):
-            return None
         return token
 
 
@@ -537,8 +594,9 @@ def _verb_list(
     search_after: list[Any] | None = None
     until_bound: str | None = None
     offset = 0
+    now = _utcnow()
     if resumption:
-        token = _Token.decode(resumption)
+        token = _Token.decode(resumption, verb=verb, context=_list_context(), now=now)
         if token is None:
             return _error(
                 request_url=request_url,
@@ -548,7 +606,7 @@ def _verb_list(
                 message="The resumption token is not valid.",
             )
         metadata_prefix = token.metadata_prefix
-        search_after = _decode_cursor(token.cursor)
+        search_after = token.search_after
         from_raw, until_raw = token.from_, token.until
         until_bound, offset = token.bound, token.offset
     elif params.get("set"):
@@ -639,15 +697,22 @@ def _verb_list(
     attrs = f' completeListSize="{int(page.total)}" cursor="{int(offset)}"'
     resumption_xml = ""
     if page.next_after is not None:
+        expires = now.replace(microsecond=0) + TOKEN_TTL
         token_str = _Token(
-            cursor=_encode_cursor(page.next_after),
+            verb=verb,
             metadata_prefix=metadata_prefix,
+            search_after=page.next_after,
+            bound=until_bound,
             from_=from_raw,
             until=until_raw,
-            bound=until_bound,
             offset=offset + len(page.entries),
+            expires=int(expires.timestamp()),
+            context=_list_context(),
         ).encode()
-        resumption_xml = f"<resumptionToken{attrs}>{_esc(token_str)}</resumptionToken>"
+        resumption_xml = (
+            f'<resumptionToken expirationDate="{_iso(expires)}"{attrs}>'
+            f"{_esc(token_str)}</resumptionToken>"
+        )
     elif resumption:
         # §3.5: the last response of an incomplete list carries an empty token.
         resumption_xml = f"<resumptionToken{attrs}/>"

@@ -19,6 +19,13 @@ Every item below has a regression test in
   parameter (`400`) and `next_cursor` is gone from JSON, sparse and
   JSON-LD search responses and from OpenAPI. Every search is bounded by
   `max_depth`; exhaustive traversal is reserved to OAI-PMH harvesting.
+- **OAI-PMH** needs `oai.datestamp_field` (or a direct
+  `timestamps.updated_at` mapping) to be enabled. `from`/`until` are
+  applied by the backend, lists are in datestamp order, and records
+  without a datestamp are no longer listed (they used to receive the
+  current time). Resumption tokens are now `v1.<payload>.<hmac>`, expire
+  after 24 h and are bound to verb, list and sort: tokens issued before
+  the upgrade are rejected with `badResumptionToken`.
 
 - **Backend writes are off by default.** New `imports.enabled: false`.
   While off, `POST /admin/v1/imports/{id}/run` and the UI *Run now*

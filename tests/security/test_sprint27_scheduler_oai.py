@@ -375,19 +375,26 @@ def test_oai_list_records_unsupported_prefix(client: TestClient) -> None:
 
 
 def test_oai_resumption_token_round_trip(client: TestClient) -> None:
-    from app.adapters.elasticsearch.adapter import _encode_cursor
+    from datetime import datetime, timezone
+
     from app.oai_provider import _Token  # internal helper exercised here
 
-    # Tokens wrap a real backend cursor: forged ones are rejected (P3.8).
-    real_cursor = _encode_cursor(["2024-01-01", "doc-1"])
+    # Tokens are signed (phase 2, R2.2): encode/decode round-trips only for
+    # the verb and list context they were issued for.
+    now = datetime(2024, 2, 1, tzinfo=timezone.utc)
     token = _Token(
-        cursor=real_cursor, metadata_prefix="oai_dc", bound="2024-02-01T00:00:00Z"
+        verb="ListRecords",
+        metadata_prefix="oai_dc",
+        search_after=[1704067200000, "doc-1"],
+        bound="2024-02-01T00:00:00Z",
+        expires=int(now.timestamp()) + 60,
+        context="ctx",
     ).encode()
-    # Decode returns an equivalent token.
-    decoded = _Token.decode(token)
+    decoded = _Token.decode(token, verb="ListRecords", context="ctx", now=now)
     assert decoded is not None
-    assert decoded.cursor == real_cursor
+    assert decoded.search_after == [1704067200000, "doc-1"]
     assert decoded.metadata_prefix == "oai_dc"
+    assert _Token.decode(token, verb="ListIdentifiers", context="ctx", now=now) is None
 
     # Corrupt token surfaces badResumptionToken on the wire.
     resp = client.get(

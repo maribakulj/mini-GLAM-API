@@ -219,3 +219,102 @@ def test_r2_3_concurrent_modification_is_never_duplicated_nor_lost(
     clock["now"] = start + timedelta(hours=1)
     incremental = _harvest_all(client, **{"from": start.strftime("%Y-%m-%dT%H:%M:%SZ")})
     assert sorted(incremental) == ["r000", "r012"]
+
+
+# ---------------------------------------------------------------------------
+# R2.2 — signed, versioned, expiring, bound resumption tokens
+# ---------------------------------------------------------------------------
+
+
+def _first_token(client: TestClient, verb: str = "ListIdentifiers", **params: str) -> str:
+    response = client.get("/v1/oai", params={"verb": verb, "metadataPrefix": "oai_dc", **params})
+    root = ET.fromstring(response.text)
+    element = root.find(f"{_OAI}{verb}/{_OAI}resumptionToken")
+    assert element is not None and element.text
+    return element.text
+
+
+def _resume_error(client: TestClient, token: str, verb: str = "ListIdentifiers") -> str | None:
+    response = client.get("/v1/oai", params={"verb": verb, "resumptionToken": token})
+    err = ET.fromstring(response.text).find(f"{_OAI}error")
+    return None if err is None else err.get("code")
+
+
+def test_r2_2_token_is_versioned_signed_and_announces_expiry(client: TestClient, oai: Any) -> None:
+    oai.oai_docs = _docs(2 * PAGE)
+    response = client.get("/v1/oai", params={"verb": "ListIdentifiers", "metadataPrefix": "oai_dc"})
+    element = ET.fromstring(response.text).find(f"{_OAI}ListIdentifiers/{_OAI}resumptionToken")
+    assert element.text.startswith("v1.") and element.text.count(".") == 2
+    expiry = datetime.strptime(element.get("expirationDate"), "%Y-%m-%dT%H:%M:%SZ")
+    assert timedelta(hours=23) < expiry.replace(tzinfo=timezone.utc) - datetime.now(timezone.utc)
+    assert _resume_error(client, element.text) is None
+
+
+def test_r2_2_tampered_token_is_rejected(client: TestClient, oai: Any) -> None:
+    import base64
+
+    oai.oai_docs = _docs(2 * PAGE)
+    token = _first_token(client)
+    version, body, sig = token.split(".")
+    payload = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+    payload["o"] = 0
+    payload["a"] = [0, "a"]
+    forged_body = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
+    assert _resume_error(client, f"{version}.{forged_body}.{sig}") == "badResumptionToken"
+    assert _resume_error(client, f"v2.{body}.{sig}") == "badResumptionToken"
+
+
+def test_r2_2_token_is_bound_to_its_verb(client: TestClient, oai: Any) -> None:
+    oai.oai_docs = _docs(2 * PAGE)
+    token = _first_token(client, "ListIdentifiers")
+    assert _resume_error(client, token, verb="ListRecords") == "badResumptionToken"
+
+
+def test_r2_2_expired_token_is_rejected(
+    client: TestClient, oai: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import oai_provider
+
+    oai.oai_docs = _docs(2 * PAGE)
+    token = _first_token(client)
+    later = datetime.now(timezone.utc) + timedelta(hours=25)
+    monkeypatch.setattr(oai_provider, "_utcnow", lambda: later)
+    assert _resume_error(client, token) == "badResumptionToken"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda cfg: setattr(cfg.oai, "datestamp_field", "issued"),
+        lambda cfg: setattr(cfg.query_fields, "tiebreaker", "ark"),
+        lambda cfg: setattr(cfg.backend, "index", "other_index"),
+    ],
+    ids=["datestamp-field", "tiebreaker", "index"],
+)
+def test_r2_2_token_is_bound_to_the_list_it_came_from(
+    client: TestClient, oai: Any, change: Any
+) -> None:
+    oai.oai_docs = _docs(2 * PAGE)
+    token = _first_token(client)
+    change(container.config_manager.config)
+    assert _resume_error(client, token) == "badResumptionToken"
+
+
+def test_r2_2_token_from_another_repository_is_rejected(
+    client: TestClient, oai: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import oai_provider
+
+    oai.oai_docs = _docs(2 * PAGE)
+    token = _first_token(client)
+    monkeypatch.setattr(oai_provider, "_repository_identity", lambda: ("elsewhere", "Other"))
+    assert _resume_error(client, token) == "badResumptionToken"
+
+
+def test_r2_2_rotating_the_key_invalidates_tokens(
+    client: TestClient, oai: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    oai.oai_docs = _docs(2 * PAGE)
+    token = _first_token(client)
+    monkeypatch.setenv("EGG_OAI_TOKEN_KEY", "ab" * 32)
+    assert _resume_error(client, token) == "badResumptionToken"

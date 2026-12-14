@@ -12,6 +12,7 @@ DEFAULT_CONFIG_RELATIVE = Path("config/egg.yaml")
 DEFAULT_STATE_DB_RELATIVE = Path("data/egg_state.sqlite3")
 DEFAULT_BOOTSTRAP_KEY_FILE = Path("data/bootstrap_admin.key")
 DEFAULT_CSRF_KEY_FILE = Path("data/csrf_signing.key")
+DEFAULT_OAI_TOKEN_KEY_FILE = Path("data/oai_token.key")
 
 LEGACY_INSECURE_BOOTSTRAP_KEY = "admin-change-me"
 
@@ -149,6 +150,39 @@ def resolve_csrf_signing_key() -> bytes:
     generated = secrets.token_bytes(32)
     write_private_file(sidecar, generated.hex())
     return generated
+
+
+_OAI_KEY_CACHE: dict[str, bytes] = {}
+
+
+def resolve_oai_token_key() -> bytes:
+    """HMAC key for OAI-PMH resumption tokens (phase 2, R2.2, DP-7).
+
+    ``EGG_OAI_TOKEN_KEY`` (hex) pins it, which a multi-node deployment
+    needs; otherwise a 0600 sidecar under EGG_HOME is created once, so a
+    restart does not invalidate tokens in flight. Deleting the sidecar
+    rotates the key and invalidates every outstanding token.
+    """
+    env_value = os.getenv("EGG_OAI_TOKEN_KEY", "").strip()
+    if env_value:
+        try:
+            return bytes.fromhex(env_value)
+        except ValueError as exc:
+            raise RuntimeError("EGG_OAI_TOKEN_KEY is not valid hex.") from exc
+    sidecar = get_home_dir() / DEFAULT_OAI_TOKEN_KEY_FILE
+    cached = _OAI_KEY_CACHE.get(str(sidecar))
+    if cached is not None and sidecar.exists():
+        return cached
+    raw = _read_sidecar_key(sidecar) or ""
+    try:
+        key = bytes.fromhex(raw) if len(raw) >= 64 else b""
+    except ValueError:
+        key = b""
+    if not key:
+        key = secrets.token_bytes(32)
+        write_private_file(sidecar, key.hex())
+    _OAI_KEY_CACHE[str(sidecar)] = key
+    return key
 
 
 def _read_sidecar_key(path: Path) -> str | None:

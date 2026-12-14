@@ -29,6 +29,11 @@ class FakeAdapter:
 
     def __init__(self) -> None:
         self.stored: list[dict[str, Any]] = []
+        # OAI-PMH harvest store, read by ``harvest_page``. Tests replace it.
+        self.oai_docs: list[dict[str, Any]] = [
+            {"id": "1", "type": "object", "title": "Test title", "modified": "2024-01-01T00:00:00Z"}
+        ]
+        self.harvest_calls = 0
 
     def detect(self) -> dict[str, Any]:
         return {"detected": True, "version": {"number": "8.0.0"}}
@@ -63,12 +68,6 @@ class FakeAdapter:
             "aggregations": {"type": {"buckets": [{"key": "object", "doc_count": 1}]}},
         }
 
-    # OAI-PMH harvest store: (record source, datestamp ISO). Tests that
-    # exercise the provider replace it; the default mirrors ``search``.
-    oai_docs: list[dict[str, Any]] = [
-        {"id": "1", "type": "object", "title": "Test title", "modified": "2024-01-01T00:00:00Z"}
-    ]
-
     def harvest_page(
         self,
         *,
@@ -83,7 +82,7 @@ class FakeAdapter:
         Like Elasticsearch, datestamps are compared as instants and the date
         sort value is epoch milliseconds.
         """
-        self.harvest_calls = getattr(self, "harvest_calls", 0) + 1
+        self.harvest_calls += 1
 
         def instant(raw: Any) -> datetime | None:
             if not isinstance(raw, str):

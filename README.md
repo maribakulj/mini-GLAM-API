@@ -422,7 +422,9 @@ All responses are JSON. Errors follow SPECS §19:
 > first request, so a record modified mid-harvest is never listed twice
 > and is picked up by the next incremental harvest
 > (`docs/decisions-phase2.md`, DP-1). Records without that date are not
-> harvested (DP-2). Try
+> harvested (DP-2). Resumption tokens are HMAC-signed, expire after
+> 24 h (`expirationDate`) and only resume the list, verb and sort they
+> were issued for. Try
 > `GET /v1/oai?verb=Identify` or
 > `GET /v1/oai?verb=ListRecords&metadataPrefix=oai_dc`.
 
@@ -584,6 +586,7 @@ Defaults (relative to `EGG_HOME`, which defaults to the process CWD):
 | State DB | `data/egg_state.sqlite3` |
 | Bootstrap admin key sidecar | `data/bootstrap_admin.key` |
 | Backend secret files | `secrets/backend_password`, `secrets/backend_token` |
+| OAI resumption-token key | `data/oai_token.key` (delete it to rotate the key and invalidate open harvests) |
 
 Environment overrides:
 
@@ -596,6 +599,7 @@ Environment overrides:
 | `EGG_BOOTSTRAP_ADMIN_KEY` | Explicit bootstrap key (highest priority) |
 | `EGG_SECRET_ENV_ALLOWLIST` | Comma-separated extra variable names that `password_env`/`token_env` may reference (besides `EGG_BACKEND_*`) |
 | `EGG_SCHEDULER` | `off` disables the import scheduler even when `imports.enabled` is true |
+| `EGG_OAI_TOKEN_KEY` | Hex HMAC key for OAI-PMH resumption tokens; set the same value on every node of a multi-node deployment |
 | `EGG_ENV` | `development` (default) or `production` — toggles HSTS and stricter bootstrap rules |
 | `EGG_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
 
