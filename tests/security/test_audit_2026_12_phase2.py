@@ -1600,3 +1600,25 @@ def test_review_11_config_validation_never_echoes_submitted_values(
     assert resp.json()["valid"] is False
     assert "backend.auth: Value error" in resp.json()["error"]
     assert "Pa55-very-secret" not in resp.text
+
+
+# ---------------------------------------------------------------------------
+# Review finding 8 — GetRecord's datestamp is the one lists sort on
+# ---------------------------------------------------------------------------
+
+
+def test_review_8_record_datestamp_is_read_from_the_backend_sort_value() -> None:
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"hits": {"hits": [{"sort": [1700000000000]}]}})
+
+    adapter = _id_only_adapter(handler)
+    assert adapter.record_datestamp({"_id": "a", "modified": 1700000000}, "modified") == (
+        1700000000000
+    )
+    assert bodies[0]["query"]["bool"]["filter"][0] == {"ids": {"values": ["a"]}}
+    assert bodies[0]["sort"] == [{"modified": {"order": "asc"}}]
+    assert adapter.record_datestamp({"modified": 1}, "modified") is None  # no _id: never guessed
+    assert len(bodies) == 1

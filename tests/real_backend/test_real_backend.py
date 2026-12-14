@@ -527,3 +527,40 @@ def test_record_with_a_generated_underscore_id_is_found_by_its_published_id(
             params={"verb": "GetRecord", "metadataPrefix": "oai_dc", "identifier": identifier.text},
         )
         assert got.status_code == 200 and "idDoesNotExist" not in got.text
+
+
+def test_get_record_announces_the_datestamp_the_lists_do(es_index: str) -> None:
+    """Review finding 8: an ``epoch_second`` datestamp, as number and string."""
+    mapping = {
+        "mappings": {
+            "properties": {
+                "id": {"type": "keyword"},
+                "type": {"type": "keyword"},
+                "modified": {"type": "date", "format": "epoch_second||strict_date_optional_time"},
+            }
+        }
+    }
+    docs = {
+        "a": {"id": "a", "type": "book", "modified": 1700000000},
+        "b": {"id": "b", "type": "book", "modified": "1700000000"},
+    }
+    with _live_index(es_index, "epoch", mapping, docs) as client:
+        listed: dict[str, str] = {}
+        params: dict[str, str] = {"verb": "ListIdentifiers", "metadataPrefix": "oai_dc"}
+        while True:
+            root = ET.fromstring(client.get("/v1/oai", params=params).text)
+            for header in root.iter(f"{_OAI}header"):
+                listed[header.findtext(f"{_OAI}identifier") or ""] = (
+                    header.findtext(f"{_OAI}datestamp") or ""
+                )
+            token = root.findtext(f".//{_OAI}resumptionToken")
+            if not token:
+                break
+            params = {"verb": "ListIdentifiers", "resumptionToken": token}
+        assert set(listed.values()) == {"2023-11-14T22:13:20Z"}
+        for identifier, datestamp in listed.items():
+            got = client.get(
+                "/v1/oai",
+                params={"verb": "GetRecord", "metadataPrefix": "oai_dc", "identifier": identifier},
+            )
+            assert ET.fromstring(got.text).findtext(f".//{_OAI}datestamp") == datestamp

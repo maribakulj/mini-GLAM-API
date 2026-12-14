@@ -102,6 +102,14 @@ class BackendAdapter(Protocol):
     def get_record(self, record_id: str) -> dict[str, Any] | None:
         """Fetch a single record (``_source`` plus ``_id``), or ``None`` if missing."""
 
+    def record_datestamp(self, document: dict[str, Any], datestamp_field: str) -> Any | None:
+        """The backend's sort value of ``datestamp_field`` for ``document``.
+
+        The same value OAI-PMH lists are ordered and filtered on (epoch
+        milliseconds for an Elasticsearch date), so GetRecord announces the
+        datestamp the lists do. ``None`` when the record has none.
+        """
+
     def get_facets(self, query: NormalizedQuery) -> dict[str, dict[str, int]]:
         """Aggregations-only search used by the ``/v1/facets`` endpoint."""
 

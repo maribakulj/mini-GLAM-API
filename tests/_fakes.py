@@ -147,6 +147,9 @@ class FakeAdapter:
             return None
         return {"id": record_id, "type": "object", "title": "By ID"}
 
+    def record_datestamp(self, document: dict[str, Any], datestamp_field: str) -> Any | None:
+        return document.get(datestamp_field)
+
     def get_facets(self, query: NormalizedQuery) -> dict[str, dict[str, int]]:
         return {"type": {"object": 1}}
 

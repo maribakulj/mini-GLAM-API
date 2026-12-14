@@ -158,6 +158,10 @@ Every item below has a regression test in
   and are never echoed in `<request>`, which made such responses invalid
   against the XSD. `ListMetadataFormats` for an unknown or undated item
   answers `idDoesNotExist`. Error messages no longer quote the identifier.
+- OAI-PMH `GetRecord` announces the datestamp the lists show: it is read
+  from the backend's sort value instead of `_source`, which disagreed for
+  `epoch_second` and other non-ISO date formats (a 1970 date, or
+  `idDoesNotExist` for a listed record).
 
 #### Tooling
 

@@ -811,7 +811,8 @@ def _lookup_oai_record(identifier: str) -> tuple[dict[str, Any], str] | None:
     if raw is None:
         return None
     datestamp_field, _ = _harvest_fields()
-    datestamp = _to_utc_datestamp(_dotted_get(raw, datestamp_field))
+    value = container.adapter.record_datestamp(raw, datestamp_field)
+    datestamp = _sort_value_to_datestamp(value) if value is not None else None
     if datestamp is None:
         return None
     return raw, datestamp

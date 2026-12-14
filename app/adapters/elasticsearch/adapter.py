@@ -695,6 +695,39 @@ class ElasticsearchAdapter:
             return None  # published under its own id, which did not match
         return document
 
+    def record_datestamp(self, document: dict[str, Any], datestamp_field: str) -> Any | None:
+        """Sort value of the datestamp, read by the backend (review, finding 8).
+
+        Reading ``_source`` disagreed with lists for any non-ISO date format
+        (``epoch_second``, custom patterns): the lists show the value the
+        backend parsed, so GetRecord asks the backend for that same value.
+        """
+        doc_id = document.get("_id")
+        if not isinstance(doc_id, str):
+            return None
+        response = self._request(
+            "POST",
+            f"{self.base_url}/{self.index}/_search",
+            json={
+                "size": 1,
+                "_source": False,
+                "query": {
+                    "bool": {
+                        "filter": [
+                            {"ids": {"values": [doc_id]}},
+                            {"exists": {"field": datestamp_field}},
+                        ]
+                    }
+                },
+                "sort": [{datestamp_field: {"order": "asc"}}],
+            },
+            headers=self._outgoing_headers(),
+        )
+        self._ensure_ok(response, "Backend datestamp lookup failed")
+        hits = (self._json(response).get("hits", {}) or {}).get("hits", []) or []
+        sort_values = hits[0].get("sort") if hits else None
+        return sort_values[0] if isinstance(sort_values, list) and sort_values else None
+
     @staticmethod
     def extract_facets(payload: dict[str, Any]) -> dict[str, dict[str, int]]:
         """Extract facet counts from a raw search payload's ``aggregations``."""
