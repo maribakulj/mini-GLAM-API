@@ -449,7 +449,9 @@ def _hit_datestamp(hit: dict[str, Any], datestamp_field: str) -> str | None:
     return _to_utc_datestamp(_dotted_get(hit.get("_source", {}), datestamp_field))
 
 
-_DATE_TYPES = frozenset({"date", "date_nanos"})
+# ``date_nanos`` sort values are nanoseconds: the millisecond resumption
+# tokens and range filters would silently match nothing (review, finding 3).
+_DATE_TYPES = frozenset({"date"})
 
 
 def _require_harvestable_fields(datestamp_field: str, tiebreaker: str) -> None:
@@ -466,7 +468,9 @@ def _require_harvestable_fields(datestamp_field: str, tiebreaker: str) -> None:
     if stamp is None:
         problems[datestamp_field] = "absent from the index mapping"
     elif not set(stamp["types"]) <= _DATE_TYPES:
-        problems[datestamp_field] = f"must be a date field, found {'/'.join(stamp['types'])}"
+        problems[datestamp_field] = (
+            f"must be a date field (not date_nanos), found {'/'.join(stamp['types'])}"
+        )
     tie = caps.get(tiebreaker)
     if tie is None:
         problems[tiebreaker] = "tie-breaker absent from the index mapping"

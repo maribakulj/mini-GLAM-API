@@ -17,6 +17,7 @@ run creates its own indices and deletes them afterwards.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import uuid
 import xml.etree.ElementTree as ET
@@ -440,20 +441,20 @@ def test_tricky_ids_through_a_real_uvicorn_process(es_index: str, tmp_path: Any)
         assert status == 200, body
 
 
-def test_records_without_a_tiebreaker_value_never_break_the_harvest(es_index: str) -> None:
-    """Review finding 2: 4 of 6 records lack the tie-breaker value."""
+@contextlib.contextmanager
+def _live_index(
+    es_index: str, suffix: str, mapping: dict[str, Any], docs: dict[str, dict[str, Any]]
+) -> Iterator[TestClient]:
+    """A throwaway index holding ``docs``, served with ``page_size_max`` 1."""
     from app.main import app
     from app.rate_limit.limiter import InMemoryRateLimiter
 
-    index = f"{es_index}-mixed"
+    index = f"{es_index}-{suffix}"
     with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
-        es.put(f"/{index}", json=_MAPPING).raise_for_status()
+        es.put(f"/{index}", json=mapping).raise_for_status()
         try:
-            for i in range(6):
-                doc: dict[str, Any] = {"type": "book", "modified": "2024-01-01T00:00:00Z"}
-                if i < 2:
-                    doc["id"] = f"k{i}"
-                es.put(f"/{index}/_doc/d{i}", json=doc).raise_for_status()
+            for doc_id, doc in docs.items():
+                es.put(f"/{index}/_doc/{doc_id}", json=doc).raise_for_status()
             es.post(f"/{index}/_refresh").raise_for_status()
             cfg = _config(index)
             cfg.profiles[cfg.security_profile].page_size_max = 1
@@ -463,6 +464,44 @@ def test_records_without_a_tiebreaker_value_never_break_the_harvest(es_index: st
             container.policy = QueryPolicyEngine(cfg)
             container.rate_limiter = InMemoryRateLimiter(max_requests=1000, window_seconds=60)
             with TestClient(app) as client:
-                assert _harvest_ids(client) == ["k0", "k1"]
+                yield client
         finally:
             es.delete(f"/{index}")
+
+
+def test_records_without_a_tiebreaker_value_never_break_the_harvest(es_index: str) -> None:
+    """Review finding 2: 4 of 6 records lack the tie-breaker value."""
+    docs: dict[str, dict[str, Any]] = {}
+    for i in range(6):
+        docs[f"d{i}"] = {"type": "book", "modified": "2024-01-01T00:00:00Z"}
+        if i < 2:
+            docs[f"d{i}"]["id"] = f"k{i}"
+    with _live_index(es_index, "mixed", _MAPPING, docs) as client:
+        assert _harvest_ids(client) == ["k0", "k1"]
+
+
+def test_date_nanos_datestamp_is_refused_instead_of_listing_nothing(es_index: str) -> None:
+    """Review finding 3: a date_nanos datestamp used to give noRecordsMatch."""
+    mapping = {
+        "mappings": {
+            "properties": {
+                "id": {"type": "keyword"},
+                "type": {"type": "keyword"},
+                "modified": {"type": "date_nanos"},
+            }
+        }
+    }
+    docs = {
+        f"r{i}": {
+            "id": f"r{i}",
+            "type": "book",
+            "modified": f"2024-01-0{i + 1}T00:00:00.123456789Z",
+        }
+        for i in range(3)
+    }
+    with _live_index(es_index, "nanos", mapping, docs) as client:
+        response = client.get(
+            "/v1/oai", params={"verb": "ListIdentifiers", "metadataPrefix": "oai_dc"}
+        )
+        assert response.status_code == 500
+        assert response.json()["error"]["code"] == "invalid_configuration"

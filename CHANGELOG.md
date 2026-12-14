@@ -121,6 +121,9 @@ Every item below has a regression test in
 - OAI-PMH lists no longer stop at the first record without a tiebreaker
   value: such records are excluded from harvesting, like records without a
   datestamp.
+- A `date_nanos` datestamp field is refused with `invalid_configuration`
+  (and blocks wizard publication) instead of making every list answer
+  `noRecordsMatch`.
 
 #### Tooling
 

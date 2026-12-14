@@ -892,8 +892,15 @@ def test_r2_15_field_caps_reports_sortability_across_indices() -> None:
         (lambda m: m.__setitem__("id", "text"), "id"),
         (lambda m: m.__setitem__("modified", "keyword"), "modified"),
         (lambda m: m.pop("modified"), "modified"),
+        (lambda m: m.__setitem__("modified", "date_nanos"), "modified"),
     ],
-    ids=["id-only-in-_id", "text-tiebreaker", "keyword-datestamp", "absent-datestamp"],
+    ids=[
+        "id-only-in-_id",
+        "text-tiebreaker",
+        "keyword-datestamp",
+        "absent-datestamp",
+        "date-nanos-datestamp",
+    ],
 )
 def test_r2_15_oai_refuses_an_index_without_a_total_order(
     client: TestClient, oai: Any, change: Any, field: str
@@ -1064,6 +1071,21 @@ def test_r2_16_oai_datestamp_must_be_a_date() -> None:
         }
     )
     assert _problems(check_capabilities(cfg, adapter)) == {("modified", "not_date", True)}
+
+
+def test_review_3_date_nanos_datestamp_is_refused_before_publication() -> None:
+    fields = {"id": _kw(), "title": _kw(), "description": _kw("text"), "subject": _kw()}
+    adapter = _caps_adapter({**fields, "modified": _kw("date_nanos")})
+    cfg = _wizard_config(
+        oai={
+            "enabled": True,
+            "datestamp_field": "modified",
+            "repository_identifier": "repo.example.org",
+            "admin_email": "oai@example.org",
+        }
+    )
+    issues = [i for i in check_capabilities(cfg, adapter) if i.problem == "not_date"]
+    assert len(issues) == 1 and "date_nanos" in issues[0].message
 
 
 def _ready_to_publish(sorts: list[str]) -> None:

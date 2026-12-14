@@ -31,13 +31,15 @@ from app.adapters.factory import build_adapter
 from app.config.models import AppConfig
 
 _BOOST_RE = re.compile(r"\^[0-9.]+$")
-_DATE_TYPES = frozenset({"date", "date_nanos"})
+# ``date_nanos`` is refused: its sort values are nanoseconds, which the
+# millisecond resumption tokens and range filters cannot round-trip.
+_DATE_TYPES = frozenset({"date"})
 
 _PROBLEMS = {
     "absent": "does not exist in the index",
     "not_sortable": "cannot be sorted or aggregated (a text field needs a keyword sub-field)",
     "not_searchable": "is not searchable",
-    "not_date": "is not a date field",
+    "not_date": "is not a date field (date_nanos is not supported)",
     "mapping_absent": "does not exist in the index: this public field will always be empty",
     "tiebreaker_absent": (
         "is absent: search works but the order of equal results is not guaranteed; "
