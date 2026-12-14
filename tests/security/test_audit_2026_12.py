@@ -394,3 +394,67 @@ def test_p21_lockout_uses_forwarded_client_ip(tmp_path):
     attacker, innocent = result.stdout.strip().splitlines()[-1].split()
     assert attacker == "429"  # the attacker's own IP is locked out
     assert innocent == "200"  # ...but nobody else behind the proxy is
+
+
+# ---------------------------------------------------------------------------
+# P2.2 — public errors never describe the backend; dates are validated
+# ---------------------------------------------------------------------------
+
+
+def _es_answering(status: int, body: Any = None) -> ElasticsearchAdapter:
+    return mock_es_adapter(
+        lambda request: httpx.Response(status, json=body or {"error": "boom"}),
+        index="secret_index_v3",
+    )
+
+
+def test_p22_invalid_date_is_a_400_and_never_reaches_backend(client):
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(200, json={"hits": {"hits": []}})
+
+    container.adapter = mock_es_adapter(handler)
+    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    response = client.get("/v1/search", params={"q": "x", "date_from": "not-a-date"})
+    assert response.status_code == 400
+    assert response.json()["error"]["details"]["parameter"] == "date_from"
+    assert calls == []
+    assert client.get("/v1/search", params={"q": "x", "date_to": "2024-13-01"}).status_code == 400
+    swapped = client.get("/v1/search", params={"q": "x", "date_from": "1900", "date_to": "1800"})
+    assert swapped.status_code == 400
+    ok = client.get("/v1/search", params={"q": "x", "date_from": "1800", "date_to": "1900-06"})
+    assert ok.status_code == 200
+
+
+def test_p22_backend_4xx_is_502_without_backend_details(client):
+    container.adapter = _es_answering(400)
+    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    response = client.get("/v1/search", params={"q": "x"})
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "backend_rejected_request"
+    assert "es-internal" not in response.text and "secret_index_v3" not in response.text
+
+
+def test_p22_backend_5xx_is_503_without_details(client):
+    container.adapter = _es_answering(500)
+    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    response = client.get("/v1/search", params={"q": "x"})
+    assert response.status_code == 503
+    assert response.json()["error"]["details"] == {}
+    assert "es-internal" not in response.text and "secret_index_v3" not in response.text
+
+
+def test_p22_non_json_backend_body_is_502_not_500(client):
+    container.adapter = mock_es_adapter(lambda r: httpx.Response(200, text="<html>proxy</html>"))
+    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    response = client.get("/v1/search", params={"q": "x"})
+    assert response.status_code == 502
+
+
+def test_p22_admin_surfaces_keep_5xx_details(client, admin_headers):
+    container.adapter = _es_answering(500)
+    response = client.post("/admin/v1/setup/detect", headers=admin_headers)
+    assert response.status_code == 503
+    assert response.json()["error"]["details"] == {"status_code": 500}

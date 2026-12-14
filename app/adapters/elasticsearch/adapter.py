@@ -283,20 +283,46 @@ class ElasticsearchAdapter:
 
     _MIN_SUPPORTED_MAJOR_VERSION = 7
 
-    def detect(self) -> dict[str, Any]:
-        response = self._request("GET", f"{self.base_url}", headers=self._outgoing_headers())
+    @staticmethod
+    def _ensure_ok(response: httpx.Response, message: str) -> None:
+        """Raise a typed, URL-free :class:`AppError` for a non-2xx response.
+
+        A 4xx means the backend rejected the query we built (bad field type,
+        unsortable field, …): that is a gateway problem, not an outage, so
+        it surfaces as 502 ``backend_rejected_request`` instead of a 503 that
+        invites retries. The backend URL and body never reach the error
+        payload (audit 2026-12, P2.2); a truncated body goes to the log.
+        """
+        status = response.status_code
+        if 200 <= status < 300:
+            return
+        logger.warning(
+            "backend_error_response",
+            status_code=status,
+            message=message,
+            body=response.text[:500],
+        )
+        if 400 <= status < 500:
+            _record_backend_error("backend_rejected_request")
+            raise AppError("backend_rejected_request", message, {"status_code": status}, 502)
+        _record_backend_error("backend_unavailable")
+        raise AppError("backend_unavailable", message, {"status_code": status}, 503)
+
+    @staticmethod
+    def _json(response: httpx.Response) -> Any:
         try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            _record_backend_error("backend_unavailable")
+            return response.json()
+        except ValueError as exc:
+            _record_backend_error("bad_gateway")
             raise AppError(
-                "backend_unavailable",
-                "Could not detect backend",
-                {"reason": str(exc), "status_code": response.status_code},
-                503,
+                "bad_gateway", "Backend returned a non-JSON response", status_code=502
             ) from exc
 
-        version_info = response.json().get("version", {}) or {}
+    def detect(self) -> dict[str, Any]:
+        response = self._request("GET", f"{self.base_url}", headers=self._outgoing_headers())
+        self._ensure_ok(response, "Could not detect backend")
+
+        version_info = self._json(response).get("version", {}) or {}
         version_number = str(version_info.get("number", ""))
         major = _parse_major_version(version_number)
         if major is not None and major < self._MIN_SUPPORTED_MAJOR_VERSION:
@@ -314,16 +340,8 @@ class ElasticsearchAdapter:
         response = self._request(
             "GET", f"{self.base_url}/_cluster/health", headers=self._outgoing_headers()
         )
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            raise AppError(
-                "backend_unavailable",
-                "Backend is unavailable",
-                {"reason": str(exc), "status_code": response.status_code},
-                503,
-            ) from exc
-        return response.json()
+        self._ensure_ok(response, "Backend is unavailable")
+        return self._json(response)
 
     def list_sources(self) -> list[str]:
         return [self.index]
@@ -332,8 +350,8 @@ class ElasticsearchAdapter:
         response = self._request(
             "GET", f"{self.base_url}/{self.index}/_mapping", headers=self._outgoing_headers()
         )
-        response.raise_for_status()
-        return response.json()
+        self._ensure_ok(response, "Backend mapping lookup failed")
+        return self._json(response)
 
     def validate_mapping(self) -> dict[str, Any]:
         return {"status": "ok"}
@@ -431,16 +449,8 @@ class ElasticsearchAdapter:
             json=payload,
             headers=self._outgoing_headers(),
         )
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            raise AppError(
-                "backend_unavailable",
-                "Backend search failed",
-                {"reason": str(exc), "status_code": response.status_code},
-                503,
-            ) from exc
-        return response.json()
+        self._ensure_ok(response, "Backend search failed")
+        return self._json(response)
 
     def get_record(self, record_id: str) -> dict[str, Any] | None:
         response = self._request(
@@ -450,16 +460,8 @@ class ElasticsearchAdapter:
         )
         if response.status_code == 404:
             return None
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            raise AppError(
-                "backend_unavailable",
-                "Backend record lookup failed",
-                {"reason": str(exc), "status_code": response.status_code},
-                503,
-            ) from exc
-        body = response.json()
+        self._ensure_ok(response, "Backend record lookup failed")
+        body = self._json(response)
         return body.get("_source")
 
     @staticmethod
@@ -494,16 +496,8 @@ class ElasticsearchAdapter:
             json=body,
             headers=self._outgoing_headers(),
         )
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            raise AppError(
-                "backend_unavailable",
-                "Backend suggest failed",
-                {"reason": str(exc), "status_code": response.status_code},
-                503,
-            ) from exc
-        hits = response.json().get("hits", {}).get("hits", [])
+        self._ensure_ok(response, "Backend suggest failed")
+        hits = self._json(response).get("hits", {}).get("hits", [])
         seen: set[str] = set()
         out: list[str] = []
         for hit in hits:
@@ -522,16 +516,8 @@ class ElasticsearchAdapter:
             json=payload,
             headers=self._outgoing_headers(),
         )
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            raise AppError(
-                "backend_unavailable",
-                "Backend facet lookup failed",
-                {"reason": str(exc), "status_code": response.status_code},
-                503,
-            ) from exc
-        return self.extract_facets(response.json())
+        self._ensure_ok(response, "Backend facet lookup failed")
+        return self.extract_facets(self._json(response))
 
     def bulk_index(self, docs: list[dict[str, Any]]) -> tuple[int, int]:
         """Index ``docs`` via the ES ``_bulk`` endpoint.
@@ -558,16 +544,8 @@ class ElasticsearchAdapter:
             content=body.encode("utf-8"),
             headers={**self._outgoing_headers(), "Content-Type": "application/x-ndjson"},
         )
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            raise AppError(
-                "backend_unavailable",
-                "Bulk index failed",
-                {"reason": str(exc), "status_code": response.status_code},
-                503,
-            ) from exc
-        payload = response.json() if response.content else {}
+        self._ensure_ok(response, "Bulk index failed")
+        payload = self._json(response) if response.content else {}
         items = payload.get("items", []) if isinstance(payload, dict) else []
         ingested = 0
         failed = 0

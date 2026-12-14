@@ -20,8 +20,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
-
 from app.adapters.elasticsearch.adapter import (
     ElasticsearchAdapter,
     _parse_major_version,
@@ -35,18 +33,9 @@ class OpenSearchAdapter(ElasticsearchAdapter):
 
     def detect(self) -> dict[str, Any]:
         response = self._request("GET", self.base_url, headers=self._outgoing_headers())
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            _record_backend_error("backend_unavailable")
-            raise AppError(
-                "backend_unavailable",
-                "Could not detect backend",
-                {"reason": str(exc), "status_code": response.status_code},
-                503,
-            ) from exc
+        self._ensure_ok(response, "Could not detect backend")
 
-        body = response.json()
+        body = self._json(response)
         version_info = body.get("version", {}) or {}
         version_number = str(version_info.get("number", ""))
         major = _parse_major_version(version_number)

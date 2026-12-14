@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+from datetime import date
 from typing import ClassVar
 
 from fastapi import Request
@@ -20,6 +22,15 @@ from fastapi import Request
 from app.config.models import AppConfig, SecurityProfile
 from app.errors import AppError
 from app.schemas.query import NormalizedQuery
+
+_DATE_BOUND_RE = re.compile(r"^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$")
+
+
+def _date_sort_key(value: str) -> tuple[int, int, int]:
+    parts = [int(p) for p in value.split("-")]
+    while len(parts) < 3:
+        parts.append(1)
+    return parts[0], parts[1], parts[2]
 
 
 class QueryPolicyEngine:
@@ -167,6 +178,15 @@ class QueryPolicyEngine:
                 )
             filters[name] = values
 
+        date_from = self._parse_date_bound("date_from", qp.get("date_from"))
+        date_to = self._parse_date_bound("date_to", qp.get("date_to"))
+        if date_from and date_to and _date_sort_key(date_from) > _date_sort_key(date_to):
+            raise AppError(
+                "invalid_parameter",
+                "date_from must not be after date_to",
+                {"date_from": date_from, "date_to": date_to},
+            )
+
         return NormalizedQuery(
             q=q,
             page=page,
@@ -175,8 +195,8 @@ class QueryPolicyEngine:
             facets=facets,
             include_fields=include_fields,
             filters=filters,
-            date_from=qp.get("date_from"),
-            date_to=qp.get("date_to"),
+            date_from=date_from,
+            date_to=date_to,
             has_digital=self._parse_bool(qp.get("has_digital")),
             has_iiif=self._parse_bool(qp.get("has_iiif")),
             cursor=cursor,
@@ -211,6 +231,30 @@ class QueryPolicyEngine:
         if data.get("q"):
             data["q"] = "[redacted]"
         return data
+
+    @staticmethod
+    def _parse_date_bound(name: str, value: str | None) -> str | None:
+        """Accept ``YYYY``, ``YYYY-MM`` or ``YYYY-MM-DD``; reject anything else.
+
+        Unvalidated values used to reach the backend ``range`` clause, which
+        rejected them with an error echoed back to the caller (P2.2).
+        """
+        if value is None or value == "":
+            return None
+        match = _DATE_BOUND_RE.match(value)
+        if match:
+            year, month, day = match.group(1), match.group(2), match.group(3)
+            try:
+                date(int(year), int(month or 1), int(day or 1))
+            except ValueError:
+                match = None
+        if not match:
+            raise AppError(
+                "invalid_parameter",
+                f"{name} must be YYYY, YYYY-MM or YYYY-MM-DD",
+                {"parameter": name, "value": value[:64]},
+            )
+        return value
 
     @staticmethod
     def _parse_bool(value: str | None) -> bool | None:
