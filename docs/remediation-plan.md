@@ -93,24 +93,24 @@ publiques ; routes fines, logique dans des services.
   `@app.middleware`), ou la logique de verrouillage est déplacée dans une
   dépendance. *Accepté si* : 3 échecs d'un client X-Forwarded-For A ne
   bloquent pas un client B.
-- [ ] **P2.2 Erreurs publiques sans détail backend.** Les `AppError`
+- [x] **P2.2 Erreurs publiques sans détail backend.** ✅ `1cd6144` Les `AppError`
   5xx publiques n'exposent jamais `reason` / URL / index (gardés dans les
   logs). Un 400 ES n'est plus déguisé en 503. `date_from` / `date_to`
   validés dans `QueryPolicyEngine` (année ou date ISO) → 400 explicite.
   *Accepté si* : test de l'audit (`date_from=pas-une-date`) → 400 sans
   hôte ni index dans le corps ; un 5xx ES → 503 sans URL.
-- [ ] **P2.3 Mapper robuste.** Coercitions explicites : entier → chaîne
+- [x] **P2.3 Mapper robuste.** ✅ `5a6bfa8` Coercitions explicites : entier → chaîne
   pour les champs texte, liste → premier élément (ou jointure configurée)
   pour un champ scalaire, scalaire → liste pour un champ liste. Un
   document encore invalide → 502 `bad_gateway` explicite (jamais 500),
   avec l'identifiant en log.
   *Accepté si* : titre multivalué et `id` entier → 200 ; document
   irrécupérable → 502 JSON.
-- [ ] **P2.4 Jetons à usage unique atomiques.** `consume_setup_otp` :
+- [x] **P2.4 Jetons à usage unique atomiques.** ✅ `973dd8b` `consume_setup_otp` :
   `UPDATE … WHERE token=? AND consumed_at IS NULL` + contrôle du
   `rowcount`. Même correction pour les sessions UI si nécessaire.
   *Accepté si* : test concurrent (16 threads) → exactement 1 succès.
-- [ ] **P2.5 Reload transactionnel.** `Container.reload` construit le
+- [x] **P2.5 Reload transactionnel.** ✅ `5adc2e5` `Container.reload` construit le
   nouvel état, puis persiste, puis bascule ; en cas d'échec rien n'est
   écrit ni basculé. `ConfigManager` ne mute plus la config partagée avant
   succès. La publication de l'assistant fusionne avec la config existante
@@ -118,7 +118,7 @@ publiques ; routes fines, logique dans des services.
   *Accepté si* : reload invalide → YAML et état inchangés ; publication
   de l'assistant conserve `default_language`, seuils de verrouillage,
   timeouts, rétention.
-- [ ] **P2.6 Secrets de l'assistant.** Le secret de la première clé
+- [x] **P2.6 Secrets de l'assistant.** ✅ `9bb8d1c` Le secret de la première clé
   n'est jamais stocké dans `setup_drafts` (affichage unique via la
   réponse de création) ; le mot de passe backend n'est pas stocké en
   clair dans le brouillon, ou le brouillon expire et est purgé.
