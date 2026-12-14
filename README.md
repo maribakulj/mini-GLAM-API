@@ -357,11 +357,11 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 - **Read-only by default.** `imports.enabled: false` is the default: no import, scheduler tick or UI *Run now* can write to the backend until an operator turns it on. Every write goes through one guarded path (`container.ingest`).
 - **OAI-PMH is opt-in** (`oai.enabled: false`) and, once on, obeys the public auth mode and rate limit like `/v1/search`.
 - **Record ids cannot escape the index.** An id is always sent as one percent-encoded path segment of `/{index}/_doc/`, ids with control characters or over 512 characters are refused with `400`, and the public responses never name the backend, its version or its index.
-- **Backend credentials stay bound to their origin.** Changing `backend.url` to a new host drops stored credentials instead of sending them there. `password_env`/`token_env` may only name variables starting with `SILENE_BACKEND_` (or listed in `SILENE_SECRET_ENV_ALLOWLIST` at startup). Secrets typed in the wizard are written to `SILENE_HOME/secrets/` with mode `0600` and referenced by `password_file`/`token_file`, never stored in the YAML. While the wizard is in progress they stay out of the `setup_drafts` table too: a per-admin `0600` sidecar holds them and is deleted with the draft.
+- **Backend credentials stay bound to their origin.** Changing `backend.url` to a new host drops stored credentials instead of sending them there. `password_env`/`token_env` may only name variables starting with `SILENE_BACKEND_` (or listed in `SILENE_SECRET_ENV_ALLOWLIST` at startup). Secrets typed in the wizard are written to `SILENE_HOME/secrets/` with mode `0600` and referenced by `password_file`/`token_file`, never stored in the YAML. While the wizard is in progress they stay out of the `setup_drafts` table too: a per-admin `0600` sidecar holds them; it is deleted when the draft is reset or published, and swept by the purge loop once the draft expires (24 h).
 - **State files are private.** The SQLite DB (with its `-wal`/`-shm` journals) and key sidecars are created `0600` under `SILENE_HOME`.
 - **Logs carry no secrets.** URL userinfo (backend, Redis) and one-time sign-in tokens are scrubbed from structlog lines and from uvicorn's access log; httpx/httpcore are kept at `WARNING`. `silene start` says where the admin key is instead of printing it, and the desktop launcher never writes the one-time link to `launcher.log`.
 - **Admin responses are never cached** (`Cache-Control: no-store` on `/admin/*`), and `/metrics` compares its bearer token in constant time.
-- **Published links are checked.** Every `links.*` field, whatever its mapping mode, keeps only an absolute `http(s)` URL with a host, no credentials (`user@host`), no whitespace or control characters; `/v1/manifest/{id}` redirects only to such a URL.
+- **Published links are checked.** Every link slot of a record — each `links.*` value (whether mapped field by field or as a whole `links` object), `rights.uri` and the URL keys of `media` items — keeps only an absolute `http(s)` URL with a host, no credentials (`user@host`), no whitespace or control characters; anything else becomes `null`. `/v1/manifest/{id}` redirects only to such a URL.
 - **CSV export cannot carry formulas.** A cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`.
 - **The backend type is checked.** `detect()` refuses a URL whose root has no version number, and an OpenSearch behind `type: elasticsearch` (or the reverse).
 - **Every `503` carries `Retry-After`.**
@@ -381,7 +381,7 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 | `silene_request_duration_seconds` | Histogram | `endpoint`, `method` | Request latency (buckets 5 ms → 10 s) |
 | `silene_backend_errors_total` | Counter | `error_code` | Incremented on every backend failure |
 | `silene_rate_limit_hits_total` | Counter | `scope` (`public`/`admin`) | Incremented on every `429` |
-| `silene_rate_limit_redis_errors_total` | Counter | — | Redis rate-limit backend unreachable (the limiter fails closed) |
+| `silene_rate_limit_redis_errors_total` | Counter | `scope` | Redis rate-limit backend unreachable: the limiter lets the request through (fails open), so alert on it |
 | `silene_usage_persist_errors_total` | Counter | — | Usage events that could not be written to SQLite |
 
 ### Structured logs
@@ -414,7 +414,7 @@ All responses are JSON. Errors follow SPECS §19:
 | Method & path | Purpose |
 | --- | --- |
 | `GET /v1/livez` | Liveness: the process answers (no backend call) |
-| `GET /v1/readyz` | Readiness, anonymous: `{"status":"ready"}` or `503` + `Retry-After` while the backend is unreachable or red |
+| `GET /v1/readyz` | Readiness, anonymous: `{"status":"ready"}` or `503` + `Retry-After` while the configured index cannot answer a search (other indices of the cluster do not count; cached 5 s). Detail on `/admin/v1/status` |
 | `GET /v1/search` | Full-text search with filters, sort, facets, `include_fields` |
 | `GET /v1/records/{id}` | Single record by identifier |
 | `GET /v1/facets` | Facet counts only (aggregations via `size=0`) |

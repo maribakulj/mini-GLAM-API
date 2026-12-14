@@ -32,10 +32,13 @@ existing surface; each has a regression test in
 
 - `GET /v1/health` is removed. `GET /v1/livez` is the liveness probe;
   `GET /v1/readyz` is now **anonymous** and answers only
-  `{"status":"ready"}` or `503 not_ready` (backend unreachable or red).
+  `{"status":"ready"}` or `503 not_ready` when the configured index cannot
+  answer a search (the rest of the cluster does not count; cached 5 s).
+  `/admin/v1/status` now carries the backend health detail.
   Kubernetes readiness uses `readyz`, the Docker healthcheck `livez`.
-- An admin key is refused (`403 forbidden`) on the public API: create a
-  partner key for public calls.
+- An admin key is refused (`403 forbidden`) on the public API, including
+  `/v1/auth/whoami` (now rate-limited too): create a partner key for
+  public calls.
 - `date_parser` returns a date object (`display`, `sort`, `start`,
   `end`) when mapped to `date`, keeps the source text, and fills bounds
   only for a sure reading (`1850`, `1850-03`, an ISO day).
@@ -52,19 +55,24 @@ existing surface; each has a regression test in
 - `Cache-Control: no-store` on every `/admin` response.
 - `/metrics` bearer token compared in constant time.
 - Wizard: a typed backend password or token never reaches the
-  `setup_drafts` table; a `0600` sidecar holds it until the draft ends.
-- `links.*` fields keep only clean `http(s)` URLs whatever their mapping
-  mode (no credentials, whitespace or control characters);
+  `setup_drafts` table; a `0600` sidecar holds it until the draft is
+  reset or published, and the purge loop sweeps it once the draft expires.
+- Every link slot (`links.*`, a whole `links` object, `rights.uri`, media
+  URLs) keeps only clean `http(s)` URLs whatever the mapping mode (no
+  credentials, whitespace or control characters);
   `/v1/manifest/{id}` redirects only to such a URL.
 - One-time sign-in tokens are redacted from uvicorn's access log; the
   desktop launcher no longer writes the link to `launcher.log`;
-  `silene start` says where the admin key is instead of printing it.
+  `silene start` prints the link on a terminal only and says where the
+  admin key is instead of printing it.
 - Every `503` carries `Retry-After`.
 
 #### Fixed
 
 - The desktop bundle (Briefcase) now ships `defusedxml`; a test keeps
   its `requires` in step with the runtime dependencies.
+- `date_parser` keeps `0000` (a common "unknown" placeholder) as text
+  instead of failing the whole page.
 - The OAI-PMH importer no longer mistakes an empty `oai_dc:dc` element
   for a missing one.
 - A mapping of both `date` and `date.end` refines the object instead of

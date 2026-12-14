@@ -62,6 +62,9 @@ class BackendAdapter(Protocol):
         reduces it to ready / not ready.
         """
 
+    def ready(self) -> bool:
+        """Whether the configured index can answer a search now (``/v1/readyz``)."""
+
     def list_sources(self) -> list[str]:
         """Enumerate the indexes/collections exposed to the public API."""
 

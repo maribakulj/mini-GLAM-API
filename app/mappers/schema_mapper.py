@@ -182,10 +182,6 @@ class SchemaMapper:
             value = self._apply_mode(rule.mode, rule.model_dump(), doc)
             if rule.mode == "date_parser":
                 value = _project_date(public_field, value)
-            if public_field.startswith("links.") and value is not None:
-                # Every link is checked, whatever the mapping mode: a
-                # ``direct`` rule must not publish ``javascript:`` (L0-bis).
-                value = _safe_public_url(value)
             if "." in public_field:
                 head, _, tail = public_field.partition(".")
                 nested.setdefault(head, {})[tail] = value
@@ -203,6 +199,11 @@ class SchemaMapper:
                 # slot refines the object instead of replacing it.
                 base = mapped.get(head)
                 mapped[head] = {**base, **filtered} if isinstance(base, dict) else filtered
+
+        # Every published link is checked, whatever the mapping mode or the
+        # shape (``links.x`` rules, a whole ``links`` object, ``rights.uri``,
+        # media URLs): only clean http(s) URLs leave Silene (L0-bis).
+        _sanitize_links(mapped)
 
         # Coerce messy backend shapes (multi-valued text, integer ids, bare
         # strings for label objects) toward the public model (P2.3).
@@ -281,22 +282,23 @@ def _parse_date(value: Any, source_name: str | None = None) -> dict[str, str | N
     text = str(value).strip()
     if not text:
         return None
-    start = end = None
-    if match := _YEAR_RE.match(text):
-        year = int(match.group(1))
-        start, end = date(year, 1, 1), date(year, 12, 31)
-    elif match := _YEAR_MONTH_RE.match(text):
-        year, month = int(match.group(1)), int(match.group(2))
-        if 1 <= month <= 12:
+    start: date | None = None
+    end: date | None = None
+    try:
+        if match := _YEAR_RE.match(text):
+            year = int(match.group(1))
+            start, end = date(year, 1, 1), date(year, 12, 31)
+        elif match := _YEAR_MONTH_RE.match(text):
+            year, month = int(match.group(1)), int(match.group(2))
             start = date(year, month, 1)
             end = date(year, month, calendar.monthrange(year, month)[1])
-    else:
-        try:
-            day = datetime.fromisoformat(text.replace("Z", "+00:00")).date()
-        except ValueError:
-            logger.info("date_parser: kept as text, no bounds source=%s", source_name)
         else:
-            start = end = day
+            start = end = datetime.fromisoformat(text.replace("Z", "+00:00")).date()
+    except ValueError:
+        # ``0000`` (a common "unknown" placeholder), month 13, garbage:
+        # the text is kept, no bounds are invented, the record still maps.
+        start = end = None
+        logger.info("date_parser: kept as text, no bounds source=%s", source_name)
     return {
         "display": text,
         "sort": start.isoformat() if start else None,
@@ -348,6 +350,30 @@ def _safe_public_url(value: Any) -> str | None:
     if not parsed.hostname or "@" in parsed.netloc:
         return None
     return value
+
+
+# Keys of a media item that hold a URL.
+_MEDIA_URL_KEYS = frozenset({"url", "href", "thumbnail", "iiif_manifest", "iiif_image", "uri"})
+
+
+def _sanitize_links(mapped: dict[str, Any]) -> None:
+    """Replace every unsafe URL in the public link slots by ``None``, in place."""
+    links = mapped.get("links")
+    if isinstance(links, dict):
+        mapped["links"] = {k: _safe_public_url(v) for k, v in links.items()}
+    elif links is not None:
+        mapped["links"] = {}
+    rights = mapped.get("rights")
+    if isinstance(rights, dict) and "uri" in rights:
+        rights["uri"] = _safe_public_url(rights["uri"])
+    media = mapped.get("media")
+    if isinstance(media, list):
+        mapped["media"] = [
+            {k: _safe_public_url(v) if k in _MEDIA_URL_KEYS else v for k, v in item.items()}
+            if isinstance(item, dict)
+            else item
+            for item in media
+        ]
 
 
 def is_safe_public_url(value: Any) -> bool:

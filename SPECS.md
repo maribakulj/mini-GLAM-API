@@ -540,11 +540,11 @@ Sondes d'exploitation, anonymes et minimales.
 #### Réponses
 
 - `GET /v1/livez` : `{"status": "ok"}` tant que le processus répond ; aucun appel au backend.
-- `GET /v1/readyz` : `{"status": "ready"}` quand le backend répond et que le cluster n'est pas rouge ; sinon `503` (`not_ready`) avec `Retry-After`.
+- `GET /v1/readyz` : `{"status": "ready"}` quand l'index configuré répond à une recherche ; sinon `503` (`not_ready`) avec `Retry-After`. La santé du reste du cluster n'entre pas en compte ; la réponse est mise en cache quelques secondes, si bien qu'un afflux de sondes coûte au plus une recherche par période.
 
 #### Règles métier
 
-- Ces endpoints n'exposent ni secret, ni nom de cluster, ni version, ni index : le détail est sur `GET /admin/v1/status`.
+- Ces endpoints n'exposent ni secret, ni nom de cluster, ni version, ni index : le détail (santé du cluster, état de l'index) est sur `GET /admin/v1/status`, derrière la clé admin.
 - Les sondes Kubernetes utilisent `livez` (liveness) et `readyz` (readiness) ; le healthcheck Docker utilise `livez` pour qu'une panne du backend ne fasse pas redémarrer le conteneur.
 
 ### 11.5 `GET /v1/openapi.json`
@@ -1181,6 +1181,9 @@ Le système doit toujours répondre avec un code métier stable.
 - `forbidden`
 - `not_found`
 - `backend_unavailable`
+- `not_ready` (sonde `/v1/readyz`)
+- `unsupported_backend` (l'URL ne répond pas comme le moteur configuré)
+- `unsupported_backend_version`
 - `configuration_error`
 - `unsupported_operation`
 - `internal_error`
@@ -1194,6 +1197,7 @@ Le système doit toujours répondre avec un code métier stable.
 - `409` → `configuration_error`
 - `429` → `quota_exceeded`
 - `502/503` → `backend_unavailable`
+- `503` → `not_ready`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
 - `500` → `internal_error`
 
 ---
@@ -1204,15 +1208,15 @@ Le système doit toujours répondre avec un code métier stable.
 
 Détection par :
 
-- endpoint racine ou cluster health
-- signature version / tagline / structure réponse
+- endpoint racine : `version.number` lisible, sans `version.distribution`
+- un OpenSearch derrière `type: elasticsearch` est refusé (`unsupported_backend`)
 
 ### 25.2 OpenSearch
 
 Détection par :
 
-- endpoint cluster health
-- structure de version OpenSearch
+- endpoint racine : `version.distribution == "opensearch"`
+- un Elasticsearch derrière `type: opensearch` est refusé (`unsupported_backend`)
 
 ### 25.3 Solr *(reporté post-v1.0.0)*
 

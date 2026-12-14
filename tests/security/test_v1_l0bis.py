@@ -445,3 +445,139 @@ def test_alert_rules_never_evaluate_a_constant() -> None:
     assert exprs
     # ``vector(0)`` made SileneRetentionStalled a rule that can never fire.
     assert not [e for e in exprs if "vector(" in str(e)]
+
+
+# ---------------------------------------------------------------------------
+# Independent review of L0-bis: regressions for its findings
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", ["0000", "0000-05"])
+def test_review_date_parser_survives_year_zero(text: str) -> None:
+    parsed = _parse_date(text)
+    assert parsed is not None
+    assert parsed["display"] == text and parsed["start"] is None
+
+
+@pytest.mark.parametrize("mode", ["nested_object", "direct"])
+def test_review_whole_links_object_is_checked(mode: MappingMode) -> None:
+    cfg = container.config_manager.config
+    cfg.mapping["links"] = FieldMapping(source="links", mode=mode)
+    cfg.mapping["rights.uri"] = FieldMapping(source="rights_uri", mode="direct")
+    cfg.mapping["media"] = FieldMapping(source="media", mode="direct")
+    record = SchemaMapper(cfg).map_record(
+        {
+            "id": "1",
+            "type": "object",
+            "links": {"iiif_manifest": "javascript:alert(1)", "source": "https://ok.example/"},
+            "rights_uri": "javascript:alert(2)",
+            "media": [{"url": "javascript:alert(3)", "label": "x"}],
+        }
+    )
+    assert record.links.iiif_manifest is None
+    assert record.links.source == "https://ok.example/"
+    assert record.rights.uri is None
+    assert record.media == [{"url": None, "label": "x"}]
+
+
+class _CountingAdapter(FakeAdapter):
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls = 0
+
+    def ready(self) -> bool:
+        self.calls += 1
+        return True
+
+    def health(self) -> dict[str, Any]:
+        raise AssertionError("readyz must not read cluster-wide health")
+
+
+def test_review_readyz_checks_the_index_and_caches(client: TestClient) -> None:
+    adapter = _CountingAdapter()
+    container.adapter = adapter
+    for _ in range(20):
+        assert client.get("/v1/readyz").status_code == 200
+    assert adapter.calls == 1
+
+
+def test_review_es_readiness_ignores_other_indices() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        if request.url.path == "/records/_search":
+            return httpx.Response(200, json={"hits": {"total": {"value": 0}, "hits": []}})
+        return httpx.Response(403, json={"error": "no monitor privilege"})
+
+    adapter = ElasticsearchAdapter(
+        "http://x",
+        "records",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        max_retries=0,
+    )
+    assert adapter.ready() is True
+    assert seen == ["/records/_search"]
+
+
+def test_review_admin_status_carries_backend_detail(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    body = client.get("/admin/v1/status", headers=admin_headers).json()
+    assert body["backend"]["health"]["status"] == "green"
+    assert body["backend"]["index_ready"] is True
+
+
+def test_review_whoami_refuses_the_admin_key(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    assert client.get("/v1/auth/whoami", headers=admin_headers).status_code == 403
+
+
+def test_review_expired_draft_secrets_are_swept() -> None:
+    import os
+    import time
+
+    from app.admin_ui.setup_service import SetupDraft, SetupDraftService
+
+    svc = SetupDraftService(container.store)
+    draft = SetupDraft()
+    draft.backend["auth"] = {"mode": "bearer", "token": "tok-old"}
+    svc.save("old", draft, "backend")
+    svc.save("fresh", draft, "backend")
+    old = svc.secrets_path("old")
+    past = time.time() - 25 * 3600
+    os.utime(old, (past, past))
+    assert SetupDraftService.sweep_expired_secrets(24) == 1
+    assert not old.exists()
+    assert svc.secrets_path("fresh").exists()
+
+
+def test_review_silene_start_keeps_the_link_off_captured_stdout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import argparse
+
+    from app import cli
+
+    monkeypatch.setenv("SILENE_CONFIG_PATH", str(tmp_path / "home" / "silene.yaml"))
+    monkeypatch.setattr(cli.uvicorn, "run", lambda *a, **k: None)
+    cli.cmd_start(argparse.Namespace(host="127.0.0.1", port=8000, no_browser=True))
+    assert "/admin/setup-otp/" not in capsys.readouterr().out
+
+
+def test_review_desktop_launcher_without_stdout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+
+    from app import desktop
+
+    monkeypatch.setattr(desktop, "prepare_state_and_mint_otp", lambda: ("k", "OTP"))
+    monkeypatch.setattr(desktop, "_run_server", lambda host, port: None)
+    monkeypatch.setattr(desktop, "_wait_for_port", lambda *a, **k: True)
+    monkeypatch.setattr(desktop, "show_native_dialog", lambda *_a: True)
+    monkeypatch.setitem(sys.modules, "webview", None)
+    monkeypatch.setattr(sys, "stdout", None)
+    # print() to a None stdout is a no-op; isatty() on it was a crash.
+    assert desktop.launch(host="127.0.0.1", port=54321) == 0

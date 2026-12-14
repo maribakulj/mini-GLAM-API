@@ -245,7 +245,8 @@ def launch(*, host: str = "127.0.0.1", port: int | None = None) -> int:
     print("Silene desktop launcher")
     print("------------------------")
     print(f"Home directory: {home}")
-    if sys.stdout.isatty():
+    # A windowed build may have no stdout at all.
+    if sys.stdout is not None and sys.stdout.isatty():
         print("Open this URL if the window does not appear:")
         print(f"  {magic_url}")
     else:

@@ -40,7 +40,7 @@ Le projet n'ayant jamais été déployé, les ruptures de contrat ne coûtent ri
 - [x] Liens : refuser userinfo et schémas autres que http(s) en mode `direct` comme en `url_passthrough` ; `/v1/manifest` ne redirige que vers une URL validée (§7.2, proxy IIIF) — `915b3e5`
 - [x] `date_parser` conserve le texte source (`display`) et ne remplit les bornes que pour une date interprétable (`1850` → 1850-01-01 / 1850-12-31) (§7.2) — `915b3e5`
 - [x] `defusedxml` dans les `requires` Briefcase, avec un test qui compare ces `requires` aux imports de `app.main` (INS-01) — `915b3e5`
-- [x] Readiness : `readyz` anonyme, corps minimal, 503 si le backend est injoignable ou le cluster rouge ; sondes k8s et healthcheck Docker sur `readyz` (OPS-05) — `915b3e5`
+- [x] Readiness : `readyz` anonyme, corps minimal, 503 si le backend est injoignable ou le cluster rouge ; sonde de readiness k8s sur `readyz`, healthcheck Docker sur `livez` (voir le bilan) (OPS-05) — `915b3e5`
 - [x] Supprimer l'alerte `SileneRetentionStalled` (`vector(0)`), ou la brancher sur une vraie métrique — `915b3e5, test 482691e`
 - [x] mypy strict (`disallow_untyped_defs = true`), comme le demande AGENTS.md — `e426ccf`
 - [x] Documentation réalignée sur le code : métriques du README, versions de SECURITY.md, commentaire k8s, redaction des logs, `docs/first-launch.md` (le contournement SmartScreen/Gatekeeper présenté comme un pis-aller assumé, pas comme le parcours normal) — `482691e`

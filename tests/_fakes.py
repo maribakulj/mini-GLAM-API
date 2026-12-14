@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from app.errors import AppError
 from app.schemas.query import NormalizedQuery
 
 
@@ -48,6 +49,13 @@ class FakeAdapter:
 
     def health(self) -> dict[str, Any]:
         return {"status": "green"}
+
+    def ready(self) -> bool:
+        # Fakes model readiness through ``health`` so one override drives both.
+        try:
+            return str(self.health().get("status", "")).lower() != "red"
+        except AppError:
+            return False
 
     def list_sources(self) -> list[str]:
         return ["records"]

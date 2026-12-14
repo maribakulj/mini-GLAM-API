@@ -29,16 +29,18 @@ def test_s8_2_whoami_anonymous(client) -> None:
     assert body["subject"].startswith("ip:")
 
 
-def test_s8_2_whoami_authenticated(client, admin_headers) -> None:
-    response = client.get("/v1/auth/whoami", headers=admin_headers)
+def test_s8_2_whoami_authenticated(client) -> None:
+    # A partner key: the admin key is refused on the public API (SEC-07).
+    partner = container.api_keys.create("partner-whoami").key
+    response = client.get("/v1/auth/whoami", headers={"x-api-key": partner})
     assert response.status_code == 200
     body = response.json()
     assert body["authenticated"] is True
-    assert body["key_id"] == "admin"
+    assert body["key_id"] == "partner-whoami"
     assert body["status"] == "active"
     # Raw secret must never echo back.
     assert body.get("key") is None
-    assert admin_headers["x-api-key"] not in json.dumps(body)
+    assert partner not in json.dumps(body)
 
 
 def test_s8_2_whoami_invalid_key_is_anonymous(client) -> None:

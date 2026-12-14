@@ -452,6 +452,28 @@ class ElasticsearchAdapter:
         self._ensure_ok(response, "Backend is unavailable")
         return self._json(response)
 
+    def ready(self) -> bool:
+        """Can the configured index answer a search now?
+
+        Readiness is about Silene's own index, not the whole cluster: a red
+        index of another application must not take Silene out of service,
+        and a backend user without the cluster ``monitor`` privilege must
+        still be able to report ready (L0-bis review). An empty search
+        needs only the read privilege Silene already has, and fails when
+        the index's shards cannot serve.
+        """
+        try:
+            response = self._request(
+                "POST",
+                f"{self.base_url}/{self.index}/_search",
+                json={"size": 0, "track_total_hits": False},
+                headers=self._outgoing_headers(),
+            )
+            self._ensure_ok(response, "Backend is unavailable")
+        except AppError:
+            return False
+        return True
+
     def list_sources(self) -> list[str]:
         return [self.index]
 

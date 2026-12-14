@@ -3,6 +3,8 @@ from __future__ import annotations
 import csv
 import io
 import json
+import threading
+import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Request, Response
@@ -107,20 +109,36 @@ def livez() -> dict[str, str]:
 # Delay suggested to probes and clients while the service is not ready.
 
 
+# Readiness answers are reused this long: an anonymous flood of probes costs
+# the backend at most one search per period (L0-bis review).
+READINESS_CACHE_SECONDS = 5.0
+_readiness_lock = threading.Lock()
+_readiness: dict[str, Any] = {"adapter": None, "at": 0.0, "ready": False}
+
+
+def _backend_ready() -> bool:
+    adapter = container.adapter
+    with _readiness_lock:  # one probe in flight; the others reuse its answer
+        now = time.monotonic()
+        fresh = now - float(_readiness["at"]) < READINESS_CACHE_SECONDS
+        if _readiness["adapter"] is adapter and fresh:
+            return bool(_readiness["ready"])
+        ready = adapter.ready()
+        _readiness.update({"adapter": adapter, "at": time.monotonic(), "ready": ready})
+        return ready
+
+
 @router.get("/readyz")
 def readyz() -> dict[str, str]:
     """Readiness probe: can the service answer search traffic now?
 
     Anonymous, for load balancers and orchestrators, so it tells nothing
     about the backend beyond ready / not ready (spec V1, OPS-05): 503 when
-    the backend does not answer or reports a red cluster. Cluster detail
-    stays behind the admin API (``/admin/v1/status``).
+    the configured index cannot answer a search. The answer is cached
+    for a few seconds. Backend detail stays behind the admin API
+    (``/admin/v1/status``).
     """
-    try:
-        health = container.adapter.health()
-    except AppError:
-        health = {"status": "red"}
-    if str(health.get("status", "")).lower() == "red":
+    if not _backend_ready():
         raise AppError(
             "not_ready",
             "Service not ready",
@@ -299,8 +317,24 @@ def whoami(
     successful use. The raw secret is never echoed back.
     """
     identity = container.api_keys.get_identity(x_api_key) if x_api_key else None
+    client_ip = request.client.host if request.client else "anonymous"
+    subject = f"key:{identity.key_id}" if identity is not None else f"ip:{client_ip}"
+    # Rate-limited like every public read: otherwise it is a free oracle
+    # for guessing keys (L0-bis review).
+    if not container.rate_limiter.allow(subject):
+        window = container.config_manager.config.rate_limit.public_window_seconds
+        raise AppError(
+            "quota_exceeded",
+            "Rate limit exceeded",
+            status_code=429,
+            headers={"Retry-After": str(max(1, int(window)))},
+        )
+    if identity is not None and identity.role == "admin":
+        # Not even "is this a valid admin key?" is answered here (SEC-07).
+        raise AppError(
+            "forbidden", "Admin keys are not accepted on the public API", status_code=403
+        )
     if identity is None:
-        client_ip = request.client.host if request.client else "anonymous"
         return {
             "authenticated": False,
             "subject": f"ip:{client_ip}",

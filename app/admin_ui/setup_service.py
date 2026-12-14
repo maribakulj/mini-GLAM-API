@@ -19,6 +19,7 @@ import concurrent.futures
 import contextlib
 import hashlib
 import json
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -319,6 +320,26 @@ class SetupDraftService:
             # A lost sidecar means the operator types the secret again:
             # the marker itself must never be sent as a credential.
             auth[name] = value if isinstance(value, str) and value else None
+
+    @staticmethod
+    def sweep_expired_secrets(max_age_hours: float) -> int:
+        """Delete draft sidecars not rewritten for ``max_age_hours``.
+
+        A sidecar is rewritten on every save of its draft, so one older
+        than the draft lifetime belongs to an expired draft: the purge
+        loop calls this next to the table purge (L0-bis review).
+        """
+        cutoff = time.time() - max_age_hours * 3600
+        removed = 0
+        directory = get_secrets_dir()
+        if not directory.is_dir():
+            return 0
+        for path in directory.glob("setup_draft_*.json"):
+            with contextlib.suppress(OSError):
+                if path.stat().st_mtime < cutoff:
+                    path.unlink()
+                    removed += 1
+        return removed
 
     def _drop_secrets(self, key_id: str) -> None:
         with contextlib.suppress(FileNotFoundError):

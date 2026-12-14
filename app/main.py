@@ -24,6 +24,7 @@ from app.admin_api.keys import router as admin_keys_router
 from app.admin_api.releases import router as admin_releases_router
 from app.admin_api.routes import router as admin_router
 from app.admin_ui.routes import router as admin_ui_router
+from app.admin_ui.setup_service import SetupDraftService
 from app.dependencies import container
 from app.env import env_str
 from app.errors import AppError, to_error_response
@@ -77,6 +78,11 @@ async def _purge_loop() -> None:
             )
             sessions = await run_in_threadpool(container.store.purge_expired_ui_sessions)
             await run_in_threadpool(container.store.purge_expired_setup_drafts)
+            # Typed backend secrets of expired drafts go with them.
+            await run_in_threadpool(
+                SetupDraftService.sweep_expired_secrets,
+                container.store.SETUP_DRAFT_MAX_AGE_HOURS,
+            )
             events = await run_in_threadpool(
                 container.store.purge_usage_events_older_than, retention_days
             )
