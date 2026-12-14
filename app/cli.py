@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
-import os
 import sys
 import threading
 import time
@@ -13,6 +12,7 @@ import uvicorn
 
 from app.config.manager import ConfigManager
 from app.config.models import AppConfig
+from app.env import env_is_set
 from app.runtime_paths import (
     get_bootstrap_admin_key,
     get_config_path,
@@ -60,8 +60,8 @@ def cmd_print_paths(_: argparse.Namespace) -> int:
         "config_path": str(cfg_path),
         "config_exists": cfg_exists,
         "state_db_path": str(get_state_db_path(cfg.storage.sqlite_path)),
-        "bootstrap_admin_key_source": "env:EGG_BOOTSTRAP_ADMIN_KEY"
-        if "EGG_BOOTSTRAP_ADMIN_KEY" in os.environ
+        "bootstrap_admin_key_source": "env:SILENE_BOOTSTRAP_ADMIN_KEY"
+        if env_is_set("BOOTSTRAP_ADMIN_KEY")
         else "config.auth.bootstrap_admin_key",
     }
     print(json.dumps(output, indent=2))

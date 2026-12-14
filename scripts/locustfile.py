@@ -7,8 +7,8 @@ is an ops tool, not a runtime dep):
            -u 50 -r 5 --run-time 2m --headless
 
 Envs:
-    EGG_API_KEY   Optional X-API-Key header appended to every request.
-    EGG_Q_POOL    Optional comma-separated list of search terms; defaults
+    SILENE_API_KEY   Optional X-API-Key header appended to every request.
+    SILENE_Q_POOL    Optional comma-separated list of search terms; defaults
                   to a small GLAM-flavored sample.
 
 The profile hits the public read path (livez/search/records) with weights
@@ -23,9 +23,9 @@ import random
 
 from locust import HttpUser, between, task
 
-_SEARCH_TERMS = (os.getenv("EGG_Q_POOL") or "ceramic, manuscript, portrait, viking, baroque").split(
-    ","
-)
+_SEARCH_TERMS = (
+    os.getenv("SILENE_Q_POOL") or "ceramic, manuscript, portrait, viking, baroque"
+).split(",")
 _SEARCH_TERMS = [term.strip() for term in _SEARCH_TERMS if term.strip()]
 
 
@@ -36,7 +36,7 @@ class PublicReader(HttpUser):
 
     @property
     def auth_headers(self) -> dict[str, str]:
-        api_key = os.getenv("EGG_API_KEY")
+        api_key = os.getenv("SILENE_API_KEY")
         return {"x-api-key": api_key} if api_key else {}
 
     @task(1)

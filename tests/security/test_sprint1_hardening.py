@@ -255,17 +255,17 @@ def test_s1_9_readyz_returns_backend_health_for_admin(client, admin_headers) -> 
 
 
 def test_s1_10_docs_exposed_outside_production(client) -> None:
-    # tests/conftest doesn't set EGG_ENV=production
+    # tests/conftest doesn't set SILENE_ENV=production
     response = client.get("/docs")
     assert response.status_code in (200, 307, 308)
 
 
 def test_s1_10_production_flag_hides_docs(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Fresh app instance with EGG_ENV=production set before import.
+    # Fresh app instance with SILENE_ENV=production set before import.
     import importlib
     import sys
 
-    monkeypatch.setenv("EGG_ENV", "production")
+    monkeypatch.setenv("SILENE_ENV", "production")
     # Drop the cached app to force re-evaluation of is_production().
     for mod in list(sys.modules):
         if mod.startswith("app.main"):
@@ -280,19 +280,19 @@ def test_s1_10_production_flag_hides_docs(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 # ---------------------------------------------------------------------------
-# S1.11 — /metrics requires auth when EGG_METRICS_TOKEN is set
+# S1.11 — /metrics requires auth when SILENE_METRICS_TOKEN is set
 # ---------------------------------------------------------------------------
 
 
 def test_s1_11_metrics_token_allows_scraping(client, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("EGG_METRICS_TOKEN", "prom-secret-123")
+    monkeypatch.setenv("SILENE_METRICS_TOKEN", "prom-secret-123")
     response = client.get("/metrics", headers={"Authorization": "Bearer prom-secret-123"})
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/plain")
 
 
 def test_s1_11_metrics_rejects_wrong_token(client, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("EGG_METRICS_TOKEN", "prom-secret-123")
+    monkeypatch.setenv("SILENE_METRICS_TOKEN", "prom-secret-123")
     response = client.get("/metrics", headers={"Authorization": "Bearer wrong"})
     assert response.status_code == 401
 
@@ -303,8 +303,8 @@ def test_s1_11_metrics_admin_key_also_works(client, admin_headers) -> None:
 
 
 def test_s1_11_metrics_open_in_dev_when_no_token(client, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("EGG_METRICS_TOKEN", raising=False)
-    # tests default to EGG_ENV=development; scraping without creds stays open
+    monkeypatch.delenv("SILENE_METRICS_TOKEN", raising=False)
+    # tests default to SILENE_ENV=development; scraping without creds stays open
     # for the local dev workflow.
     response = client.get("/metrics")
     assert response.status_code == 200

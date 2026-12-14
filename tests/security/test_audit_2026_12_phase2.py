@@ -321,7 +321,7 @@ def test_r2_2_rotating_the_key_invalidates_tokens(
 ) -> None:
     oai.oai_docs = _docs(2 * PAGE)
     token = _first_token(client)
-    monkeypatch.setenv("EGG_OAI_TOKEN_KEY", "ab" * 32)
+    monkeypatch.setenv("SILENE_OAI_TOKEN_KEY", "ab" * 32)
     assert _resume_error(client, token) == "badResumptionToken"
 
 
@@ -582,7 +582,7 @@ def test_r2_12_yaml_failure_after_staging_secrets_changes_nothing(
     from app.config import file_transaction
     from app.config.manager import ConfigManager
 
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
     manager = ConfigManager(tmp_path / "config" / "egg.yaml", require_existing=False)
     manager.save(_basic_auth_config("old-password"))
     before = _snapshot(tmp_path)
@@ -614,7 +614,7 @@ def test_r2_12_secret_failure_leaves_the_yaml_untouched(
     from app.config import file_transaction
     from app.config.manager import ConfigManager
 
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
     manager = ConfigManager(tmp_path / "config" / "egg.yaml", require_existing=False)
     manager.save(_basic_auth_config("old-password"))
     before = _snapshot(tmp_path)
@@ -637,7 +637,7 @@ def test_r2_12_saved_files_are_private(tmp_path: Any, monkeypatch: pytest.Monkey
 
     from app.config.manager import ConfigManager
 
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
     manager = ConfigManager(tmp_path / "config" / "egg.yaml", require_existing=False)
     manager.save(_basic_auth_config("pw"))
     for path in (tmp_path / "config" / "egg.yaml", tmp_path / "secrets" / "backend_password"):
@@ -654,7 +654,7 @@ def test_r2_13_switching_auth_mode_removes_the_old_secret(
 ) -> None:
     from app.config.manager import ConfigManager
 
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
     manager = ConfigManager(tmp_path / "config" / "egg.yaml", require_existing=False)
     manager.save(_basic_auth_config("old-password"))
     password_file = tmp_path / "secrets" / "backend_password"
@@ -676,7 +676,7 @@ def test_r2_13_operator_secret_files_are_never_deleted(
 ) -> None:
     from app.config.manager import ConfigManager
 
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
     (tmp_path / "secrets").mkdir()
     own = tmp_path / "secrets" / "vault_password"
     own.write_text("operator-managed")
@@ -769,7 +769,7 @@ def test_r2_14_in_flight_request_survives_a_reload(
     from app.adapters.factory import build_adapter
     from app.schemas.query import NormalizedQuery
 
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     backend = _SlowBackend(delay=0.6)
@@ -1246,7 +1246,7 @@ class _CaptureAuth(BaseHTTPRequestHandler):
 def test_review_1_wizard_never_sends_server_secrets_to_a_typed_origin(
     client: TestClient, admin_ui_session: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EGG_BACKEND_PASSWORD", "live-backend-secret")
+    monkeypatch.setenv("SILENE_BACKEND_PASSWORD", "live-backend-secret")
     _CaptureAuth.seen = []
     server = HTTPServer(("127.0.0.1", 0), _CaptureAuth)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -1261,7 +1261,7 @@ def test_review_1_wizard_never_sends_server_secrets_to_a_typed_origin(
     try:
         client.post("/admin/ui/setup/start", data={"csrf_token": admin_ui_session})
         resp = client.post(
-            "/admin/ui/setup/backend", data={**form, "auth_password_env": "EGG_BACKEND_PASSWORD"}
+            "/admin/ui/setup/backend", data={**form, "auth_password_env": "SILENE_BACKEND_PASSWORD"}
         )
         assert "different host" in resp.text
         assert _CaptureAuth.seen == []
@@ -1558,13 +1558,13 @@ def test_review_10_production_error_does_not_recommend_the_yaml_key(
 ) -> None:
     from app.runtime_paths import resolve_bootstrap_admin_key
 
-    monkeypatch.delenv("EGG_BOOTSTRAP_ADMIN_KEY", raising=False)
-    monkeypatch.setenv("EGG_ENV", "production")
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    monkeypatch.delenv("SILENE_BOOTSTRAP_ADMIN_KEY", raising=False)
+    monkeypatch.setenv("SILENE_ENV", "production")
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
     with pytest.raises(RuntimeError) as excinfo:
         resolve_bootstrap_admin_key("")
     message = str(excinfo.value)
-    assert "EGG_BOOTSTRAP_ADMIN_KEY" in message and "not a durable source" in message
+    assert "SILENE_BOOTSTRAP_ADMIN_KEY" in message and "not a durable source" in message
 
 
 # ---------------------------------------------------------------------------

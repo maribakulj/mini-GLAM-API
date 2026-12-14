@@ -16,7 +16,6 @@ Keeping the service thin on purpose:
 from __future__ import annotations
 
 import concurrent.futures
-import os
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
@@ -28,6 +27,7 @@ from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.adapters.opensearch.adapter import OpenSearchAdapter
 from app.config.credential_binding import bind_backend_credentials
 from app.config.models import AppConfig, BackendAuthConfig
+from app.env import env_str
 from app.errors import AppError
 from app.logging import get_logger
 from app.schemas.query import NormalizedQuery
@@ -503,7 +503,7 @@ def propose_mapping(
 # Security posture:
 #   - The allowlist is restricted to loopback + conventional
 #     docker-compose hostnames; no arbitrary host/port scan. Operators
-#     can extend it via EGG_DISCOVERY_HOSTS (comma-separated
+#     can extend it via SILENE_DISCOVERY_HOSTS (comma-separated
 #     "host[:port]" entries).
 #   - Probes never send credentials. A protected backend therefore
 #     answers with 401, which we report as "found but needs auth" so
@@ -541,7 +541,7 @@ class DiscoveryCandidate:
 
 
 def _env_discovery_hosts() -> list[tuple[str, int]]:
-    raw = os.getenv("EGG_DISCOVERY_HOSTS", "").strip()
+    raw = env_str("DISCOVERY_HOSTS", "").strip()
     if not raw:
         return []
     out: list[tuple[str, int]] = []

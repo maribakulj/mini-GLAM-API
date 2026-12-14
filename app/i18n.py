@@ -13,7 +13,7 @@ This module ships a tiny in-memory catalogue with two languages
 3. ``Accept-Language`` request header (browser defaults);
 4. ``AppConfig.default_language`` (Sprint 30: deployment-wide pick
    chosen once by the admin in the setup wizard or config screen);
-5. ``EGG_DEFAULT_LANG`` environment variable (ops preset);
+5. ``SILENE_DEFAULT_LANG`` environment variable (ops preset);
 6. ``en`` as a last resort.
 
 Strings are accessed by key via :func:`translator` which returns a
@@ -26,10 +26,11 @@ a typo.
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Callable
 
 from starlette.requests import Request
+
+from app.env import env_str
 
 logger = logging.getLogger("egg.i18n")
 
@@ -376,7 +377,7 @@ def resolve_lang(request: Request | None) -> str:
     cfg_lang = _config_default_lang()
     if cfg_lang:
         return cfg_lang
-    env = (os.getenv("EGG_DEFAULT_LANG", "") or "").strip().lower()
+    env = (env_str("DEFAULT_LANG", "") or "").strip().lower()
     coerced = _coerce_lang(env)
     return coerced or DEFAULT_LANG
 

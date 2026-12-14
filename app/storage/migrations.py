@@ -297,7 +297,7 @@ def _m012_scrub_setup_draft_secrets(conn: sqlite3.Connection) -> None:
 def _m013_api_keys_bootstrap_digest(conn: sqlite3.Connection) -> None:
     """Review, finding 10: remember which bootstrap key was last applied.
 
-    Lets a changed ``EGG_BOOTSTRAP_ADMIN_KEY`` replace the stored admin key
+    Lets a changed ``SILENE_BOOTSTRAP_ADMIN_KEY`` replace the stored admin key
     while an unchanged one never undoes a rotation made through the API.
     Existing rows start at ``NULL``: the first start records the current
     value (see ``SQLiteStore.ensure_admin_key``).

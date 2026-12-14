@@ -112,7 +112,7 @@ def test_releases_honours_disable_env(
     admin_headers: dict[str, str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("EGG_DISABLE_RELEASE_CHECK", "1")
+    monkeypatch.setenv("SILENE_DISABLE_RELEASE_CHECK", "1")
 
     # With the check disabled the fetcher must not run even when
     # reachable; assert by setting a fetcher that would raise.

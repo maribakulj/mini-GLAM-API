@@ -58,10 +58,10 @@ def running_app(config: AppConfig, home: Path) -> Iterator[int]:
     port = free_port()
     env = {
         **os.environ,
-        "EGG_HOME": str(home),
-        "EGG_CONFIG_PATH": str(config_path),
-        "EGG_ENV": "development",
-        "EGG_BOOTSTRAP_ADMIN_KEY": "uvicorn-test-admin-key-abcdefgh",
+        "SILENE_HOME": str(home),
+        "SILENE_CONFIG_PATH": str(config_path),
+        "SILENE_ENV": "development",
+        "SILENE_BOOTSTRAP_ADMIN_KEY": "uvicorn-test-admin-key-abcdefgh",
         "NO_PROXY": "127.0.0.1,localhost",
         "no_proxy": "127.0.0.1,localhost",
     }

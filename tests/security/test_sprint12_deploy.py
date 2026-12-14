@@ -61,8 +61,8 @@ def test_backend_auth_none_returns_empty() -> None:
 
 
 def test_backend_auth_resolves_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("EGG_BACKEND_TEST_TOKEN", "from-env")
-    cfg = BackendAuthConfig(mode="bearer", token_env="EGG_BACKEND_TEST_TOKEN")
+    monkeypatch.setenv("SILENE_BACKEND_TEST_TOKEN", "from-env")
+    cfg = BackendAuthConfig(mode="bearer", token_env="SILENE_BACKEND_TEST_TOKEN")
     assert cfg.resolve_token() == "from-env"
     headers, _ = _build_auth_headers_and_basic(cfg)
     assert headers == {"Authorization": "Bearer from-env"}
@@ -157,27 +157,27 @@ def test_unknown_backend_key_is_rejected() -> None:
 
 
 def test_declared_worker_count_reads_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("EGG_WORKERS", "WEB_CONCURRENCY", "UVICORN_WORKERS"):
+    for name in ("SILENE_WORKERS", "WEB_CONCURRENCY", "UVICORN_WORKERS"):
         monkeypatch.delenv(name, raising=False)
     assert declared_worker_count() == 1
-    monkeypatch.setenv("EGG_WORKERS", "4")
+    monkeypatch.setenv("SILENE_WORKERS", "4")
     assert declared_worker_count() == 4
 
 
 def test_multi_worker_without_redis_raises_in_prod(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("EGG_WORKERS", "2")
-    monkeypatch.delenv("EGG_RATE_LIMIT_REDIS_URL", raising=False)
-    monkeypatch.setenv("EGG_ENV", "production")
-    with pytest.raises(RuntimeError, match="EGG_RATE_LIMIT_REDIS_URL"):
+    monkeypatch.setenv("SILENE_WORKERS", "2")
+    monkeypatch.delenv("SILENE_RATE_LIMIT_REDIS_URL", raising=False)
+    monkeypatch.setenv("SILENE_ENV", "production")
+    with pytest.raises(RuntimeError, match="SILENE_RATE_LIMIT_REDIS_URL"):
         check_rate_limit_worker_safety()
 
 
 def test_multi_worker_with_redis_is_fine(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("EGG_WORKERS", "2")
-    monkeypatch.setenv("EGG_RATE_LIMIT_REDIS_URL", "redis://localhost:6379/0")
-    monkeypatch.setenv("EGG_ENV", "production")
+    monkeypatch.setenv("SILENE_WORKERS", "2")
+    monkeypatch.setenv("SILENE_RATE_LIMIT_REDIS_URL", "redis://localhost:6379/0")
+    monkeypatch.setenv("SILENE_ENV", "production")
     # Must not raise.
     check_rate_limit_worker_safety()
 
@@ -185,20 +185,20 @@ def test_multi_worker_with_redis_is_fine(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_multi_worker_without_redis_warns_in_dev(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("EGG_WORKERS", "2")
-    monkeypatch.delenv("EGG_RATE_LIMIT_REDIS_URL", raising=False)
-    monkeypatch.setenv("EGG_ENV", "development")
+    monkeypatch.setenv("SILENE_WORKERS", "2")
+    monkeypatch.delenv("SILENE_RATE_LIMIT_REDIS_URL", raising=False)
+    monkeypatch.setenv("SILENE_ENV", "development")
     check_rate_limit_worker_safety()  # must not raise
     captured = capsys.readouterr()
-    assert "EGG_RATE_LIMIT_REDIS_URL" in captured.err
+    assert "SILENE_RATE_LIMIT_REDIS_URL" in captured.err
 
 
 def test_single_worker_is_always_fine(monkeypatch: pytest.MonkeyPatch) -> None:
     # Clean slate: no worker env var, no redis url → safe.
-    for name in ("EGG_WORKERS", "WEB_CONCURRENCY", "UVICORN_WORKERS"):
+    for name in ("SILENE_WORKERS", "WEB_CONCURRENCY", "UVICORN_WORKERS"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("EGG_RATE_LIMIT_REDIS_URL", raising=False)
-    monkeypatch.setenv("EGG_ENV", "production")
+    monkeypatch.delenv("SILENE_RATE_LIMIT_REDIS_URL", raising=False)
+    monkeypatch.setenv("SILENE_ENV", "production")
     check_rate_limit_worker_safety()
 
 
@@ -208,9 +208,9 @@ def test_single_worker_is_always_fine(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_default_app_boot_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("EGG_WORKERS", "WEB_CONCURRENCY", "UVICORN_WORKERS"):
+    for name in ("SILENE_WORKERS", "WEB_CONCURRENCY", "UVICORN_WORKERS"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("EGG_RATE_LIMIT_REDIS_URL", raising=False)
-    assert os.getenv("EGG_WORKERS") is None
+    monkeypatch.delenv("SILENE_RATE_LIMIT_REDIS_URL", raising=False)
+    assert os.getenv("SILENE_WORKERS") is None
     # Just exercising the guard: no raise, no warning.
     check_rate_limit_worker_safety()

@@ -9,12 +9,13 @@ handlers route into the same structlog renderer so third-party libraries
 from __future__ import annotations
 
 import logging
-import os
 import re
 import sys
 from typing import Any
 
 import structlog
+
+from app.env import env_str
 
 _CONFIGURED = False
 
@@ -54,9 +55,7 @@ def configure(level: str | int | None = None) -> None:
     if _CONFIGURED:
         return
 
-    log_level_name = (
-        level if isinstance(level, str) and level else os.getenv("EGG_LOG_LEVEL", "INFO")
-    )
+    log_level_name = level if isinstance(level, str) and level else env_str("LOG_LEVEL", "INFO")
     log_level = (
         log_level_name
         if isinstance(log_level_name, int)

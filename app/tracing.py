@@ -1,6 +1,6 @@
 """OpenTelemetry bootstrap (opt-in).
 
-Tracing is enabled when either ``EGG_OTEL_ENDPOINT`` or
+Tracing is enabled when either ``SILENE_OTEL_ENDPOINT`` or
 ``OTEL_EXPORTER_OTLP_ENDPOINT`` is set. When the env vars are absent the
 ``configure_tracing()`` call is a pure no-op: the ``opentelemetry`` package
 is a lazy optional dependency (install with ``pip install -e '.[otel]'``)
@@ -24,6 +24,8 @@ import logging
 import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+
+from app.env import env, env_str
 
 # Local stdlib logger: importing app.logging here would create a cycle
 # (app.logging configure() pulls this module for the processor below).
@@ -65,7 +67,7 @@ def reset_for_tests() -> None:
 
 
 def _otel_endpoint() -> str | None:
-    endpoint = os.getenv("EGG_OTEL_ENDPOINT") or os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+    endpoint = env("OTEL_ENDPOINT") or os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
     endpoint = (endpoint or "").strip()
     return endpoint or None
 
@@ -83,7 +85,7 @@ def configure_tracing(app: FastAPI) -> bool:
     endpoint = _otel_endpoint()
     if endpoint is None:
         _state.instrumented = True
-        logger.info("tracing_disabled: no EGG_OTEL_ENDPOINT / OTEL_EXPORTER_OTLP_ENDPOINT set")
+        logger.info("tracing_disabled: no SILENE_OTEL_ENDPOINT / OTEL_EXPORTER_OTLP_ENDPOINT set")
         return False
 
     try:
@@ -99,8 +101,8 @@ def configure_tracing(app: FastAPI) -> bool:
         logger.warning("tracing_disabled: opentelemetry not installed (%s)", exc)
         return False
 
-    service_name = os.getenv("EGG_OTEL_SERVICE_NAME", "egg-api")
-    env = os.getenv("EGG_ENV", "development")
+    service_name = env_str("OTEL_SERVICE_NAME", "egg-api")
+    env = env_str("ENV", "development")
     resource = Resource.create({"service.name": service_name, "deployment.environment": env})
     provider = TracerProvider(resource=resource)
     provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint)))

@@ -13,11 +13,11 @@ SESSION_COOKIE = "egg_admin_session"
 CSRF_FORM_FIELD = "csrf_token"
 CSRF_HEADER = "x-csrf-token"
 
-# Persistent signing key loaded from the EGG_HOME sidecar (or the
-# ``EGG_CSRF_SIGNING_KEY`` env var). Pre-Sprint-10 we regenerated this at
+# Persistent signing key loaded from the SILENE_HOME sidecar (or the
+# ``SILENE_CSRF_SIGNING_KEY`` env var). Pre-Sprint-10 we regenerated this at
 # every import, which meant a restart silently invalidated every open
 # admin tab and made multi-node deploys impossible without extra config.
-# The sidecar is 0600 under ``EGG_HOME/data/csrf_signing.key``; operators
+# The sidecar is 0600 under ``SILENE_HOME/data/csrf_signing.key``; operators
 # wanting to share it across nodes should set the env var.
 _CSRF_SIGNING_KEY = resolve_csrf_signing_key()
 

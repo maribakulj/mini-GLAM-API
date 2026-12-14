@@ -207,7 +207,7 @@ def test_s7_2_get_container_prefers_app_state(tmp_path, monkeypatch) -> None:
     # exercised ``is`` identity against an uninitialized object — it
     # would have passed even if get_container secretly returned the
     # module singleton.
-    monkeypatch.setenv("EGG_STATE_DB_PATH", str(tmp_path / "alt-state.sqlite3"))
+    monkeypatch.setenv("SILENE_STATE_DB_PATH", str(tmp_path / "alt-state.sqlite3"))
     alt = Container()
     fresh = FastAPI()
     fresh.state.container = alt

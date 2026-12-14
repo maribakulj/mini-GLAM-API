@@ -19,8 +19,8 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1 \
-    EGG_HOME=/var/lib/egg \
-    EGG_ENV=production
+    SILENE_HOME=/var/lib/egg \
+    SILENE_ENV=production
 
 RUN groupadd --system --gid 1000 egg \
  && useradd --system --uid 1000 --gid 1000 --home-dir /var/lib/egg --shell /usr/sbin/nologin egg \

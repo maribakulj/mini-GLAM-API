@@ -6,7 +6,7 @@ an Apple Developer / Authenticode certificate:
 - ``setup_file_logging`` redirects stdout + stderr + logging to
   ``{home}/logs/launcher.log`` so the windowed Windows build keeps
   its magic URL readable after launch;
-- ``EGG_DESKTOP_CONSOLE=1`` disables the redirect for dev loops;
+- ``SILENE_DESKTOP_CONSOLE=1`` disables the redirect for dev loops;
 - ``show_native_dialog`` degrades gracefully when no GUI is
   available (returns False but never raises);
 - the ``launch()`` pywebview-failure path invokes the native dialog
@@ -63,7 +63,7 @@ def _restore_stdio():
 def test_setup_file_logging_creates_log_and_routes_stdio(
     tmp_path: Path, _restore_stdio, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("EGG_DESKTOP_CONSOLE", raising=False)
+    monkeypatch.delenv("SILENE_DESKTOP_CONSOLE", raising=False)
     log_path = desktop.setup_file_logging(tmp_path)
 
     assert log_path == tmp_path / "logs" / "launcher.log"
@@ -83,7 +83,7 @@ def test_setup_file_logging_creates_log_and_routes_stdio(
 def test_setup_file_logging_respects_console_env(
     tmp_path: Path, _restore_stdio, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EGG_DESKTOP_CONSOLE", "1")
+    monkeypatch.setenv("SILENE_DESKTOP_CONSOLE", "1")
     before_out = sys.stdout
     log_path = desktop.setup_file_logging(tmp_path)
     # The log dir is still created (cheap), but stdio is untouched.
@@ -94,7 +94,7 @@ def test_setup_file_logging_respects_console_env(
 def test_setup_file_logging_appends_across_runs(
     tmp_path: Path, _restore_stdio, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("EGG_DESKTOP_CONSOLE", raising=False)
+    monkeypatch.delenv("SILENE_DESKTOP_CONSOLE", raising=False)
     desktop.setup_file_logging(tmp_path)
     print("first launch")
     sys.stdout.flush()  # type: ignore[attr-defined]
@@ -183,9 +183,9 @@ def test_show_native_dialog_uses_osascript_on_darwin(
 def test_launch_falls_back_to_native_dialog_when_pywebview_import_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
-    monkeypatch.setenv("EGG_STATE_DB_PATH", str(tmp_path / "egg_state.sqlite3"))
-    monkeypatch.setenv("EGG_BOOTSTRAP_ADMIN_KEY", "test-key-long-enough")
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
+    monkeypatch.setenv("SILENE_STATE_DB_PATH", str(tmp_path / "egg_state.sqlite3"))
+    monkeypatch.setenv("SILENE_BOOTSTRAP_ADMIN_KEY", "test-key-long-enough")
     # Avoid the real uvicorn.run().
     monkeypatch.setattr(desktop, "_run_server", lambda *a, **kw: None)
     # Force the ImportError branch: remove webview from sys.modules

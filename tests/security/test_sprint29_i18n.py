@@ -81,7 +81,7 @@ def test_unsupported_language_falls_back_to_default() -> None:
 def test_env_default_applies_when_nothing_else_matches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("EGG_DEFAULT_LANG", "fr")
+    monkeypatch.setenv("SILENE_DEFAULT_LANG", "fr")
     assert resolve_lang(_make_request()) == "fr"
 
 

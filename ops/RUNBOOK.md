@@ -2,7 +2,7 @@
 
 Triage order for common incidents. Every section assumes Prometheus + the
 provided alerts (`ops/prometheus/alerts.yml`) and at least structured-log
-access to the process (`EGG_LOG_LEVEL=INFO` at minimum).
+access to the process (`SILENE_LOG_LEVEL=INFO` at minimum).
 
 ## Quick reference
 
@@ -36,10 +36,10 @@ Prometheus cannot scrape `/metrics` for ≥ 2 min.
    egg-api check-backend
    ```
 3. If the process is crash-looping at startup, the most common causes are:
-   - `EGG_ENV=production` without `EGG_BOOTSTRAP_ADMIN_KEY` → refuses to start.
+   - `SILENE_ENV=production` without `SILENE_BOOTSTRAP_ADMIN_KEY` → refuses to start.
    - `config.yaml` failed validation → Pydantic error in the logs.
    - SQLite migration failing → run `egg-api migrate` out-of-process with
-     the same `EGG_STATE_DB_PATH` and inspect the JSON output.
+     the same `SILENE_STATE_DB_PATH` and inspect the JSON output.
 
 ## es-outage
 
@@ -47,7 +47,7 @@ Prometheus cannot scrape `/metrics` for ≥ 2 min.
 
 1. Check ES directly:
    ```bash
-   curl -fsS "$EGG_BACKEND_URL/_cluster/health"
+   curl -fsS "$SILENE_BACKEND_URL/_cluster/health"
    ```
 2. If ES is green/yellow, the issue is EGG→ES networking (firewall, DNS).
 3. If ES is unreachable, restore it first: EGG retries honor
@@ -80,7 +80,7 @@ p99 on `/v1/search` > 1 s.
    ```jq
    jq 'select(.latency_ms > 1000) | {route, latency_ms, trace_id, request_id}'
    ```
-2. If OTel is wired (`EGG_OTEL_ENDPOINT`), pivot on the `trace_id` in your
+2. If OTel is wired (`SILENE_OTEL_ENDPOINT`), pivot on the `trace_id` in your
    tracing UI — the ES call is a child span, so you see the real backend
    time split from EGG overhead.
 3. Without tracing: ES slow logs honor `X-Opaque-Id` (= EGG `request_id`),
@@ -131,13 +131,13 @@ The operator lost the bootstrap admin key.
    cat "$(egg-api print-paths | jq -r .home_dir)/data/bootstrap_admin.key"
    ```
 2. If the sidecar is gone and no env-var pin exists, the only recovery
-   path is to restart with a fresh `EGG_BOOTSTRAP_ADMIN_KEY`; the new
+   path is to restart with a fresh `SILENE_BOOTSTRAP_ADMIN_KEY`; the new
    value is `INSERT OR IGNORE` so it creates a new row. The old admin
    row persists but is unreachable — revoke it via SQL:
    ```sql
    UPDATE api_keys SET status = 'revoked' WHERE key_id = 'admin_legacy';
    ```
-3. After recovery, pin the key via `EGG_BOOTSTRAP_ADMIN_KEY` in your
+3. After recovery, pin the key via `SILENE_BOOTSTRAP_ADMIN_KEY` in your
    secret manager so the sidecar is no longer authoritative.
 
 ## purge

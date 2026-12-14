@@ -26,11 +26,11 @@ services:
       elasticsearch:
         condition: service_healthy
     environment:
-      - EGG_ENV=development
-      - EGG_HOME=/var/lib/egg
-      - EGG_CONFIG_PATH=/var/lib/egg/config/egg.yaml
-      - EGG_BOOTSTRAP_ADMIN_KEY=dev-admin-key-change-me-in-prod-0000
-      - EGG_LOG_LEVEL=INFO
+      - SILENE_ENV=development
+      - SILENE_HOME=/var/lib/egg
+      - SILENE_CONFIG_PATH=/var/lib/egg/config/egg.yaml
+      - SILENE_BOOTSTRAP_ADMIN_KEY=dev-admin-key-change-me-in-prod-0000
+      - SILENE_LOG_LEVEL=INFO
     ports:
       - "8000:8000"
     volumes:

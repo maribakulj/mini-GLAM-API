@@ -5,7 +5,7 @@ uvicorn in a daemon thread, primes the config + state DB on first
 launch, mints a magic link, and opens it inside a pywebview window.
 
 Sprint 21 polish:
-- redirects stdout/stderr to ``EGG_HOME/logs/launcher.log`` at the
+- redirects stdout/stderr to ``SILENE_HOME/logs/launcher.log`` at the
   very start so a windowed (non-console) Briefcase build does not
   lose the magic URL or uvicorn output;
 - falls back to a platform-native ``MessageBox`` / AppleScript
@@ -32,6 +32,7 @@ import uvicorn
 
 from app.config.manager import ConfigManager
 from app.config.models import AppConfig
+from app.env import env, env_str, var_name
 from app.runtime_paths import (
     desktop_home_dir,
     get_bootstrap_admin_key,
@@ -48,17 +49,18 @@ DEFAULT_PORT_RANGE_SIZE = 64
 
 
 def ensure_desktop_home() -> Path:
-    """Pin ``EGG_HOME`` to the OS-native user data dir if unset.
+    """Pin ``SILENE_HOME`` to the OS-native user data dir if unset.
 
     Creates the directory so the first config write does not race the
     mkdir. Safe to call multiple times: an operator-provided
-    ``EGG_HOME`` takes precedence.
+    ``SILENE_HOME`` takes precedence.
     """
-    if os.environ.get("EGG_HOME"):
-        return Path(os.environ["EGG_HOME"]).expanduser()
+    configured = env("HOME")
+    if configured:
+        return Path(configured).expanduser()
     home = desktop_home_dir()
     home.mkdir(parents=True, exist_ok=True)
-    os.environ["EGG_HOME"] = str(home)
+    os.environ[var_name("HOME")] = str(home)
     return home
 
 
@@ -68,18 +70,18 @@ def setup_file_logging(home: Path) -> Path:
     Windowed Briefcase builds (``console_app = false``) have no
     console attached: without this the magic URL the CLI prints
     evaporates into ``/dev/null``-equivalent. We append to a file
-    under ``EGG_HOME`` instead, which doubles as a post-mortem log
+    under ``SILENE_HOME`` instead, which doubles as a post-mortem log
     for the support team.
 
     Called unconditionally at the top of :func:`main`. No-op when
-    ``EGG_DESKTOP_CONSOLE=1`` so developers iterating locally keep
+    ``SILENE_DESKTOP_CONSOLE=1`` so developers iterating locally keep
     the usual terminal output.
     """
     log_dir = home / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / "launcher.log"
 
-    if os.environ.get("EGG_DESKTOP_CONSOLE", "").strip().lower() in {"1", "true", "yes"}:
+    if env_str("DESKTOP_CONSOLE", "").strip().lower() in {"1", "true", "yes"}:
         return log_path
 
     # Open in append so consecutive launches keep history; line-buffered
@@ -293,7 +295,7 @@ def launch(*, host: str = "127.0.0.1", port: int | None = None) -> int:
 def main() -> int:
     # S21: the Briefcase Windows build runs windowed (console_app =
     # false), so attached-console output is not available. Redirect
-    # everything to a file under EGG_HOME **before** any print() or
+    # everything to a file under SILENE_HOME **before** any print() or
     # logging call so we never lose the magic URL.
     home = ensure_desktop_home()
     # If the log file cannot be opened (weird FS perms) keep the

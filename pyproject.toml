@@ -75,7 +75,7 @@ testpaths = ["tests"]
 # is fragile under GitHub Actions / xdist.
 pythonpath = ["."]
 markers = [
-    "integration: needs a real backend (EGG_IT_BACKEND_URL); skipped otherwise",
+    "integration: needs a real backend (SILENE_IT_BACKEND_URL); skipped otherwise",
 ]
 
 [tool.coverage.run]
@@ -247,7 +247,7 @@ system_requires = [
 # Windowed build: no attached cmd console flashes behind the
 # pywebview window at launch. app/desktop.py redirects stdout /
 # stderr to ``%APPDATA%\EGG-API\logs\launcher.log`` to replace the
-# lost terminal output. Set EGG_DESKTOP_CONSOLE=1 to reattach stdio
+# lost terminal output. Set SILENE_DESKTOP_CONSOLE=1 to reattach stdio
 # for development.
 console_app = false
 requires = []

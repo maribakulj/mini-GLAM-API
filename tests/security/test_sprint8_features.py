@@ -174,7 +174,7 @@ def test_s8_4_accept_only_default_json_still_json(client) -> None:
 
 
 def test_s8_5_build_rate_limiter_falls_back_without_env(monkeypatch) -> None:
-    monkeypatch.delenv("EGG_RATE_LIMIT_REDIS_URL", raising=False)
+    monkeypatch.delenv("SILENE_RATE_LIMIT_REDIS_URL", raising=False)
     from app.rate_limit.limiter import InMemoryRateLimiter
 
     limiter = build_rate_limiter(max_requests=5, window_seconds=60)

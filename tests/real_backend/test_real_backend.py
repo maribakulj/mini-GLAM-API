@@ -3,15 +3,15 @@
 Everything else in the suite runs against ``FakeAdapter`` or
 ``httpx.MockTransport``, which is how the original audit found request
 shapes that a real cluster rejects. These tests only run when
-``EGG_IT_BACKEND_URL`` points at a disposable cluster (security disabled).
+``SILENE_IT_BACKEND_URL`` points at a disposable cluster (security disabled).
 CI runs them once per supported backend version (the ``integration``
-matrix); ``EGG_IT_EXPECT_VERSION`` makes the run fail if the cluster is
+matrix); ``SILENE_IT_EXPECT_VERSION`` makes the run fail if the cluster is
 not the version the matrix announces:
 
-    EGG_IT_BACKEND_URL=http://localhost:9200 EGG_IT_BACKEND_TYPE=opensearch \
-    EGG_IT_EXPECT_VERSION=2.19 pytest -m integration --no-cov tests/real_backend
+    SILENE_IT_BACKEND_URL=http://localhost:9200 SILENE_IT_BACKEND_TYPE=opensearch \
+    SILENE_IT_EXPECT_VERSION=2.19 pytest -m integration --no-cov tests/real_backend
 
-``EGG_IT_ES_URL`` is accepted as an alias of ``EGG_IT_BACKEND_URL``. Each
+``SILENE_IT_ES_URL`` is accepted as an alias of ``SILENE_IT_BACKEND_URL``. Each
 run creates its own indices and deletes them afterwards.
 """
 
@@ -35,13 +35,17 @@ from app.mappers.schema_mapper import SchemaMapper
 from app.query_policy.engine import QueryPolicyEngine
 from tests._xsd import xsd_errors
 
-BACKEND_URL = (os.getenv("EGG_IT_BACKEND_URL") or os.getenv("EGG_IT_ES_URL") or "").rstrip("/")
-BACKEND_TYPE = os.getenv("EGG_IT_BACKEND_TYPE", "elasticsearch")
-EXPECTED_VERSION = os.getenv("EGG_IT_EXPECT_VERSION", "")
+BACKEND_URL = (os.getenv("SILENE_IT_BACKEND_URL") or os.getenv("SILENE_IT_ES_URL") or "").rstrip(
+    "/"
+)
+BACKEND_TYPE = os.getenv("SILENE_IT_BACKEND_TYPE", "elasticsearch")
+EXPECTED_VERSION = os.getenv("SILENE_IT_EXPECT_VERSION", "")
 
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.skipif(not BACKEND_URL, reason="EGG_IT_BACKEND_URL not set (needs a real backend)"),
+    pytest.mark.skipif(
+        not BACKEND_URL, reason="SILENE_IT_BACKEND_URL not set (needs a real backend)"
+    ),
 ]
 
 _OAI = "{http://www.openarchives.org/OAI/2.0/}"

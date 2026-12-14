@@ -114,7 +114,7 @@ class ConfigManager:
         self._secure_secrets_dir()
         self._config = config
 
-    # Sidecar names for inline backend secrets (under EGG_HOME/secrets).
+    # Sidecar names for inline backend secrets (under SILENE_HOME/secrets).
     BACKEND_PASSWORD_FILE: ClassVar[str] = "backend_password"  # noqa: S105 - file name
     BACKEND_TOKEN_FILE: ClassVar[str] = "backend_token"  # noqa: S105 - file name
 

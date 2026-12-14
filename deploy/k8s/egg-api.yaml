@@ -24,15 +24,15 @@ metadata:
 type: Opaque
 stringData:
   # Rotate this value before any prod launch. 32+ bytes of random hex.
-  EGG_BOOTSTRAP_ADMIN_KEY: "REPLACE_ME"
+  SILENE_BOOTSTRAP_ADMIN_KEY: "REPLACE_ME"
   # Optional HMAC pepper for api-key hashes (Sprint 4 S4.6). Leave unset
   # to keep legacy SHA-256. If you set it, never change it without rotating
   # every existing key — legacy rows keep validating but only rotation
   # migrates them onto the pepper.
-  EGG_API_KEY_PEPPER: ""
+  SILENE_API_KEY_PEPPER: ""
   # Optional Bearer token for /metrics (Sprint 1 S1.11). When unset in
   # production, /metrics requires an admin X-API-Key instead.
-  EGG_METRICS_TOKEN: ""
+  SILENE_METRICS_TOKEN: ""
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -119,30 +119,30 @@ spec:
           imagePullPolicy: IfNotPresent
           args: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
           env:
-            - name: EGG_ENV
+            - name: SILENE_ENV
               value: production
-            - name: EGG_HOME
+            - name: SILENE_HOME
               value: /var/lib/egg
-            - name: EGG_CONFIG_PATH
+            - name: SILENE_CONFIG_PATH
               value: /var/lib/egg/config/egg.yaml
-            - name: EGG_LOG_LEVEL
+            - name: SILENE_LOG_LEVEL
               value: INFO
-            - name: EGG_BOOTSTRAP_ADMIN_KEY
+            - name: SILENE_BOOTSTRAP_ADMIN_KEY
               valueFrom:
                 secretKeyRef:
                   name: egg-api-secrets
-                  key: EGG_BOOTSTRAP_ADMIN_KEY
-            - name: EGG_API_KEY_PEPPER
+                  key: SILENE_BOOTSTRAP_ADMIN_KEY
+            - name: SILENE_API_KEY_PEPPER
               valueFrom:
                 secretKeyRef:
                   name: egg-api-secrets
-                  key: EGG_API_KEY_PEPPER
+                  key: SILENE_API_KEY_PEPPER
                   optional: true
-            - name: EGG_METRICS_TOKEN
+            - name: SILENE_METRICS_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: egg-api-secrets
-                  key: EGG_METRICS_TOKEN
+                  key: SILENE_METRICS_TOKEN
                   optional: true
           ports:
             - name: http

@@ -13,13 +13,13 @@ backend:
   # Inline ``password`` / ``token`` are accepted in memory (e.g. via
   # PUT /admin/v1/config) but are stripped from the YAML on save — use
   # ``password_env`` / ``token_env`` to keep the secret off disk.
-  # Env names must start with EGG_BACKEND_ (or be listed at startup in
-  # EGG_SECRET_ENV_ALLOWLIST). Inline secrets entered in the admin UI are
-  # stored in EGG_HOME/secrets (0600) and referenced via *_file.
+  # Env names must start with SILENE_BACKEND_ (or be listed at startup in
+  # SILENE_SECRET_ENV_ALLOWLIST). Inline secrets entered in the admin UI are
+  # stored in SILENE_HOME/secrets (0600) and referenced via *_file.
   auth:
     mode: none
     # username: elastic
-    # password_env: EGG_BACKEND_PASSWORD
+    # password_env: SILENE_BACKEND_PASSWORD
 
 storage:
   sqlite_path: data/egg_state.sqlite3
@@ -54,7 +54,7 @@ profiles:
 auth:
   public_mode: anonymous_allowed  # anonymous_allowed | api_key_optional | api_key_required
   # bootstrap_admin_key: intentionally NOT set here — provide it via
-  # EGG_BOOTSTRAP_ADMIN_KEY or let the service generate a one-time
+  # SILENE_BOOTSTRAP_ADMIN_KEY or let the service generate a one-time
   # key on first start (see data/bootstrap_admin.key). The value is
   # stripped from the YAML on every save() to avoid secret leakage.
   admin_cookie_secure: true

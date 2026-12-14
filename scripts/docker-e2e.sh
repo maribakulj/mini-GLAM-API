@@ -84,8 +84,8 @@ build() {  # context dir, tag
 start_api() {  # name, image
   docker run -d --name "$1" --network host \
     -v "$VOLUME:/var/lib/egg" \
-    -e EGG_BOOTSTRAP_ADMIN_KEY="$ADMIN_KEY" \
-    -e EGG_ENV=development \
+    -e SILENE_BOOTSTRAP_ADMIN_KEY="$ADMIN_KEY" \
+    -e SILENE_ENV=development \
     "$2" uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" >/dev/null
   wait_for "$API/v1/livez" 60
 }

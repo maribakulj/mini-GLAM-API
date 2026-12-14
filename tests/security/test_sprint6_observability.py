@@ -23,7 +23,7 @@ def test_s6_1_tracing_disabled_without_env(monkeypatch) -> None:
 
     from app import tracing
 
-    monkeypatch.delenv("EGG_OTEL_ENDPOINT", raising=False)
+    monkeypatch.delenv("SILENE_OTEL_ENDPOINT", raising=False)
     monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
     tracing.reset_for_tests()
 

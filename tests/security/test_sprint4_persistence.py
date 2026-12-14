@@ -169,7 +169,7 @@ def test_s4_6_pepper_lookup_wins_when_both_variants_configured(tmp_path: Path) -
 
 
 def test_s4_6_no_pepper_falls_back_to_sha256(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.delenv("EGG_API_KEY_PEPPER", raising=False)
+    monkeypatch.delenv("SILENE_API_KEY_PEPPER", raising=False)
     store = SQLiteStore(tmp_path / "plain.sqlite3")
     store.initialize()
     secret, _ = store.create_api_key("plain-key")
@@ -324,9 +324,9 @@ def test_s4_1_cli_migrate_reports_applied(tmp_path: Path, monkeypatch, capsys) -
     # test's "before" reading. A unique filename keeps the DB pristine.
     config = tmp_path / "config" / "egg.yaml"
     db = tmp_path / "cli-migrate.sqlite3"
-    monkeypatch.setenv("EGG_CONFIG_PATH", str(config))
-    monkeypatch.setenv("EGG_STATE_DB_PATH", str(db))
-    monkeypatch.setenv("EGG_BOOTSTRAP_ADMIN_KEY", "cli-test-admin-key")
+    monkeypatch.setenv("SILENE_CONFIG_PATH", str(config))
+    monkeypatch.setenv("SILENE_STATE_DB_PATH", str(db))
+    monkeypatch.setenv("SILENE_BOOTSTRAP_ADMIN_KEY", "cli-test-admin-key")
 
     parser = cli.build_parser()
     # First call: db does not exist yet, migrate creates and stamps every

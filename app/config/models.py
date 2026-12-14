@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.env import env_str
+
 # Structural public fields that are synthesized by the mapper regardless of
 # the declared mapping block; they always count as "mapped".
 _STRUCTURAL_FIELDS = {"id", "type"}
@@ -60,9 +62,11 @@ class SecurityProfile(BaseModel):
 # Audit 2026-12 (D-3): ``password_env`` / ``token_env`` may only name
 # variables meant for backend credentials — otherwise an admin could make
 # the service send any process secret (cloud keys, EGG's own signing key)
-# to the backend as its password. Allowed: ``EGG_BACKEND_*`` plus names
-# listed at startup in ``EGG_SECRET_ENV_ALLOWLIST`` (comma-separated).
-SECRET_ENV_PREFIX = "EGG_BACKEND_"  # noqa: S105 - name prefix
+# to the backend as its password. Allowed: ``SILENE_BACKEND_*`` plus names
+# listed at startup in ``SILENE_SECRET_ENV_ALLOWLIST`` (comma-separated).
+SECRET_ENV_PREFIX = "SILENE_BACKEND_"  # noqa: S105 - name prefix
+# Pre-rename prefix, accepted for one release so existing configs load.
+LEGACY_SECRET_ENV_PREFIX = "EGG_BACKEND_"  # noqa: S105 - name prefix
 _ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,127}$")
 
 
@@ -71,11 +75,11 @@ def _check_secret_env_name(name: str | None) -> str | None:
         return None
     if not _ENV_NAME_RE.match(name):
         raise ValueError(f"invalid environment variable name {name!r}")
-    extra = {n.strip() for n in os.getenv("EGG_SECRET_ENV_ALLOWLIST", "").split(",") if n.strip()}
-    if not name.startswith(SECRET_ENV_PREFIX) and name not in extra:
+    extra = {n.strip() for n in env_str("SECRET_ENV_ALLOWLIST", "").split(",") if n.strip()}
+    if not name.startswith((SECRET_ENV_PREFIX, LEGACY_SECRET_ENV_PREFIX)) and name not in extra:
         raise ValueError(
             f"{name!r} is not allowed as a backend secret variable: use a name starting "
-            f"with {SECRET_ENV_PREFIX} or list it in EGG_SECRET_ENV_ALLOWLIST"
+            f"with {SECRET_ENV_PREFIX} or list it in SILENE_SECRET_ENV_ALLOWLIST"
         )
     return name
 
@@ -120,7 +124,7 @@ class BackendAuthConfig(BaseModel):
     )
     # Audit 2026-12 (D-5): inline secrets are never written to the YAML,
     # so ``ConfigManager.save`` stores them in a 0600 file under
-    # ``EGG_HOME/secrets`` and references it here. Bare file names only:
+    # ``SILENE_HOME/secrets`` and references it here. Bare file names only:
     # an admin cannot point the backend credentials at an arbitrary file.
     password_file: str | None = Field(default=None, pattern=_SECRET_FILE_PATTERN)
     token_file: str | None = Field(default=None, pattern=_SECRET_FILE_PATTERN)
@@ -299,7 +303,7 @@ class CorsConfig(BaseModel):
 class StorageConfig(BaseModel):
     model_config = _StrictModel
 
-    sqlite_path: str = "data/egg_state.sqlite3"
+    sqlite_path: str = "data/silene_state.sqlite3"
     # Retention knobs for the background purge task. Set to 0 to disable.
     usage_events_retention_days: int = 30
     purge_interval_seconds: int = 3600
@@ -545,7 +549,7 @@ class AppConfig(BaseModel):
     # public landing page. Individual visitors can still override via
     # the ``?lang=`` query, ``egg_lang`` cookie or ``Accept-Language``
     # header; this field only kicks in when none of those express a
-    # preference. ``None`` → fall back to ``EGG_DEFAULT_LANG`` env →
+    # preference. ``None`` → fall back to ``SILENE_DEFAULT_LANG`` env →
     # English (the historical behaviour).
     default_language: Literal["en", "fr"] | None = None
     security_profile: str = "prudent"

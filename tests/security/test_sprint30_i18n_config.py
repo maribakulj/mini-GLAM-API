@@ -96,7 +96,7 @@ def test_resolver_config_default_none_defers_to_env(
     monkeypatch: pytest.MonkeyPatch, client: TestClient
 ) -> None:
     _set_config_default(None)
-    monkeypatch.setenv("EGG_DEFAULT_LANG", "fr")
+    monkeypatch.setenv("SILENE_DEFAULT_LANG", "fr")
     resp = client.get("/")
     assert 'html lang="fr"' in resp.text
 
