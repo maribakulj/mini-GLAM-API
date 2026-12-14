@@ -16,7 +16,7 @@ from typing import Any, TypedDict
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
@@ -125,7 +125,7 @@ def _render(
     request: Request,
     *,
     status_code: int = 200,
-    **context,
+    **context: Any,
 ) -> HTMLResponse:
     from app.i18n import resolve_lang, translator
 
@@ -169,7 +169,7 @@ async def _enforce_csrf(request: Request) -> HTMLResponse | None:
     return None
 
 
-def _set_session_cookie(response, token: str) -> None:
+def _set_session_cookie(response: Response, token: str) -> None:
     auth_cfg = container.config_manager.config.auth
     samesite = (
         auth_cfg.admin_cookie_samesite
@@ -192,7 +192,7 @@ def login_page(request: Request) -> HTMLResponse:
 
 
 @router.get("/setup-otp/{token}")
-def setup_otp_exchange(token: str, request: Request):
+def setup_otp_exchange(token: str, request: Request) -> Response:
     """Exchange a first-run OTP for an admin UI session.
 
     Minted by ``silene start``. The token is single-use, short-lived
@@ -220,7 +220,7 @@ def setup_otp_exchange(token: str, request: Request):
 
 
 @router.post("/login", response_class=HTMLResponse)
-async def login_submit(request: Request):
+async def login_submit(request: Request) -> Response:
     """Validate admin credentials and issue a session cookie.
 
     Rate-limited by client IP before credential verification to blunt
@@ -255,7 +255,7 @@ async def login_submit(request: Request):
 
 
 @router.post("/logout")
-async def logout(request: Request):
+async def logout(request: Request) -> Response:
     """Invalidate the current session and redirect to the login page."""
     # CSRF-protected: a malicious cross-origin POST should not sign the user
     # out. Logged-out users hit the redirect anyway thanks to the fallback.
@@ -269,7 +269,7 @@ async def logout(request: Request):
 
 
 @router.post("/logout-everywhere")
-async def logout_everywhere(request: Request):
+async def logout_everywhere(request: Request) -> Response:
     """Invalidate every active UI session for the currently signed-in key_id.
 
     Useful when the operator suspects a session leak on another device.
@@ -293,7 +293,7 @@ def _require_login(request: Request) -> RedirectResponse | None:
 
 
 @router.get("/ui", response_class=HTMLResponse)
-def dashboard(request: Request):
+def dashboard(request: Request) -> Response:
     """Operator dashboard: backend + usage summary."""
     guard = _require_login(request)
     if guard is not None:
@@ -319,7 +319,7 @@ def dashboard(request: Request):
 
 
 @router.get("/ui/config", response_class=HTMLResponse)
-def config_page(request: Request):
+def config_page(request: Request) -> Response:
     """Render the configuration editor."""
     guard = _require_login(request)
     if guard is not None:
@@ -348,7 +348,7 @@ def _render_config(
 
 
 @router.post("/ui/config", response_class=HTMLResponse)
-async def config_update(request: Request):
+async def config_update(request: Request) -> Response:
     """Persist a configuration change submitted from the UI form."""
     guard = _require_login(request)
     if guard is not None:
@@ -419,7 +419,7 @@ async def config_update(request: Request):
 
 
 @router.get("/ui/mapping", response_class=HTMLResponse)
-def mapping_page(request: Request):
+def mapping_page(request: Request) -> Response:
     """Render the field-mapping overview."""
     guard = _require_login(request)
     if guard is not None:
@@ -438,7 +438,7 @@ def mapping_page(request: Request):
 
 
 @router.get("/ui/keys", response_class=HTMLResponse)
-def keys_page(request: Request):
+def keys_page(request: Request) -> Response:
     """Render the API key management page."""
     guard = _require_login(request)
     if guard is not None:
@@ -466,7 +466,7 @@ def _render_keys(
 
 
 @router.post("/ui/keys/create", response_class=HTMLResponse)
-async def create_key(request: Request):
+async def create_key(request: Request) -> Response:
     """Create a new API key. The raw secret is rendered once and never stored."""
     guard = _require_login(request)
     if guard is not None:
@@ -496,7 +496,7 @@ async def create_key(request: Request):
 
 
 @router.post("/ui/keys/{key_id}/rotate", response_class=HTMLResponse)
-async def rotate_key(request: Request, key_id: str):
+async def rotate_key(request: Request, key_id: str) -> Response:
     """Regenerate the raw secret behind ``key_id`` and invalidate its sessions.
 
     The new secret is rendered once in the flash panel; the operator must
@@ -531,7 +531,7 @@ async def rotate_key(request: Request, key_id: str):
 
 
 @router.post("/ui/keys/{key_id}/status")
-async def key_status_action(request: Request, key_id: str):
+async def key_status_action(request: Request, key_id: str) -> Response:
     """Activate, suspend, or revoke an existing API key."""
     guard = _require_login(request)
     if guard is not None:
@@ -549,7 +549,7 @@ async def key_status_action(request: Request, key_id: str):
 
 
 @router.get("/ui/usage", response_class=HTMLResponse)
-def usage_page(request: Request):
+def usage_page(request: Request) -> Response:
     """Render the recent activity table (last 100 usage events)."""
     guard = _require_login(request)
     if guard is not None:
@@ -619,7 +619,7 @@ def _render_imports(
 
 
 @router.get("/ui/imports", response_class=HTMLResponse)
-def imports_page(request: Request):
+def imports_page(request: Request) -> Response:
     guard = _require_login(request)
     if guard is not None:
         return guard
@@ -647,7 +647,7 @@ _ALLOWED_SCHEDULES = {"hourly", "6h", "daily", "weekly"}
 
 
 @router.post("/ui/imports/add", response_class=HTMLResponse)
-async def imports_add(request: Request):
+async def imports_add(request: Request) -> Response:
     guard = _require_login(request)
     if guard is not None:
         return guard
@@ -721,7 +721,7 @@ async def imports_add(request: Request):
 
 
 @router.post("/ui/imports/{source_id}/run", response_class=HTMLResponse)
-async def imports_run(request: Request, source_id: int):
+async def imports_run(request: Request, source_id: int) -> Response:
     from app.importers import run_import
 
     guard = _require_login(request)
@@ -791,7 +791,7 @@ async def imports_run(request: Request, source_id: int):
 
 
 @router.post("/ui/imports/{source_id}/delete", response_class=HTMLResponse)
-async def imports_delete(request: Request, source_id: int):
+async def imports_delete(request: Request, source_id: int) -> Response:
     guard = _require_login(request)
     if guard is not None:
         return guard
@@ -839,7 +839,7 @@ def _render_wizard(
 
 
 @router.get("/ui/setup", response_class=HTMLResponse)
-def setup_landing(request: Request):
+def setup_landing(request: Request) -> Response:
     """Wizard landing page: propose to start or resume a draft."""
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
@@ -859,7 +859,7 @@ def setup_landing(request: Request):
 
 
 @router.post("/ui/setup/start", response_class=HTMLResponse)
-async def setup_start(request: Request):
+async def setup_start(request: Request) -> Response:
     """Create an empty draft and jump to the first step."""
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
@@ -873,7 +873,7 @@ async def setup_start(request: Request):
 
 
 @router.post("/ui/setup/language", response_class=HTMLResponse)
-async def setup_language(request: Request):
+async def setup_language(request: Request) -> Response:
     """Pick the deployment-wide UI language from the wizard landing screen.
 
     Sprint 30: sets ``AppConfig.default_language`` (every visitor
@@ -922,7 +922,7 @@ async def setup_language(request: Request):
 
 
 @router.post("/ui/setup/reset", response_class=HTMLResponse)
-async def setup_reset(request: Request):
+async def setup_reset(request: Request) -> Response:
     """Discard the current draft and bounce back to the landing screen."""
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
@@ -981,7 +981,7 @@ def _draft_from_backend_form(data: dict[str, str], previous: SetupDraft) -> Setu
 
 
 @router.get("/ui/setup/backend", response_class=HTMLResponse)
-def setup_backend_page(request: Request):
+def setup_backend_page(request: Request) -> Response:
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -991,7 +991,7 @@ def setup_backend_page(request: Request):
 
 
 @router.post("/ui/setup/discover", response_class=HTMLResponse)
-async def setup_discover(request: Request):
+async def setup_discover(request: Request) -> Response:
     """Probe the well-known backend endpoints and re-render step 1.
 
     The operator does not have to fill anything in first; clicking the
@@ -1026,7 +1026,7 @@ async def setup_discover(request: Request):
 
 
 @router.post("/ui/setup/discover/use", response_class=HTMLResponse)
-async def setup_discover_use(request: Request):
+async def setup_discover_use(request: Request) -> Response:
     """Adopt one of the discovered URLs into the draft and save.
 
     The operator clicks "Use this URL" on a candidate; we patch only
@@ -1057,7 +1057,7 @@ async def setup_discover_use(request: Request):
 
 
 @router.post("/ui/setup/backend", response_class=HTMLResponse)
-async def setup_backend_submit(request: Request):
+async def setup_backend_submit(request: Request) -> Response:
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -1143,7 +1143,7 @@ async def setup_backend_submit(request: Request):
 
 
 @router.get("/ui/setup/source", response_class=HTMLResponse)
-def setup_source_page(request: Request):
+def setup_source_page(request: Request) -> Response:
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -1155,7 +1155,7 @@ def setup_source_page(request: Request):
 
 
 @router.post("/ui/setup/source", response_class=HTMLResponse)
-async def setup_source_submit(request: Request):
+async def setup_source_submit(request: Request) -> Response:
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -1247,7 +1247,7 @@ async def setup_source_submit(request: Request):
 
 
 @router.get("/ui/setup/mapping", response_class=HTMLResponse)
-def setup_mapping_page(request: Request):
+def setup_mapping_page(request: Request) -> Response:
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -1287,7 +1287,7 @@ _ALLOWED_SCHEMA_PROFILES: frozenset[str] = frozenset({"library", "museum", "arch
 
 
 @router.post("/ui/setup/mapping/profile", response_class=HTMLResponse)
-async def setup_mapping_profile(request: Request):
+async def setup_mapping_profile(request: Request) -> Response:
     """Swap the draft's schema_profile and rebuild the heuristic mapping.
 
     Sprint 23 lets the operator pick ``library`` / ``museum`` /
@@ -1322,7 +1322,7 @@ async def setup_mapping_profile(request: Request):
 
 
 @router.post("/ui/setup/mapping", response_class=HTMLResponse)
-async def setup_mapping_submit(request: Request):
+async def setup_mapping_submit(request: Request) -> Response:
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -1386,7 +1386,7 @@ _ALLOWED_PUBLIC_MODES: frozenset[str] = frozenset(
 
 
 @router.get("/ui/setup/security", response_class=HTMLResponse)
-def setup_security_page(request: Request):
+def setup_security_page(request: Request) -> Response:
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -1398,7 +1398,7 @@ def setup_security_page(request: Request):
 
 
 @router.post("/ui/setup/security", response_class=HTMLResponse)
-async def setup_security_submit(request: Request):
+async def setup_security_submit(request: Request) -> Response:
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -1444,7 +1444,7 @@ def _step_guard(step_reached: str, needed: str) -> RedirectResponse | None:
 
 
 @router.get("/ui/setup/exposure", response_class=HTMLResponse)
-def setup_exposure_page(request: Request):
+def setup_exposure_page(request: Request) -> Response:
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -1462,7 +1462,7 @@ def setup_exposure_page(request: Request):
 
 
 @router.post("/ui/setup/exposure", response_class=HTMLResponse)
-async def setup_exposure_submit(request: Request):
+async def setup_exposure_submit(request: Request) -> Response:
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -1502,7 +1502,7 @@ async def setup_exposure_submit(request: Request):
 
 
 @router.get("/ui/setup/keys", response_class=HTMLResponse)
-def setup_keys_page(request: Request):
+def setup_keys_page(request: Request) -> Response:
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -1514,7 +1514,7 @@ def setup_keys_page(request: Request):
 
 
 @router.post("/ui/setup/keys", response_class=HTMLResponse)
-async def setup_keys_submit(request: Request):
+async def setup_keys_submit(request: Request) -> Response:
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -1573,7 +1573,7 @@ async def setup_keys_submit(request: Request):
 
 
 @router.get("/ui/setup/test", response_class=HTMLResponse)
-def setup_test_page(request: Request):
+def setup_test_page(request: Request) -> Response:
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -1585,7 +1585,7 @@ def setup_test_page(request: Request):
 
 
 @router.post("/ui/setup/test", response_class=HTMLResponse)
-async def setup_test_submit(request: Request):
+async def setup_test_submit(request: Request) -> Response:
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -1646,7 +1646,7 @@ async def setup_test_submit(request: Request):
 
 
 @router.get("/ui/setup/done", response_class=HTMLResponse)
-def setup_done_page(request: Request):
+def setup_done_page(request: Request) -> Response:
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -1658,7 +1658,7 @@ def setup_done_page(request: Request):
 
 
 @router.post("/ui/setup/publish", response_class=HTMLResponse)
-async def setup_publish(request: Request):
+async def setup_publish(request: Request) -> Response:
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -1744,7 +1744,7 @@ async def setup_publish(request: Request):
 
 
 @router.get("/ui/help", response_class=HTMLResponse)
-def help_glossary(request: Request):
+def help_glossary(request: Request) -> Response:
     """Plain-language glossary for the terms the wizard uses."""
     guard = _require_login(request)
     if guard is not None:

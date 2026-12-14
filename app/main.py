@@ -5,6 +5,7 @@ import contextlib
 import hmac
 import re
 import time
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
 import structlog
@@ -102,7 +103,7 @@ async def _purge_loop() -> None:
 
 
 @contextlib.asynccontextmanager
-async def _lifespan(_: FastAPI):
+async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     task = asyncio.create_task(_purge_loop())
     # Sprint 27: start the import scheduler so sources with a cadence
     # run without the operator clicking "Run now". The thread is a
@@ -211,7 +212,9 @@ _configure_cors(app)
 
 
 @app.middleware("http")
-async def security_headers_middleware(request: Request, call_next):
+async def security_headers_middleware(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
     response = await call_next(request)
     # Baseline hardening for every response.
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -263,7 +266,9 @@ def _method_label(method: str) -> str:
 
 
 @app.middleware("http")
-async def public_auth_lockout_middleware(request: Request, call_next):
+async def public_auth_lockout_middleware(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
     """Short-circuit locked-out IPs on the public API (Sprint 18).
 
     Counters are only bumped for 401s on ``/v1/*`` so the admin
@@ -296,7 +301,9 @@ async def public_auth_lockout_middleware(request: Request, call_next):
 
 
 @app.middleware("http")
-async def usage_audit_middleware(request: Request, call_next):
+async def usage_audit_middleware(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
     started = time.monotonic()
     request_id = get_request_id(request)
     structlog.contextvars.clear_contextvars()

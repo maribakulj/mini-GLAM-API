@@ -134,7 +134,7 @@ def search(
     request: Request,
     response: Response,
     _: None = Depends(enforce_public_auth),
-):
+) -> Response:
     """Run a full-text search.
 
     Applies the security profile (page size, facet allowlist, depth limit) before
@@ -227,7 +227,7 @@ def get_record(
     request: Request,
     response: Response,
     _: None = Depends(enforce_public_auth),
-):
+) -> Response:
     """Fetch a single record by identifier.
 
     Accepts ``application/ld+json`` via the ``Accept`` header to return a
@@ -263,7 +263,7 @@ def facets(
     request: Request,
     response: Response,
     _: None = Depends(enforce_public_auth),
-):
+) -> Response:
     """Return facet counts only (no hits), useful for sidebar UIs."""
     nq = container.policy.parse(request)
     body = json_body({"facets": container.adapter.get_facets(nq)})

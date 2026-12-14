@@ -136,7 +136,7 @@ def configure(level: str | int | None = None) -> None:
     _CONFIGURED = True
 
 
-def get_logger(name: str | None = None):
+def get_logger(name: str | None = None) -> Any:
     """Return a bound structlog logger. Auto-configures on first call."""
     configure()
     return structlog.get_logger(name)

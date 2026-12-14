@@ -190,7 +190,9 @@ def export_config() -> PlainTextResponse:
 
 
 @router.post("/import-config")
-def import_config(request: Request, payload: dict[str, object] | None = Body(default=None)):
+def import_config(
+    request: Request, payload: dict[str, object] | None = Body(default=None)
+) -> dict[str, str]:
     """Replace the active configuration from a YAML or JSON body.
 
     Accepts ``application/json`` (Pydantic-style dict) or
