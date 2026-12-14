@@ -1,0 +1,96 @@
+"""Run the application in a real ``uvicorn`` subprocess (phase 2, R2.18).
+
+``TestClient`` hands Starlette an already-decoded ASGI scope: it never
+exercises how a real server parses, decodes and routes the request line.
+Identifiers with ``/``, ``%``, spaces, Unicode or ``..`` are exactly where
+that matters, so these helpers start the app as operators run it and talk
+to it with raw HTTP (``http.client``, no client-side normalisation).
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from app.config.manager import ConfigManager
+from app.config.models import AppConfig
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def raw_get(port: int, raw_path: str) -> tuple[int, Any]:
+    """GET ``raw_path`` byte-for-byte as given; JSON body (or text)."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.putrequest("GET", raw_path, skip_accept_encoding=True)
+        conn.endheaders()
+        response = conn.getresponse()
+        body = response.read().decode("utf-8", "replace")
+    finally:
+        conn.close()
+    try:
+        return response.status, json.loads(body)
+    except ValueError:
+        return response.status, body
+
+
+@contextmanager
+def running_app(config: AppConfig, home: Path) -> Iterator[int]:
+    """Start ``uvicorn app.main:app`` on ``config``; yield its port."""
+    home.mkdir(parents=True, exist_ok=True)
+    config_path = home / "config" / "egg.yaml"
+    ConfigManager(config_path).save(config)
+    port = free_port()
+    env = {
+        **os.environ,
+        "EGG_HOME": str(home),
+        "EGG_CONFIG_PATH": str(config_path),
+        "EGG_ENV": "development",
+        "EGG_BOOTSTRAP_ADMIN_KEY": "uvicorn-test-admin-key-abcdefgh",
+        "NO_PROXY": "127.0.0.1,localhost",
+        "no_proxy": "127.0.0.1,localhost",
+    }
+    log = (home / "uvicorn.log").open("wb")
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port), "--no-access-log"],
+        cwd=ROOT,
+        env=env,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+    )
+    try:
+        deadline = time.monotonic() + 30
+        while True:
+            if proc.poll() is not None:
+                raise RuntimeError((home / "uvicorn.log").read_text(errors="replace")[-3000:])
+            try:
+                if raw_get(port, "/v1/livez")[0] == 200:
+                    break
+            except OSError:
+                pass
+            if time.monotonic() > deadline:
+                raise RuntimeError("uvicorn did not start in 30 s")
+            time.sleep(0.1)
+        yield port
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:  # pragma: no cover
+            proc.kill()
+        log.close()

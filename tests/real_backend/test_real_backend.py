@@ -420,3 +420,21 @@ def test_capability_check_on_id_only_index(id_only: TestClient) -> None:
     issues = check_capabilities(cfg, container.adapter)
     assert [(i.field, i.problem) for i in issues if i.blocking] == []
     assert ("id", "tiebreaker_absent") in {(i.field, i.problem) for i in issues}
+
+
+def test_tricky_ids_through_a_real_uvicorn_process(es_index: str, tmp_path: Any) -> None:
+    """Phase 2, R2.18: raw HTTP → uvicorn → real backend, no TestClient."""
+    from urllib.parse import quote
+
+    from tests._uvicorn import raw_get, running_app
+
+    cfg = _config(es_index)
+    cfg.auth.public_mode = "anonymous_allowed"
+    with running_app(cfg, tmp_path / "home") as port:
+        for record_id in _TRICKY_IDS:
+            raw = "/v1/records/" + quote(record_id, safe="").replace(".", "%2E")
+            status, body = raw_get(port, raw)
+            assert status == 200, (record_id, body)
+            assert body["id"] == record_id
+        status, body = raw_get(port, "/v1/search?q=" + quote("café"))
+        assert status == 200, body
