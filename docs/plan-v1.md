@@ -153,7 +153,7 @@ Contenu :
 
 Sous-lots (boucle autonome) :
 - [x] **L2-a** contrats `ReadAdapter` / `HarvestAdapter` / `OwnedIndexWriter`, `SearchPage`, `HarvestPage`, `Capabilities`, taxonomie fermée `ConnectorError` (7 sortes) ; aucune lecture de `hits` / `_source` / `aggregations` hors des adaptateurs (test AST) ; contrats testés sur ES 8.15 et OS 2.19 réels. — 852dc8e
-- [x] **L2-0** (décisions D-2, D-8, DP-9, DP-11) : gel des imports (`bulk_index` hors du protocole, `container.ingest` supprimé, exécution en `409 imports_unavailable`) ; vérification de version opt-in (`maintenance.release_check`) ; `/metrics` toujours protégé ; DP-9 documenté et acquittement de l'assistant pour l'OAI en mode direct.
+- [x] **L2-0** (décisions D-2, D-8, DP-9, DP-11) : gel des imports (`bulk_index` hors du protocole, `container.ingest` supprimé, exécution en `409 imports_unavailable`) ; vérification de version opt-in (`maintenance.release_check`) ; `/metrics` toujours protégé ; DP-9 documenté et acquittement de l'assistant pour l'OAI en mode direct. — 6b4e446, 972f705
 - [ ] **L2-b** registre déclaratif et versionné des profils (CON-01, CON-02), schéma, doc de compatibilité générée.
 - [ ] **L2-c** détection (§6.2) : signatures, classes, preuves, budget CON-03, HTTPS par défaut, CON-05 ; corpus sans faux positif.
 - [ ] **L2-d** niveaux A–D affichés ; C et D bloquent la publication.
