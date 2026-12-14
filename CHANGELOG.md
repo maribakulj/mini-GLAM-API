@@ -45,7 +45,12 @@ Every item below has a regression test in
 - **Sorts end with a keyword tiebreaker, not `_id`** (Elasticsearch 8
   rejects `_id` sorts, so every search failed with 502). It defaults to
   the backend field mapped to `id`; set `query_fields.tiebreaker` if that
-  field is not a `keyword`. Discard cursors issued before the upgrade.
+  field is not a `keyword`. The tiebreaker is sent with
+  `unmapped_type: keyword`, so an index whose identifier exists only in
+  `_id` still searches (the record id is then taken from `_id`; ex-aequo
+  order is not guaranteed). OAI-PMH refuses such an index with
+  `invalid_configuration` (500), as it does a non-date datestamp field:
+  a complete harvest needs a total order (DP-4).
 - **Query names go through `query_fields`.** Filters, facets, sorts and
   dates use the configured backend fields, `q` searches an explicit
   `search_fields` list (never `*`), and date sorts use `date.start`.

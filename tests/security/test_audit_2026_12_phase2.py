@@ -799,3 +799,109 @@ def test_r2_14_in_flight_request_survives_a_reload(
         assert old.client.is_closed  # released once idle: no descriptor leak
     finally:
         backend.close()
+
+
+# ---------------------------------------------------------------------------
+# R2.15 — identifier only in ``_id``; tie-breaker missing from the index
+# ---------------------------------------------------------------------------
+
+from app.schemas.query import NormalizedQuery  # noqa: E402
+
+
+def _id_only_adapter(handler: Any) -> ElasticsearchAdapter:
+    return ElasticsearchAdapter(
+        "http://es:9200", "idx", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+
+
+def test_r2_15_search_maps_records_whose_id_is_only_in_underscore_id(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hits = [{"_id": "ark:/12148/bpt6k1", "_source": {"type": "book", "title": "Atlas"}}]
+    monkeypatch.setattr(
+        container.adapter,
+        "search",
+        lambda _q: {"hits": {"total": {"value": 1}, "hits": hits}},
+    )
+    response = client.get("/v1/search", params={"q": "atlas"})
+    assert response.status_code == 200, response.text
+    assert [r["id"] for r in response.json()["results"]] == ["ark:/12148/bpt6k1"]
+    assert '"_id"' not in response.text
+
+
+def test_r2_15_get_record_passes_underscore_id_to_the_mapper() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"_id": "rec 1", "found": True, "_source": {"title": "Sans id"}}
+        )
+
+    document = _id_only_adapter(handler).get_record("rec 1")
+    assert document == {"title": "Sans id", "_id": "rec 1"}
+    record = container.mapper.map_record(document)
+    assert record.id == "rec 1"
+    assert '"_id"' not in record.model_dump_json()
+
+
+def test_r2_15_public_sort_survives_a_missing_tie_breaker() -> None:
+    adapter = _id_only_adapter(lambda _r: httpx.Response(200, json={}))
+    body = adapter.translate_query(NormalizedQuery(q="x", sort="title_asc"))
+    assert body["sort"][-1] == {"id": {"order": "asc", "unmapped_type": "keyword"}}
+
+
+def test_r2_15_field_caps_reports_sortability_across_indices() -> None:
+    payload = {
+        "fields": {
+            "id": {"keyword": {"type": "keyword", "searchable": True, "aggregatable": True}},
+            "title": {"text": {"type": "text", "searchable": True, "aggregatable": False}},
+            "ark": {
+                "keyword": {
+                    "type": "keyword",
+                    "searchable": True,
+                    "aggregatable": True,
+                    "indices": ["a"],
+                },
+                "unmapped": {
+                    "type": "unmapped",
+                    "searchable": False,
+                    "aggregatable": False,
+                    "indices": ["b"],
+                },
+            },
+        }
+    }
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=payload)
+
+    caps = _id_only_adapter(handler).field_caps(["title", "id", "ark", "absent"])
+    assert seen[0].url.path == "/idx/_field_caps"
+    assert seen[0].url.params["fields"] == "absent,ark,id,title"
+    assert caps["id"]["aggregatable"] is True
+    assert caps["title"] == {"types": ["text"], "searchable": True, "aggregatable": False}
+    assert caps["ark"]["aggregatable"] is False  # missing from index b
+    assert "absent" not in caps
+
+
+@pytest.mark.parametrize(
+    ("change", "field"),
+    [
+        (lambda m: m.pop("id"), "id"),
+        (lambda m: m.__setitem__("id", "text"), "id"),
+        (lambda m: m.__setitem__("modified", "keyword"), "modified"),
+        (lambda m: m.pop("modified"), "modified"),
+    ],
+    ids=["id-only-in-_id", "text-tiebreaker", "keyword-datestamp", "absent-datestamp"],
+)
+def test_r2_15_oai_refuses_an_index_without_a_total_order(
+    client: TestClient, oai: Any, change: Any, field: str
+) -> None:
+    change(oai.mapped_fields)
+    calls = oai.harvest_calls
+    response = client.get("/v1/oai", params={"verb": "ListIdentifiers", "metadataPrefix": "oai_dc"})
+    assert response.status_code == 500
+    error = response.json()["error"]
+    assert error["code"] == "invalid_configuration"
+    assert f'"{field}"' not in json.dumps(error)  # mapping details stay in the operator log
+    assert oai.harvest_calls == calls  # refused before any harvest query

@@ -29,6 +29,14 @@ class FakeAdapter:
 
     def __init__(self) -> None:
         self.stored: list[dict[str, Any]] = []
+        # Index mapping seen by ``field_caps`` (R2.15/R2.16). Tests edit it.
+        self.mapped_fields: dict[str, str] = {
+            "id": "keyword",
+            "type": "keyword",
+            "title": "text",
+            "title.keyword": "keyword",
+            "modified": "date",
+        }
         # OAI-PMH harvest store, read by ``harvest_page``. Tests replace it.
         self.oai_docs: list[dict[str, Any]] = [
             {"id": "1", "type": "object", "title": "Test title", "modified": "2024-01-01T00:00:00Z"}
@@ -117,6 +125,20 @@ class FakeAdapter:
                 stamps.append(parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc))
         earliest = min(stamps).timestamp() * 1000 if stamps else None
         return {"earliest": earliest, "missing": len(self.oai_docs) - len(stamps)}
+
+    def field_caps(self, fields: list[str]) -> dict[str, dict[str, Any]]:
+        """Capabilities from ``self.mapped_fields`` (``{name: es_type}``)."""
+        caps: dict[str, dict[str, Any]] = {}
+        for name in fields:
+            es_type = self.mapped_fields.get(name)
+            if es_type is None:
+                continue
+            caps[name] = {
+                "types": [es_type],
+                "searchable": True,
+                "aggregatable": es_type != "text",
+            }
+        return caps
 
     def get_record(self, record_id: str) -> dict[str, Any] | None:
         if record_id == "missing":

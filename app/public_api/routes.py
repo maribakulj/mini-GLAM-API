@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from starlette.convertors import Convertor, register_url_convertor
 
+from app.adapters.base import hit_document
 from app.auth.dependencies import enforce_public_auth, require_admin_key
 from app.dependencies import container
 from app.errors import AppError
@@ -154,7 +155,7 @@ def search(
     # (phase 2, R2.11, decision DP-3).
     payload = container.adapter.search(nq)
     hits = payload.get("hits", {}).get("hits", [])
-    results = [container.mapper.map_record(h.get("_source", {})) for h in hits]
+    results = [container.mapper.map_record(hit_document(h)) for h in hits]
 
     if fmt == "csv":
         return cacheable_response(

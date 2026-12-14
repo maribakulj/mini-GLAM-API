@@ -82,7 +82,7 @@ n'existe aucun tie-breaker stable.
 | Usage | Comportement retenu (R2.15) |
 |---|---|
 | `/v1/records/{id}`, `/v1/search` | Fonctionnent : `_id` est transmis au mapper. Le tri public n'ajoute le tie-breaker que s'il existe dans l'index. Pagination `page`/`page_size` limitée par `max_depth`, ordre des ex-aequo non garanti d'une page à l'autre. |
-| OAI-PMH | **Refusé explicitement** : la vérification de l'assistant bloque l'activation d'OAI. Un moissonnage exhaustif exige un ordre total. |
+| OAI-PMH | **Refusé explicitement** : la vérification de l'assistant bloque l'activation d'OAI (R2.16) et, si la configuration est forcée, chaque verbe de liste répond `invalid_configuration` (500) avant toute requête de moissonnage, le détail par champ allant au journal de l'opérateur. Un moissonnage exhaustif exige un ordre total. |
 
 **Alternative** : un PIT avec `_shard_doc` (voir DP-1), ou demander à
 l'opérateur d'indexer une copie `keyword` de l'identifiant. C'est la

@@ -22,6 +22,8 @@ from app.config.models import AppConfig
 from app.dependencies import container
 from app.schemas.query import NormalizedQuery
 
+TIEBREAK = {"id": {"order": "asc", "unmapped_type": "keyword"}}
+
 # ---------------------------------------------------------------------------
 # R8 — Secret redaction
 # ---------------------------------------------------------------------------
@@ -89,13 +91,13 @@ def adapter() -> ElasticsearchAdapter:
 @pytest.mark.parametrize(
     ("sort", "expected"),
     [
-        (None, [{"_score": "desc"}, {"id": "asc"}]),
-        ("relevance", [{"_score": "desc"}, {"id": "asc"}]),
+        (None, [{"_score": "desc"}, TIEBREAK]),
+        ("relevance", [{"_score": "desc"}, TIEBREAK]),
         # Date sorts use the same normalized field as the date filters
         # (audit 2026-12, P3.1: query_fields.date_sort).
-        ("date_desc", [{"date.start": "desc"}, {"id": "asc"}]),
-        ("date_asc", [{"date.start": "asc"}, {"id": "asc"}]),
-        ("title_asc", [{"title": "asc"}, {"id": "asc"}]),
+        ("date_desc", [{"date.start": "desc"}, TIEBREAK]),
+        ("date_asc", [{"date.start": "asc"}, TIEBREAK]),
+        ("title_asc", [{"title": "asc"}, TIEBREAK]),
     ],
 )
 def test_r2_parse_sort_translates_symbolic_names(
@@ -116,7 +118,7 @@ def test_r1_translate_query_always_emits_sort_without_cursor(
     # ``hit.sort`` on the first page was absent and ``next_cursor`` could
     # never be bootstrapped.
     body = adapter.translate_query(NormalizedQuery(q="x", page=1, page_size=10))
-    assert body["sort"] == [{"_score": "desc"}, {"id": "asc"}]
+    assert body["sort"] == [{"_score": "desc"}, TIEBREAK]
     assert body["from"] == 0
     assert "search_after" not in body
 

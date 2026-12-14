@@ -6,17 +6,15 @@ import json
 from typing import Any
 
 import httpx
-import pytest
 
 from app.adapters.elasticsearch.adapter import (
     ElasticsearchAdapter,
-    _decode_cursor,
-    _encode_cursor,
 )
 from app.dependencies import container
-from app.errors import AppError
 from app.rate_limit.redis_limiter import RedisRateLimiter, build_rate_limiter
 from app.schemas.query import NormalizedQuery
+
+TIEBREAK = {"id": {"order": "asc", "unmapped_type": "keyword"}}
 
 # ---------------------------------------------------------------------------
 # S8.2 — /v1/auth/whoami
@@ -54,21 +52,10 @@ def test_s8_2_whoami_invalid_key_is_anonymous(client) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_s8_1_encode_decode_roundtrip() -> None:
-    cursor = _encode_cursor(["abc", 42])
-    assert _decode_cursor(cursor) == ["abc", 42]
-
-
-def test_s8_1_decode_malformed_raises_invalid_parameter() -> None:
-    with pytest.raises(AppError) as exc:
-        _decode_cursor("not-base64-$$$")
-    assert exc.value.code == "invalid_parameter"
-
-
 def test_s8_1_cursor_is_no_longer_public(client) -> None:
     # Decision D3 (phase 2, R2.1): the public API has no cursor; max_depth
     # bounds every search and ``cursor`` is an unknown parameter.
-    cursor = _encode_cursor(["last-id"])
+    cursor = "WyJsYXN0LWlkIl0"  # base64url of ["last-id"]
     response = client.get(f"/v1/search?q=x&page=999&page_size=50&cursor={cursor}")
     assert response.status_code == 400
 
@@ -78,7 +65,7 @@ def test_s8_1_search_after_page_is_internal_only() -> None:
     body = adapter.translate_query(NormalizedQuery(q="x"))
     assert body["from"] == 0
     assert "search_after" not in body
-    assert body["sort"] == [{"_score": "desc"}, {"id": "asc"}]
+    assert body["sort"] == [{"_score": "desc"}, TIEBREAK]
 
 
 def test_s8_1_translate_query_uses_from_size_without_cursor() -> None:

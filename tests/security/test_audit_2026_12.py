@@ -1328,7 +1328,6 @@ def test_p38_forged_tokens_yield_bad_resumption_token(
     import base64
     import json
 
-    from app.adapters.elasticsearch.adapter import _encode_cursor
     from app.errors import AppError
 
     def b64(payload: dict[str, Any]) -> str:
@@ -1344,11 +1343,11 @@ def test_p38_forged_tokens_yield_bad_resumption_token(
 
     monkeypatch.setattr(container.adapter, "harvest_page", backend_rejects)
     bound = {"b": "2024-01-01T00:00:00Z", "o": 0}
-    plausible = b64({"c": _encode_cursor([{"script": 1}]), "m": "oai_dc", **bound})
+    plausible = b64({"c": [{"script": 1}], "m": "oai_dc", **bound})
     assert _oai_error(_oai(client, f"verb=ListRecords&resumptionToken={plausible}")) == (
         "badResumptionToken"
     )
-    shaped = b64({"c": _encode_cursor(["zz"]), "m": "oai_dc", **bound})
+    shaped = b64({"c": ["zz"], "m": "oai_dc", **bound})
     assert _oai_error(_oai(client, f"verb=ListRecords&resumptionToken={shaped}")) == (
         "badResumptionToken"
     )

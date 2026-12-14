@@ -48,6 +48,7 @@ from typing import Any
 from urllib.parse import quote, unquote
 from xml.sax.saxutils import escape as xml_escape
 
+from app.adapters.base import hit_document
 from app.adapters.elasticsearch.adapter import _dotted_get
 from app.dependencies import container
 from app.errors import AppError
@@ -448,6 +449,38 @@ def _hit_datestamp(hit: dict[str, Any], datestamp_field: str) -> str | None:
     return _to_utc_datestamp(_dotted_get(hit.get("_source", {}), datestamp_field))
 
 
+_DATE_TYPES = frozenset({"date", "date_nanos"})
+
+
+def _require_harvestable_fields(datestamp_field: str, tiebreaker: str) -> None:
+    """Refuse to harvest without a total order (DP-4, R2.15).
+
+    ``search_after`` needs a date datestamp and a sortable tie-breaker that
+    exist in the index. An identifier that lives only in ``_id`` cannot be
+    sorted on (Elasticsearch 8), so OAI-PMH is refused explicitly instead
+    of returning pages in an unstable order or failing at the backend.
+    """
+    caps = container.adapter.field_caps([datestamp_field, tiebreaker])
+    problems: dict[str, str] = {}
+    stamp = caps.get(datestamp_field)
+    if stamp is None:
+        problems[datestamp_field] = "absent from the index mapping"
+    elif not set(stamp["types"]) <= _DATE_TYPES:
+        problems[datestamp_field] = f"must be a date field, found {'/'.join(stamp['types'])}"
+    tie = caps.get(tiebreaker)
+    if tie is None:
+        problems[tiebreaker] = "tie-breaker absent from the index mapping"
+    elif not tie["aggregatable"]:
+        problems[tiebreaker] = "tie-breaker is not sortable (a text field needs a keyword copy)"
+    if problems:
+        raise AppError(
+            "invalid_configuration",
+            "OAI-PMH needs a date datestamp field and a sortable, unique tie-breaker.",
+            {"fields": problems},
+            status_code=500,
+        )
+
+
 @dataclass
 class _Page:
     entries: list[tuple[dict[str, Any], str]]  # (mapped record, datestamp)
@@ -469,7 +502,8 @@ def _harvest(
     returns an empty list, even when the total is a multiple of the
     page size.
     """
-    datestamp_field, _ = _harvest_fields()
+    datestamp_field, tiebreaker = _harvest_fields()
+    _require_harvestable_fields(datestamp_field, tiebreaker)
     page_size = max(1, min(MAX_PAGE_SIZE, page_size))
     payload = container.adapter.harvest_page(
         datestamp_field=datestamp_field,
@@ -495,10 +529,7 @@ def _harvest(
         stamp = _hit_datestamp(hit, datestamp_field)
         if stamp is None:  # pragma: no cover - the backend filtered on this field
             continue
-        source = dict(hit.get("_source", {}) or {})
-        if "_id" in hit and "_id" not in source:
-            source["_id"] = hit["_id"]
-        entries.append((_map(source), stamp))
+        entries.append((_map(hit_document(hit)), stamp))
     return _Page(entries=entries, next_after=next_after, total=total)
 
 

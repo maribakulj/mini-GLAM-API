@@ -11,7 +11,6 @@ gating blocks Elasticsearch < 7.
 
 from __future__ import annotations
 
-import base64
 import json
 import random
 import threading
@@ -22,6 +21,7 @@ from urllib.parse import quote
 import httpx
 import structlog
 
+from app.adapters.base import hit_document
 from app.config.models import AppConfig, QueryFieldsConfig
 from app.errors import AppError
 from app.logging import get_logger
@@ -32,33 +32,6 @@ if TYPE_CHECKING:  # pragma: no cover
     from app.config.models import BackendAuthConfig
 
 logger = get_logger("egg.adapter.es")
-
-
-def _encode_cursor(sort_values: list[Any]) -> str:
-    """Encode an ES sort tail into an opaque URL-safe cursor token.
-
-    The serialized shape is base64(json(sort_values)); cursors never
-    expose their internals on the wire so callers cannot craft arbitrary
-    ``search_after`` values.
-    """
-    raw = json.dumps(sort_values, separators=(",", ":"), default=str).encode("utf-8")
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
-
-
-def _decode_cursor(cursor: str) -> list[Any]:
-    padded = cursor + "=" * (-len(cursor) % 4)
-    try:
-        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
-        value = json.loads(raw.decode("utf-8"))
-    except (ValueError, json.JSONDecodeError) as exc:
-        raise AppError(
-            "invalid_parameter",
-            "cursor token is malformed",
-            {"reason": "decode_failed"},
-        ) from exc
-    if not isinstance(value, list):
-        raise AppError("invalid_parameter", "cursor token is malformed", {"reason": "shape"})
-    return value
 
 
 def encode_path_segment(value: str) -> str:
@@ -432,7 +405,7 @@ class ElasticsearchAdapter:
         """Backend field for a public filter / facet / sort name."""
         return self.query_fields.fields.get(public_name, public_name)
 
-    def _parse_sort(self, sort_name: str | None) -> list[dict[str, str]]:
+    def _parse_sort(self, sort_name: str | None) -> list[dict[str, Any]]:
         """Translate a symbolic sort name into an ES sort clause.
 
         Accepts the ``<field>_asc`` / ``<field>_desc`` convention used in
@@ -441,14 +414,17 @@ class ElasticsearchAdapter:
         back to relevance. The public field is translated through
         ``query_fields`` (``date`` → ``query_fields.date_sort``).
 
-        A tie-breaker is ALWAYS appended: ``search_after`` cursor
-        pagination needs a deterministic trailing key. It is a keyword
-        field from config (default: the source of the public ``id``):
-        ES 8 refuses to sort on ``_id`` unless the cluster enables
-        ``indices.id_field_data`` — every search failed (audit 2026-12, P4.1).
+        A tie-breaker is appended so ex-aequo keep a stable order across
+        ``page``/``page_size`` requests. It is a keyword field from config
+        (default: the source of the public ``id``): ES 8 refuses to sort on
+        ``_id`` unless the cluster enables ``indices.id_field_data`` (audit
+        2026-12, P4.1). ``unmapped_type`` keeps the search working on an
+        index whose identifier lives only in ``_id`` (DP-4, R2.15): the
+        tie-breaker is then a no-op and ex-aequo order is not guaranteed.
         """
+        tiebreak: dict[str, Any] = {self.tiebreaker: {"order": "asc", "unmapped_type": "keyword"}}
         if not sort_name or sort_name == "relevance":
-            return [{"_score": "desc"}, {self.tiebreaker: "asc"}]
+            return [{"_score": "desc"}, tiebreak]
         if sort_name.endswith("_desc"):
             name, order = sort_name[:-5], "desc"
         elif sort_name.endswith("_asc"):
@@ -460,7 +436,7 @@ class ElasticsearchAdapter:
             backend = self.query_fields.date_sort
         else:
             backend = self._field(name)
-        return [{backend: order}, {self.tiebreaker: "asc"}]
+        return [{backend: order}, tiebreak]
 
     def translate_query(
         self,
@@ -606,6 +582,48 @@ class ElasticsearchAdapter:
             "missing": int((aggs.get("missing") or {}).get("doc_count", 0) or 0),
         }
 
+    def field_caps(self, fields: list[str]) -> dict[str, dict[str, Any]]:
+        """Effective capabilities of ``fields`` in the configured index.
+
+        ``{field: {"types": [...], "searchable": bool, "aggregatable": bool}}``;
+        a field absent from every mapping is absent from the result. Over
+        an alias spanning several indices a field is searchable/aggregatable
+        only if it is in every index (``_field_caps`` reports each type).
+        """
+        wanted = sorted({f for f in fields if f})
+        if not wanted:
+            return {}
+        response = self._request(
+            "GET",
+            f"{self.base_url}/{self.index}/_field_caps",
+            params={"fields": ",".join(wanted)},
+            headers=self._outgoing_headers(),
+        )
+        self._ensure_ok(response, "Backend field capabilities lookup failed")
+        raw = (self._json(response) or {}).get("fields", {}) or {}
+        caps: dict[str, dict[str, Any]] = {}
+        for name in wanted:
+            by_type = raw.get(name)
+            if not isinstance(by_type, dict) or not by_type:
+                continue
+            entries = [v for v in by_type.values() if isinstance(v, dict)]
+            types = sorted(str(t) for t in by_type)
+            if types == ["unmapped"]:
+                continue
+            caps[name] = {
+                "types": types,
+                "searchable": all(
+                    bool(e.get("searchable")) and not e.get("non_searchable_indices")
+                    for e in entries
+                ),
+                "aggregatable": "unmapped" not in types
+                and all(
+                    bool(e.get("aggregatable")) and not e.get("non_aggregatable_indices")
+                    for e in entries
+                ),
+            }
+        return caps
+
     def get_record(self, record_id: str) -> dict[str, Any] | None:
         response = self._request(
             "GET",
@@ -616,7 +634,9 @@ class ElasticsearchAdapter:
             return None
         self._ensure_ok(response, "Backend record lookup failed")
         body = self._json(response)
-        return body.get("_source")
+        if not isinstance(body, dict) or not isinstance(body.get("_source"), dict):
+            return None
+        return hit_document(body)
 
     @staticmethod
     def extract_facets(payload: dict[str, Any]) -> dict[str, dict[str, int]]:

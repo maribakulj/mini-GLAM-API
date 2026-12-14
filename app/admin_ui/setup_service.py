@@ -23,7 +23,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.adapters.base import BackendAdapter
+from app.adapters.base import BackendAdapter, hit_document
 from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.adapters.opensearch.adapter import OpenSearchAdapter
 from app.config.models import AppConfig, BackendAuthConfig
@@ -432,8 +432,8 @@ def run_probe_search(adapter: BackendAdapter, query: str) -> dict[str, Any]:
         total = len(hits)
     samples = []
     for hit in hits[:3]:
-        src = (hit.get("_source") or {}) if isinstance(hit, dict) else {}
-        samples.append({"id": src.get("id"), "title": src.get("title")})
+        src = hit_document(hit) if isinstance(hit, dict) else {}
+        samples.append({"id": src.get("id") or src.get("_id"), "title": src.get("title")})
     return {"query": query, "total": total, "samples": samples}
 
 

@@ -310,3 +310,62 @@ def test_external_write_is_visible_to_a_revalidating_client(
             es.post(
                 f"/{es_index}/_update/rec-007?refresh=true", json={"doc": {"title": original}}
             ).raise_for_status()
+
+
+@pytest.fixture
+def id_only(es_index: str) -> Iterator[TestClient]:
+    """Phase 2, R2.15: an index whose identifier exists only in ``_id``."""
+    from app.main import app
+
+    index = f"{es_index}-idonly"
+    mapping = {
+        "mappings": {
+            "properties": {
+                "type": {"type": "keyword"},
+                "title": {"type": "text"},
+                "date": {"properties": {"start": {"type": "date"}}},
+                "modified": {"type": "date"},
+            }
+        }
+    }
+    with httpx.Client(base_url=ES_URL, timeout=30) as es:
+        es.put(f"/{index}", json=mapping).raise_for_status()
+        for i in range(3):
+            es.put(
+                f"/{index}/_doc/ark:%2F12148%2Fbtv{i}",
+                json={
+                    "type": "map",
+                    "title": f"Carte {i}",
+                    "date": {"start": f"190{i}-01-01"},
+                    "modified": "2024-03-01T00:00:00Z",
+                },
+            ).raise_for_status()
+        es.post(f"/{index}/_refresh").raise_for_status()
+        cfg = _config(index)
+        cfg.query_fields.fields = {}
+        container.config_manager._config = cfg
+        container.adapter = build_adapter(cfg)
+        container.mapper = SchemaMapper(cfg)
+        container.policy = QueryPolicyEngine(cfg)
+        try:
+            with TestClient(app) as client:
+                yield client
+        finally:
+            es.delete(f"/{index}")
+
+
+def test_id_only_index_search_sort_and_lookup(id_only: TestClient) -> None:
+    for sort in ("relevance", "date_desc"):
+        resp = id_only.get("/v1/search", params={"q": "carte", "sort": sort})
+        assert resp.status_code == 200, resp.text
+        ids = sorted(r["id"] for r in resp.json()["results"])
+        assert ids == [f"ark:/12148/btv{i}" for i in range(3)]
+    resp = id_only.get("/v1/records/ark:%2F12148%2Fbtv1")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["id"] == "ark:/12148/btv1"
+
+
+def test_id_only_index_refuses_oai_explicitly(id_only: TestClient) -> None:
+    resp = id_only.get("/v1/oai", params={"verb": "ListRecords", "metadataPrefix": "oai_dc"})
+    assert resp.status_code == 500
+    assert resp.json()["error"]["code"] == "invalid_configuration"
