@@ -41,20 +41,20 @@ publiques ; routes fines, logique dans des services.
 
 ## Phase 0 — Socle
 
-- [x] ** ✅ `9f7a0b0`P0.1 Outillage reproductible.** CI (lint + tests) installe depuis
+- [x] **P0.1 Outillage reproductible.** ✅ `9f7a0b0` CI (lint + tests) installe depuis
   `requirements-dev.txt` puis `pip install --no-deps -e .` ; le Dockerfile
   installe `requirements.txt` (hashes) avant la wheel. Corriger les 2
   erreurs ruff (SIM102) et le formatage signalés par la version courante.
   Ajouter 3.13 à la matrice de tests.
   *Accepté si* : `ruff check`, `ruff format --check`, `mypy`, `pytest`
   verts localement ; workflows modifiés cohérents.
-- [x] ** ✅ `4796211`P0.2 Fichier de tests d'audit.** Créer
+- [x] **P0.2 Fichier de tests d'audit.** ✅ `4796211` Créer
   `tests/security/test_audit_2026_12.py` avec des helpers communs
   (création de clé partenaire, adaptateur ES sur `httpx.MockTransport`).
 
 ## Phase 1 — Critiques
 
-- [x] ** ✅ `4796211`C1 Rôles sur les clés API.** Migration : colonne `role`
+- [x] **C1 Rôles sur les clés API.** ✅ `4796211` Migration : colonne `role`
   (`admin` | `public`, défaut `public`) ; la clé bootstrap `admin` reçoit
   `admin`. `require_admin_key`, la connexion à l'UI admin, `/metrics` et
   `/v1/readyz` exigent `role == admin`. `POST /admin/v1/keys` accepte
@@ -64,7 +64,7 @@ publiques ; routes fines, logique dans des services.
   *Accepté si* : tests reproduisant l'audit (GET config, POST keys,
   PATCH admin rotate, login UI, /metrics) renvoient 401/403 avec une clé
   publique et 2xx avec la clé admin.
-- [x] ** ✅ `eeda801`C2 Encodage des identifiants vers ES/OpenSearch.** Tout segment
+- [x] **C2 Encodage des identifiants vers ES/OpenSearch.** ✅ `eeda801` Tout segment
   de chemin construit à partir d'une donnée externe passe par
   `urllib.parse.quote(value, safe="")`. Validation en amont de
   `record_id` (longueur ≤ 512, pas de caractères de contrôle) avec erreur
@@ -72,13 +72,13 @@ publiques ; routes fines, logique dans des services.
   *Accepté si* : `../../autre_index/_doc/1`, `abc?x=1`, `..` et `a/b`
   produisent un chemin ES confiné à `/{index}/_doc/<id encodé>` (via
   `/v1/records`, `/v1/manifest` et OAI GetRecord).
-- [x] ** ✅ `8c3f097`C3 OAI-PMH opt-in et authentifié (D2).** Config `oai.enabled`
+- [x] **C3 OAI-PMH opt-in et authentifié (D2).** ✅ `8c3f097` Config `oai.enabled`
   (défaut `false`) ; désactivé → 404. Activé → `enforce_public_auth`
   (auth + limite de débit) ; la taille de page respecte
   `page_size_max` du profil.
   *Accepté si* : désactivé par défaut ; activé + `api_key_required` sans
   clé → 401 ; limite de débit appliquée.
-- [x] ** ✅ `8b2f8ad`C4 Identifiants backend liés à l'hôte.** Changer l'origine
+- [x] **C4 Identifiants backend liés à l'hôte.** ✅ `8b2f8ad` Changer l'origine
   (schéma, hôte, port) de `backend.url` sans ressaisir les identifiants
   dans la même requête → erreur de validation explicite (API admin, UI,
   assistant). Aucun envoi des anciens identifiants vers la nouvelle
