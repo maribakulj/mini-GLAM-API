@@ -1,7 +1,7 @@
 services:
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
-    container_name: egg-elasticsearch
+    container_name: silene-elasticsearch
     environment:
       - discovery.type=single-node
       - xpack.security.enabled=false
@@ -16,27 +16,27 @@ services:
       timeout: 5s
       retries: 10
 
-  egg-api:
+  silene:
     build:
       context: .
       dockerfile: Dockerfile
-    image: egg-api:local
-    container_name: egg-api
+    image: silene:local
+    container_name: silene
     depends_on:
       elasticsearch:
         condition: service_healthy
     environment:
       - SILENE_ENV=development
-      - SILENE_HOME=/var/lib/egg
-      - SILENE_CONFIG_PATH=/var/lib/egg/config/egg.yaml
+      - SILENE_HOME=/var/lib/silene
+      - SILENE_CONFIG_PATH=/var/lib/silene/config/silene.yaml
       - SILENE_BOOTSTRAP_ADMIN_KEY=dev-admin-key-change-me-in-prod-0000
       - SILENE_LOG_LEVEL=INFO
     ports:
       - "8000:8000"
     volumes:
-      - egg-state:/var/lib/egg/data
-      - ./examples/config.docker.yaml:/var/lib/egg/config/egg.yaml:ro
+      - silene-state:/var/lib/silene/data
+      - ./examples/config.docker.yaml:/var/lib/silene/config/silene.yaml:ro
 
 volumes:
   es-data:
-  egg-state:
+  silene-state:

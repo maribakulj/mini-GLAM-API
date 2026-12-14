@@ -19,13 +19,18 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1 \
-    SILENE_HOME=/var/lib/egg \
+    SILENE_HOME=/var/lib/silene \
     SILENE_ENV=production
 
-RUN groupadd --system --gid 1000 egg \
- && useradd --system --uid 1000 --gid 1000 --home-dir /var/lib/egg --shell /usr/sbin/nologin egg \
- && mkdir -p /var/lib/egg/data /var/lib/egg/config \
- && chown -R egg:egg /var/lib/egg
+# /var/lib/egg is the pre-rename home: a link, so a volume or bind mount an
+# existing deployment still declares there lands in /var/lib/silene (Docker
+# resolves mount targets inside the image), and its egg.yaml /
+# egg_state.sqlite3 are used in place. Same uid/gid as before the rename.
+RUN groupadd --system --gid 1000 silene \
+ && useradd --system --uid 1000 --gid 1000 --home-dir /var/lib/silene --shell /usr/sbin/nologin silene \
+ && mkdir -p /var/lib/silene/data /var/lib/silene/config \
+ && chown -R silene:silene /var/lib/silene \
+ && ln -s /var/lib/silene /var/lib/egg
 
 COPY --from=builder /wheels /tmp/wheels
 COPY requirements.txt /tmp/requirements.txt
@@ -36,8 +41,8 @@ RUN python -m pip install --require-hashes -r /tmp/requirements.txt \
  && python -m pip install --no-deps /tmp/wheels/*.whl \
  && rm -rf /tmp/wheels /tmp/requirements.txt
 
-USER egg
-WORKDIR /var/lib/egg
+USER silene
+WORKDIR /var/lib/silene
 
 EXPOSE 8000
 
