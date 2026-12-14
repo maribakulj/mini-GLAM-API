@@ -153,6 +153,11 @@ Every item below has a regression test in
 - A backend answering `429 Too Many Requests` is retried, then reported as
   `503` + `Retry-After`: an OAI-PMH resumption token is no longer declared
   `badResumptionToken` because the cluster was overloaded.
+- OAI-PMH: `metadataPrefix`, `set`, `from` and `until` values outside the
+  OAI-PMH schema are a `badArgument` (checked before `noSetHierarchy`)
+  and are never echoed in `<request>`, which made such responses invalid
+  against the XSD. `ListMetadataFormats` for an unknown or undated item
+  answers `idDoesNotExist`. Error messages no longer quote the identifier.
 
 #### Tooling
 

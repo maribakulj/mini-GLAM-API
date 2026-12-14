@@ -374,7 +374,7 @@ def _envelope(*, request_url: str, verb: str, params: dict[str, str], body: str)
     request_attrs = " ".join(
         f'{key}="{_attr(value)}"'
         for key, value in sorted(params.items())
-        if value and key in _ALL_ARGUMENTS
+        if value and key in _ALL_ARGUMENTS and _valid_argument(key, value)
     )
     attr_prefix = " " if request_attrs else ""
     return (
@@ -615,6 +615,17 @@ def _verb_identify(request_url: str, params: dict[str, str]) -> str:
 
 
 def _verb_list_metadata_formats(request_url: str, params: dict[str, str]) -> str:
+    identifier = params.get("identifier")
+    if identifier and _lookup_oai_record(identifier) is None:
+        # §4.4: formats for one item exist only if the item does (review,
+        # finding 12).
+        return _error(
+            request_url=request_url,
+            verb="ListMetadataFormats",
+            params=params,
+            code="idDoesNotExist",
+            message="No record has this identifier.",
+        )
     body = (
         "<ListMetadataFormats>"
         "<metadataFormat>"
@@ -666,14 +677,6 @@ def _verb_list(
         search_after = token.search_after
         from_raw, until_raw = token.from_, token.until
         until_bound, offset = token.bound, token.offset
-    elif params.get("set"):
-        return _error(
-            request_url=request_url,
-            verb=verb,
-            params=params,
-            code="noSetHierarchy",
-            message="This repository does not expose OAI-PMH sets.",
-        )
     from_dt = _parse_oai_date(from_raw, end_of_day=False) if from_raw else None
     until_dt = _parse_oai_date(until_raw, end_of_day=True) if until_raw else None
     if (
@@ -688,6 +691,15 @@ def _verb_list(
             params=params,
             code="badArgument",
             message="from/until must be valid UTC dates of the same granularity, from <= until.",
+        )
+    if params.get("set"):
+        # After the argument checks: a badArgument wins (review, finding 12).
+        return _error(
+            request_url=request_url,
+            verb=verb,
+            params=params,
+            code="noSetHierarchy",
+            message="This repository does not expose OAI-PMH sets.",
         )
     if metadata_prefix not in SUPPORTED_METADATA_PREFIXES:
         return _error(
@@ -780,6 +792,31 @@ def _verb_list(
     return _envelope(request_url=request_url, verb=verb, params=params, body=body)
 
 
+def _lookup_oai_record(identifier: str) -> tuple[dict[str, Any], str] | None:
+    """``(document, datestamp)`` of the record behind an OAI identifier.
+
+    ``None`` when the identifier is not ours, the record does not exist or
+    it has no datestamp: such records are not part of the OAI repository
+    (decision DP-2), so GetRecord and ListMetadataFormats agree with lists.
+    """
+    base_id, _ = _repository_identity()
+    record_id = _local_id_from(identifier, base_id=base_id)
+    if record_id is None:
+        return None
+    try:
+        container.policy.validate_record_id(record_id)
+    except AppError:
+        return None
+    raw = container.adapter.get_record(record_id)
+    if raw is None:
+        return None
+    datestamp_field, _ = _harvest_fields()
+    datestamp = _to_utc_datestamp(_dotted_get(raw, datestamp_field))
+    if datestamp is None:
+        return None
+    return raw, datestamp
+
+
 def _verb_get_record(request_url: str, params: dict[str, str]) -> str:
     identifier = params.get("identifier") or ""
     metadata_prefix = params.get("metadataPrefix") or ""
@@ -799,36 +836,17 @@ def _verb_get_record(request_url: str, params: dict[str, str]) -> str:
             code="cannotDisseminateFormat",
             message=f"metadataPrefix {metadata_prefix!r} is not supported.",
         )
+    found = _lookup_oai_record(identifier)
+    if found is None:
+        return _error(
+            request_url=request_url,
+            verb="GetRecord",
+            params=params,
+            code="idDoesNotExist",
+            message="No record has this identifier.",
+        )
+    raw, datestamp = found
     base_id, _ = _repository_identity()
-    record_id = _local_id_from(identifier, base_id=base_id)
-    raw: dict[str, Any] | None = None
-    if record_id is not None:
-        try:
-            container.policy.validate_record_id(record_id)
-        except AppError:
-            raw = None
-        else:
-            raw = container.adapter.get_record(record_id)
-    if raw is None:
-        return _error(
-            request_url=request_url,
-            verb="GetRecord",
-            params=params,
-            code="idDoesNotExist",
-            message=f"No record with identifier {identifier!r}.",
-        )
-    datestamp_field, _ = _harvest_fields()
-    datestamp = _to_utc_datestamp(_dotted_get(raw, datestamp_field))
-    if datestamp is None:
-        # Not part of the OAI repository (decision DP-2): same answer as
-        # for a missing record, so lists and GetRecord agree.
-        return _error(
-            request_url=request_url,
-            verb="GetRecord",
-            params=params,
-            code="idDoesNotExist",
-            message=f"No record with identifier {identifier!r}.",
-        )
     body = (
         "<GetRecord>"
         + _record_block(
@@ -858,6 +876,23 @@ _ALLOWED_ARGS: dict[str, frozenset[str]] = {
     "GetRecord": frozenset({"identifier", "metadataPrefix"}),
 }
 _ALL_ARGUMENTS: frozenset[str] = frozenset().union(*_ALLOWED_ARGS.values())
+
+# Value syntax of the arguments the OAI-PMH 2.0 schema types (review,
+# finding 12). A value outside it is a badArgument, and is never echoed in
+# ``<request>``, which would make the response itself invalid.
+_UNRESERVED = r"[A-Za-z0-9\-_.!~*'()]"
+_ARGUMENT_SYNTAX: dict[str, re.Pattern[str]] = {
+    "metadataPrefix": re.compile(rf"{_UNRESERVED}+"),
+    "set": re.compile(rf"{_UNRESERVED}+(?::{_UNRESERVED}+)*"),
+}
+
+
+def _valid_argument(name: str, value: str) -> bool:
+    if name in {"from", "until"}:
+        return _parse_oai_date(value, end_of_day=False) is not None
+    pattern = _ARGUMENT_SYNTAX.get(name)
+    return pattern is None or pattern.fullmatch(value) is not None
+
 
 _REQUIRED_PARAMS = {
     "Identify": set(),
@@ -927,6 +962,16 @@ def handle(
                 code="badArgument",
                 message=f"Missing required argument(s): {', '.join(sorted(missing))}",
             )
+
+    malformed = sorted(k for k, v in params.items() if not _valid_argument(k, v))
+    if malformed:
+        return _error(
+            request_url=request_url,
+            verb=verb,
+            params=params,
+            code="badArgument",
+            message=f"Malformed value for: {', '.join(malformed)}",
+        )
 
     if verb == "Identify":
         return _verb_identify(request_url, params)

@@ -170,3 +170,49 @@ _ID_DESC = (
 def test_validator_rejects_known_defects(schema: xmlschema.XMLSchema, verb: str, body: str) -> None:
     document = _ENVELOPE.format(verb=verb, body=body)
     assert list(schema.iter_errors(xmlschema.XMLResource(document), use_location_hints=False))
+
+
+# Review finding 12: malformed values are a badArgument, never echoed.
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"verb": "ListRecords", "metadataPrefix": "oai_dc", "set": "a b"},
+        {"verb": "ListIdentifiers", "metadataPrefix": "oai_dc", "set": "x", "from": "2024-13-45"},
+        {"verb": "ListIdentifiers", "metadataPrefix": "oai dc"},
+        {"verb": "GetRecord", "metadataPrefix": "<x>", "identifier": "oai:x:1"},
+        {"verb": "ListRecords", "metadataPrefix": "oai_dc", "until": "yesterday"},
+    ],
+)
+def test_review_12_malformed_arguments_are_valid_bad_argument(
+    schema: xmlschema.XMLSchema, client: TestClient, oai: Any, params: dict[str, str]
+) -> None:
+    root = _valid(schema, client, **params)
+    assert _code(root) == "badArgument"
+    request = root.find(f"{_OAI}request")
+    assert request is not None and request.attrib == {}
+
+
+def test_review_12_well_formed_set_is_no_set_hierarchy(
+    schema: xmlschema.XMLSchema, client: TestClient, oai: Any
+) -> None:
+    root = _valid(schema, client, verb="ListRecords", metadataPrefix="oai_dc", set="a:b")
+    assert _code(root) == "noSetHierarchy"
+
+
+def test_review_12_list_metadata_formats_for_an_unknown_item(
+    schema: xmlschema.XMLSchema, client: TestClient, oai: Any
+) -> None:
+    oai.get_record = lambda rid: None
+    known = "oai:collections.example.org:ark%3A%2F1"
+    root = _valid(schema, client, verb="ListMetadataFormats", identifier=known)
+    assert _code(root) == "idDoesNotExist"
+    root = _valid(schema, client, verb="ListMetadataFormats", identifier="oai:elsewhere.org:1")
+    assert _code(root) == "idDoesNotExist"
+
+
+def test_review_12_list_metadata_formats_for_a_known_item(
+    schema: xmlschema.XMLSchema, client: TestClient, oai: Any
+) -> None:
+    known = "oai:collections.example.org:rec-1"
+    root = _valid(schema, client, verb="ListMetadataFormats", identifier=known)
+    assert _code(root) is None
