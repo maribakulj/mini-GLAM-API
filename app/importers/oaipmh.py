@@ -38,6 +38,7 @@ import logging
 # because defusedxml re-exports only the parser entry points. OAI-PMH
 # endpoints are admin-configured but can be untrusted or compromised
 # third parties, so we treat their payloads as hostile by default.
+import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -68,6 +69,54 @@ _NS = {
 # HTTP round-trip to ES without blowing past the ES default
 # ``http.max_content_length`` (100 MB).
 DEFAULT_CHUNK_SIZE = 500
+
+# Harvest guard rails (audit 2026-12, P3.9). An OAI endpoint is a third
+# party: a hostile or broken one must not stream an unbounded body, loop
+# on the same token, or keep a harvest (and its import run) alive forever.
+MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+MAX_HARVEST_SECONDS = 6 * 3600.0
+DEFAULT_MAX_PAGES = 10_000
+
+
+def _fetch(
+    client: httpx.Client,
+    url: str,
+    params: dict[str, str],
+    *,
+    max_bytes: int,
+    context: str,
+) -> bytes:
+    """GET ``url`` and return its body, refusing anything over ``max_bytes``."""
+    try:
+        with client.stream("GET", url, params=params) as resp:
+            resp.raise_for_status()
+            declared = resp.headers.get("content-length")
+            if declared and declared.isdigit() and int(declared) > max_bytes:
+                raise _too_large(max_bytes)
+            chunks: list[bytes] = []
+            size = 0
+            for chunk in resp.iter_bytes():
+                size += len(chunk)
+                if size > max_bytes:
+                    raise _too_large(max_bytes)
+                chunks.append(chunk)
+            return b"".join(chunks)
+    except httpx.HTTPError as exc:
+        raise AppError(
+            "backend_unavailable",
+            f"{context}: {exc}",
+            {"scope": "oaipmh", "url": url},
+            status_code=502,
+        ) from exc
+
+
+def _too_large(max_bytes: int) -> AppError:
+    return AppError(
+        "backend_unavailable",
+        f"OAI-PMH response exceeds {max_bytes} bytes; aborting.",
+        {"scope": "oaipmh", "max_bytes": max_bytes},
+        status_code=502,
+    )
 
 
 @dataclass
@@ -221,17 +270,14 @@ def identify(
         client = httpx.Client(timeout=timeout, follow_redirects=False)
         close_after = True
     try:
-        try:
-            resp = client.get(url, params={"verb": "Identify"})
-            resp.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise AppError(
-                "backend_unavailable",
-                f"Could not reach OAI-PMH endpoint: {exc}",
-                {"scope": "oaipmh", "url": url},
-                status_code=502,
-            ) from exc
-        root = _parse_response(resp.content)
+        body = _fetch(
+            client,
+            url,
+            {"verb": "Identify"},
+            max_bytes=MAX_RESPONSE_BYTES,
+            context="Could not reach OAI-PMH endpoint",
+        )
+        root = _parse_response(body)
         _detect_oaipmh_error(root)
         info = root.find("oai:Identify", _NS)
         if info is None:
@@ -260,15 +306,18 @@ def iter_records(
     set_spec: str | None = None,
     client: httpx.Client | None = None,
     timeout: float = 30.0,
-    max_pages: int = 10_000,
+    max_pages: int = DEFAULT_MAX_PAGES,
     record_parser: RecordParser | None = None,
+    max_response_bytes: int = MAX_RESPONSE_BYTES,
+    max_seconds: float = MAX_HARVEST_SECONDS,
 ) -> Iterator[dict[str, Any]]:
     """Yield one backend document per OAI-PMH record, following
     resumption tokens.
 
-    ``max_pages`` is a safety ceiling: a misbehaving server returning
-    an infinite loop of tokens will raise an ``AppError`` rather
-    than ingesting forever. Each page stays in memory just long
+    Guard rails (each raises ``AppError`` rather than ingesting forever):
+    ``max_pages`` caps the page count, a resumption token seen twice
+    aborts at once, every response is capped at ``max_response_bytes``
+    and the whole harvest at ``max_seconds``. Each page stays in memory just long
     enough to parse and yield its records.
 
     ``record_parser`` takes one ``(header, metadata)`` tuple and
@@ -292,18 +341,28 @@ def iter_records(
         if set_spec:
             params["set"] = set_spec
 
+        deadline = time.monotonic() + max_seconds
+        seen_tokens: set[str] = set()
         for page_index in range(max_pages):
-            try:
-                resp = client.get(url, params=params)
-                resp.raise_for_status()
-            except httpx.HTTPError as exc:
+            if time.monotonic() > deadline:
                 raise AppError(
                     "backend_unavailable",
-                    f"OAI-PMH fetch failed on page {page_index + 1}: {exc}",
-                    {"scope": "oaipmh", "url": url},
+                    f"OAI-PMH harvest exceeded {int(max_seconds)} s; aborting.",
+                    {"scope": "oaipmh", "max_seconds": max_seconds},
                     status_code=502,
-                ) from exc
-            root = _parse_response(resp.content)
+                )
+            body = _fetch(
+                client,
+                url,
+                params,
+                max_bytes=max_response_bytes,
+                context=f"OAI-PMH fetch failed on page {page_index + 1}",
+            )
+            root = _parse_response(body)
+            error = root.find("oai:error", _NS)
+            if error is not None and (error.get("code") or "").strip() == "noRecordsMatch":
+                # An empty (e.g. incremental) harvest is not a failure.
+                return
             _detect_oaipmh_error(root)
 
             list_records = root.find("oai:ListRecords", _NS)
@@ -331,6 +390,14 @@ def iter_records(
             token = (_text(token_el) or "") if token_el is not None else ""
             if not token:
                 return
+            if token in seen_tokens:
+                raise AppError(
+                    "backend_unavailable",
+                    "OAI-PMH server repeated a resumption token; aborting the loop.",
+                    {"scope": "oaipmh", "page": page_index + 1},
+                    status_code=502,
+                )
+            seen_tokens.add(token)
             # Subsequent requests use only ``verb`` + ``resumptionToken``
             # per OAI-PMH §3.5.
             params = {"verb": "ListRecords", "resumptionToken": token}

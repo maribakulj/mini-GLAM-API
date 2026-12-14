@@ -1345,3 +1345,78 @@ def test_p38_datestamps_are_utc_and_filterable(
     assert len(list(inside.iter(f"{_OAI}header"))) == 2
     outside = _oai(client, "verb=ListIdentifiers&metadataPrefix=oai_dc&from=2024-05-01")
     assert _oai_error(outside) == "noRecordsMatch"
+
+
+# ---------------------------------------------------------------------------
+# P3.9 — OAI harvester guard rails
+# ---------------------------------------------------------------------------
+
+
+def _harvest(handler: Callable[[httpx.Request], httpx.Response], **kwargs: Any) -> list[Any]:
+    from app.importers import oaipmh
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    try:
+        return list(oaipmh.iter_records("https://oai.example.org/oai", client=client, **kwargs))
+    finally:
+        client.close()
+
+
+def test_p39_repeated_resumption_token_aborts_immediately() -> None:
+    from app.errors import AppError
+    from tests.security.test_sprint22_oaipmh import _dc_record_xml, _list_records_xml
+
+    calls = {"n": 0}
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        page = _list_records_xml([_dc_record_xml(f"id{calls['n']}")], resumption_token="same")
+        return httpx.Response(200, content=page.encode())
+
+    with pytest.raises(AppError, match="repeated a resumption token"):
+        _harvest(handler)
+    assert calls["n"] == 2
+
+
+def test_p39_oversized_response_is_refused() -> None:
+    from app.errors import AppError
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"<x>" + b"a" * 5000 + b"</x>")
+
+    with pytest.raises(AppError, match="exceeds 1024 bytes"):
+        _harvest(handler, max_response_bytes=1024)
+
+
+def test_p39_global_deadline_stops_the_harvest(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.errors import AppError
+    from app.importers import oaipmh
+    from tests.security.test_sprint22_oaipmh import _dc_record_xml, _list_records_xml
+
+    clock = [0.0]
+    monkeypatch.setattr(oaipmh.time, "monotonic", lambda: clock[0])
+    calls = {"n": 0}
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        clock[0] += 40.0
+        page = _list_records_xml(
+            [_dc_record_xml(f"id{calls['n']}")], resumption_token=f"t{calls['n']}"
+        )
+        return httpx.Response(200, content=page.encode())
+
+    with pytest.raises(AppError, match="exceeded 100 s"):
+        _harvest(handler, max_seconds=100.0)
+    assert calls["n"] == 3
+
+
+def test_p39_no_records_match_is_an_empty_harvest() -> None:
+    def handler(_: httpx.Request) -> httpx.Response:
+        body = (
+            '<?xml version="1.0"?><OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">'
+            "<responseDate>2026-01-01T00:00:00Z</responseDate><request>x</request>"
+            '<error code="noRecordsMatch">none</error></OAI-PMH>'
+        )
+        return httpx.Response(200, content=body.encode())
+
+    assert _harvest(handler) == []
