@@ -156,7 +156,7 @@ Sous-lots (boucle autonome) :
 - [x] **L2-0** (décisions D-2, D-8, DP-9, DP-11) : gel des imports (`bulk_index` hors du protocole, `container.ingest` supprimé, exécution en `409 imports_unavailable`) ; vérification de version opt-in (`maintenance.release_check`) ; `/metrics` toujours protégé ; DP-9 documenté et acquittement de l'assistant pour l'OAI en mode direct. — 6b4e446, 972f705
 - [x] **L2-b** registre déclaratif et versionné des profils (CON-01, CON-02), schéma, doc de compatibilité générée. — 5032613
 - [x] **L2-c** détection (§6.2) : signatures, classes, preuves, budget CON-03, HTTPS par défaut, CON-05 ; corpus sans faux positif. — 7fe9ba9
-- [ ] **L2-d** niveaux A–D affichés ; C et D bloquent la publication.
+- [x] **L2-d** niveaux A–D affichés ; C et D bloquent la publication. — 16a7d2e
 - [ ] **L2-e** CON-06 : capacité absente retirée de `/v1/schema` et de l'OpenAPI, appel en erreur typée.
 - [ ] **L2-f** DP-10 : avertissement d'alias multi-index à la vérification de publication.
 - [ ] **L2-g** DP-12 : `RequestContext` figé par requête, `publication_epoch` et revalidation finale (`503 publication_changed`).
