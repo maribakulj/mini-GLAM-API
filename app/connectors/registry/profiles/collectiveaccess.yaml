@@ -1,0 +1,23 @@
+registry_version: 1
+id: collectiveaccess
+label: CollectiveAccess
+category: application
+interfaces:
+  - protocol: rest_json
+    modes: [mirror]
+    mode_preferred: mirror
+    credentials: anonymous_preferred
+    adapter: null
+visibility:
+  strategy: public_api_scope
+  notes: "Real publication policy of the local profile; no implicit private access."
+mapping_profile: null
+source_configuration: "A Providence installation with the API enabled."
+authentication: Anonymous preferred; never the source's administrator password.
+formats: ["Providence API, or an authorised export"]
+limits: Bounded harvest; Retry-After honoured.
+sync_and_deletions: Incremental where the interface allows it; otherwise full re-extraction.
+qualification:
+  status: none
+  note: "Target CollectiveAccess 2.0.12 (decision D-5); profile written and qualified in lot L5."
+fallback: oai-pmh

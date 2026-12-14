@@ -40,6 +40,13 @@ and typed contracts on real Elasticsearch and OpenSearch.
   credentials), `backend_quota_exceeded` (503, the source answered 429;
   previously reported as `backend_unavailable`) and
   `security_undetermined` (503).
+- **Connector registry (L2-b, CON-01/CON-02).** One YAML profile per
+  engine, protocol, application and file format in
+  `app/connectors/registry/profiles/`, shipped with the package,
+  validated at startup by a strict, versioned schema: closed and
+  justified version ranges, tested versions with date, CI job and
+  dataset. `docs/compatibility.md` is generated from it
+  (`python -m app.connectors.registry`); a test fails when it is stale.
 - **Imports frozen (decision D-2).** Silene no longer writes to the engine
   it reads: `bulk_index` leaves the adapters, `container.ingest` and the
   `imports` configuration block are gone, running a source answers `409

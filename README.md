@@ -194,7 +194,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 ## Requirements
 
 - **Python 3.10+** (3.12 recommended).
-- Read-only access to an Elasticsearch (**7.17** or **8.15**) or OpenSearch (**1.3** or **2.19**) cluster for real queries; these are the versions tested in CI, other versions are untested. Silene never writes to it (decision D-2).
+- Read-only access to an Elasticsearch (**7.17** or **8.15**) or OpenSearch (**1.3** or **2.19**) cluster for real queries; these are the versions tested in CI. The full, generated matrix (tested versions, closed supported ranges, interfaces, visibility) is [docs/compatibility.md](./docs/compatibility.md). Silene never writes to it (decision D-2).
 - POSIX filesystem for the SQLite state DB and the bootstrap admin key sidecar file (0600 perms).
 
 The test suite runs fully offline with an in-memory fake adapter and `httpx.MockTransport` — no backend is required to develop or CI.

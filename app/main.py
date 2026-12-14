@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
+import app.connectors.registry as connector_registry
 from app import __version__
 from app.admin_api.imports import router as admin_imports_router
 from app.admin_api.keys import router as admin_keys_router
@@ -124,6 +125,9 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
 # surface. The custom /v1/openapi.json stays on in every environment for
 # programmatic clients.
 _PROD = is_production()
+# Shipped connector profiles are validated before serving anything (I-1):
+# a malformed registry file stops the start instead of misreporting levels.
+connector_registry.load_registry()
 app = FastAPI(
     title="Silene",
     version=__version__,

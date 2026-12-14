@@ -1,0 +1,29 @@
+registry_version: 1
+id: oai-pmh
+label: OAI-PMH 2.0 repository (generic)
+category: protocol
+signatures:
+  - probe_path: "?verb=Identify"
+    detector: oai_identify
+interfaces:
+  - protocol: oai_pmh
+    modes: [mirror]
+    mode_preferred: mirror
+    credentials: anonymous_preferred
+    adapter: null
+visibility:
+  strategy: harvest_scope
+  notes: >-
+    What the repository serves anonymously, restricted to the selected sets;
+    rechecked in full every 24 hours or the publication suspends (decision I-6).
+mapping_profile: oai-dc-v1
+source_configuration: A base URL that answers Identify; oai_dc at least.
+authentication: Anonymous preferred.
+formats: [oai_dc, MARCXML, LIDO, EAD]
+limits: Resumption tokens with cycle detection; Retry-After honoured.
+sync_and_deletions: >-
+  Incremental harvest from the last datestamp; deletions only when the
+  repository declares deletedRecord.
+qualification:
+  status: none
+  note: Mirror harvester arrives with Silene's own store (lot L3); the parsers exist and are tested.
