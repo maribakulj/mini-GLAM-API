@@ -16,6 +16,7 @@ import json
 import random
 import time
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 import httpx
 import structlog
@@ -56,6 +57,18 @@ def _decode_cursor(cursor: str) -> list[Any]:
     if not isinstance(value, list):
         raise AppError("invalid_parameter", "cursor token is malformed", {"reason": "shape"})
     return value
+
+
+def encode_path_segment(value: str) -> str:
+    """Percent-encode ``value`` as ONE opaque URL path segment.
+
+    Record identifiers come from callers (``/v1/records/{id}``, OAI
+    ``identifier``). Interpolated raw, ``?`` smuggles query parameters to
+    the backend and ``..`` / ``/`` escape the configured index (audit
+    2026-12, C2). Every byte outside the unreserved set is encoded, and
+    dots too, so no client normalizes the segment as ``.`` / ``..``.
+    """
+    return quote(value, safe="").replace(".", "%2E")
 
 
 def _current_request_id() -> str | None:
@@ -432,7 +445,7 @@ class ElasticsearchAdapter:
     def get_record(self, record_id: str) -> dict[str, Any] | None:
         response = self._request(
             "GET",
-            f"{self.base_url}/{self.index}/_doc/{record_id}",
+            f"{self.base_url}/{self.index}/_doc/{encode_path_segment(record_id)}",
             headers=self._outgoing_headers(),
         )
         if response.status_code == 404:

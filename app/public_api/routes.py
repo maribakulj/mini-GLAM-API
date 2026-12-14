@@ -223,6 +223,7 @@ def get_record(
     JSON shape documented in the :class:`~app.schemas.record.Record`
     component.
     """
+    container.policy.validate_record_id(record_id)
     etag = f'W/"record:{record_id}:v{container.index_epoch}"'
     cached = apply_cache_headers(request, response, etag)
     if cached is not None:
@@ -345,6 +346,7 @@ def iiif_manifest_redirect(
     pointer to the upstream manifest. Returns 404 when the record
     has no IIIF link in its mapping or the record itself is missing.
     """
+    container.policy.validate_record_id(record_id)
     raw = container.adapter.get_record(record_id)
     if raw is None:
         raise AppError(

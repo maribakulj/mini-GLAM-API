@@ -127,3 +127,61 @@ def test_c1_migration_demotes_existing_non_bootstrap_keys(tmp_path):
     store.initialize()
     roles = {k.key_id: k.role for k in store.list_api_keys()}
     assert roles == {"admin": "admin", "partner": "public"}
+
+
+# ---------------------------------------------------------------------------
+# C2 — identifiers are confined to /{index}/_doc/<one encoded segment>
+# ---------------------------------------------------------------------------
+
+
+def _recording_adapter(seen: list[str]) -> ElasticsearchAdapter:
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.raw_path.decode())
+        return httpx.Response(404, json={"found": False})
+
+    return mock_es_adapter(handler, base_url="http://es:9200", index="public_idx")
+
+
+def test_c2_adapter_encodes_record_id_as_single_segment():
+    seen: list[str] = []
+    adapter = _recording_adapter(seen)
+    for rid in ("../../hr_private/_doc/1", "abc?_source_includes=secret", "..", "a/b", "a#b"):
+        assert adapter.get_record(rid) is None
+    for path in seen:
+        assert path.startswith("/public_idx/_doc/")
+        tail = path[len("/public_idx/_doc/") :]
+        assert "/" not in tail and "?" not in tail and "#" not in tail
+        assert tail not in {".", ".."}
+
+
+def test_c2_public_routes_do_not_escape_the_index(client):
+    seen: list[str] = []
+    container.adapter = _recording_adapter(seen)
+    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    for rid in ("..%3Fpretty", "%2E%2E", "x%3F_source_includes%3Dsecret"):
+        assert client.get(f"/v1/records/{rid}").status_code == 404
+        assert client.get(f"/v1/manifest/{rid}").status_code == 404
+    assert seen and all(p.startswith("/public_idx/_doc/") for p in seen)
+    assert all("?" not in p for p in seen)
+
+
+def test_c2_oai_getrecord_cannot_reach_another_index(client):
+    seen: list[str] = []
+    container.adapter = _recording_adapter(seen)
+    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    response = client.get(
+        "/v1/oai",
+        params={
+            "verb": "GetRecord",
+            "metadataPrefix": "oai_dc",
+            "identifier": "../../hr_private/_doc/1",
+        },
+    )
+    assert "idDoesNotExist" in response.text
+    assert seen == ["/public_idx/_doc/%2E%2E%2F%2E%2E%2Fhr_private%2F_doc%2F1"]
+
+
+def test_c2_record_id_policy_rejects_control_chars_and_oversize(client):
+    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    assert client.get("/v1/records/a%0Ab").status_code == 400
+    assert client.get("/v1/records/" + "x" * 513).status_code == 400

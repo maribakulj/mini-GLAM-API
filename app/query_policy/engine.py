@@ -51,6 +51,7 @@ class QueryPolicyEngine:
     MAX_FILTER_VALUES: ClassVar[int] = 50
     MAX_FILTER_VALUE_LENGTH: ClassVar[int] = 256
     MAX_INCLUDE_FIELDS: ClassVar[int] = 20
+    MAX_RECORD_ID_BYTES: ClassVar[int] = 512
 
     def __init__(self, config: AppConfig) -> None:
         self.config = config
@@ -180,6 +181,24 @@ class QueryPolicyEngine:
             has_iiif=self._parse_bool(qp.get("has_iiif")),
             cursor=cursor,
         )
+
+    @classmethod
+    def validate_record_id(cls, record_id: str) -> str:
+        """Reject identifiers no backend document can carry.
+
+        Elasticsearch caps ``_id`` at 512 bytes; control characters have no
+        business in an identifier and break logs and headers. Encoding for
+        the backend URL is the adapter's job; this is the policy gate.
+        """
+        if not record_id or len(record_id.encode("utf-8")) > cls.MAX_RECORD_ID_BYTES:
+            raise AppError(
+                "invalid_parameter",
+                "record id must be 1-512 bytes",
+                {"max_bytes": cls.MAX_RECORD_ID_BYTES},
+            )
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in record_id):
+            raise AppError("invalid_parameter", "record id contains control characters")
+        return record_id
 
     def compute_cache_key(self, nq: NormalizedQuery) -> str:
         # Pydantic v2's ``model_dump_json`` has no ``sort_keys``; use json.dumps

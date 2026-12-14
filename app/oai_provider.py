@@ -46,6 +46,7 @@ from urllib.parse import quote
 from xml.sax.saxutils import escape as xml_escape
 
 from app.dependencies import container
+from app.errors import AppError
 from app.schemas.query import NormalizedQuery
 
 logger = logging.getLogger("egg.oai_provider")
@@ -427,7 +428,12 @@ def _verb_get_record(request_url: str, params: dict[str, str]) -> str:
             message=f"metadataPrefix {metadata_prefix!r} is not supported.",
         )
     record_id = _normalize_identifier(identifier)
-    raw = container.adapter.get_record(record_id)
+    try:
+        container.policy.validate_record_id(record_id)
+    except AppError:
+        raw = None
+    else:
+        raw = container.adapter.get_record(record_id)
     if raw is None:
         return _error(
             request_url=request_url,
