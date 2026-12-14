@@ -1618,3 +1618,55 @@ def test_p312_key_sidecars_are_created_0600(tmp_path: Any, monkeypatch: pytest.M
     assert seen_modes == [0o600, 0o600]
     for name in ("csrf.key", "boot.key"):
         assert stat.S_IMODE((tmp_path / name).stat().st_mode) == 0o600
+
+
+# ---------------------------------------------------------------------------
+# P3.13 — wizard: empty exposure lists respected, real step guards
+# ---------------------------------------------------------------------------
+
+
+def test_p313_unchecking_every_facet_and_sort_is_respected() -> None:
+    from app.admin_ui.setup_service import SetupDraft, draft_to_config
+    from app.config.models import AppConfig
+
+    draft = SetupDraft.from_json(
+        {"exposure": {"allowed_facets": [], "allowed_sorts": [], "allowed_include_fields": []}}
+    )
+    assert draft.exposure["allowed_facets"] == []
+    assert draft.exposure["allowed_sorts"] == []
+    cfg = draft_to_config(draft, preserve=AppConfig())
+    assert cfg.allowed_facets == []
+    assert cfg.allowed_sorts == []
+    # Absent keys still fall back to the defaults.
+    assert SetupDraft.from_json({}).exposure["allowed_facets"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("get", "/admin/ui/setup/exposure"),
+        ("get", "/admin/ui/setup/keys"),
+        ("get", "/admin/ui/setup/test"),
+        ("get", "/admin/ui/setup/done"),
+        ("post", "/admin/ui/setup/exposure"),
+        ("post", "/admin/ui/setup/keys"),
+        ("post", "/admin/ui/setup/test"),
+        ("post", "/admin/ui/setup/publish"),
+    ],
+)
+def test_p313_later_steps_unreachable_on_a_fresh_draft(
+    client: TestClient, admin_ui_session: str, method: str, path: str
+) -> None:
+    before = container.config_manager.config.model_dump()
+    if method == "get":
+        resp = client.get(path, follow_redirects=False)
+    else:
+        resp = client.post(
+            path,
+            data={"csrf_token": admin_ui_session, "action": "create", "key_id": "x1"},
+            follow_redirects=False,
+        )
+    assert resp.status_code == 303
+    assert resp.headers["location"] == "/admin/ui/setup/backend"
+    assert container.config_manager.config.model_dump() == before
+    assert "x1" not in {k.key_id for k in container.store.list_api_keys()}

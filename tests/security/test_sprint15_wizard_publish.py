@@ -53,7 +53,9 @@ def _form_post(client: TestClient, path: str, pairs: list[tuple[str, str]], **kw
 # ---------------------------------------------------------------------------
 
 
-def _seed_mapped_draft() -> None:
+def _seed_mapped_draft(step: str = "done") -> None:
+    # Seeds a draft that already went through every step: the wizard's
+    # step guards check the furthest step reached (audit 2026-12, P3.13).
     container.store.save_setup_draft(
         "admin",
         {
@@ -75,7 +77,7 @@ def _seed_mapped_draft() -> None:
                 "allowed_include_fields": ["id", "type", "title"],
             },
         },
-        "security",
+        step,
     )
 
 
@@ -295,6 +297,12 @@ def test_publish_swaps_container_and_clears_draft(
             "action": "next",
         },
     )
+    # The security step rewinds the wizard to "exposure"; walk the rest.
+    from app.admin_ui.setup_service import SetupDraftService
+
+    svc = SetupDraftService(container.store)
+    draft, _ = svc.load("admin")
+    svc.save("admin", draft, "done")
     resp = client.post(
         "/admin/ui/setup/publish",
         data={"csrf_token": admin_ui_session},

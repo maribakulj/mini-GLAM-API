@@ -1385,15 +1385,28 @@ async def setup_security_submit(request: Request):
 # -- Step 5: exposure ----------------------------------------------------
 
 
+def _step_guard(step_reached: str, needed: str) -> RedirectResponse | None:
+    """Redirect unless the wizard actually got to ``needed``.
+
+    Guards used to test draft fields that always carry a default (e.g.
+    ``security_profile="prudent"``), so any later step — publish
+    included — was reachable on a fresh draft (audit 2026-12, P3.13).
+    The stored step is the furthest step the operator has reached.
+    """
+    if WIZARD_STEPS.index(step_reached) >= WIZARD_STEPS.index(needed):
+        return None
+    return RedirectResponse(f"/admin/ui/setup/{step_reached}", status_code=303)
+
+
 @router.get("/ui/setup/exposure", response_class=HTMLResponse)
 def setup_exposure_page(request: Request):
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
     key_id = _login
-    draft, _ = _setup_service().load(key_id)
-    if not draft.security_profile:
-        return RedirectResponse("/admin/ui/setup/security", status_code=303)
+    draft, step_reached = _setup_service().load(key_id)
+    if (guard := _step_guard(step_reached, "exposure")) is not None:
+        return guard
     return _render_wizard(
         request,
         "setup/exposure.html",
@@ -1420,7 +1433,9 @@ async def setup_exposure_submit(request: Request):
     parsed = parse_qs(raw, keep_blank_values=True)
 
     svc = _setup_service()
-    draft, _ = svc.load(key_id)
+    draft, step_reached = svc.load(key_id)
+    if (guard := _step_guard(step_reached, "exposure")) is not None:
+        return guard
     for field_name, allowed in EXPOSURE_CATALOG.items():
         submitted = parsed.get(field_name, [])
         # Constrain the operator's choice to the catalog we offered.
@@ -1447,9 +1462,9 @@ def setup_keys_page(request: Request):
     if isinstance(_login, RedirectResponse):
         return _login
     key_id = _login
-    draft, _ = _setup_service().load(key_id)
-    if not draft.security_profile:
-        return RedirectResponse("/admin/ui/setup/security", status_code=303)
+    draft, step_reached = _setup_service().load(key_id)
+    if (guard := _step_guard(step_reached, "keys")) is not None:
+        return guard
     return _render_wizard(request, "setup/keys.html", draft=draft, current_step="keys")
 
 
@@ -1465,7 +1480,9 @@ async def setup_keys_submit(request: Request):
 
     data = await _form(request)
     svc = _setup_service()
-    draft, _ = svc.load(key_id)
+    draft, step_reached = svc.load(key_id)
+    if (guard := _step_guard(step_reached, "keys")) is not None:
+        return guard
     action = data.get("action", "create")
 
     if action == "skip" or (action == "next" and draft.first_key is not None):
@@ -1516,9 +1533,9 @@ def setup_test_page(request: Request):
     if isinstance(_login, RedirectResponse):
         return _login
     key_id = _login
-    draft, _ = _setup_service().load(key_id)
-    if not draft.security_profile:
-        return RedirectResponse("/admin/ui/setup/security", status_code=303)
+    draft, step_reached = _setup_service().load(key_id)
+    if (guard := _step_guard(step_reached, "test")) is not None:
+        return guard
     return _render_wizard(request, "setup/test.html", draft=draft, current_step="test")
 
 
@@ -1534,7 +1551,9 @@ async def setup_test_submit(request: Request):
 
     data = await _form(request)
     svc = _setup_service()
-    draft, _ = svc.load(key_id)
+    draft, step_reached = svc.load(key_id)
+    if (guard := _step_guard(step_reached, "test")) is not None:
+        return guard
     action = data.get("action", "next")
 
     if action == "run":
@@ -1587,9 +1606,9 @@ def setup_done_page(request: Request):
     if isinstance(_login, RedirectResponse):
         return _login
     key_id = _login
-    draft, _ = _setup_service().load(key_id)
-    if not draft.security_profile:
-        return RedirectResponse("/admin/ui/setup/security", status_code=303)
+    draft, step_reached = _setup_service().load(key_id)
+    if (guard := _step_guard(step_reached, "done")) is not None:
+        return guard
     return _render_wizard(request, "setup/done.html", draft=draft, current_step="done")
 
 
@@ -1604,7 +1623,9 @@ async def setup_publish(request: Request):
         return csrf_error
 
     svc = _setup_service()
-    draft, _ = svc.load(key_id)
+    draft, step_reached = svc.load(key_id)
+    if (guard := _step_guard(step_reached, "done")) is not None:
+        return guard
     try:
         new_config = draft_to_config(draft, preserve=container.config_manager.config)
     except Exception as exc:

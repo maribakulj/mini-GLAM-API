@@ -214,7 +214,12 @@ class SetupDraft:
         backend = payload.get("backend") or default.backend
         source = payload.get("source") or default.source
         exposure_raw = payload.get("exposure") or {}
-        exposure = {k: list(exposure_raw.get(k) or v) for k, v in default_exposure().items()}
+        # An explicitly empty list ("expose no facet") is an answer, not a
+        # missing value: only absent keys fall back to the defaults (P3.13).
+        exposure = {
+            k: list(exposure_raw[k] or []) if k in exposure_raw else list(v)
+            for k, v in default_exposure().items()
+        }
         return cls(
             backend=dict(backend),
             source=dict(source),
@@ -388,8 +393,9 @@ def draft_to_config(draft: SetupDraft, *, preserve: AppConfig | None = None) -> 
     payload["schema_profile"] = draft.schema_profile or preserve.schema_profile
     payload["security_profile"] = draft.security_profile or preserve.security_profile
     payload["auth"]["public_mode"] = draft.public_mode or preserve.auth.public_mode
-    payload["allowed_sorts"] = list(exposure.get("allowed_sorts") or preserve.allowed_sorts)
-    payload["allowed_facets"] = list(exposure.get("allowed_facets") or preserve.allowed_facets)
+    # Unchecking every box means "none", not "keep the previous list".
+    for key in ("allowed_sorts", "allowed_facets"):
+        payload[key] = list(exposure[key]) if key in exposure else list(getattr(preserve, key))
     payload["allowed_include_fields"] = filtered_includes
     payload["mapping"] = sorted_mapping
     return AppConfig.model_validate(payload)
