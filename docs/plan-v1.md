@@ -151,6 +151,17 @@ Contenu :
 - détection : 0 faux positif sur un corpus de réponses (ES, OS, Solr, OAI, SRU, pages HTML, JSON arbitraire) ;
 - aucun paramètre de capacité absente ne renvoie de 200.
 
+Sous-lots (boucle autonome) :
+- [x] **L2-a** contrats `ReadAdapter` / `HarvestAdapter` / `OwnedIndexWriter`, `SearchPage`, `HarvestPage`, `Capabilities`, taxonomie fermée `ConnectorError` (7 sortes) ; aucune lecture de `hits` / `_source` / `aggregations` hors des adaptateurs (test AST) ; contrats testés sur ES 8.15 et OS 2.19 réels. — 852dc8e
+- [ ] **L2.0** (décisions D-2, D-8, DP-9, DP-11) : gel des imports (`bulk_index` hors du protocole, `container.ingest` supprimé, exécution en `409 imports_unavailable`) ; vérification de version opt-in (`maintenance.release_check`) ; `/metrics` toujours protégé ; DP-9 documenté et acquittement de l'assistant pour l'OAI en mode direct.
+- [ ] **L2-b** registre déclaratif et versionné des profils (CON-01, CON-02), schéma, doc de compatibilité générée.
+- [ ] **L2-c** détection (§6.2) : signatures, classes, preuves, budget CON-03, HTTPS par défaut, CON-05 ; corpus sans faux positif.
+- [ ] **L2-d** niveaux A–D affichés ; C et D bloquent la publication.
+- [ ] **L2-e** CON-06 : capacité absente retirée de `/v1/schema` et de l'OpenAPI, appel en erreur typée.
+- [ ] **L2-f** DP-10 : avertissement d'alias multi-index à la vérification de publication.
+- [ ] **L2-g** DP-12 : `RequestContext` figé par requête, `publication_epoch` et revalidation finale (`503 publication_changed`).
+- Solr passe en **L2-S**, après L4 (D-7).
+
 ## L3 — Magasin détenu par Silene
 
 **Objectif :** le mode miroir de §10, et le moteur local qui rend le poste autonome.
@@ -275,7 +286,7 @@ Contenu :
 Mandat du mainteneur : avancer jusqu'à la réalisation complète du plan, hors ce qui exige des humains ; les arbitrages sont tranchés par un agent d'analyse distinct et consignés dans [decisions-v1.md](./decisions-v1.md).
 
 À chaque itération :
-1. Lire ce plan et `decisions-v1.md` ; prendre le premier lot ou sous-lot non coché et non bloqué, dans l'ordre : L2, L3, L4, L7 (serveur, OCI, mise à jour), L6, L5 (ce qui ne demande pas d'instance réelle), L8 (ce qui ne demande pas de ressource externe).
+1. Lire ce plan et `decisions-v1.md` ; prendre le premier lot ou sous-lot non coché et non bloqué, dans l'ordre (D-7) : L2, L3, L4, L2-S (Solr), L7 (serveur, OCI, mise à jour), L6, L5 (ce qui ne demande pas d'instance réelle), L8 (ce qui ne demande pas de ressource externe).
 2. Une branche `claude/v1-lN` par lot, partant du lot précédent ; une PR vers `main` par lot, jamais fusionnée.
 3. Pour chaque case : test de non-régression d'abord, puis le code ; ruff, format, mypy, pytest ; suite sur moteurs réels (ES 8.15 et OS 2.19) quand le lot touche un adaptateur ou une requête ; cocher la case avec le hash.
 4. Fin de lot : bilan et écarts dans ce plan, README / INSTALL / CHANGELOG / SPECS à jour, revue indépendante par un agent sans accès aux conclusions, corrections avec test, PR, CI GitHub vérifiée.
