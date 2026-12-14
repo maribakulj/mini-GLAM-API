@@ -416,8 +416,12 @@ l'option recommandée et le note, l'utilisateur peut la renverser.
   12 `091b12e`, 13 `44f3b3b`, 14 `e92c9f0`, 16 `1be1013` + `8f3d77b`,
   et `Retry-After` sur tous les 429 `64f4bd1`. Consignés : 7 → DP-9,
   9 (résiduel) → DP-10, 15 → DP-11, 17 → DP-12 (`f7ec5ee`).
-- [ ] **R2.22 PR vers `main`**, résultats réels de GitHub Actions
-  vérifiés et corrigés ; pas de fusion automatique.
+- [x] **R2.22 PR vers `main`**, résultats réels de GitHub Actions
+  vérifiés et corrigés ; pas de fusion automatique. ✅ PR #35, 11/11
+  jobs verts sur `feaa56d` (lint et types, Python 3.10 à 3.13,
+  lockfiles, 44 tests réels sur chacun des quatre backends, Docker de
+  bout en bout migrant `main` jusqu'au schéma 13). Mergeable, non
+  fusionnée.
 
 ## Bilan phase 2
 
