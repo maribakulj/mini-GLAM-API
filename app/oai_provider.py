@@ -39,6 +39,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -71,32 +72,116 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _esc(value: Any) -> str:
+# Characters XML 1.0 forbids even when escaped (§2.2): C0 controls other
+# than TAB/LF/CR, lone surrogates, U+FFFE/U+FFFF. Backend text containing
+# them used to produce documents every harvester rejects (audit 2026-12, P3.8).
+_XML_ILLEGAL_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def _clean(value: Any) -> str:
     if value is None:
         return ""
     if isinstance(value, bool):
         return "true" if value else "false"
-    return xml_escape(str(value))
+    return _XML_ILLEGAL_RE.sub("", str(value))
+
+
+def _esc(value: Any) -> str:
+    """Escape for XML text content."""
+    return xml_escape(_clean(value))
+
+
+def _attr(value: Any) -> str:
+    """Escape for a double-quoted XML attribute value."""
+    return xml_escape(_clean(value), {'"': "&quot;", "\n": "&#10;", "\r": "&#13;", "\t": "&#9;"})
+
+
+# OAI-PMH §3.3.1: day or second granularity, UTC.
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_SECOND_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+
+def _parse_oai_date(value: str, *, end_of_day: bool) -> datetime | None:
+    try:
+        if _DAY_RE.match(value):
+            day = datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            return day.replace(hour=23, minute=59, second=59) if end_of_day else day
+        if _SECOND_RE.match(value):
+            return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    return None
+
+
+def _to_utc_datestamp(value: Any) -> str:
+    """Normalise a record timestamp to ``YYYY-MM-DDThh:mm:ssZ`` in UTC."""
+    if isinstance(value, str) and value.strip():
+        raw = value.strip()
+        if raw.endswith(("Z", "z")):
+            raw = raw[:-1] + "+00:00"
+        try:
+            parsed = datetime.fromisoformat(raw)
+        except ValueError:
+            parsed = None
+        if parsed is not None:
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return _now_iso()
+
+
+_MAX_TOKEN_LENGTH = 2048
+
+
+def _cursor_is_well_formed(cursor: str) -> bool:
+    """A forged token must fail as badResumptionToken, not as a backend error."""
+    from app.adapters.elasticsearch.adapter import _decode_cursor
+
+    try:
+        values = _decode_cursor(cursor)
+    except AppError:
+        return False
+    return 0 < len(values) <= 4 and all(
+        v is None or isinstance(v, (str, int, float)) for v in values
+    )
 
 
 @dataclass
 class _Token:
     cursor: str
     metadata_prefix: str
+    from_: str | None = None
+    until: str | None = None
 
     def encode(self) -> str:
-        raw = json.dumps({"c": self.cursor, "m": self.metadata_prefix}).encode("utf-8")
+        payload = {"c": self.cursor, "m": self.metadata_prefix, "f": self.from_, "u": self.until}
+        raw = json.dumps(payload).encode("utf-8")
         return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
     @classmethod
     def decode(cls, raw: str) -> _Token | None:
+        if not raw or len(raw) > _MAX_TOKEN_LENGTH:
+            return None
         try:
             padding = "=" * (-len(raw) % 4)
             data = base64.urlsafe_b64decode(raw + padding)
             payload = json.loads(data.decode("utf-8"))
-            return cls(cursor=str(payload["c"]), metadata_prefix=str(payload["m"]))
+            token = cls(
+                cursor=str(payload["c"]),
+                metadata_prefix=str(payload["m"]),
+                from_=payload.get("f"),
+                until=payload.get("u"),
+            )
         except Exception:
             return None
+        for bound in (token.from_, token.until):
+            if bound is not None and (
+                not isinstance(bound, str) or _parse_oai_date(bound, end_of_day=False) is None
+            ):
+                return None
+        if not _cursor_is_well_formed(token.cursor):
+            return None
+        return token
 
 
 def _normalize_identifier(identifier: str) -> str:
@@ -181,8 +266,14 @@ def _dublin_core_block(record: dict[str, Any]) -> str:
 def _envelope(*, request_url: str, verb: str, params: dict[str, str], body: str) -> str:
     """Wrap a verb response in the standard OAI-PMH envelope."""
 
+    # Only legal verbs/argument names are echoed: §3.6 forbids reflecting
+    # the arguments of a badVerb/badArgument request, and values are
+    # attribute-escaped (a ``"`` used to break the document).
+    verb_attr = f' verb="{_attr(verb)}"' if verb in _ALLOWED_ARGS else ""
     request_attrs = " ".join(
-        f'{_esc(key)}="{_esc(value)}"' for key, value in sorted(params.items()) if value
+        f'{key}="{_attr(value)}"'
+        for key, value in sorted(params.items())
+        if value and key in _ALL_ARGUMENTS
     )
     attr_prefix = " " if request_attrs else ""
     return (
@@ -190,14 +281,17 @@ def _envelope(*, request_url: str, verb: str, params: dict[str, str], body: str)
         f'<OAI-PMH xmlns="{OAI_NS}" xmlns:xsi="{XSI_NS}" '
         f'xsi:schemaLocation="{OAI_NS} http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">'
         f"<responseDate>{_now_iso()}</responseDate>"
-        f'<request verb="{_esc(verb)}"{attr_prefix}{request_attrs}>{_esc(request_url)}</request>'
+        f"<request{verb_attr}{attr_prefix}{request_attrs}>{_esc(request_url)}</request>"
         f"{body}"
         "</OAI-PMH>"
     )
 
 
 def _error(*, request_url: str, verb: str, params: dict[str, str], code: str, message: str) -> str:
-    body = f'<error code="{_esc(code)}">{_esc(message)}</error>'
+    body = f'<error code="{_attr(code)}">{_esc(message)}</error>'
+    if code in {"badVerb", "badArgument"}:
+        # §3.6: the <request> element then carries only the base URL.
+        verb, params = "", {}
     return _envelope(request_url=request_url, verb=verb or "", params=params, body=body)
 
 
@@ -264,23 +358,30 @@ def _search_page(
     return sources, next_cursor, total
 
 
+def _map(record_source: dict[str, Any]) -> dict[str, Any]:
+    return container.mapper.map_record(record_source).model_dump(exclude_none=True)
+
+
+def _datestamp(record_dict: dict[str, Any]) -> str:
+    ts = record_dict.get("timestamps") or {}
+    updated_at = ts.get("updated_at") or ts.get("indexed_at") if isinstance(ts, dict) else None
+    return _to_utc_datestamp(updated_at)
+
+
+def _in_window(datestamp: str, from_dt: datetime | None, until_dt: datetime | None) -> bool:
+    stamp = datetime.strptime(datestamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    return (from_dt is None or stamp >= from_dt) and (until_dt is None or stamp <= until_dt)
+
+
 def _record_block(
-    record_source: dict[str, Any],
+    record_dict: dict[str, Any],
     *,
     base_id: str,
     headers_only: bool,
     metadata_prefix: str,
 ) -> str:
-    mapped = container.mapper.map_record(record_source)
-    record_dict = mapped.model_dump(exclude_none=True)
     local_id = record_dict.get("id") or ""
-    updated_at = ""
-    ts = record_dict.get("timestamps") or {}
-    if isinstance(ts, dict):
-        updated_at = ts.get("updated_at") or ts.get("indexed_at") or ""
-    datestamp = (updated_at or _now_iso()).split(".")[0]
-    if not datestamp.endswith("Z"):
-        datestamp = datestamp + "Z"
+    datestamp = _datestamp(record_dict)
     header = (
         "<header>"
         f"<identifier>{_esc(_identifier_for(local_id, base_id=base_id))}</identifier>"
@@ -350,6 +451,8 @@ def _verb_list(
 ) -> str:
     metadata_prefix = params.get("metadataPrefix") or ""
     resumption = params.get("resumptionToken") or ""
+    from_raw = params.get("from") or None
+    until_raw = params.get("until") or None
     cursor: str | None = None
     if resumption:
         token = _Token.decode(resumption)
@@ -363,6 +466,30 @@ def _verb_list(
             )
         metadata_prefix = token.metadata_prefix
         cursor = token.cursor
+        from_raw, until_raw = token.from_, token.until
+    elif params.get("set"):
+        return _error(
+            request_url=request_url,
+            verb=verb,
+            params=params,
+            code="noSetHierarchy",
+            message="This repository does not expose OAI-PMH sets.",
+        )
+    from_dt = _parse_oai_date(from_raw, end_of_day=False) if from_raw else None
+    until_dt = _parse_oai_date(until_raw, end_of_day=True) if until_raw else None
+    if (
+        (from_raw and from_dt is None)
+        or (until_raw and until_dt is None)
+        or (from_raw and until_raw and len(from_raw) != len(until_raw))
+        or (from_dt and until_dt and from_dt > until_dt)
+    ):
+        return _error(
+            request_url=request_url,
+            verb=verb,
+            params=params,
+            code="badArgument",
+            message="from/until must be valid UTC dates of the same granularity, from <= until.",
+        )
     if metadata_prefix not in SUPPORTED_METADATA_PREFIXES:
         return _error(
             request_url=request_url,
@@ -374,8 +501,25 @@ def _verb_list(
 
     base_id, _ = _repository_identity()
     page_size = min(DEFAULT_PAGE_SIZE, container.policy.profile.page_size_max)
-    sources, next_cursor, total = _search_page(page_size, cursor)
-    if not sources and cursor is None:
+    try:
+        sources, next_cursor, total = _search_page(page_size, cursor)
+    except AppError:
+        if cursor is None:
+            raise
+        # A token that decodes but no longer fits the index (forged sort
+        # values, index rebuilt…) is the harvester's problem, not a 5xx.
+        return _error(
+            request_url=request_url,
+            verb=verb,
+            params=params,
+            code="badResumptionToken",
+            message="The resumption token is not valid.",
+        )
+    records = [_map(src) for src in sources]
+    filtering = from_dt is not None or until_dt is not None
+    if filtering:
+        records = [r for r in records if _in_window(_datestamp(r), from_dt, until_dt)]
+    if not records and cursor is None and next_cursor is None:
         return _error(
             request_url=request_url,
             verb=verb,
@@ -386,9 +530,9 @@ def _verb_list(
 
     record_blocks = [
         _record_block(
-            src, base_id=base_id, headers_only=headers_only, metadata_prefix=metadata_prefix
+            r, base_id=base_id, headers_only=headers_only, metadata_prefix=metadata_prefix
         )
-        for src in sources
+        for r in records
     ]
     wrapper_open = "<ListRecords>" if verb == "ListRecords" else "<ListIdentifiers>"
     wrapper_close = "</ListRecords>" if verb == "ListRecords" else "</ListIdentifiers>"
@@ -399,12 +543,17 @@ def _verb_list(
     else:
         listing = "".join(record_blocks)
 
+    # completeListSize is only known when no datestamp filter applies.
+    size_attr = "" if filtering else f' completeListSize="{int(total)}"'
     resumption_xml = ""
     if next_cursor:
-        token_str = _Token(cursor=next_cursor, metadata_prefix=metadata_prefix).encode()
-        resumption_xml = (
-            f'<resumptionToken completeListSize="{total}">{_esc(token_str)}</resumptionToken>'
-        )
+        token_str = _Token(
+            cursor=next_cursor, metadata_prefix=metadata_prefix, from_=from_raw, until=until_raw
+        ).encode()
+        resumption_xml = f"<resumptionToken{size_attr}>{_esc(token_str)}</resumptionToken>"
+    elif cursor is not None:
+        # §3.5: the last response of an incomplete list carries an empty token.
+        resumption_xml = f"<resumptionToken{size_attr}/>"
     body = wrapper_open + listing + resumption_xml + wrapper_close
     return _envelope(request_url=request_url, verb=verb, params=params, body=body)
 
@@ -446,7 +595,9 @@ def _verb_get_record(request_url: str, params: dict[str, str]) -> str:
     base_id, _ = _repository_identity()
     body = (
         "<GetRecord>"
-        + _record_block(raw, base_id=base_id, headers_only=False, metadata_prefix=metadata_prefix)
+        + _record_block(
+            _map(raw), base_id=base_id, headers_only=False, metadata_prefix=metadata_prefix
+        )
         + "</GetRecord>"
     )
     return _envelope(request_url=request_url, verb="GetRecord", params=params, body=body)
@@ -456,6 +607,17 @@ def _verb_get_record(request_url: str, params: dict[str, str]) -> str:
 # Entry point
 # ---------------------------------------------------------------------------
 
+
+_LIST_ARGS = frozenset({"metadataPrefix", "from", "until", "set", "resumptionToken"})
+_ALLOWED_ARGS: dict[str, frozenset[str]] = {
+    "Identify": frozenset(),
+    "ListMetadataFormats": frozenset({"identifier"}),
+    "ListSets": frozenset({"resumptionToken"}),
+    "ListIdentifiers": _LIST_ARGS,
+    "ListRecords": _LIST_ARGS,
+    "GetRecord": frozenset({"identifier", "metadataPrefix"}),
+}
+_ALL_ARGUMENTS: frozenset[str] = frozenset().union(*_ALLOWED_ARGS.values())
 
 _REQUIRED_PARAMS = {
     "Identify": set(),
@@ -467,7 +629,12 @@ _REQUIRED_PARAMS = {
 }
 
 
-def handle(*, request_url: str, query_params: dict[str, str]) -> str:
+def handle(
+    *,
+    request_url: str,
+    query_params: dict[str, str],
+    query_items: list[tuple[str, str]] | None = None,
+) -> str:
     """Dispatch a raw OAI-PMH request to the matching verb handler.
 
     ``query_params`` is a flat ``dict`` (Starlette's ``QueryParams``
@@ -476,9 +643,11 @@ def handle(*, request_url: str, query_params: dict[str, str]) -> str:
     encoded inside the envelope per the OAI-PMH error-handling contract.
     """
 
+    items = query_items if query_items is not None else list(query_params.items())
+    names = [k for k, _ in items]
     verb = query_params.get("verb") or ""
     params = {k: v for k, v in query_params.items() if k != "verb"}
-    if verb not in _REQUIRED_PARAMS:
+    if verb not in _REQUIRED_PARAMS or names.count("verb") != 1:
         return _error(
             request_url=request_url,
             verb=verb,
@@ -487,10 +656,27 @@ def handle(*, request_url: str, query_params: dict[str, str]) -> str:
             message=f"Unknown or missing verb: {verb!r}",
         )
 
-    # resumptionToken is exclusive with other params per §3.5; skip the
-    # required-arg check when it is present.
-    if verb in {"ListRecords", "ListIdentifiers"} and query_params.get("resumptionToken"):
-        pass
+    # §3.6: unknown, repeated, or (for resumptionToken) non-exclusive
+    # arguments are a badArgument.
+    unknown = sorted(set(params) - _ALLOWED_ARGS[verb])
+    repeated = sorted({k for k in names if names.count(k) > 1})
+    if unknown or repeated:
+        return _error(
+            request_url=request_url,
+            verb=verb,
+            params=params,
+            code="badArgument",
+            message="Illegal or repeated argument(s).",
+        )
+    if "resumptionToken" in params:
+        if set(params) != {"resumptionToken"}:
+            return _error(
+                request_url=request_url,
+                verb=verb,
+                params=params,
+                code="badArgument",
+                message="resumptionToken is an exclusive argument.",
+            )
     else:
         missing = _REQUIRED_PARAMS[verb] - set(params)
         if missing:

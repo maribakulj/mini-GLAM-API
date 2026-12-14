@@ -1197,3 +1197,151 @@ def test_p37_unhandled_error_is_json_with_request_id(monkeypatch: pytest.MonkeyP
     }
     assert resp.headers["X-Request-ID"] == "trace-500"
     assert "kaboom" not in resp.text
+
+
+# ---------------------------------------------------------------------------
+# P3.8 — OAI-PMH XML conformance
+# ---------------------------------------------------------------------------
+
+_OAI = "{http://www.openarchives.org/OAI/2.0/}"
+
+
+@pytest.fixture
+def oai_on() -> None:
+    container.config_manager.config.oai.enabled = True
+
+
+def _oai(client: TestClient, query: str) -> Any:
+    import xml.etree.ElementTree as ET
+
+    resp = client.get(f"/v1/oai?{query}")
+    assert resp.status_code == 200, resp.text
+    return ET.fromstring(resp.text)  # must always be well-formed
+
+
+def _oai_error(root: Any) -> str | None:
+    err = root.find(f"{_OAI}error")
+    return None if err is None else err.get("code")
+
+
+def _fake_hits(n: int, *, prefix: str = "r", updated: str | None = None) -> dict[str, Any]:
+    hits = []
+    for i in range(n):
+        src: dict[str, Any] = {"id": f"{prefix}{i}", "type": "object", "title": f"T{i}"}
+        if updated:
+            src["modified"] = updated
+        hits.append({"_source": src, "sort": [f"{prefix}{i}"]})
+    return {"hits": {"total": {"value": 1000}, "hits": hits}}
+
+
+def test_p38_attribute_values_are_escaped(client: TestClient, oai_on: None) -> None:
+    root = _oai(client, "verb=GetRecord&metadataPrefix=oai_dc&identifier=a%22b%3Cc")
+    request = root.find(f"{_OAI}request")
+    assert request.get("identifier") == 'a"b<c'
+
+
+def test_p38_illegal_xml_characters_are_stripped(
+    client: TestClient, oai_on: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        container.adapter,
+        "get_record",
+        lambda rid: {"id": rid, "type": "object", "title": "bad\x01ti\x0btle￾"},
+    )
+    root = _oai(client, "verb=GetRecord&metadataPrefix=oai_dc&identifier=x1")
+    titles = [t.text for t in root.iter("{http://purl.org/dc/elements/1.1/}title")]
+    assert titles == ["badtitle"]
+
+
+@pytest.mark.parametrize(
+    ("query", "code"),
+    [
+        ("verb=ListRecords&metadataPrefix=oai_dc&from=2020-13-01", "badArgument"),
+        ("verb=ListRecords&metadataPrefix=oai_dc&until=yesterday", "badArgument"),
+        (
+            "verb=ListRecords&metadataPrefix=oai_dc&from=2020-01-01&until=2020-02-01T00:00:00Z",
+            "badArgument",
+        ),
+        ("verb=ListRecords&metadataPrefix=oai_dc&from=2021-01-01&until=2020-01-01", "badArgument"),
+        ("verb=ListRecords&metadataPrefix=oai_dc&set=books", "noSetHierarchy"),
+        ("verb=ListRecords&metadataPrefix=oai_dc&bogus=1", "badArgument"),
+        ("verb=ListRecords&metadataPrefix=oai_dc&metadataPrefix=oai_dc", "badArgument"),
+        ("verb=Identify&verb=Identify", "badVerb"),
+        ("verb=Identify&identifier=x", "badArgument"),
+        ("verb=ListRecords&metadataPrefix=oai_dc&resumptionToken=abc", "badArgument"),
+    ],
+)
+def test_p38_argument_validation(client: TestClient, oai_on: None, query: str, code: str) -> None:
+    root = _oai(client, query)
+    assert _oai_error(root) == code
+    if code in {"badArgument", "badVerb"}:
+        # §3.6: the request element must not echo the illegal arguments.
+        assert root.find(f"{_OAI}request").attrib == {}
+
+
+def test_p38_final_page_carries_empty_resumption_token(
+    client: TestClient, oai_on: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page_size = min(100, container.policy.profile.page_size_max)
+    pages = iter([_fake_hits(page_size), _fake_hits(3, prefix="s")])
+    monkeypatch.setattr(container.adapter, "search", lambda nq: next(pages))
+    first = _oai(client, "verb=ListIdentifiers&metadataPrefix=oai_dc")
+    token_el = first.find(f"{_OAI}ListIdentifiers/{_OAI}resumptionToken")
+    assert token_el is not None and token_el.text
+    last = _oai(client, f"verb=ListIdentifiers&resumptionToken={token_el.text}")
+    final = last.find(f"{_OAI}ListIdentifiers/{_OAI}resumptionToken")
+    assert final is not None
+    assert (final.text or "") == ""
+
+
+def test_p38_forged_tokens_yield_bad_resumption_token(
+    client: TestClient, oai_on: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import base64
+    import json
+
+    from app.adapters.elasticsearch.adapter import _encode_cursor
+    from app.errors import AppError
+
+    def b64(payload: dict[str, Any]) -> str:
+        return base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
+
+    forged = b64({"c": "!!!", "m": "oai_dc"})
+    assert _oai_error(_oai(client, f"verb=ListRecords&resumptionToken={forged}")) == (
+        "badResumptionToken"
+    )
+
+    def backend_rejects(nq: Any) -> Any:
+        raise AppError("backend_rejected_request", "bad search_after", status_code=502)
+
+    monkeypatch.setattr(container.adapter, "search", backend_rejects)
+    plausible = b64({"c": _encode_cursor([{"script": 1}]), "m": "oai_dc"})
+    assert _oai_error(_oai(client, f"verb=ListRecords&resumptionToken={plausible}")) == (
+        "badResumptionToken"
+    )
+    shaped = b64({"c": _encode_cursor(["zz"]), "m": "oai_dc"})
+    assert _oai_error(_oai(client, f"verb=ListRecords&resumptionToken={shaped}")) == (
+        "badResumptionToken"
+    )
+
+
+def test_p38_datestamps_are_utc_and_filterable(
+    client: TestClient, oai_on: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config.models import FieldMapping
+    from app.mappers.schema_mapper import SchemaMapper
+
+    cfg = container.config_manager.config
+    cfg.mapping["timestamps.updated_at"] = FieldMapping(source="modified")
+    container.mapper = SchemaMapper(cfg)
+    monkeypatch.setattr(
+        container.adapter, "search", lambda nq: _fake_hits(2, updated="2024-05-01T01:30:00+02:00")
+    )
+    root = _oai(client, "verb=ListIdentifiers&metadataPrefix=oai_dc")
+    stamps = {d.text for d in root.iter(f"{_OAI}datestamp")}
+    assert stamps == {"2024-04-30T23:30:00Z"}
+
+    inside = _oai(client, "verb=ListIdentifiers&metadataPrefix=oai_dc&from=2024-04-30")
+    assert len(list(inside.iter(f"{_OAI}header"))) == 2
+    outside = _oai(client, "verb=ListIdentifiers&metadataPrefix=oai_dc&from=2024-05-01")
+    assert _oai_error(outside) == "noRecordsMatch"

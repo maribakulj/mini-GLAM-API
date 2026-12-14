@@ -376,11 +376,15 @@ def test_oai_list_records_unsupported_prefix(client: TestClient) -> None:
 def test_oai_resumption_token_round_trip(client: TestClient) -> None:
     from app.oai_provider import _Token  # internal helper exercised here
 
-    token = _Token(cursor="abc123", metadata_prefix="oai_dc").encode()
+    from app.adapters.elasticsearch.adapter import _encode_cursor
+
+    # Tokens wrap a real backend cursor: forged ones are rejected (P3.8).
+    real_cursor = _encode_cursor(["2024-01-01", "doc-1"])
+    token = _Token(cursor=real_cursor, metadata_prefix="oai_dc").encode()
     # Decode returns an equivalent token.
     decoded = _Token.decode(token)
     assert decoded is not None
-    assert decoded.cursor == "abc123"
+    assert decoded.cursor == real_cursor
     assert decoded.metadata_prefix == "oai_dc"
 
     # Corrupt token surfaces badResumptionToken on the wire.

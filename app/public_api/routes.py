@@ -406,5 +406,9 @@ def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=No
     scheme = request.url.scheme
     host = request.headers.get("host") or request.url.netloc
     request_url = build_request_url(scheme=scheme, host=host, path=str(request.url.path))
-    body = handle(request_url=request_url, query_params=dict(request.query_params))
+    body = handle(
+        request_url=request_url,
+        query_params=dict(request.query_params),
+        query_items=list(request.query_params.multi_items()),
+    )
     return Response(content=body, media_type="text/xml; charset=utf-8")
