@@ -9,6 +9,7 @@ to import by name here instead.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 from app.schemas.query import NormalizedQuery
@@ -62,10 +63,51 @@ class FakeAdapter:
             "aggregations": {"type": {"buckets": [{"key": "object", "doc_count": 1}]}},
         }
 
-    def search_after_page(
-        self, query: NormalizedQuery, search_after: list[Any] | None
+    # OAI-PMH harvest store: (record source, datestamp ISO). Tests that
+    # exercise the provider replace it; the default mirrors ``search``.
+    oai_docs: list[dict[str, Any]] = [
+        {"id": "1", "type": "object", "title": "Test title", "modified": "2024-01-01T00:00:00Z"}
+    ]
+
+    def harvest_page(
+        self,
+        *,
+        datestamp_field: str,
+        from_inclusive: str | None,
+        until_exclusive: str,
+        search_after: list[Any] | None,
+        size: int,
     ) -> dict[str, Any]:
-        return self.search(query)
+        """In-memory version of the harvest contract (filter, order, look-ahead).
+
+        Like Elasticsearch, datestamps are compared as instants and the date
+        sort value is epoch milliseconds.
+        """
+        self.harvest_calls = getattr(self, "harvest_calls", 0) + 1
+
+        def instant(raw: Any) -> datetime | None:
+            if not isinstance(raw, str):
+                return None
+            try:
+                parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            except ValueError:
+                return None
+            return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+        low = instant(from_inclusive)
+        high = instant(until_exclusive)
+        rows = []
+        for doc in self.oai_docs:
+            stamp = instant(doc.get(datestamp_field))
+            if stamp is None or (low and stamp < low) or (high and stamp >= high):
+                continue
+            rows.append(([int(stamp.timestamp() * 1000), str(doc.get("id"))], doc))
+        rows.sort(key=lambda row: row[0])
+        total = len(rows)
+        if search_after:
+            rows = [row for row in rows if row[0] > list(search_after)]
+        hits = [{"_source": dict(doc), "sort": key} for key, doc in rows[:size]]
+        return {"hits": {"total": {"value": total}, "hits": hits}}
 
     def get_record(self, record_id: str) -> dict[str, Any] | None:
         if record_id == "missing":

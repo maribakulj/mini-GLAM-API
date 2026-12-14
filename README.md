@@ -415,7 +415,14 @@ All responses are JSON. Errors follow SPECS §19:
 > (`api_key_required` means harvesters need a key) and the public rate
 > limit. Dublin Core (`oai_dc`) metadataPrefix, the six verbs, `from`/`until`
 > (UTC, `YYYY-MM-DD` or `YYYY-MM-DDThh:mm:ssZ`) and resumption tokens for
-> paging; sets are not supported (`noSetHierarchy`). Try
+> paging; sets are not supported (`noSetHierarchy`). It needs a backend
+> date field (`oai.datestamp_field`, or a direct `timestamps.updated_at`
+> mapping): `from`/`until` become a range query on it, records are
+> listed in datestamp order, and a harvest's upper bound is frozen at its
+> first request, so a record modified mid-harvest is never listed twice
+> and is picked up by the next incremental harvest
+> (`docs/decisions-phase2.md`, DP-1). Records without that date are not
+> harvested (DP-2). Try
 > `GET /v1/oai?verb=Identify` or
 > `GET /v1/oai?verb=ListRecords&metadataPrefix=oai_dc`.
 

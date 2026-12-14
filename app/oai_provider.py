@@ -41,15 +41,14 @@ import json
 import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote
 from xml.sax.saxutils import escape as xml_escape
 
-from app.adapters.elasticsearch.adapter import _decode_cursor, _encode_cursor
+from app.adapters.elasticsearch.adapter import _decode_cursor, _dotted_get, _encode_cursor
 from app.dependencies import container
 from app.errors import AppError
-from app.schemas.query import NormalizedQuery
 
 logger = logging.getLogger("egg.oai_provider")
 
@@ -114,8 +113,35 @@ def _parse_oai_date(value: str, *, end_of_day: bool) -> datetime | None:
     return None
 
 
-def _to_utc_datestamp(value: Any) -> str:
-    """Normalise a record timestamp to ``YYYY-MM-DDThh:mm:ssZ`` in UTC."""
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _iso(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _exclusive_upper_bound(until_dt: datetime | None) -> str:
+    """Exclusive upper datestamp bound, frozen when a harvest starts.
+
+    ``until`` is inclusive at second granularity, so the bound is the next
+    second. It never exceeds the start of the current second: records
+    touched while the harvest runs belong to the next incremental harvest.
+    """
+    now = _utcnow().replace(microsecond=0)
+    if until_dt is None:
+        return _iso(now)
+    return _iso(min(until_dt + timedelta(seconds=1), now))
+
+
+def _to_utc_datestamp(value: Any) -> str | None:
+    """Normalise a record timestamp to ``YYYY-MM-DDThh:mm:ssZ`` in UTC.
+
+    Returns ``None`` for a missing or unparsable value: a datestamp is
+    never invented (phase 2, R2.7, decision DP-2).
+    """
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return _sort_value_to_datestamp(value)
     if isinstance(value, str) and value.strip():
         raw = value.strip()
         if raw.endswith(("Z", "z")):
@@ -128,7 +154,7 @@ def _to_utc_datestamp(value: Any) -> str:
             if parsed.tzinfo is None:
                 parsed = parsed.replace(tzinfo=timezone.utc)
             return parsed.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return _now_iso()
+    return None
 
 
 _MAX_TOKEN_LENGTH = 2048
@@ -151,9 +177,18 @@ class _Token:
     metadata_prefix: str
     from_: str | None = None
     until: str | None = None
+    bound: str = ""
+    offset: int = 0
 
     def encode(self) -> str:
-        payload = {"c": self.cursor, "m": self.metadata_prefix, "f": self.from_, "u": self.until}
+        payload = {
+            "c": self.cursor,
+            "m": self.metadata_prefix,
+            "f": self.from_,
+            "u": self.until,
+            "b": self.bound,
+            "o": self.offset,
+        }
         raw = json.dumps(payload).encode("utf-8")
         return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
@@ -170,8 +205,12 @@ class _Token:
                 metadata_prefix=str(payload["m"]),
                 from_=payload.get("f"),
                 until=payload.get("u"),
+                bound=str(payload["b"]),
+                offset=int(payload["o"]),
             )
         except Exception:
+            return None
+        if token.offset < 0 or not _SECOND_RE.match(token.bound):
             return None
         for bound in (token.from_, token.until):
             if bound is not None and (
@@ -321,61 +360,109 @@ def _repository_identity() -> tuple[str, str]:
     return base_id, repo_name
 
 
-def _build_query(*, page_size: int) -> NormalizedQuery:
-    return NormalizedQuery(
-        q=None,
-        page=1,
-        page_size=page_size,
-        facets=[],
-        include_fields=[],
-        filters={},
-    )
+def _harvest_fields() -> tuple[str, str]:
+    """``(datestamp_field, tiebreaker)`` for the active config.
+
+    The config validator refuses ``oai.enabled`` without a datestamp
+    field; this guard covers configs mutated in memory.
+    """
+    cfg = container.config_manager.config
+    field = cfg.effective_oai_datestamp_field()
+    if not field:
+        raise AppError(
+            "invalid_configuration",
+            "OAI-PMH needs oai.datestamp_field or a direct timestamps.updated_at mapping.",
+            status_code=500,
+        )
+    return field, cfg.effective_tiebreaker()
 
 
-def _search_page(
-    page_size: int, cursor: str | None
-) -> tuple[list[dict[str, Any]], str | None, int]:
-    """Return (records, next_cursor, total)."""
+def _sort_value_to_datestamp(value: Any) -> str | None:
+    """Datestamp from a date sort value (epoch milliseconds in ES/OpenSearch)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return _to_utc_datestamp(value)
+    try:
+        stamp = datetime.fromtimestamp(value / 1000, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return None
+    return stamp.strftime("%Y-%m-%dT%H:%M:%SZ")
 
+
+def _hit_datestamp(hit: dict[str, Any], datestamp_field: str) -> str | None:
+    """The datestamp the backend filtered and sorted on, never invented."""
+    sort_values = hit.get("sort")
+    if isinstance(sort_values, list) and sort_values:
+        return _sort_value_to_datestamp(sort_values[0])
+    return _to_utc_datestamp(_dotted_get(hit.get("_source", {}), datestamp_field))
+
+
+@dataclass
+class _Page:
+    entries: list[tuple[dict[str, Any], str]]  # (mapped record, datestamp)
+    next_after: list[Any] | None
+    total: int
+
+
+def _harvest(
+    *,
+    from_inclusive: str | None,
+    until_exclusive: str,
+    search_after: list[Any] | None,
+    page_size: int,
+) -> _Page:
+    """Fetch one page plus one look-ahead hit (phase 2, R2.5).
+
+    The extra hit tells whether another page exists, so the last page
+    always carries the empty resumption token and no request ever
+    returns an empty list, even when the total is a multiple of the
+    page size.
+    """
+    datestamp_field, _ = _harvest_fields()
     page_size = max(1, min(MAX_PAGE_SIZE, page_size))
-    nq = _build_query(page_size=page_size)
-    after = _decode_cursor(cursor) if cursor else None
-    payload = container.adapter.search_after_page(nq, after)
-    hits = payload.get("hits", {}).get("hits", [])
-    sources = [h.get("_source", {}) for h in hits]
-    total = int(payload.get("hits", {}).get("total", {}).get("value", len(sources)))
-    next_cursor: str | None = None
-    if hits and len(hits) >= page_size:
-        last_sort = hits[-1].get("sort")
-        if last_sort:
-            next_cursor = _encode_cursor(last_sort)
-    return sources, next_cursor, total
+    payload = container.adapter.harvest_page(
+        datestamp_field=datestamp_field,
+        from_inclusive=from_inclusive,
+        until_exclusive=until_exclusive,
+        search_after=search_after,
+        size=page_size + 1,
+    )
+    hits_block = payload.get("hits", {}) or {}
+    hits = list(hits_block.get("hits", []) or [])
+    total_raw = hits_block.get("total", {})
+    total = int(total_raw.get("value", len(hits)) if isinstance(total_raw, dict) else total_raw)
+    more = len(hits) > page_size
+    page_hits = hits[:page_size]
+    next_after: list[Any] | None = None
+    if more:
+        last_sort = page_hits[-1].get("sort")
+        if not isinstance(last_sort, list) or not last_sort:
+            raise AppError("bad_gateway", "Backend returned no sort values", status_code=502)
+        next_after = last_sort
+    entries: list[tuple[dict[str, Any], str]] = []
+    for hit in page_hits:
+        stamp = _hit_datestamp(hit, datestamp_field)
+        if stamp is None:  # pragma: no cover - the backend filtered on this field
+            continue
+        source = dict(hit.get("_source", {}) or {})
+        if "_id" in hit and "_id" not in source:
+            source["_id"] = hit["_id"]
+        entries.append((_map(source), stamp))
+    return _Page(entries=entries, next_after=next_after, total=total)
 
 
 def _map(record_source: dict[str, Any]) -> dict[str, Any]:
     return container.mapper.map_record(record_source).model_dump(exclude_none=True)
 
 
-def _datestamp(record_dict: dict[str, Any]) -> str:
-    ts = record_dict.get("timestamps") or {}
-    updated_at = ts.get("updated_at") or ts.get("indexed_at") if isinstance(ts, dict) else None
-    return _to_utc_datestamp(updated_at)
-
-
-def _in_window(datestamp: str, from_dt: datetime | None, until_dt: datetime | None) -> bool:
-    stamp = datetime.strptime(datestamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    return (from_dt is None or stamp >= from_dt) and (until_dt is None or stamp <= until_dt)
-
-
 def _record_block(
     record_dict: dict[str, Any],
     *,
+    datestamp: str,
     base_id: str,
     headers_only: bool,
     metadata_prefix: str,
 ) -> str:
     local_id = record_dict.get("id") or ""
-    datestamp = _datestamp(record_dict)
     header = (
         "<header>"
         f"<identifier>{_esc(_identifier_for(local_id, base_id=base_id))}</identifier>"
@@ -447,7 +534,9 @@ def _verb_list(
     resumption = params.get("resumptionToken") or ""
     from_raw = params.get("from") or None
     until_raw = params.get("until") or None
-    cursor: str | None = None
+    search_after: list[Any] | None = None
+    until_bound: str | None = None
+    offset = 0
     if resumption:
         token = _Token.decode(resumption)
         if token is None:
@@ -459,8 +548,9 @@ def _verb_list(
                 message="The resumption token is not valid.",
             )
         metadata_prefix = token.metadata_prefix
-        cursor = token.cursor
+        search_after = _decode_cursor(token.cursor)
         from_raw, until_raw = token.from_, token.until
+        until_bound, offset = token.bound, token.offset
     elif params.get("set"):
         return _error(
             request_url=request_url,
@@ -493,12 +583,26 @@ def _verb_list(
             message=f"metadataPrefix {metadata_prefix!r} is not supported.",
         )
 
+    if until_bound is None:
+        # First request: freeze the upper bound for the whole harvest
+        # (phase 2, R2.3, decision DP-1). A record modified while the
+        # harvester pages gets a datestamp past the bound, so it is not
+        # listed twice here and the next incremental harvest
+        # (from = this harvest's start) picks it up.
+        until_bound = _exclusive_upper_bound(until_dt)
+    from_inclusive = _iso(from_dt) if from_dt is not None else None
+
     base_id, _ = _repository_identity()
     page_size = min(DEFAULT_PAGE_SIZE, container.policy.profile.page_size_max)
     try:
-        sources, next_cursor, total = _search_page(page_size, cursor)
+        page = _harvest(
+            from_inclusive=from_inclusive,
+            until_exclusive=until_bound,
+            search_after=search_after,
+            page_size=page_size,
+        )
     except AppError:
-        if cursor is None:
+        if search_after is None:
             raise
         # A token that decodes but no longer fits the index (forged sort
         # values, index rebuilt…) is the harvester's problem, not a 5xx.
@@ -509,46 +613,45 @@ def _verb_list(
             code="badResumptionToken",
             message="The resumption token is not valid.",
         )
-    records = [_map(src) for src in sources]
-    filtering = from_dt is not None or until_dt is not None
-    if filtering:
-        records = [r for r in records if _in_window(_datestamp(r), from_dt, until_dt)]
-    if not records and cursor is None and next_cursor is None:
+    if not page.entries:
+        # Never an empty ListRecords/ListIdentifiers (the XSD requires at
+        # least one child). On a resumption this means the remaining
+        # records left the window since the previous page.
         return _error(
             request_url=request_url,
             verb=verb,
             params=params,
             code="noRecordsMatch",
-            message="The repository has no records to expose.",
+            message="No records match the request.",
         )
 
-    record_blocks = [
+    listing = "".join(
         _record_block(
-            r, base_id=base_id, headers_only=headers_only, metadata_prefix=metadata_prefix
+            record,
+            datestamp=stamp,
+            base_id=base_id,
+            headers_only=headers_only,
+            metadata_prefix=metadata_prefix,
         )
-        for r in records
-    ]
-    wrapper_open = "<ListRecords>" if verb == "ListRecords" else "<ListIdentifiers>"
-    wrapper_close = "</ListRecords>" if verb == "ListRecords" else "</ListIdentifiers>"
-
-    if headers_only:
-        # ListIdentifiers emits bare <header> elements, not <record><header>…</record>.
-        listing = "".join(record_blocks)
-    else:
-        listing = "".join(record_blocks)
-
-    # completeListSize is only known when no datestamp filter applies.
-    size_attr = "" if filtering else f' completeListSize="{int(total)}"'
+        for record, stamp in page.entries
+    )
+    wrapper = "ListRecords" if verb == "ListRecords" else "ListIdentifiers"
+    attrs = f' completeListSize="{int(page.total)}" cursor="{int(offset)}"'
     resumption_xml = ""
-    if next_cursor:
+    if page.next_after is not None:
         token_str = _Token(
-            cursor=next_cursor, metadata_prefix=metadata_prefix, from_=from_raw, until=until_raw
+            cursor=_encode_cursor(page.next_after),
+            metadata_prefix=metadata_prefix,
+            from_=from_raw,
+            until=until_raw,
+            bound=until_bound,
+            offset=offset + len(page.entries),
         ).encode()
-        resumption_xml = f"<resumptionToken{size_attr}>{_esc(token_str)}</resumptionToken>"
-    elif cursor is not None:
+        resumption_xml = f"<resumptionToken{attrs}>{_esc(token_str)}</resumptionToken>"
+    elif resumption:
         # §3.5: the last response of an incomplete list carries an empty token.
-        resumption_xml = f"<resumptionToken{size_attr}/>"
-    body = wrapper_open + listing + resumption_xml + wrapper_close
+        resumption_xml = f"<resumptionToken{attrs}/>"
+    body = f"<{wrapper}>{listing}{resumption_xml}</{wrapper}>"
     return _envelope(request_url=request_url, verb=verb, params=params, body=body)
 
 
@@ -586,11 +689,27 @@ def _verb_get_record(request_url: str, params: dict[str, str]) -> str:
             code="idDoesNotExist",
             message=f"No record with identifier {identifier!r}.",
         )
+    datestamp_field, _ = _harvest_fields()
+    datestamp = _to_utc_datestamp(_dotted_get(raw, datestamp_field))
+    if datestamp is None:
+        # Not part of the OAI repository (decision DP-2): same answer as
+        # for a missing record, so lists and GetRecord agree.
+        return _error(
+            request_url=request_url,
+            verb="GetRecord",
+            params=params,
+            code="idDoesNotExist",
+            message=f"No record with identifier {identifier!r}.",
+        )
     base_id, _ = _repository_identity()
     body = (
         "<GetRecord>"
         + _record_block(
-            _map(raw), base_id=base_id, headers_only=False, metadata_prefix=metadata_prefix
+            _map(raw),
+            datestamp=datestamp,
+            base_id=base_id,
+            headers_only=False,
+            metadata_prefix=metadata_prefix,
         )
         + "</GetRecord>"
     )

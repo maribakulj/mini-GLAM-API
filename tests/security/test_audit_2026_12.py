@@ -198,6 +198,7 @@ def test_c2_oai_getrecord_cannot_reach_another_index(client):
     container.adapter = _recording_adapter(seen)
     container.config_manager.config.auth.public_mode = "anonymous_allowed"
     container.config_manager.config.oai.enabled = True
+    container.config_manager.config.oai.datestamp_field = "modified"
     response = client.get(
         "/v1/oai",
         params={
@@ -232,6 +233,7 @@ def test_c3_oai_is_disabled_by_default(client):
 
 def test_c3_oai_requires_a_key_in_api_key_required_mode(client, admin_headers):
     container.config_manager.config.oai.enabled = True
+    container.config_manager.config.oai.datestamp_field = "modified"
     container.config_manager.config.auth.public_mode = "api_key_required"
     assert client.get("/v1/oai", params=_OAI_LIST).status_code == 401
     pub = {"x-api-key": create_key(client, admin_headers, "harvester")}
@@ -243,6 +245,8 @@ def test_c3_oai_is_rate_limited(client):
     from app.rate_limit.limiter import InMemoryRateLimiter
 
     container.config_manager.config.oai.enabled = True
+
+    container.config_manager.config.oai.datestamp_field = "modified"
     container.config_manager.config.auth.public_mode = "anonymous_allowed"
     container.rate_limiter = InMemoryRateLimiter(max_requests=2, window_seconds=60)
     codes = [client.get("/v1/oai", params=_OAI_LIST).status_code for _ in range(3)]
@@ -628,6 +632,7 @@ def test_p25_wizard_publish_keeps_settings_it_does_not_own():
     live.backend.timeout_seconds = 3.0
     live.storage.usage_events_retention_days = 7
     live.oai.enabled = True
+    live.oai.datestamp_field = "modified"
     live.auth.bootstrap_admin_key = "kept-bootstrap-key-0123456789"
 
     draft = SetupDraft()
@@ -1230,6 +1235,7 @@ _OAI = "{http://www.openarchives.org/OAI/2.0/}"
 @pytest.fixture
 def oai_on() -> None:
     container.config_manager.config.oai.enabled = True
+    container.config_manager.config.oai.datestamp_field = "modified"
 
 
 def _oai(client: TestClient, query: str) -> Any:
@@ -1245,16 +1251,6 @@ def _oai_error(root: Any) -> str | None:
     return None if err is None else err.get("code")
 
 
-def _fake_hits(n: int, *, prefix: str = "r", updated: str | None = None) -> dict[str, Any]:
-    hits = []
-    for i in range(n):
-        src: dict[str, Any] = {"id": f"{prefix}{i}", "type": "object", "title": f"T{i}"}
-        if updated:
-            src["modified"] = updated
-        hits.append({"_source": src, "sort": [f"{prefix}{i}"]})
-    return {"hits": {"total": {"value": 1000}, "hits": hits}}
-
-
 def test_p38_attribute_values_are_escaped(client: TestClient, oai_on: None) -> None:
     root = _oai(client, "verb=GetRecord&metadataPrefix=oai_dc&identifier=a%22b%3Cc")
     request = root.find(f"{_OAI}request")
@@ -1267,7 +1263,12 @@ def test_p38_illegal_xml_characters_are_stripped(
     monkeypatch.setattr(
         container.adapter,
         "get_record",
-        lambda rid: {"id": rid, "type": "object", "title": "bad\x01ti\x0btle￾"},
+        lambda rid: {
+            "id": rid,
+            "type": "object",
+            "title": "bad\x01ti\x0btle￾",
+            "modified": "2024-01-01T00:00:00Z",
+        },
     )
     root = _oai(client, "verb=GetRecord&metadataPrefix=oai_dc&identifier=x1")
     titles = [t.text for t in root.iter("{http://purl.org/dc/elements/1.1/}title")]
@@ -1304,8 +1305,10 @@ def test_p38_final_page_carries_empty_resumption_token(
     client: TestClient, oai_on: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     page_size = min(100, container.policy.profile.page_size_max)
-    pages = iter([_fake_hits(page_size), _fake_hits(3, prefix="s")])
-    monkeypatch.setattr(container.adapter, "search", lambda nq: next(pages))
+    container.adapter.oai_docs = [
+        {"id": f"r{i:04d}", "type": "object", "modified": "2024-01-01T00:00:00Z"}
+        for i in range(page_size + 3)
+    ]
     first = _oai(client, "verb=ListIdentifiers&metadataPrefix=oai_dc")
     token_el = first.find(f"{_OAI}ListIdentifiers/{_OAI}resumptionToken")
     assert token_el is not None and token_el.text
@@ -1332,15 +1335,16 @@ def test_p38_forged_tokens_yield_bad_resumption_token(
         "badResumptionToken"
     )
 
-    def backend_rejects(nq: Any) -> Any:
+    def backend_rejects(**_: Any) -> Any:
         raise AppError("backend_rejected_request", "bad search_after", status_code=502)
 
-    monkeypatch.setattr(container.adapter, "search", backend_rejects)
-    plausible = b64({"c": _encode_cursor([{"script": 1}]), "m": "oai_dc"})
+    monkeypatch.setattr(container.adapter, "harvest_page", backend_rejects)
+    bound = {"b": "2024-01-01T00:00:00Z", "o": 0}
+    plausible = b64({"c": _encode_cursor([{"script": 1}]), "m": "oai_dc", **bound})
     assert _oai_error(_oai(client, f"verb=ListRecords&resumptionToken={plausible}")) == (
         "badResumptionToken"
     )
-    shaped = b64({"c": _encode_cursor(["zz"]), "m": "oai_dc"})
+    shaped = b64({"c": _encode_cursor(["zz"]), "m": "oai_dc", **bound})
     assert _oai_error(_oai(client, f"verb=ListRecords&resumptionToken={shaped}")) == (
         "badResumptionToken"
     )
@@ -1355,9 +1359,9 @@ def test_p38_datestamps_are_utc_and_filterable(
     cfg = container.config_manager.config
     cfg.mapping["timestamps.updated_at"] = FieldMapping(source="modified")
     container.mapper = SchemaMapper(cfg)
-    monkeypatch.setattr(
-        container.adapter, "search", lambda nq: _fake_hits(2, updated="2024-05-01T01:30:00+02:00")
-    )
+    container.adapter.oai_docs = [
+        {"id": f"r{i}", "type": "object", "modified": "2024-05-01T01:30:00+02:00"} for i in range(2)
+    ]
     root = _oai(client, "verb=ListIdentifiers&metadataPrefix=oai_dc")
     stamps = {d.text for d in root.iter(f"{_OAI}datestamp")}
     assert stamps == {"2024-04-30T23:30:00Z"}

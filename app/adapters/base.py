@@ -66,10 +66,16 @@ class BackendAdapter(Protocol):
     def search(self, query: NormalizedQuery) -> dict[str, Any]:
         """Run a full-text search and return the raw backend response."""
 
-    def search_after_page(
-        self, query: NormalizedQuery, search_after: list[Any] | None
+    def harvest_page(
+        self,
+        *,
+        datestamp_field: str,
+        from_inclusive: str | None,
+        until_exclusive: str,
+        search_after: list[Any] | None,
+        size: int,
     ) -> dict[str, Any]:
-        """Deep, ``search_after``-based page. Internal: OAI-PMH only."""
+        """OAI-PMH page ordered by (datestamp, tie-breaker). Internal only."""
 
     def get_record(self, record_id: str) -> dict[str, Any] | None:
         """Fetch a single record's ``_source`` payload, or ``None`` if missing."""

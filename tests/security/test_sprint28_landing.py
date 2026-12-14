@@ -50,6 +50,7 @@ def test_landing_index_renders_html(client: TestClient) -> None:
 
 def test_landing_index_links_point_at_real_surfaces(client: TestClient) -> None:
     container.config_manager.config.oai.enabled = True
+    container.config_manager.config.oai.datestamp_field = "modified"
     body = client.get("/").text
     # CTA links that must exist elsewhere in the app.
     assert 'href="/admin/ui"' in body

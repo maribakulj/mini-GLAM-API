@@ -39,3 +39,183 @@ def test_r2_1_no_cursor_in_any_public_representation(client: TestClient) -> None
         assert response.status_code == 200, response.text
         assert "cursor" not in response.text
     assert "cursor" not in json.dumps(app.openapi())
+
+
+# ---------------------------------------------------------------------------
+# R2.3 / R2.4 / R2.5 — backend-side OAI harvest contract
+# ---------------------------------------------------------------------------
+
+import xml.etree.ElementTree as ET  # noqa: E402
+from datetime import datetime, timedelta, timezone  # noqa: E402
+from typing import Any  # noqa: E402
+
+import httpx  # noqa: E402
+import pytest  # noqa: E402
+from pydantic import ValidationError  # noqa: E402
+
+from app.adapters.elasticsearch.adapter import ElasticsearchAdapter  # noqa: E402
+from app.config.models import AppConfig  # noqa: E402
+
+_OAI = "{http://www.openarchives.org/OAI/2.0/}"
+PAGE = 5
+
+
+@pytest.fixture
+def oai(client: TestClient) -> Any:
+    cfg = container.config_manager.config
+    cfg.oai.enabled = True
+    cfg.oai.datestamp_field = "modified"
+    cfg.auth.public_mode = "anonymous_allowed"
+    container.policy.profile.page_size_max = PAGE
+    return container.adapter
+
+
+def _docs(n: int, *, day: str = "2024-01-01", prefix: str = "r") -> list[dict[str, Any]]:
+    return [
+        {
+            "id": f"{prefix}{i:03d}",
+            "type": "object",
+            "title": f"T{i}",
+            "modified": f"{day}T00:00:{i % 60:02d}Z",
+        }
+        for i in range(n)
+    ]
+
+
+def _list(client: TestClient, **params: str) -> ET.Element:
+    response = client.get("/v1/oai", params={"verb": "ListIdentifiers", **params})
+    assert response.status_code == 200, response.text
+    return ET.fromstring(response.text)
+
+
+def _ids(root: ET.Element) -> list[str]:
+    return [e.text.rsplit(":", 1)[-1] for e in root.iter(f"{_OAI}identifier") if e.text]
+
+
+def _token(root: ET.Element) -> ET.Element | None:
+    return root.find(f"{_OAI}ListIdentifiers/{_OAI}resumptionToken")
+
+
+def _harvest_all(client: TestClient, **params: str) -> list[str]:
+    root = _list(client, metadataPrefix="oai_dc", **params)
+    seen = _ids(root)
+    token = _token(root)
+    while token is not None and token.text:
+        root = _list(client, resumptionToken=token.text)
+        seen += _ids(root)
+        token = _token(root)
+    return seen
+
+
+def test_r2_4_from_until_reach_the_backend_as_a_range() -> None:
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"hits": {"total": {"value": 0}, "hits": []}})
+
+    adapter = ElasticsearchAdapter(
+        "http://es:9200", "idx", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    adapter.harvest_page(
+        datestamp_field="modified",
+        from_inclusive="2024-01-01T00:00:00Z",
+        until_exclusive="2024-02-01T00:00:00Z",
+        search_after=[1, "a"],
+        size=6,
+    )
+    body = bodies[0]
+    assert {"exists": {"field": "modified"}} in body["query"]["bool"]["filter"]
+    assert {
+        "range": {
+            "modified": {
+                "gte": "2024-01-01T00:00:00Z",
+                "lt": "2024-02-01T00:00:00Z",
+                "format": "strict_date_optional_time",
+            }
+        }
+    } in body["query"]["bool"]["filter"]
+    assert body["sort"] == [{"modified": "asc"}, {"id": "asc"}]
+    assert body["search_after"] == [1, "a"] and body["size"] == 6
+    assert body["track_total_hits"] is True and "from" not in body
+
+
+def test_r2_4_every_non_final_page_is_full_and_size_is_exact(client: TestClient, oai: Any) -> None:
+    # 20 records outside the window first in id order, 7 inside: Python-side
+    # filtering used to return short or empty pages and a wrong total.
+    oai.oai_docs = _docs(20, day="2023-06-01", prefix="old") + _docs(7, day="2024-03-01")
+    root = _list(client, metadataPrefix="oai_dc", **{"from": "2024-01-01"})
+    assert len(_ids(root)) == PAGE
+    assert _token(root).get("completeListSize") == "7"
+    assert sorted(_harvest_all(client, **{"from": "2024-01-01"})) == [f"r{i:03d}" for i in range(7)]
+
+
+def test_r2_4_oai_requires_a_datestamp_field() -> None:
+    with pytest.raises(ValidationError, match="datestamp"):
+        AppConfig.model_validate({"oai": {"enabled": True}})
+    ok = AppConfig.model_validate(
+        {
+            "oai": {"enabled": True},
+            "mapping": {
+                **AppConfig().model_dump()["mapping"],
+                "timestamps.updated_at": {"source": "modified"},
+            },
+        }
+    )
+    assert ok.effective_oai_datestamp_field() == "modified"
+
+
+def test_r2_5_exact_multiple_of_page_size_ends_without_an_empty_page(
+    client: TestClient, oai: Any
+) -> None:
+    oai.oai_docs = _docs(2 * PAGE)
+    first = _list(client, metadataPrefix="oai_dc")
+    assert len(_ids(first)) == PAGE and _token(first).text
+    second = _list(client, resumptionToken=_token(first).text)
+    assert len(_ids(second)) == PAGE
+    last = _token(second)
+    assert last is not None and not last.text and last.get("cursor") == str(PAGE)
+    assert oai.harvest_calls == 2
+
+
+def test_r2_5_single_page_has_no_token_and_empty_repo_is_no_records_match(
+    client: TestClient, oai: Any
+) -> None:
+    oai.oai_docs = _docs(PAGE)
+    assert _token(_list(client, metadataPrefix="oai_dc")) is None
+    oai.oai_docs = []
+    err = _list(client, metadataPrefix="oai_dc").find(f"{_OAI}error")
+    assert err is not None and err.get("code") == "noRecordsMatch"
+
+
+def test_r2_3_concurrent_modification_is_never_duplicated_nor_lost(
+    client: TestClient, oai: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import oai_provider
+
+    start = datetime(2024, 6, 1, 12, 0, 0, tzinfo=timezone.utc)
+    clock = {"now": start}
+    monkeypatch.setattr(oai_provider, "_utcnow", lambda: clock["now"])
+    oai.oai_docs = _docs(3 * PAGE)
+
+    first = _list(client, metadataPrefix="oai_dc")
+    seen = _ids(first)
+    # While the harvester pages: one record already delivered and one not
+    # yet delivered are modified (their datestamp moves to "now").
+    clock["now"] = start + timedelta(minutes=5)
+    stamp = clock["now"].strftime("%Y-%m-%dT%H:%M:%SZ")
+    for doc in oai.oai_docs:
+        if doc["id"] in {"r000", "r012"}:
+            doc["modified"] = stamp
+    token = _token(first)
+    while token is not None and token.text:
+        page = _list(client, resumptionToken=token.text)
+        seen += _ids(page)
+        token = _token(page)
+    assert len(seen) == len(set(seen)), "a record was listed twice"
+    assert "r012" not in seen  # moved past the frozen bound
+
+    # The next incremental harvest, from the previous start, catches both.
+    clock["now"] = start + timedelta(hours=1)
+    incremental = _harvest_all(client, **{"from": start.strftime("%Y-%m-%dT%H:%M:%SZ")})
+    assert sorted(incremental) == ["r000", "r012"]

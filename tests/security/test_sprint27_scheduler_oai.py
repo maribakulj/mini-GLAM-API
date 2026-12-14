@@ -304,6 +304,7 @@ _OAI_NS = "{http://www.openarchives.org/OAI/2.0/}"
 def _enable_oai_provider() -> None:
     # The provider is opt-in since the 2026-12 audit (C3).
     container.config_manager.config.oai.enabled = True
+    container.config_manager.config.oai.datestamp_field = "modified"
 
 
 def _xml(resp) -> ET.Element:
@@ -379,7 +380,9 @@ def test_oai_resumption_token_round_trip(client: TestClient) -> None:
 
     # Tokens wrap a real backend cursor: forged ones are rejected (P3.8).
     real_cursor = _encode_cursor(["2024-01-01", "doc-1"])
-    token = _Token(cursor=real_cursor, metadata_prefix="oai_dc").encode()
+    token = _Token(
+        cursor=real_cursor, metadata_prefix="oai_dc", bound="2024-02-01T00:00:00Z"
+    ).encode()
     # Decode returns an equivalent token.
     decoded = _Token.decode(token)
     assert decoded is not None
@@ -421,23 +424,9 @@ def test_oai_list_records_serializes_dublin_core(
     # fields (creators, subjects, …) are exercised via the direct
     # ``_dublin_core_block`` unit test below so this integration check
     # stays tolerant of the host deployment's mapping config.
-    def _fake_search(_nq):
-        return {
-            "hits": {
-                "total": {"value": 1},
-                "hits": [
-                    {
-                        "_source": {
-                            "id": "rec-1",
-                            "type": "book",
-                            "title": "Hello, OAI",
-                        }
-                    }
-                ],
-            }
-        }
-
-    monkeypatch.setattr(container.adapter, "search", _fake_search)
+    container.adapter.oai_docs = [
+        {"id": "rec-1", "type": "book", "title": "Hello, OAI", "modified": "2024-01-01T00:00:00Z"}
+    ]
     resp = client.get("/v1/oai", params={"verb": "ListRecords", "metadataPrefix": "oai_dc"})
     assert resp.status_code == 200
     body = resp.text
@@ -485,11 +474,7 @@ def test_dublin_core_block_emits_all_mapped_fields() -> None:
 
 
 def test_oai_list_records_empty_repo(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        container.adapter,
-        "search",
-        lambda _nq: {"hits": {"total": {"value": 0}, "hits": []}},
-    )
+    container.adapter.oai_docs = []
     resp = client.get("/v1/oai", params={"verb": "ListRecords", "metadataPrefix": "oai_dc"})
     root = _xml(resp)
     err = root.find(f"{_OAI_NS}error")

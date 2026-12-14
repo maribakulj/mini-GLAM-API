@@ -279,6 +279,18 @@ class OaiConfig(BaseModel):
     model_config = _StrictModel
 
     enabled: bool = False
+    # Backend date field that carries each record's OAI datestamp. Used
+    # for from/until filtering, harvest ordering and the <datestamp>
+    # element alike (phase 2, R2.4). ``None`` → the direct source of the
+    # ``timestamps.updated_at`` mapping rule.
+    datestamp_field: str | None = None
+
+    @field_validator("datestamp_field")
+    @classmethod
+    def _check_datestamp_field(cls, value: str | None) -> str | None:
+        if value is not None and not re.match(r"^[A-Za-z0-9@][A-Za-z0-9_.@-]{0,127}$", value):
+            raise ValueError(f"oai.datestamp_field: invalid backend field name {value!r}")
+        return value
 
 
 # Public filter parameters accepted by ``QueryPolicyEngine``.
@@ -417,6 +429,14 @@ class AppConfig(BaseModel):
             return rule.source
         return "id"
 
+    def effective_oai_datestamp_field(self) -> str | None:
+        if self.oai.datestamp_field:
+            return self.oai.datestamp_field
+        rule = self.mapping.get("timestamps.updated_at")
+        if rule is not None and rule.mode == "direct" and rule.source:
+            return rule.source
+        return None
+
     def effective_search_fields(self) -> list[str]:
         return list(self.query_fields.search_fields) or search_fields_from_mapping(self.mapping)
 
@@ -445,6 +465,11 @@ class AppConfig(BaseModel):
         # the token-level validation (public_mode, cors.mode, samesite,
         # criticality, mapping mode) via Literal aliases; this validator
         # covers the constraints that span multiple fields.
+        if self.oai.enabled and self.effective_oai_datestamp_field() is None:
+            raise ValueError(
+                "oai.enabled requires a datestamp field: set oai.datestamp_field or map "
+                "timestamps.updated_at directly to a backend date field"
+            )
         if self.security_profile not in self.profiles:
             raise ValueError(
                 f"security_profile {self.security_profile!r} is not defined in "

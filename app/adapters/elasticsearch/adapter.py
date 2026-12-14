@@ -490,22 +490,46 @@ class ElasticsearchAdapter:
         self._ensure_ok(response, "Backend search failed")
         return self._json(response)
 
-    def search_after_page(
-        self, query: NormalizedQuery, search_after: list[Any] | None
+    def harvest_page(
+        self,
+        *,
+        datestamp_field: str,
+        from_inclusive: str | None,
+        until_exclusive: str,
+        search_after: list[Any] | None,
+        size: int,
     ) -> dict[str, Any]:
-        """Internal deep pagination, for the OAI-PMH provider only.
+        """One page of an OAI-PMH harvest. Internal: never reachable publicly.
 
-        The public API has no cursor (decision D3); ``search_after`` values
-        come from a server-issued resumption token, never from a client.
+        Records are ordered by ``(datestamp, tie-breaker)`` and filtered on
+        the datestamp in the backend (phase 2, R2.3/R2.4): no page is
+        filtered in Python, so every non-final page is full and
+        ``hits.total`` is the exact list size. Records without a datestamp
+        are excluded (decision DP-2). ``search_after`` values only ever
+        come from a server-issued resumption token.
         """
-        payload = self.translate_query(query, include_aggs=False)
-        payload.pop("from", None)
+        bounds: dict[str, Any] = {"lt": until_exclusive, "format": "strict_date_optional_time"}
+        if from_inclusive:
+            bounds["gte"] = from_inclusive
+        body: dict[str, Any] = {
+            "size": size,
+            "track_total_hits": True,
+            "query": {
+                "bool": {
+                    "filter": [
+                        {"exists": {"field": datestamp_field}},
+                        {"range": {datestamp_field: bounds}},
+                    ]
+                }
+            },
+            "sort": [{datestamp_field: "asc"}, {self.tiebreaker: "asc"}],
+        }
         if search_after:
-            payload["search_after"] = search_after
+            body["search_after"] = search_after
         response = self._request(
             "POST",
             f"{self.base_url}/{self.index}/_search",
-            json=payload,
+            json=body,
             headers=self._outgoing_headers(),
         )
         self._ensure_ok(response, "Backend search failed")

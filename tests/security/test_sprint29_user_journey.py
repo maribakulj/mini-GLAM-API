@@ -50,6 +50,7 @@ def test_first_time_operator_journey(
     # 1. Landing is public and lists the nine importers. The operator
     #    has opted into the OAI provider (off by default since C3).
     container.config_manager.config.oai.enabled = True
+    container.config_manager.config.oai.datestamp_field = "modified"
     landing = client.get("/")
     assert landing.status_code == 200
     assert "admin/ui/setup" in landing.text

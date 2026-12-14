@@ -82,6 +82,11 @@ cors:
 # aggregators need an API key when public_mode is api_key_required.
 oai:
   enabled: false
+  # Backend date field holding each record's last-modification time. It
+  # drives from/until filtering, harvest order and <datestamp>. Defaults to
+  # the direct source of the `timestamps.updated_at` mapping rule; OAI
+  # refuses to start without one. Records lacking it are not harvested.
+  # datestamp_field: modified
 
 # Backend writes (importers + scheduler). Off by default: EGG stays a
 # read-only facade until you opt in. While false, "Run now" (UI and
