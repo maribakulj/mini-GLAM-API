@@ -86,7 +86,7 @@ def test_s8_1_translate_query_emits_search_after_with_cursor() -> None:
     assert "from" not in body
     assert body["search_after"] == [1.0, "abc"]
     # Default sort is relevance + _id tie-breaker (stable across shards).
-    assert body["sort"] == [{"_score": "desc"}, {"_id": "asc"}]
+    assert body["sort"] == [{"_score": "desc"}, {"id": "asc"}]
 
 
 def test_s8_1_translate_query_uses_from_size_without_cursor() -> None:

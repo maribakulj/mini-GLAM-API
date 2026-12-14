@@ -195,6 +195,7 @@ class ElasticsearchAdapter:
         self.query_fields = query_fields or QueryFieldsConfig()
         # Without an explicit list, fall back to the default mapping's
         # sources (never ``*``); the factory passes the live config's.
+        self.tiebreaker = self.query_fields.tiebreaker or "id"
         self.search_fields = list(
             search_fields or self.query_fields.search_fields or _default_search_fields()
         )
@@ -392,11 +393,14 @@ class ElasticsearchAdapter:
         back to relevance. The public field is translated through
         ``query_fields`` (``date`` → ``query_fields.date_sort``).
 
-        An ``_id asc`` tie-breaker is ALWAYS appended: ``search_after``
-        cursor pagination needs a deterministic trailing key.
+        A tie-breaker is ALWAYS appended: ``search_after`` cursor
+        pagination needs a deterministic trailing key. It is a keyword
+        field from config (default: the source of the public ``id``):
+        ES 8 refuses to sort on ``_id`` unless the cluster enables
+        ``indices.id_field_data`` — every search failed (audit 2026-12, P4.1).
         """
         if not sort_name or sort_name == "relevance":
-            return [{"_score": "desc"}, {"_id": "asc"}]
+            return [{"_score": "desc"}, {self.tiebreaker: "asc"}]
         if sort_name.endswith("_desc"):
             name, order = sort_name[:-5], "desc"
         elif sort_name.endswith("_asc"):
@@ -408,7 +412,7 @@ class ElasticsearchAdapter:
             backend = self.query_fields.date_sort
         else:
             backend = self._field(name)
-        return [{backend: order}, {"_id": "asc"}]
+        return [{backend: order}, {self.tiebreaker: "asc"}]
 
     def translate_query(
         self,

@@ -374,9 +374,8 @@ def test_oai_list_records_unsupported_prefix(client: TestClient) -> None:
 
 
 def test_oai_resumption_token_round_trip(client: TestClient) -> None:
-    from app.oai_provider import _Token  # internal helper exercised here
-
     from app.adapters.elasticsearch.adapter import _encode_cursor
+    from app.oai_provider import _Token  # internal helper exercised here
 
     # Tokens wrap a real backend cursor: forged ones are rejected (P3.8).
     real_cursor = _encode_cursor(["2024-01-01", "doc-1"])

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import re
 import time
 from pathlib import Path
 
@@ -234,6 +235,9 @@ _UNMATCHED_ENDPOINT = "unmatched"
 _KNOWN_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
 
 
+_CONVERTOR_SUFFIX_RE = re.compile(r":[A-Za-z_]+\}")
+
+
 def _route_template(request: Request) -> str:
     """Return the path template of the matched route (e.g. ``/v1/records/{id}``).
 
@@ -244,7 +248,11 @@ def _route_template(request: Request) -> str:
     """
     route = request.scope.get("route")
     path = getattr(route, "path", None) if route is not None else None
-    return path or _UNMATCHED_ENDPOINT
+    if not path:
+        return _UNMATCHED_ENDPOINT
+    # ``{record_id:recordid}`` -> ``{record_id}``: convertor names are an
+    # implementation detail and must not leak into dashboards.
+    return _CONVERTOR_SUFFIX_RE.sub("}", path)
 
 
 def _method_label(method: str) -> str:

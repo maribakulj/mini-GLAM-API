@@ -317,10 +317,15 @@ class QueryFieldsConfig(BaseModel):
     search_fields: list[str] = Field(default_factory=list)
     # Field read by ``/v1/suggest``.
     suggest_field: str = "title"
+    # Unique keyword field appended to every sort (``search_after``
+    # needs a total order). ``None`` → the backend source of the public
+    # ``id``. Never ``_id``: ES 8 rejects fielddata on it by default.
+    tiebreaker: str | None = None
 
     @model_validator(mode="after")
     def _validate_names(self) -> QueryFieldsConfig:
         single = [self.date_start, self.date_end, self.date_sort, self.suggest_field]
+        single += [self.tiebreaker] if self.tiebreaker else []
         single += list(self.fields.values())
         bad = [name for name in single if not _BACKEND_FIELD_RE.match(name)]
         bad += [name for name in self.search_fields if not _SEARCH_FIELD_RE.match(name)]
@@ -403,6 +408,14 @@ class AppConfig(BaseModel):
     imports: ImportsConfig = Field(default_factory=ImportsConfig)
     collection: CollectionConfig = Field(default_factory=CollectionConfig)
     query_fields: QueryFieldsConfig = Field(default_factory=QueryFieldsConfig)
+
+    def effective_tiebreaker(self) -> str:
+        if self.query_fields.tiebreaker:
+            return self.query_fields.tiebreaker
+        rule = self.mapping.get("id")
+        if rule is not None and rule.mode == "direct" and rule.source:
+            return rule.source
+        return "id"
 
     def effective_search_fields(self) -> list[str]:
         return list(self.query_fields.search_fields) or search_fields_from_mapping(self.mapping)

@@ -91,3 +91,40 @@ jobs:
           name: coverage-xml
           path: coverage.xml
           if-no-files-found: warn
+
+  integration:
+    # Runs the public API against a real Elasticsearch 8: catches what the
+    # mocks cannot (``_id`` fielddata ban, keyword sub-fields, id encoding).
+    name: Integration (Elasticsearch 8)
+    runs-on: ubuntu-latest
+    services:
+      elasticsearch:
+        image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+        env:
+          discovery.type: single-node
+          xpack.security.enabled: "false"
+          ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+        ports:
+          - 9200:9200
+        options: >-
+          --health-cmd "curl -fs http://localhost:9200/_cluster/health?wait_for_status=yellow"
+          --health-interval 10s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install project (dev extras)
+        run: |
+          python -m pip install --upgrade pip
+          ./scripts/lock-constraints.sh > constraints.txt
+          python -m pip install -c constraints.txt -e ".[dev]"
+
+      - name: Run integration tests
+        env:
+          EGG_IT_ES_URL: http://localhost:9200
+        run: pytest -m integration --no-cov tests/es8

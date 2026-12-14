@@ -1,0 +1,217 @@
+"""End-to-end tests against a real Elasticsearch 8 (audit 2026-12, P4.1).
+
+Everything else in the suite runs against ``FakeAdapter`` or
+``httpx.MockTransport``, which is how the original audit found request
+shapes that a real cluster rejects. These tests only run when
+``EGG_IT_ES_URL`` points at a disposable cluster (security disabled),
+e.g. the CI ``integration`` job's service container:
+
+    EGG_IT_ES_URL=http://localhost:9200 pytest -m integration --no-cov tests/es8
+
+Each run creates its own index and deletes it afterwards.
+"""
+
+from __future__ import annotations
+
+import os
+import uuid
+import xml.etree.ElementTree as ET
+from collections.abc import Iterator
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.adapters.factory import build_adapter
+from app.config.models import AppConfig, FieldMapping
+from app.dependencies import container
+from app.mappers.schema_mapper import SchemaMapper
+from app.query_policy.engine import QueryPolicyEngine
+
+ES_URL = os.getenv("EGG_IT_ES_URL", "").rstrip("/")
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not ES_URL, reason="EGG_IT_ES_URL not set (needs a real Elasticsearch)"),
+]
+
+_OAI = "{http://www.openarchives.org/OAI/2.0/}"
+
+_MAPPING = {
+    "mappings": {
+        "properties": {
+            "id": {"type": "keyword"},
+            "type": {"type": "keyword"},
+            "title": {"type": "text", "fields": {"keyword": {"type": "keyword"}}},
+            "description": {"type": "text"},
+            "creator_csv": {"type": "text"},
+            "subject": {"type": "keyword"},
+            "date": {
+                "properties": {
+                    "start": {"type": "date"},
+                    "end": {"type": "date"},
+                    "display": {"type": "keyword"},
+                }
+            },
+            "modified": {"type": "date"},
+        }
+    }
+}
+
+# Ids that used to break URL building or path handling (audit C2).
+_TRICKY_IDS = ["a/b?c=d#e", "..", "x%2F..%2F_search", "café ñ"]
+
+
+def _docs() -> list[dict[str, Any]]:
+    docs: list[dict[str, Any]] = []
+    for i in range(30):
+        year = 1800 + i * 5
+        docs.append(
+            {
+                "id": f"rec-{i:03d}",
+                "type": "map" if i % 3 == 0 else "book",
+                "title": f"Title {chr(65 + (29 - i) % 26)}{i:03d}",
+                "description": "atlas of the coast" if i % 3 == 0 else "a printed book",
+                "creator_csv": "Doe, J.;Roe, R.",
+                "subject": ["geography"] if i % 3 == 0 else ["literature"],
+                "date": {
+                    "start": f"{year}-01-01",
+                    "end": f"{year + 2}-12-31",
+                    "display": str(year),
+                },
+                "modified": f"2024-0{1 + i % 9}-1{i % 9}T10:00:00+02:00",
+            }
+        )
+    for j, rid in enumerate(_TRICKY_IDS):
+        docs.append({"id": rid, "type": "book", "title": f"Tricky {j}", "subject": ["edge"]})
+    return docs
+
+
+@pytest.fixture(scope="module")
+def es_index() -> Iterator[str]:
+    index = f"egg-it-{uuid.uuid4().hex[:10]}"
+    with httpx.Client(base_url=ES_URL, timeout=30) as es:
+        es.put(f"/{index}", json=_MAPPING).raise_for_status()
+        cfg = _config(index)
+        adapter = build_adapter(cfg)
+        cfg.imports.enabled = True
+        ingested, failed = adapter.bulk_index(_docs())
+        assert (ingested, failed) == (len(_docs()), 0)
+        es.post(f"/{index}/_refresh").raise_for_status()
+        try:
+            yield index
+        finally:
+            es.delete(f"/{index}")
+
+
+def _config(index: str) -> AppConfig:
+    cfg = AppConfig.model_validate(
+        {
+            "backend": {"type": "elasticsearch", "url": ES_URL, "index": index, "max_retries": 0},
+            "allowed_facets": ["type", "subject"],
+            "allowed_sorts": ["relevance", "title_asc", "date_desc", "date_asc"],
+            "query_fields": {"fields": {"title": "title.keyword"}},
+            "oai": {"enabled": True},
+        }
+    )
+    cfg.mapping["subjects"] = FieldMapping(source="subject", mode="direct")
+    cfg.mapping["timestamps.updated_at"] = FieldMapping(source="modified")
+    cfg.profiles[cfg.security_profile].page_size_max = 10
+    cfg.profiles[cfg.security_profile].page_size_default = 10
+    cfg.profiles[cfg.security_profile].allow_empty_query = True
+    return cfg
+
+
+@pytest.fixture
+def live(es_index: str) -> Iterator[TestClient]:
+    """Point the (per-test reset) container at the real cluster."""
+    from app.main import app
+
+    cfg = _config(es_index)
+    container.config_manager._config = cfg
+    container.adapter = build_adapter(cfg)
+    container.mapper = SchemaMapper(cfg)
+    container.policy = QueryPolicyEngine(cfg)
+    with TestClient(app) as client:
+        yield client
+
+
+def test_search_full_text_and_facets(live: TestClient) -> None:
+    resp = live.get("/v1/search", params=[("q", "atlas"), ("facet", "type"), ("facet", "subject")])
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["total"] == 10
+    assert body["facets"]["type"] == {"map": 10}
+    assert body["facets"]["subject"] == {"geography": 10}
+
+
+def test_filters_and_keyword_sort(live: TestClient) -> None:
+    resp = live.get("/v1/search", params={"type": "map", "sort": "title_asc", "page_size": 10})
+    assert resp.status_code == 200, resp.text
+    titles = [r["title"] for r in resp.json()["results"]]
+    assert len(titles) == 10
+    assert titles == sorted(titles)
+
+
+def test_date_sort_and_interval_filter(live: TestClient) -> None:
+    resp = live.get(
+        "/v1/search",
+        params={"sort": "date_desc", "date_from": "1900", "date_to": "1920", "page_size": 10},
+    )
+    assert resp.status_code == 200, resp.text
+    ids = [r["id"] for r in resp.json()["results"]]
+    # [start, start+2y] overlaps [1900, 1920]: years 1900..1920 → i = 20..24.
+    assert ids == [f"rec-{i:03d}" for i in (24, 23, 22, 21, 20)]
+
+
+# Starlette's TestClient unquotes the already-decoded path a second time
+# (uvicorn decodes raw_path once), so ids holding a literal ``%`` cannot be
+# exercised through it; the adapter-level lookup below covers them.
+@pytest.mark.parametrize("record_id", [i for i in _TRICKY_IDS if "%" not in i])
+def test_record_lookup_with_tricky_ids(live: TestClient, record_id: str) -> None:
+    from urllib.parse import quote
+
+    # Dots are percent-encoded too, or clients collapse ``..`` segments.
+    resp = live.get(f"/v1/records/{quote(record_id, safe='').replace('.', '%2E')}")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["id"] == record_id
+
+
+@pytest.mark.parametrize("record_id", _TRICKY_IDS)
+def test_adapter_get_record_with_tricky_ids(es_index: str, record_id: str) -> None:
+    adapter = build_adapter(_config(es_index))
+    doc = adapter.get_record(record_id)
+    assert doc is not None and doc["id"] == record_id
+
+
+def test_missing_record_is_404(live: TestClient) -> None:
+    assert live.get("/v1/records/does-not-exist").status_code == 404
+
+
+def test_oai_list_identifiers_follows_resumption_tokens(live: TestClient) -> None:
+    seen: list[str] = []
+    params: dict[str, str] = {"verb": "ListIdentifiers", "metadataPrefix": "oai_dc"}
+    for _ in range(10):
+        resp = live.get("/v1/oai", params=params)
+        assert resp.status_code == 200, resp.text
+        root = ET.fromstring(resp.text)
+        assert root.find(f"{_OAI}error") is None, resp.text
+        seen += [e.text or "" for e in root.iter(f"{_OAI}identifier")]
+        token = root.find(f"{_OAI}ListIdentifiers/{_OAI}resumptionToken")
+        if token is None or not (token.text or ""):
+            break
+        params = {"verb": "ListIdentifiers", "resumptionToken": token.text or ""}
+    assert len(seen) == len(_docs())
+    assert len(set(seen)) == len(seen)
+
+
+def test_oai_get_record_datestamp_is_utc(live: TestClient) -> None:
+    resp = live.get(
+        "/v1/oai",
+        params={"verb": "GetRecord", "metadataPrefix": "oai_dc", "identifier": "rec-001"},
+    )
+    root = ET.fromstring(resp.text)
+    stamp = root.find(f"{_OAI}GetRecord/{_OAI}record/{_OAI}header/{_OAI}datestamp")
+    assert stamp is not None
+    assert stamp.text == "2024-02-11T08:00:00Z"

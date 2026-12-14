@@ -93,6 +93,9 @@ imports:
 # text field to its keyword sub-field to sort/facet on it with ES 8.
 # `q` searches `search_fields` (default: the sources used in `mapping`,
 # never `*`). Date filters use interval overlap on date_start/date_end.
+# `tiebreaker` is the unique keyword field appended to every sort so that
+# pagination is stable; ES 8 refuses to sort on `_id`, so it defaults to the
+# backend field mapped to `id` (or `id`).
 # Public identity of the collection listed by /v1/collections (the raw
 # backend index name is never published).
 collection:
@@ -108,6 +111,7 @@ query_fields:
   date_sort: date.start
   search_fields: []
   suggest_field: title
+  # tiebreaker: id
 
 cache:
   enabled: true

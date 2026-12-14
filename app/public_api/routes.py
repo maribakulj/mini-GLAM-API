@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from starlette.convertors import Convertor, register_url_convertor
 
 from app.auth.dependencies import enforce_public_auth, require_admin_key
 from app.dependencies import container
@@ -14,6 +15,28 @@ from app.errors import AppError
 from app.http_cache import apply_cache_headers, build_etag, copy_cache_headers
 from app.public_api.jsonld import JSONLD_MEDIA_TYPE, record_to_jsonld, search_to_jsonld
 from app.schemas.record import Record, SearchResponse
+
+
+class _RecordIdConvertor(Convertor[str]):
+    """Match a whole record id, slashes and control characters included.
+
+    Record ids are opaque backend identifiers that may contain ``/`` (ARK,
+    Handle, ``prefix/local`` schemes). Starlette's builtin ``path`` convertor
+    uses ``.*``, which stops at a newline and would turn ``a%0Ab`` into a
+    routing 404 instead of the explicit 400 the query policy returns for
+    control characters, so the class is ``[\\s\\S]``.
+    """
+
+    regex = r"[\s\S]+"
+
+    def convert(self, value: str) -> str:
+        return value
+
+    def to_string(self, value: str) -> str:
+        return value
+
+
+register_url_convertor("recordid", _RecordIdConvertor())
 
 router = APIRouter(prefix="/v1", tags=["public"])
 
@@ -203,7 +226,7 @@ def search(
     )
 
 
-@router.get("/records/{record_id}")
+@router.get("/records/{record_id:recordid}")
 def get_record(
     record_id: str,
     request: Request,
@@ -321,7 +344,7 @@ def collections(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
     return {"collections": [{"id": coll.id, "label": coll.label}]}
 
 
-@router.get("/manifest/{record_id}")
+@router.get("/manifest/{record_id:recordid}")
 def iiif_manifest_redirect(
     record_id: str, _: None = Depends(enforce_public_auth)
 ) -> RedirectResponse:

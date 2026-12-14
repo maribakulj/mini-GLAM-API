@@ -251,7 +251,19 @@ allowed_sorts:    # Sort allowlist
 allowed_facets:   # Facet allowlist
 allowed_include_fields:  # Fields that may appear in include_fields
 mapping:          # Public field → backend source rules
+query_fields:     # Public filter/sort/facet names → backend fields, search
+                  # fields, suggest field, pagination tiebreaker
+collection:       # Public id/label of the collection (index name never exposed)
+imports:          # enabled: false — the only write path (see Security model)
+oai:              # enabled: false — opt-in OAI-PMH provider
 ```
+
+`query_fields` is how public names reach the backend. Map a text field to
+its keyword sub-field (`title: title.keyword`) to sort and facet on it with
+Elasticsearch 8. Every sort ends with `query_fields.tiebreaker`, a unique
+keyword field, so pagination is stable. Elasticsearch 8 refuses to sort on
+`_id`, so the tiebreaker defaults to the backend field mapped to `id`
+(or `id`) and must be a `keyword` field in your index.
 
 The `schema_profile` knob (Sprint 23 + 26) widens the public Record
 shape when the deployment needs it:
@@ -584,7 +596,13 @@ egg-api run
 ./scripts/setup.sh         # create virtualenv + editable install
 make test                  # run the full test suite (pytest)
 pytest tests/security/     # run just the security regression suites
+EGG_IT_ES_URL=http://localhost:9200 pytest -m integration --no-cov tests/es8
+                           # against a real, disposable Elasticsearch 8
 ```
+
+The `tests/es8` suite is skipped unless `EGG_IT_ES_URL` is set. It creates
+and drops its own `egg-it-*` index; CI runs it against an
+`elasticsearch:8.15.3` service container.
 
 The suite ships **~680 tests** (count grows with each sprint; run
 ``pytest`` locally for the current figure), organized as follows:

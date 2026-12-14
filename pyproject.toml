@@ -72,6 +72,9 @@ testpaths = ["tests"]
 # resolves identically on every runner — the default rootdir heuristic
 # is fragile under GitHub Actions / xdist.
 pythonpath = ["."]
+markers = [
+    "integration: needs a real Elasticsearch (EGG_IT_ES_URL); skipped otherwise",
+]
 
 [tool.coverage.run]
 source = ["app"]

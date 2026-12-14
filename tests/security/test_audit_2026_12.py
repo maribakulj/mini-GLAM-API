@@ -172,6 +172,27 @@ def test_c2_public_routes_do_not_escape_the_index(client):
     assert all("?" not in p for p in seen)
 
 
+def test_p4_1_slash_bearing_ids_reach_the_adapter_whole(client):
+    """ARK/Handle ids hold ``/``: they must route, then stay one encoded segment."""
+    seen: list[str] = []
+    container.adapter = _recording_adapter(seen)
+    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    assert client.get("/v1/records/ark:/12148/btv1b").status_code == 404
+    assert client.get("/v1/manifest/a/b/c").status_code == 404
+    assert client.get("/v1/records/../../hr_private/_doc/1").status_code in {400, 404}
+    assert seen[:2] == ["/public_idx/_doc/ark%3A%2F12148%2Fbtv1b", "/public_idx/_doc/a%2Fb%2Fc"]
+    assert all(p.startswith("/public_idx/_doc/") and p.count("/") == 3 for p in seen)
+
+
+def test_p4_1_metrics_label_hides_the_convertor(client, admin_headers):
+    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.adapter = _recording_adapter([])
+    client.get("/v1/records/x/y")
+    body = client.get("/metrics", headers=admin_headers).text
+    assert 'endpoint="/v1/records/{record_id}"' in body
+    assert ":recordid" not in body
+
+
 def test_c2_oai_getrecord_cannot_reach_another_index(client):
     seen: list[str] = []
     container.adapter = _recording_adapter(seen)
