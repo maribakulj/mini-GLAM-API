@@ -405,9 +405,13 @@ def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=No
     # Same gate as every other public read: auth mode + rate limit.
     enforce_public_auth(request, x_api_key)
 
-    scheme = request.url.scheme
-    host = request.headers.get("host") or request.url.netloc
-    request_url = build_request_url(scheme=scheme, host=host, path=str(request.url.path))
+    configured = container.config_manager.config.oai.base_url
+    if configured:
+        request_url = configured
+    else:
+        scheme = request.url.scheme
+        host = request.headers.get("host") or request.url.netloc
+        request_url = build_request_url(scheme=scheme, host=host, path=str(request.url.path))
     try:
         body = handle(
             request_url=request_url,

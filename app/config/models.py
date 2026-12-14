@@ -347,6 +347,34 @@ class OaiConfig(BaseModel):
     repository_name: str | None = Field(default=None, max_length=200)
     repository_identifier: str | None = None
     admin_email: str | None = None
+    # Public base URL announced in Identify ``<baseURL>`` and in every
+    # ``<request>``. ``None`` → rebuilt from the request's scheme and Host
+    # header, which a reverse proxy or a spoofed Host can change; set it
+    # behind a proxy so harvesters always see one stable URL (review,
+    # finding 16).
+    base_url: str | None = None
+
+    @field_validator("base_url")
+    @classmethod
+    def _check_base_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            parts = urlsplit(value)
+        except ValueError:
+            parts = None
+        if (
+            parts is None
+            or parts.scheme not in {"http", "https"}
+            or not parts.hostname
+            or parts.username is not None
+            or parts.query
+            or parts.fragment
+        ):
+            raise ValueError(
+                "oai.base_url must be an http(s) URL without credentials, query or fragment"
+            )
+        return value
 
     @field_validator("repository_identifier")
     @classmethod

@@ -175,6 +175,8 @@ Every item below has a regression test in
   `502` instead of a `404`.
 - Every `429` carries `Retry-After`: the public quota and the 401 lockout
   (their window length) and the admin login limiter.
+- New optional `oai.base_url`: when set, Identify `<baseURL>` and every
+  `<request>` use it instead of a URL rebuilt from the `Host` header.
 
 #### Tooling
 

@@ -425,7 +425,8 @@ All responses are JSON. Errors follow SPECS §19:
 > harvested (DP-2). Enabling it also requires `oai.repository_identifier`
 > (a domain-like name, used in `oai:<repository_identifier>:<id>`
 > identifiers) and `oai.admin_email`; `oai.repository_name` defaults to
-> `collection.label`. Resumption tokens are HMAC-signed, expire after
+> `collection.label`. Behind a reverse proxy, set `oai.base_url` so
+> `<baseURL>` does not depend on the `Host` header. Resumption tokens are HMAC-signed, expire after
 > 24 h (`expirationDate`) and only resume the list, verb and sort they
 > were issued for. Try
 > `GET /v1/oai?verb=Identify` or

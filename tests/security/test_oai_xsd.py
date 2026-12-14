@@ -216,3 +216,24 @@ def test_review_12_list_metadata_formats_for_a_known_item(
     known = "oai:collections.example.org:rec-1"
     root = _valid(schema, client, verb="ListMetadataFormats", identifier=known)
     assert _code(root) is None
+
+
+def test_review_16_configured_base_url_wins_over_the_host_header(
+    schema: xmlschema.XMLSchema, client: TestClient, oai: Any
+) -> None:
+    container.config_manager.config.oai.base_url = "https://oai.example.org/v1/oai"
+    root = _valid(schema, client, verb="Identify")
+    assert root.findtext(f".//{_OAI}baseURL") == "https://oai.example.org/v1/oai"
+    assert root.findtext(f"{_OAI}request") == "https://oai.example.org/v1/oai"
+    spoofed = client.get("/v1/oai", params={"verb": "Identify"}, headers={"Host": "evil.test"})
+    assert "evil.test" not in spoofed.text
+
+
+@pytest.mark.parametrize("url", ["ftp://x.org/oai", "https://u:p@x.org/oai", "https://x.org/oai?a"])
+def test_review_16_base_url_must_be_a_plain_http_url(url: str) -> None:
+    from pydantic import ValidationError
+
+    from app.config.models import OaiConfig
+
+    with pytest.raises(ValidationError):
+        OaiConfig(base_url=url)

@@ -91,6 +91,7 @@ oai:
   # repository_identifier: collections.example.org
   # admin_email: oai-admin@example.org
   # repository_name: Example heritage collections   # default: collection.label
+  # base_url: https://collections.example.org/v1/oai  # default: from the Host header
 
 # Backend writes (importers + scheduler). Off by default: EGG stays a
 # read-only facade until you opt in. While false, "Run now" (UI and
