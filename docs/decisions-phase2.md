@@ -132,3 +132,89 @@ OAI-PMH impose au moins un `adminEmail`. **Retenu** : `oai.admin_email`
 est obligatoire quand `oai.enabled: true`, sinon la config est refusée au
 chargement. OAI est désactivé par défaut depuis la phase 1, donc aucune
 installation par défaut n'est cassée.
+
+---
+
+## Constats de la revue indépendante (R2.21) relevant d'un arbitrage
+
+La revue indépendante a relevé 17 constats. Les corrections non ambiguës
+sont commitées (`fix(review-N)`, voir le plan). Les quatre points
+ci-dessous dépendent d'un choix d'architecture ou d'exploitation : ils
+sont documentés et non tranchés.
+
+## DP-9 — Moissonnage incrémental et recherche quasi temps réel (constat 7)
+
+Elasticsearch ne rend une écriture visible qu'au *refresh* suivant
+(1 s par défaut, jamais si `refresh_interval: -1`). Prenons une notice
+datée T−ε mais pas encore rafraîchie quand un moissonnage démarre à T :
+la borne haute gelée (DP-1) l'exclut. Le moissonnage incrémental suivant
+(`from=T`) l'exclut aussi, puisque son datestamp est antérieur à T. Elle
+n'est donc jamais moissonnée. Reproduit sur ES 8.15 avec
+`refresh_interval: -1`. Avec le refresh par défaut, c'est une course
+d'une seconde.
+
+| Option | Conséquence |
+|---|---|
+| **(a) Documenter** : l'indexeur horodate au moment où la notice devient visible (ou rafraîchit avant de dater), et les moissonneurs chevauchent leurs `from` (pratique OAI courante) | Rien à changer dans EGG ; la garantie dépend de l'indexeur, qui est hors d'EGG. |
+| (b) Geler la borne haute à « maintenant − marge » (ex. 30 s) | Course fermée pour un refresh ≤ marge ; les notices les plus récentes n'apparaissent qu'au moissonnage suivant. Aucun effet si `refresh_interval: -1`. |
+| (c) Appeler `_refresh` avant chaque premier appel de liste | Écriture d'administration sur le backend depuis une requête publique anonyme : contraire à la règle lecture seule et ouvre un vecteur de charge. |
+
+**Recommandé : (a) + (b)**, avec une marge configurable et 30 s par défaut :
+une ligne de code et un test. Non appliqué : cela modifie la garantie
+publiée par DP-1 et le délai de visibilité OAI, ce qui demande
+l'accord du responsable.
+
+## DP-10 — Alias multi-index (constat 9, résiduel)
+
+Depuis `fix(review-4)`, une notice est cherchée par une requête `term`
+sur son champ identifiant. Cette requête fonctionne sur un alias qui
+couvre plusieurs index : recherche, `/v1/records`, IIIF et `GetRecord`
+ont été vérifiés sur ES 8.15. Deux cas restent :
+
+- **Une notice sans valeur d'identifiant** (identifiant seulement dans
+  `_id`) est lue par `GET _doc`, que l'alias multi-index refuse. Résultat :
+  502 explicite. Le `_id` seul n'identifie pas une notice entre index.
+- **Un même identifiant dans deux index** : 502 explicite (« several
+  backend documents share this record id »). Avant, une des deux notices
+  était renvoyée au hasard.
+
+Options : refuser les alias multi-index dans l'assistant (bloquant pour
+des installations légitimes), ou exiger un champ identifiant dans ce cas
+(avertissement de l'assistant). **Recommandé** : avertir, sans bloquer,
+quand l'index est un alias à plusieurs index et que l'identifiant est
+absent du mapping. Non appliqué : la détection d'alias ajoute un appel
+`_alias` à la vérification de publication.
+
+## DP-11 — `/metrics` hors production (constat 15)
+
+Sans `EGG_METRICS_TOKEN` et hors `EGG_ENV=production`, `/metrics` est
+ouvert à tous, pour le confort de développement. Or le
+`docker-compose.yml` livré fixe `EGG_ENV=development`. Une installation
+lancée telle quelle expose donc ses métriques : volumes par route et par
+statut, erreurs backend, aucun secret.
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder | Pratique en local ; exposition faible mais réelle des installations compose. |
+| **(b) Toujours exiger le jeton ou une clé admin** | Sûr par défaut ; un Prometheus local doit recevoir le jeton. |
+| (c) Passer le compose en `production` | Active aussi les autres refus de production (clé d'amorçage obligatoire, cookies `Secure`), ce qui casse le démarrage HTTP local. |
+
+**Recommandé : (b).** Non appliqué : cela change le contrat
+d'observabilité des déploiements existants.
+
+## DP-12 — Instantané de l'état par requête (constat 17, plausible)
+
+Les routes lisent `container.policy`, `container.adapter` et
+`container.mapper` séparément. Une requête en cours pendant un
+rechargement peut donc valider avec l'ancienne politique et interroger le
+nouvel adaptateur. Il en résulte au pire une erreur (tri autorisé par
+l'ancienne politique mais inconnu de la nouvelle configuration), pour les
+seules requêtes en vol au moment du rechargement. Non reproduit.
+
+Le correctif complet consiste à lire `container.state` une seule fois par
+requête et à le passer partout, y compris au fournisseur OAI. Il faut
+aussi que `ContainerState` porte sa propre copie de la configuration au
+lieu du `ConfigManager` partagé. C'est un refactor transversal de toutes
+les routes publiques et du module OAI, hors du périmètre de
+consolidation. **Recommandé** : le faire dans le lot qui touchera ces
+routes (renommage Silene ou lot L1).
