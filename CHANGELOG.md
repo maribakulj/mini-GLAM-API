@@ -47,6 +47,22 @@ and typed contracts on real Elasticsearch and OpenSearch.
   justified version ranges, tested versions with date, CI job and
   dataset. `docs/compatibility.md` is generated from it
   (`python -m app.connectors.registry`); a test fails when it is stale.
+- **Detection (L2-c, spec V1 §6.2, CON-03 to CON-05).** Pure detectors
+  per registry signature classify a source as `confirmed`, `probable`,
+  `protocol_recognized`, `auth_required`, `unsupported` or `unknown`;
+  a 401/403 is never evidence of a product, and a tagline or a product
+  name in an HTML page is not a signature. Probes are bounded (16
+  requests, 4 concurrent, 2 s each, 10 s in all, configurable), carry no
+  credentials and follow no redirect. Addresses are normalised (HTTPS by
+  default for a remote host, installation sub-path kept, no secret in
+  the URL). New admin endpoint `POST /admin/v1/setup/identify`. Zero
+  false positives on a corpus of recorded engine roots and negatives
+  (`tests/fixtures/detection/`).
+- **Credentials only over TLS (CON-05).** A backend with credentials on a
+  plain `http://` address other than loopback is refused at validation,
+  including on a private Docker network. The wizard's *Detect* button
+  now probes loopback only; docker-compose names need
+  `SILENE_DISCOVERY_HOSTS`.
 - **Imports frozen (decision D-2).** Silene no longer writes to the engine
   it reads: `bulk_index` leaves the adapters, `container.ingest` and the
   `imports` configuration block are gone, running a source answers `409

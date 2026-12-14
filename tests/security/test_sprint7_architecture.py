@@ -260,7 +260,8 @@ def test_s7_7_backends_doc_mentions_contract_points() -> None:
     for marker in (
         "BackendAdapter",
         "translate_query",
-        "extract_facets",
+        "SearchPage",
+        "ConnectorError",
         "factory.py",
         "BackendType",
     ):

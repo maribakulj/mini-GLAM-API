@@ -1176,6 +1176,19 @@ async def setup_backend_submit(request: Request) -> Response:
             )
         version_info = probe.get("version", {}) if isinstance(probe, dict) else {}
         draft.detected_version = str(version_info.get("number") or "") or None
+        # Evidence, not the response (decision I-3).
+        draft.detection_evidence = [
+            {
+                "path": "/",
+                "status": 200,
+                "signature": (
+                    "os_root_distribution"
+                    if draft.backend.get("type") == "opensearch"
+                    else "es_root_version"
+                ),
+                "version": draft.detected_version,
+            }
+        ]
         svc.save(key_id, draft, "backend")
         return _render_wizard(
             request,

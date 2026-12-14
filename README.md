@@ -609,10 +609,18 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   flow covering backend → source → mapping → access (publication
   status and visibility) → fields (one row per field, one checkbox per
   approved use) → first public key → live test → review & publish. Step 1 includes a
-  *Detect a backend on this machine* button that probes loopback +
-  common docker-compose hostnames in parallel so the operator rarely
-  has to type a URL. Extend the allowlist via `SILENE_DISCOVERY_HOSTS`
-  when ES lives on a known internal hostname. Nothing reaches
+  *Detect a backend on this machine* button that probes loopback only
+  (decision I-3); list docker-compose or internal hostnames in
+  `SILENE_DISCOVERY_HOSTS` to probe them too. A cluster is recognised by
+  its structural signature (version and Lucene fields of the root
+  document), never by a tagline. Credentials are refused over plain
+  HTTP except to loopback (CON-05): use `https://` or anonymous access.
+  `POST /admin/v1/setup/identify {"url": ...}` classifies any address
+  (`confirmed`, `probable`, `protocol_recognized`, `auth_required`,
+  `unsupported`, `unknown`) from the registry's signatures, with
+  bounded probes (16 requests, 4 at a time, 2 s each, 10 s in all;
+  `SILENE_DISCOVERY_MAX_REQUESTS`, `_CONCURRENCY`, `_TIMEOUT`,
+  `_DEADLINE`) and evidence that never includes a response body. Nothing reaches
   `config/silene.yaml` until the operator clicks *Publish*; drafts are
   per-admin and survive disconnects. *Publish* first asks the index
   (`_field_caps`) whether every sort, facet, explicit search field,
@@ -697,6 +705,8 @@ Environment overrides:
 | `SILENE_BOOTSTRAP_KEY_PATH` | Absolute override for the sidecar key file |
 | `SILENE_BOOTSTRAP_ADMIN_KEY` | Explicit bootstrap key (highest priority). Changing it and restarting replaces the stored `admin` key; an unchanged value never undoes a rotation or revocation made through the admin API |
 | `SILENE_SECRET_ENV_ALLOWLIST` | Comma-separated extra variable names that `password_env`/`token_env` may reference (besides `SILENE_BACKEND_*`) |
+| `SILENE_DISCOVERY_HOSTS` | Extra `host[:port]` entries the wizard's *Detect* button probes besides loopback |
+| `SILENE_DISCOVERY_MAX_REQUESTS` / `_CONCURRENCY` / `_TIMEOUT` / `_DEADLINE` | Detection probe budget (defaults 16, 4, 2 s, 10 s) |
 | `SILENE_OAI_TOKEN_KEY` | Hex HMAC key for OAI-PMH resumption tokens; set the same value on every node of a multi-node deployment |
 | `SILENE_ENV` | `development` (default) or `production` — toggles HSTS and stricter bootstrap rules |
 | `SILENE_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |

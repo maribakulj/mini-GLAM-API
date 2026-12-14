@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<zs:explainResponse xmlns:zs="http://www.loc.gov/zing/srw/">
+  <zs:version>1.2</zs:version>
+  <zs:record>
+    <zs:recordSchema>http://explain.z3950.org/dtd/2.0/</zs:recordSchema>
+    <zs:recordPacking>xml</zs:recordPacking>
+    <zs:recordData>
+      <explain xmlns="http://explain.z3950.org/dtd/2.0/">
+        <serverInfo protocol="SRU" version="1.2"><host>catalogue.example.org</host><port>443</port><database>biblios</database></serverInfo>
+      </explain>
+    </zs:recordData>
+  </zs:record>
+</zs:explainResponse>

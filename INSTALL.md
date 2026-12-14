@@ -181,6 +181,12 @@ round-trip through `PUT /admin/v1/config` works) but are stripped by
 `ConfigManager.save()` so the on-disk YAML never contains the secret.
 The `*_env` indirection is the recommended form.
 
+Credentials are only sent over HTTPS, or to this machine (`localhost`,
+`127.0.0.0/8`, `::1`). A `backend.url` on plain `http://` with any
+`auth.mode` other than `none` is refused, including on a private Docker
+network (CON-05): enable TLS on the cluster, or give Silene anonymous
+read access to the published index.
+
 ### Multi-worker deployments
 
 The default rate limiter is **per-process**. Running with more than one

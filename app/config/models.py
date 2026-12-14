@@ -218,6 +218,17 @@ class BackendConfig(BaseModel):
     retry_deadline_seconds: float = 30.0
     auth: BackendAuthConfig = Field(default_factory=BackendAuthConfig)
 
+    @model_validator(mode="after")
+    def _credentials_only_over_tls(self) -> BackendConfig:
+        """CON-05 / I-3: no credentials over plain HTTP, except to loopback."""
+        if self.auth.mode != "none":
+            from app.connectors.detection import credential_transport_problem
+
+            problem = credential_transport_problem(self.url)
+            if problem is not None:
+                raise ValueError(f"backend.auth: {problem}")
+        return self
+
     @field_validator("index")
     @classmethod
     def _safe_index(cls, value: str) -> str:

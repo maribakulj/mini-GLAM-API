@@ -6,7 +6,7 @@ from typing import Any
 import yaml
 from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import PlainTextResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.auth.dependencies import require_admin_key
 from app.config.models import AppConfig
@@ -21,6 +21,36 @@ router = APIRouter(prefix="/admin/v1", tags=["admin"], dependencies=[Depends(req
 def detect() -> dict[str, object]:
     """Probe the backend and return its detected version metadata."""
     return container.adapter.detect()
+
+
+class IdentifyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(max_length=2048)
+
+
+@router.post("/setup/identify")
+def identify(payload: IdentifyRequest) -> dict[str, object]:
+    """Recognise what answers at ``url`` (spec V1 §6.2, lot L2-c).
+
+    Bounded probes (CON-03), no credentials, evidence without bodies.
+    Admin-only: an anonymous caller must never make Silene probe a URL.
+    """
+    from app.connectors.detection import detect as run_detection
+
+    result = run_detection(payload.url)
+    return {
+        "url": result.target.url,
+        "class": result.detection_class,
+        "candidates": [
+            {"product": c.product, "class": c.detection_class, "version": c.version}
+            for c in result.candidates
+        ],
+        "evidence": [ev.as_dict() for ev in result.evidence],
+        "requests": result.requests_made,
+        "budget_exhausted": result.budget_exhausted,
+        "notes": list(result.notes),
+    }
 
 
 @router.post("/setup/scan-fields")

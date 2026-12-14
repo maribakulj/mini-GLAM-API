@@ -677,3 +677,14 @@ def test_a_missing_index_is_a_typed_connector_error(es_index: str) -> None:
         "invalid_configuration",
         "backend_rejected_request",
     )
+
+
+def test_detection_confirms_the_real_engine() -> None:
+    """Lot L2-c: the registry signatures recognise the real cluster root."""
+    from app.connectors.detection import detect
+
+    result = detect(BACKEND_URL)
+    assert result.detection_class == "confirmed", result
+    assert result.best is not None and result.best.product == BACKEND_TYPE
+    if EXPECTED_VERSION:
+        assert str(result.best.version).startswith(EXPECTED_VERSION + ".")

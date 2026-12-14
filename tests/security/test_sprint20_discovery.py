@@ -41,13 +41,36 @@ def _fake_response(status: int, body: dict | None = None) -> httpx.Response:
     return httpx.Response(status, json=body or {})
 
 
+def _root(number: str, distribution: str | None = None) -> dict:
+    """A cluster root as the engines send it (lot L2-c: structural signature)."""
+    version: dict = {"number": number, "lucene_version": "9.11.1"}
+    if distribution:
+        version["distribution"] = distribution
+    return {
+        "name": "node-1",
+        "cluster_name": distribution or "elasticsearch",
+        "version": version,
+        "tagline": "You Know, for Search",
+    }
+
+
+def test_a_tagline_alone_is_not_a_cluster() -> None:
+    resp = _fake_response(200, {"version": {"number": "8.4.2"}, "tagline": "You Know, for Search"})
+    assert _interpret_probe("http://localhost:9200", resp).status == "unreachable"
+
+
+def test_default_discovery_probes_loopback_only(monkeypatch) -> None:
+    from app.admin_ui import setup_service
+
+    monkeypatch.delenv("SILENE_DISCOVERY_HOSTS", raising=False)
+    hosts = {url.split("//", 1)[1].split(":", 1)[0] for url in setup_service._candidate_urls()}
+    assert hosts <= {"localhost", "127.0.0.1"}
+
+
 def test_interpret_recognises_elasticsearch_root() -> None:
     resp = _fake_response(
         200,
-        {
-            "version": {"number": "8.4.2"},
-            "tagline": "You Know, for Search",
-        },
+        _root("8.4.2"),
     )
     cand = _interpret_probe("http://localhost:9200", resp)
     assert cand.status == "ok"
@@ -58,10 +81,7 @@ def test_interpret_recognises_elasticsearch_root() -> None:
 def test_interpret_recognises_opensearch_root() -> None:
     resp = _fake_response(
         200,
-        {
-            "version": {"number": "2.9.0", "distribution": "opensearch"},
-            "tagline": "The OpenSearch Project",
-        },
+        _root("2.9.0", "opensearch"),
     )
     cand = _interpret_probe("http://localhost:9200", resp)
     assert cand.status == "ok"
@@ -90,7 +110,7 @@ def test_interpret_rejects_non_search_server() -> None:
 def test_interpret_rejects_unsupported_version() -> None:
     resp = _fake_response(
         200,
-        {"version": {"number": "6.8.3"}, "tagline": "You Know, for Search"},
+        _root("6.8.3"),
     )
     cand = _interpret_probe("http://localhost:9200", resp)
     assert cand.status == "unsupported_version"
@@ -123,15 +143,12 @@ def _build_mock_transport() -> httpx.MockTransport:
         if host in {"localhost", "127.0.0.1"} and port == 9200:
             return httpx.Response(
                 200,
-                json={"version": {"number": "8.5.0"}, "tagline": "You Know, for Search"},
+                json=_root("8.5.0"),
             )
         if host == "opensearch" and port == 9200:
             return httpx.Response(
                 200,
-                json={
-                    "version": {"number": "2.11.0", "distribution": "opensearch"},
-                    "tagline": "The OpenSearch Project",
-                },
+                json=_root("2.11.0", "opensearch"),
             )
         if host == "elasticsearch" and port == 9200:
             return httpx.Response(401)

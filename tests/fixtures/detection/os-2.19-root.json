@@ -1,0 +1,17 @@
+{
+  "name" : "vm",
+  "cluster_name" : "opensearch",
+  "cluster_uuid" : "wYDY-cTDTQKbkR4fwLpmZw",
+  "version" : {
+    "distribution" : "opensearch",
+    "number" : "2.19.8",
+    "build_type" : "tar",
+    "build_hash" : "b11b1e2cedf8e72b37d629956a0a740871f20a50",
+    "build_date" : "2026-11-24T19:24:00.826714452Z",
+    "build_snapshot" : false,
+    "lucene_version" : "9.12.3",
+    "minimum_wire_compatibility_version" : "7.10.0",
+    "minimum_index_compatibility_version" : "7.0.0"
+  },
+  "tagline" : "The OpenSearch Project: https://opensearch.org/"
+}
