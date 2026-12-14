@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.auth.dependencies import require_admin_key
 from app.auth.key_service import ApiKeyService
 from app.dependencies import container
+from app.publication.models import Capability
 
 
 def _service() -> ApiKeyService:
@@ -43,11 +44,25 @@ class _StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def _search_only() -> list[Capability]:
+    return ["search"]
+
+
 class CreateKeyRequest(_StrictModel):
     key_id: str = Field(..., min_length=1, max_length=64)
     # ``public`` (default) keys only identify /v1 consumers; ``admin`` keys
     # reach every operator surface. Minting an admin key is explicit.
     role: Literal["public", "admin"] = "public"
+    # What a public key may do (spec V1 §1.3); ``preview`` reaches a
+    # ``private`` publication. Search only unless asked.
+    capabilities: list[Capability] = Field(default_factory=_search_only)
+    # Requests per rate-limit window for this key; ``None`` = the default.
+    quota: int | None = Field(default=None, ge=1)
+
+
+class KeyAccessRequest(_StrictModel):
+    capabilities: list[Capability]
+    quota: int | None = Field(default=None, ge=1)
 
 
 class PatchKeyRequest(_StrictModel):
@@ -63,6 +78,8 @@ class KeySummary(_StrictModel):
     created_at: str
     last_used_at: str | None = None
     role: str = "public"
+    capabilities: list[str] = Field(default_factory=list)
+    quota: int | None = None
 
 
 class KeyCreateResponse(_StrictModel):
@@ -73,6 +90,8 @@ class KeyCreateResponse(_StrictModel):
     created_at: str
     prefix: str
     role: str
+    capabilities: list[str]
+    quota: int | None = None
 
 
 class KeyListResponse(_StrictModel):
@@ -112,16 +131,35 @@ def create_key(payload: CreateKeyRequest) -> KeyCreateResponse:
     keeps only a hash.
     """
     svc = _service()
-    created = svc.create(payload.key_id, role=payload.role)
+    created = svc.create(
+        payload.key_id,
+        role=payload.role,
+        capabilities=tuple(payload.capabilities),
+        quota=payload.quota,
+    )
     return KeyCreateResponse(
         key_id=created.key_id,
         key=created.key,
         created_at=created.created_at,
         role=created.role,
+        capabilities=list(created.capabilities),
+        quota=created.quota,
         # The store returns the prefix as part of ApiKey.key[:8]; recompute
         # here so clients can match on list_keys().prefix without extra calls.
         prefix=created.key[:8],
     )
+
+
+@router.put("/{key_id}/access", response_model=KeySummary)
+def set_key_access(key_id: str, payload: KeyAccessRequest) -> KeySummary:
+    """Replace what a key may do: capabilities and per-key quota.
+
+    Takes effect on the key's next request.
+    """
+    record = _service().set_access(
+        key_id, capabilities=tuple(payload.capabilities), quota=payload.quota
+    )
+    return KeySummary(**asdict(record))
 
 
 @router.patch("/{key_id}")

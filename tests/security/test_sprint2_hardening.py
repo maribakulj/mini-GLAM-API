@@ -112,7 +112,6 @@ def test_s2_3_config_error_message_is_generic(client, admin_ui_session) -> None:
             "backend_url": "http://ex:9200",
             "backend_index": "x",
             "security_profile": "not-a-profile",  # triggers validation error
-            "public_mode": cfg.auth.public_mode,
             "sqlite_path": cfg.storage.sqlite_path,
             "allow_empty_query": "false",
             "page_size_default": "20",

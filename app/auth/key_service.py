@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from app.auth.api_keys import ApiKey, ApiKeyManager
 from app.errors import AppError
-from app.storage.sqlite_store import ApiKeyRecord, SQLiteStore
+from app.storage.sqlite_store import KEY_CAPABILITIES, ApiKeyRecord, SQLiteStore
 
 # Public label: URL-safe subset so nothing has to be escaped in the UI or
 # in a path segment.  Range chosen to cover human-readable labels
@@ -71,8 +71,16 @@ class ApiKeyService:
         )
 
     # -- Writes --------------------------------------------------------------
-    def create(self, key_id: str, role: str = "public") -> ApiKey:
+    def create(
+        self,
+        key_id: str,
+        role: str = "public",
+        *,
+        capabilities: tuple[str, ...] = ("search",),
+        quota: int | None = None,
+    ) -> ApiKey:
         self.validate_label(key_id)
+        _check_access(capabilities, quota)
         # Duplicate labels would raise sqlite3.IntegrityError; surface a
         # clean 409 instead of leaking the SQL exception.
         for existing in self._manager.list_keys():
@@ -83,7 +91,19 @@ class ApiKeyService:
                     {"key_id": key_id},
                     status_code=409,
                 )
-        return self._manager.create(key_id, role=role)
+        return self._manager.create(key_id, role=role, capabilities=capabilities, quota=quota)
+
+    def set_access(
+        self, key_id: str, *, capabilities: tuple[str, ...], quota: int | None
+    ) -> ApiKeyRecord:
+        """Replace a key's capabilities and quota (spec V1 §1.3)."""
+        self.validate_label(key_id)
+        _check_access(capabilities, quota)
+        if not self._store.set_api_key_access(key_id, capabilities=capabilities, quota=quota):
+            raise AppError(
+                "not_found", f"Unknown key label: {key_id}", {"key_id": key_id}, status_code=404
+            )
+        return self.get_key(key_id)
 
     def rotate(self, key_id: str) -> KeyRotationResult:
         self.validate_label(key_id)
@@ -134,3 +154,21 @@ class ApiKeyService:
         # Return the up-to-date record so the caller can display the new
         # status without re-querying the full list.
         return self.get_key(key_id)
+
+
+def _check_access(capabilities: tuple[str, ...], quota: int | None) -> None:
+    unknown = sorted(set(capabilities) - KEY_CAPABILITIES)
+    if unknown:
+        raise AppError(
+            "invalid_parameter",
+            "Unknown key capability",
+            {"unknown": unknown, "allowed": sorted(KEY_CAPABILITIES)},
+            status_code=400,
+        )
+    if quota is not None and quota < 1:
+        raise AppError(
+            "invalid_parameter",
+            "quota must be a positive number of requests",
+            {"quota": quota},
+            status_code=400,
+        )

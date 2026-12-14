@@ -26,6 +26,7 @@ from app.errors import AppError
 from app.mappers.schema_mapper import SchemaMapper, _parse_date, _safe_public_url
 from app.schemas.query import NormalizedQuery
 from tests._fakes import FakeAdapter
+from tests._publication import approve
 
 
 @pytest.fixture(autouse=True)
@@ -41,7 +42,7 @@ def _private_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class _FormulaAdapter(FakeAdapter):
-    def search(self, query: NormalizedQuery) -> dict[str, Any]:
+    def search(self, query: Any) -> dict[str, Any]:
         payload = super().search(query)
         payload["hits"]["hits"][0]["_source"]["title"] = '=HYPERLINK("http://evil","x")'
         return payload
@@ -49,6 +50,7 @@ class _FormulaAdapter(FakeAdapter):
 
 def test_csv_cells_starting_with_a_formula_are_quoted(client: TestClient) -> None:
     container.adapter = _FormulaAdapter()
+    container.config_manager.config.publication.anonymous_capabilities = ["search", "csv"]
     response = client.get("/v1/search?q=abc&format=csv")
     assert response.status_code == 200
     rows = list(csv.reader(StringIO(response.text)))
@@ -243,6 +245,7 @@ def test_unsafe_links_are_refused(url: str) -> None:
 def _mapper_with_link(mode: MappingMode) -> SchemaMapper:
     cfg = container.config_manager.config
     cfg.mapping["links.iiif_manifest"] = FieldMapping(source="manifest", mode=mode)
+    approve(cfg, "links")
     return SchemaMapper(cfg)
 
 
@@ -260,7 +263,7 @@ class _ManifestAdapter(FakeAdapter):
         super().__init__()
         self.manifest = manifest
 
-    def get_record(self, record_id: str) -> dict[str, Any] | None:
+    def get_record(self, record_id: str, scope: Any) -> dict[str, Any] | None:
         return {"id": record_id, "type": "object", "manifest": self.manifest}
 
 
@@ -304,6 +307,7 @@ def test_date_parser_fills_the_record_date_object() -> None:
     cfg = container.config_manager.config
     cfg.mapping["date"] = FieldMapping(source="date_raw", mode="date_parser")
     cfg.mapping["date.end"] = FieldMapping(source="date_raw", mode="date_parser")
+    approve(cfg, "date")
     record = SchemaMapper(cfg).map_record({"id": "1", "type": "object", "date_raw": "1850"})
     assert record.date.display == "1850"
     assert record.date.start == "1850-01-01"
@@ -465,6 +469,7 @@ def test_review_whole_links_object_is_checked(mode: MappingMode) -> None:
     cfg.mapping["links"] = FieldMapping(source="links", mode=mode)
     cfg.mapping["rights.uri"] = FieldMapping(source="rights_uri", mode="direct")
     cfg.mapping["media"] = FieldMapping(source="media", mode="direct")
+    approve(cfg, "links", "rights", "media")
     record = SchemaMapper(cfg).map_record(
         {
             "id": "1",

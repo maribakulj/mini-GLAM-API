@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.dependencies import container
 from app.main import app
+from tests._publication import approve, authorized, open_scope
 
 # ---------------------------------------------------------------------------
 # R2.1 — no public cursor
@@ -65,10 +66,11 @@ PAGE = 5
 def oai(client: TestClient) -> Any:
     cfg = container.config_manager.config
     cfg.oai.enabled = True
+    cfg.publication.anonymous_capabilities = ["search", "oai"]
     cfg.oai.datestamp_field = "modified"
     cfg.oai.repository_identifier = "repo.example.org"
     cfg.oai.admin_email = "oai@example.org"
-    cfg.auth.public_mode = "anonymous_allowed"
+    cfg.publication.status = "public"
     container.policy.profile.page_size_max = PAGE
     return container.adapter
 
@@ -126,6 +128,7 @@ def test_r2_4_from_until_reach_the_backend_as_a_range() -> None:
         until_exclusive="2024-02-01T00:00:00Z",
         search_after=[1, "a"],
         size=6,
+        scope=open_scope(),
     )
     body = bodies[0]
     assert {"exists": {"field": "modified"}} in body["query"]["bool"]["filter"]
@@ -391,7 +394,7 @@ def test_r2_7_records_without_datestamp_are_not_harvested(client: TestClient, oa
 def test_r2_7_get_record_without_datestamp_is_id_does_not_exist(
     client: TestClient, oai: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(oai, "get_record", lambda rid: {"id": rid, "type": "object"})
+    monkeypatch.setattr(oai, "get_record", lambda rid, _scope: {"id": rid, "type": "object"})
     response = client.get(
         "/v1/oai",
         params={
@@ -463,7 +466,7 @@ def test_r2_8_local_identifiers_are_encoded_and_round_trip(
     assert identifier == "oai:repo.example.org:ark:/12148/bt%20v1%20%C3%A9%23%25"
     asked: list[str] = []
 
-    def get_record(record_id: str) -> dict[str, Any]:
+    def get_record(record_id: str, scope: Any) -> dict[str, Any]:
         asked.append(record_id)
         return {"id": record_id, "type": "object", "modified": "2024-01-01T00:00:00Z"}
 
@@ -499,7 +502,7 @@ class _MutableIndex:
         doc = {"id": "r1", "type": "object", "title": self.title}
         return {"hits": {"total": {"value": 1}, "hits": [{"_source": doc}]}}
 
-    def get_record(self, record_id: str) -> dict[str, Any]:
+    def get_record(self, record_id: str, scope: Any) -> dict[str, Any]:
         self.calls += 1
         return {"id": record_id, "type": "object", "title": self.title}
 
@@ -529,6 +532,7 @@ def test_r2_11_external_write_is_visible_through_if_none_match(
 ) -> None:
     index = _MutableIndex()
     container.adapter = index  # type: ignore[assignment]
+    container.config_manager.config.publication.anonymous_capabilities = ["search", "csv"]
     first = client.get(path, headers=headers)
     assert first.status_code == 200, first.text
     etag = first.headers["ETag"]
@@ -783,7 +787,7 @@ def test_r2_14_in_flight_request_survives_a_reload(
 
         def in_flight() -> None:
             try:
-                outcome["result"] = container.adapter.search(NormalizedQuery(q="x"))
+                outcome["result"] = container.adapter.search(authorized(NormalizedQuery(q="x")))
             except Exception as exc:  # pragma: no cover - the failure being tested
                 outcome["error"] = exc
 
@@ -832,12 +836,8 @@ def test_r2_15_search_maps_records_whose_id_is_only_in_underscore_id(
 
 
 def test_r2_15_get_record_passes_underscore_id_to_the_mapper() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200, json={"_id": "rec 1", "found": True, "_source": {"title": "Sans id"}}
-        )
-
-    document = _id_only_adapter(handler).get_record("rec 1")
+    adapter, _ = _lookup_adapter([], {"_id": "rec 1", "_source": {"title": "Sans id"}})
+    document = adapter.get_record("rec 1", open_scope())
     assert document == {"title": "Sans id", "_id": "rec 1"}
     record = container.mapper.map_record(document)
     assert record.id == "rec 1"
@@ -846,7 +846,7 @@ def test_r2_15_get_record_passes_underscore_id_to_the_mapper() -> None:
 
 def test_r2_15_public_sort_survives_a_missing_tie_breaker() -> None:
     adapter = _id_only_adapter(lambda _r: httpx.Response(200, json={}))
-    body = adapter.translate_query(NormalizedQuery(q="x", sort="title_asc"))
+    body = adapter.translate_query(authorized(NormalizedQuery(q="x", sort="title_asc")))
     assert body["sort"][-1] == {"id": {"order": "asc", "unmapped_type": "keyword"}}
 
 
@@ -940,12 +940,27 @@ def _kw(es_type: str = "keyword") -> dict[str, dict[str, Any]]:
     return {es_type: {"type": es_type, "searchable": True, "aggregatable": aggregatable}}
 
 
-def _wizard_config(**overrides: Any) -> AppConfig:
-    payload: dict[str, Any] = {
-        "allowed_sorts": ["relevance", "title_asc"],
-        "allowed_facets": ["subject"],
-        "query_fields": {"search_fields": ["title^3", "description"]},
+def _wizard_config(
+    sorts: tuple[str, ...] = ("title",), facets: tuple[str, ...] = ("subjects",), **overrides: Any
+) -> AppConfig:
+    """Title and description searched; ``sorts`` and ``facets`` approved (lot L1)."""
+    mapping = AppConfig().model_dump(mode="python")["mapping"]
+    mapping["subjects"] = {"source": "subject", "mode": "direct"}
+    if "date" in sorts:
+        mapping["date"] = {"source": "date.start", "mode": "direct"}
+    fields: dict[str, dict[str, bool]] = {
+        "id": {"display": True},
+        "type": {"display": True},
+        "title": {"display": True, "search": True},
+        "description": {"display": True, "search": True},
+        "creators": {"display": True},
+        "subjects": {"display": True},
     }
+    for name in sorts:
+        fields.setdefault(name, {"display": True})["sort"] = True
+    for name in facets:
+        fields[name]["facet"] = True
+    payload: dict[str, Any] = {"mapping": mapping, "publication": {"fields": fields}}
     payload.update(overrides)
     return AppConfig.model_validate(payload)
 
@@ -975,7 +990,6 @@ def test_r2_16_compatible_index_has_no_issue() -> None:
         }
     )
     cfg = _wizard_config(query_fields={"fields": {"title": "title.keyword"}})
-    cfg.query_fields.search_fields = ["title^3", "description"]
     assert check_capabilities(cfg, adapter) == []
 
 
@@ -983,7 +997,7 @@ def test_r2_16_mapping_source_missing_from_the_index_is_a_warning() -> None:
     adapter = _caps_adapter(
         {"id": _kw(), "title": _kw("text"), "description": _kw("text"), "subject": _kw()}
     )
-    cfg = _wizard_config(allowed_sorts=["relevance"])
+    cfg = _wizard_config(sorts=())
     issues = [i for i in check_capabilities(cfg, adapter) if i.problem == "mapping_absent"]
     assert {(i.field, i.usage, i.blocking) for i in issues} == {
         ("type", "Public field 'type'", False),
@@ -993,13 +1007,15 @@ def test_r2_16_mapping_source_missing_from_the_index_is_a_warning() -> None:
 
 def test_r2_16_search_fields_derived_from_the_mapping_do_not_include_id() -> None:
     adapter = _caps_adapter({"title": _kw("text"), "description": _kw("text"), **_MAPPED})
-    cfg = AppConfig.model_validate({"allowed_sorts": ["relevance"], "allowed_facets": []})
+    fields = AppConfig().publication.model_dump(mode="python")["fields"]
+    fields["title"]["sort"] = fields["type"]["facet"] = False
+    cfg = AppConfig.model_validate({"publication": {"fields": fields}})
     assert _problems(check_capabilities(cfg, adapter)) == {("id", "tiebreaker_absent", False)}
 
 
 def test_r2_16_identifier_only_in_underscore_id_is_a_warning() -> None:
     adapter = _caps_adapter({"title": _kw("text"), "description": _kw("text"), "subject": _kw()})
-    cfg = _wizard_config(allowed_sorts=["relevance"])
+    cfg = _wizard_config(sorts=())
     issues = check_capabilities(cfg, adapter)
     assert _problems(issues) == {("id", "tiebreaker_absent", False)}
     assert any("keyword copy of the identifier" in i.message for i in issues)
@@ -1015,7 +1031,7 @@ def test_r2_16_identifier_only_in_underscore_id_blocks_oai() -> None:
         }
     )
     cfg = _wizard_config(
-        allowed_sorts=["relevance"],
+        sorts=(),
         oai={
             "enabled": True,
             "datestamp_field": "modified",
@@ -1042,7 +1058,7 @@ def test_r2_16_text_field_without_keyword_cannot_sort_or_facet() -> None:
 def test_r2_16_absent_fields_are_reported_per_usage() -> None:
     adapter = _caps_adapter({"id": _kw(), "title": _kw("text")})
     cfg = _wizard_config(
-        allowed_sorts=["relevance", "date_desc"],
+        sorts=("date",),
         oai={
             "enabled": True,
             "datestamp_field": "modified",
@@ -1106,11 +1122,15 @@ def _ready_to_publish(sorts: list[str]) -> None:
                 "title": {"source": "title", "mode": "direct", "criticality": "optional"},
             },
             "security_profile": "prudent",
-            "public_mode": "anonymous_allowed",
-            "exposure": {
-                "allowed_facets": ["type"],
-                "allowed_sorts": sorts,
-                "allowed_include_fields": ["id", "type", "title"],
+            "publication_status": "public",
+            "visibility": {
+                "strategy": "verified_public_surface",
+                "evidence": "synthetic test index, public records only",
+            },
+            "field_matrix": {
+                "id": {"display": True},
+                "type": {"display": True, "facet": True},
+                "title": {"display": True, "search": True, "sort": "title_asc" in sorts},
             },
         },
         "done",
@@ -1179,7 +1199,7 @@ def _nested_cfg() -> AppConfig:
         cfg.mapping[f"date.{part}"] = FieldMapping(source=f"date.{part}", mode="direct")
     cfg.mapping["subjects"] = FieldMapping(source="meta.subjects.labels", mode="direct")
     cfg.mapping["creators"] = FieldMapping(source="meta.creators", mode="split_list")
-    return cfg
+    return approve(cfg, "date", "subjects")
 
 
 def test_r2_20_dotted_sources_read_nested_objects() -> None:
@@ -1215,7 +1235,7 @@ def test_r2_20_mapping_health_sees_nested_sources() -> None:
 
 def test_r2_20_public_search_counts_past_ten_thousand() -> None:
     adapter = _id_only_adapter(lambda _r: httpx.Response(200, json={}))
-    assert adapter.translate_query(NormalizedQuery(q="x"))["track_total_hits"] is True
+    assert adapter.translate_query(authorized(NormalizedQuery(q="x")))["track_total_hits"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -1282,15 +1302,20 @@ def test_review_1_wizard_never_sends_server_secrets_to_a_typed_origin(
 def _lookup_adapter(
     search_hits: list[dict[str, Any]], doc: dict[str, Any] | None, **kwargs: Any
 ) -> tuple[ElasticsearchAdapter, list[str]]:
+    """``search_hits`` answer the lookup on the id field, ``doc`` the ``ids`` one.
+
+    Both lookups are scoped searches (lot L1); ``calls`` names each one.
+    """
     calls: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        calls.append(f"{request.method} {request.url.raw_path.decode()}")
-        if request.url.path.endswith("/_search"):
+        assert request.method == "POST" and request.url.path == "/idx/_search"
+        clause = json.loads(request.content)["query"]["bool"]["filter"][0]
+        if "term" in clause:
+            calls.append("term")
             return httpx.Response(200, json={"hits": {"hits": search_hits}})
-        if doc is None:
-            return httpx.Response(404, json={"found": False})
-        return httpx.Response(200, json=doc)
+        calls.append("ids")
+        return httpx.Response(200, json={"hits": {"hits": [doc] if doc else []}})
 
     adapter = ElasticsearchAdapter(
         "http://es:9200",
@@ -1304,21 +1329,25 @@ def _lookup_adapter(
 def test_review_4_record_with_a_generated_underscore_id_is_found_by_its_id() -> None:
     hit = {"_id": "Xy12auto", "_source": {"id": "rec-1", "title": "Atlas"}}
     adapter, calls = _lookup_adapter([hit], None)
-    assert adapter.get_record("rec-1") == {"id": "rec-1", "title": "Atlas", "_id": "Xy12auto"}
-    assert calls == ["POST /idx/_search"]
+    assert adapter.get_record("rec-1", open_scope()) == {
+        "id": "rec-1",
+        "title": "Atlas",
+        "_id": "Xy12auto",
+    }
+    assert calls == ["term"]
 
 
 def test_review_4_underscore_id_never_answers_for_a_record_with_its_own_id() -> None:
-    doc = {"_id": "Xy12auto", "found": True, "_source": {"id": "rec-1"}}
+    doc = {"_id": "Xy12auto", "_source": {"id": "rec-1"}}
     adapter, calls = _lookup_adapter([], doc)
-    assert adapter.get_record("Xy12auto") is None
-    assert calls == ["POST /idx/_search", "GET /idx/_doc/Xy12auto"]
+    assert adapter.get_record("Xy12auto", open_scope()) is None
+    assert calls == ["term", "ids"]
 
 
 def test_review_4_record_whose_id_is_only_in_underscore_id_is_still_found() -> None:
-    doc = {"_id": "ark:/1/a", "found": True, "_source": {"title": "Atlas"}}
+    doc = {"_id": "ark:/1/a", "_source": {"title": "Atlas"}}
     adapter, _ = _lookup_adapter([], doc)
-    assert adapter.get_record("ark:/1/a") == {"title": "Atlas", "_id": "ark:/1/a"}
+    assert adapter.get_record("ark:/1/a", open_scope()) == {"title": "Atlas", "_id": "ark:/1/a"}
 
 
 def test_review_4_duplicate_ids_are_an_explicit_backend_error() -> None:
@@ -1327,20 +1356,22 @@ def test_review_4_duplicate_ids_are_an_explicit_backend_error() -> None:
     hits = [{"_id": n, "_source": {"id": "rec-1"}} for n in ("a", "b")]
     adapter, _ = _lookup_adapter(hits, None)
     with pytest.raises(AppError) as excinfo:
-        adapter.get_record("rec-1")
+        adapter.get_record("rec-1", open_scope())
     assert excinfo.value.status_code == 502
 
 
 def test_review_4_lookup_field_follows_the_id_mapping() -> None:
     def config(rule: dict[str, Any]) -> AppConfig:
-        return AppConfig.model_validate({"mapping": {"id": rule}, "allowed_include_fields": ["id"]})
+        return AppConfig.model_validate(
+            {"mapping": {"id": rule}, "publication": {"fields": {"id": {"display": True}}}}
+        )
 
     assert config({"source": "ark", "mode": "direct"}).effective_id_field() == "ark"
     assert config({"source": "_id", "mode": "direct"}).effective_id_field() is None
     assert config({"mode": "template", "template": "x-${n}"}).effective_id_field() is None
     adapter, calls = _lookup_adapter([], {"_id": "a", "_source": {}}, id_field=None)
-    adapter.get_record("a")
-    assert calls == ["GET /idx/_doc/a"]
+    adapter.get_record("a", open_scope())
+    assert calls == ["ids"]
 
 
 # ---------------------------------------------------------------------------
@@ -1371,6 +1402,7 @@ def test_review_5_backend_429_is_retried_then_reported_as_unavailable() -> None:
             until_exclusive="2030-01-01T00:00:00Z",
             search_after=[1, "a"],
             size=2,
+            scope=open_scope(),
         )
     assert (excinfo.value.code, excinfo.value.status_code) == ("backend_unavailable", 503)
     assert len(calls) == 2
@@ -1642,7 +1674,7 @@ def test_review_13_flag_filters_go_through_query_fields() -> None:
         "idx",
         query_fields=QueryFieldsConfig(fields={"has_iiif": "iiif.present"}),
     )
-    body = adapter.translate_query(NormalizedQuery(has_iiif=True, has_digital=False))
+    body = adapter.translate_query(authorized(NormalizedQuery(has_iiif=True, has_digital=False)))
     filters = body["query"]["bool"]["filter"]
     assert {"term": {"iiif.present": True}} in filters
     assert {"term": {"has_digital": False}} in filters
@@ -1662,14 +1694,28 @@ def test_review_13_optional_parameters_get_warnings_not_blocks() -> None:
             "date.end": _kw("date"),
         }
     )
-    cfg = _wizard_config(allowed_sorts=["relevance"])
+    # Approved filters whose field is missing or unfit only warn (lot L1:
+    # only approved filters are checked; collections are scope, not filters).
+    mapping = AppConfig().model_dump(mode="python")["mapping"]
+    mapping |= {
+        "languages": {"source": "language", "mode": "direct"},
+        "holding_institution": {"source": "institution", "mode": "direct"},
+        "availability.digital": {"source": "has_digital", "mode": "boolean_cast"},
+        "availability.iiif": {"source": "has_iiif", "mode": "boolean_cast"},
+        "date": {"source": "date.start", "mode": "direct"},
+    }
+    fields = AppConfig().publication.model_dump(mode="python")["fields"]
+    fields["title"]["sort"] = False
+    fields["creators"]["search"] = False
+    for name in ("languages", "holding_institution", "availability", "date"):
+        fields[name] = {"display": True, "filter": True}
+    cfg = AppConfig.model_validate({"mapping": mapping, "publication": {"fields": fields}})
     optional = {
         (i.field, i.problem)
         for i in check_capabilities(cfg, adapter)
         if i.problem in {"optional_absent", "optional_unfit", "suggest_unfit"}
     }
     assert optional == {
-        ("collection", "optional_absent"),
         ("institution", "optional_absent"),
         ("has_digital", "optional_absent"),
         ("language", "optional_unfit"),
@@ -1685,7 +1731,7 @@ def test_review_13_optional_parameters_get_warnings_not_blocks() -> None:
 def test_review_16_explicit_format_json_wins_over_accept(client: TestClient) -> None:
     from app.public_api.jsonld import JSONLD_MEDIA_TYPE
 
-    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.config_manager.config.publication.status = "public"
     headers = {"Accept": JSONLD_MEDIA_TYPE}
     explicit = client.get("/v1/search", params={"q": "x", "format": "json"}, headers=headers)
     assert explicit.headers["content-type"].startswith("application/json")
@@ -1695,7 +1741,7 @@ def test_review_16_explicit_format_json_wins_over_accept(client: TestClient) -> 
 
 @pytest.mark.parametrize("name", ["q", "page", "sort", "format", "date_from"])
 def test_review_16_single_valued_parameters_cannot_repeat(client: TestClient, name: str) -> None:
-    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.config_manager.config.publication.status = "public"
     values = {"q": "a", "page": "1", "sort": "relevance", "format": "json", "date_from": "1900"}
     params = [("q", "x"), (name, values[name]), (name, values[name])]
     response = client.get("/v1/search", params=params)
@@ -1704,29 +1750,24 @@ def test_review_16_single_valued_parameters_cannot_repeat(client: TestClient, na
 
 
 def test_review_16_facets_and_filters_still_take_several_values(client: TestClient) -> None:
-    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.config_manager.config.publication.status = "public"
     params = [("q", "x"), ("type", "a"), ("type", "b"), ("facet", "type")]
     assert client.get("/v1/search", params=params).status_code == 200
 
 
 @pytest.mark.parametrize(
     "answer",
-    [
-        {"_id": "a", "found": True},
-        {"hits": {"hits": [{"_id": "a"}]}},
-    ],
-    ids=["get-doc", "term-search"],
+    [([], {"_id": "a"}), ([{"_id": "a"}], None)],
+    ids=["ids-search", "term-search"],
 )
-def test_review_16_disabled_source_is_an_explicit_502(answer: dict[str, Any]) -> None:
+def test_review_16_disabled_source_is_an_explicit_502(
+    answer: tuple[list[dict[str, Any]], dict[str, Any] | None],
+) -> None:
     from app.errors import AppError
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/_search"):
-            return httpx.Response(200, json=answer if "hits" in answer else {"hits": {"hits": []}})
-        return httpx.Response(200, json=answer)
-
+    adapter, _ = _lookup_adapter(*answer)
     with pytest.raises(AppError) as excinfo:
-        _id_only_adapter(handler).get_record("a")
+        adapter.get_record("a", open_scope())
     assert excinfo.value.status_code == 502
 
 
@@ -1738,7 +1779,7 @@ def test_review_16_disabled_source_is_an_explicit_502(answer: dict[str, Any]) ->
 def test_review_429_public_quota_has_retry_after(client: TestClient) -> None:
     from app.rate_limit.limiter import InMemoryRateLimiter
 
-    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.config_manager.config.publication.status = "public"
     container.config_manager.config.rate_limit.public_window_seconds = 45
     container.rate_limiter = InMemoryRateLimiter(max_requests=1, window_seconds=45)
     assert client.get("/v1/search", params={"q": "x"}).status_code == 200

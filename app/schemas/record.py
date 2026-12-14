@@ -128,7 +128,6 @@ class Record(BaseModel):
     media: list[dict[str, Any]] = Field(default_factory=list)
     rights: RightsInfo = Field(default_factory=RightsInfo)
     availability: Availability = Field(default_factory=Availability)
-    raw_fields: dict[str, Any] | None = None
     timestamps: Timestamps = Field(default_factory=Timestamps)
     # Sprint 23: museum / archive-oriented fields. Stays ``None`` when
     # none of the inner fields are mapped, so a library-only deployment

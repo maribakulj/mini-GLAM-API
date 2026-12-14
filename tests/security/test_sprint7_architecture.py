@@ -15,6 +15,7 @@ from app.config.models import AppConfig
 from app.schemas.query import NormalizedQuery
 from app.storage.base import KeyStore, SessionStore, StatsReporter, UsageLogger
 from app.storage.sqlite_store import SQLiteStore
+from tests._publication import authorized
 
 # ---------------------------------------------------------------------------
 # S7.1 — BackendAdapter Protocol
@@ -103,7 +104,7 @@ def test_s7_4_opensearch_search_returns_raw_payload() -> None:
         max_retries=0,
         retry_backoff_seconds=0,
     )
-    assert adapter.search(NormalizedQuery(q="x")) == payload
+    assert adapter.search(authorized(NormalizedQuery(q="x"))) == payload
 
 
 # ---------------------------------------------------------------------------

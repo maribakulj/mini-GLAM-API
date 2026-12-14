@@ -232,7 +232,7 @@ def test_import_config_round_trip(client: TestClient, admin_headers: dict[str, s
         headers=admin_headers,
     )
     assert resp.status_code == 200
-    assert resp.json() == {"status": "imported"}
+    assert resp.json() == {"status": "imported", "warnings": []}
     assert container.config_manager.config.cache.public_max_age_seconds == 123
 
 
@@ -295,7 +295,7 @@ def test_logs_filter_by_key_id(client: TestClient, admin_headers: dict[str, str]
 def test_public_401_counter_bumps_real_failures(client: TestClient) -> None:
     # Force api_key_required so /v1/search answers 401 without a key.
     cfg = container.config_manager.config.model_copy(deep=True)
-    cfg.auth.public_mode = "api_key_required"
+    cfg.publication.status = "partners"
     container.public_lockout = PublicAuthLockout(threshold=99, window_seconds=60)
     from app import dependencies as deps
 

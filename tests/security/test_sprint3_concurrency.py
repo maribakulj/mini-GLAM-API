@@ -13,6 +13,7 @@ from app.dependencies import container
 from app.errors import AppError
 from app.schemas.query import NormalizedQuery
 from app.storage.sqlite_store import SQLiteStore
+from tests._publication import authorized
 
 # ---------------------------------------------------------------------------
 # S3.5 — retry backoff: jitter, cap, deadline
@@ -68,7 +69,7 @@ def test_s3_5_deadline_short_circuits_retries() -> None:
     )
     started = time.monotonic()
     with pytest.raises(AppError):
-        adapter.search(NormalizedQuery(q="x"))
+        adapter.search(authorized(NormalizedQuery(q="x")))
     elapsed = time.monotonic() - started
     # Deadline 0.1 s + one final backoff slot; must not have hit all 100
     # attempts.

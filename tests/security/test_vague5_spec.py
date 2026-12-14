@@ -22,9 +22,9 @@ def test_m8_rejects_unknown_security_profile() -> None:
         AppConfig.model_validate({"security_profile": "does-not-exist"})
 
 
-def test_m8_rejects_invalid_auth_public_mode() -> None:
-    with pytest.raises(ValueError, match="public_mode"):
-        AppConfig.model_validate({"auth": {"public_mode": "bogus"}})
+def test_m8_rejects_invalid_publication_status() -> None:
+    with pytest.raises(ValueError, match="status"):
+        AppConfig.model_validate({"publication": {"status": "bogus"}})
 
 
 def test_m8_rejects_invalid_cors_mode() -> None:
@@ -32,12 +32,10 @@ def test_m8_rejects_invalid_cors_mode() -> None:
         AppConfig.model_validate({"cors": {"mode": "on-maybe"}})
 
 
-def test_m8_rejects_include_field_absent_from_mapping() -> None:
-    with pytest.raises(ValueError, match="allowed_include_fields"):
+def test_m8_rejects_publication_field_absent_from_mapping() -> None:
+    with pytest.raises(ValueError, match="absent from mapping"):
         AppConfig.model_validate(
-            {
-                "allowed_include_fields": ["id", "type", "title", "nonexistent"],
-            }
+            {"publication": {"fields": {"id": {"display": True}, "nonexistent": {"display": True}}}}
         )
 
 
@@ -65,7 +63,7 @@ def test_m8_accepts_recommended_rule_with_template() -> None:
                     "criticality": "recommended",
                 },
             },
-            "allowed_include_fields": ["id", "type", "citation"],
+            "publication": {"fields": {"id": {"display": True}, "citation": {"display": True}}},
         }
     )
     assert "citation" in cfg.mapping
@@ -87,8 +85,8 @@ def test_m9_collections_returns_active_source(client) -> None:
     body = response.json()
     assert "collections" in body
     assert body["collections"], "expected at least one collection"
-    # Published from config.collection, never the raw index name
-    # (audit 2026-12, P3.4).
+    # Published from publication.scope.collections, never the raw index
+    # name (audit 2026-12, P3.4).
     assert body["collections"] == [{"id": "main", "label": "Main collection"}]
 
 
@@ -180,12 +178,12 @@ def test_l3_suspended_key_is_denied(client) -> None:
     created = container.api_keys.create("suspend-test")
     container.api_keys.suspend(created.key_id)
 
-    container.config_manager.config.auth.public_mode = "api_key_required"
+    container.config_manager.config.publication.status = "partners"
     try:
         response = client.get("/v1/search?q=x", headers={"x-api-key": created.key})
         assert response.status_code == 401
     finally:
-        container.config_manager.config.auth.public_mode = "anonymous_allowed"
+        container.config_manager.config.publication.status = "public"
 
 
 def test_l3_revoked_key_does_not_resurrect_after_reactivate_on_wrong_id(client) -> None:

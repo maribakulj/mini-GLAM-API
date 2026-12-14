@@ -50,7 +50,7 @@ class RedisRateLimiter:
         self._scope = scope
         self._redis = redis_client
 
-    def allow(self, subject: str) -> bool:
+    def allow(self, subject: str, limit: int | None = None) -> bool:
         now = int(time.time())
         window_start = now - (now % self.window_seconds)
         key = f"silene:rl:{self._scope}:{subject}:{window_start}"
@@ -70,7 +70,7 @@ class RedisRateLimiter:
             logger.exception("redis_rate_limit_failed")
             rate_limit_redis_errors.labels(scope=self._scope).inc()
             return True
-        return int(count) <= self.max_requests
+        return int(count) <= (self.max_requests if limit is None else limit)
 
 
 def build_rate_limiter(

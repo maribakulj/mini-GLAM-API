@@ -6,9 +6,9 @@ mode (``direct``, ``split_list``, ``first_non_empty``, ``template``,
 ``nested_object``, ``date_parser``, ``boolean_cast``, ``url_passthrough``) so
 the operator can compose a mapping from configuration alone without touching
 Python code. Mode helpers are defensive by design: invalid dates return
-``None`` rather than raising, URL passthrough validates scheme + host, and
-``raw_fields`` (enabled per security profile) drops any backend-internal key
-prefixed with ``_``.
+``None`` rather than raising, URL passthrough validates scheme + host. Only fields approved for display in
+``publication.fields`` are produced (spec V1 §8.2): no raw backend field
+ever reaches the public record.
 """
 
 from __future__ import annotations
@@ -30,15 +30,6 @@ from app.mappers.coercion import coerce_for_model
 from app.schemas.record import Record
 
 logger = logging.getLogger(__name__)
-
-
-def _filter_internal_fields(doc: dict[str, Any]) -> dict[str, Any]:
-    """Drop backend-internal fields (``_id``, ``_score``, …) from raw_fields.
-
-    Public consumers must not see internal bookkeeping that could leak index
-    layout or scoring internals.
-    """
-    return {k: v for k, v in doc.items() if not (isinstance(k, str) and k.startswith("_"))}
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +169,12 @@ class SchemaMapper:
         # feed a nested sub-object on the ``Record`` shape. Plain
         # field names keep their S22 behaviour untouched.
         nested: dict[str, dict[str, Any]] = {}
+        publication = self.config.publication
         for public_field, rule in self.config.mapping.items():
+            # Only fields approved for display leave Silene (spec V1 §8.2);
+            # a mapped but unapproved field is never read.
+            if not publication.displays(public_field):
+                continue
             value = self._apply_mode(rule.mode, rule.model_dump(), doc)
             if rule.mode == "date_parser":
                 value = _project_date(public_field, value)
@@ -228,8 +224,6 @@ class SchemaMapper:
                 {"hint": "id / _id fields were empty or absent"},
                 status_code=502,
             )
-        if self.config.profiles[self.config.security_profile].allow_raw_fields:
-            mapped["raw_fields"] = _filter_internal_fields(doc)
         if dropped:
             logger.warning(
                 "mapper: dropped unmappable values record_id=%s fields=%s",
@@ -250,6 +244,26 @@ class SchemaMapper:
                 {"record_id": mapped["id"]},
                 status_code=502,
             ) from exc
+
+    def field_values(self, public_field: str, doc: dict[str, Any]) -> list[str]:
+        """The text values ``public_field`` takes for ``doc``, as published.
+
+        Used by ``/v1/suggest`` (lot L1): a suggestion is read through the
+        same mapping rule as the record, never straight from the backend,
+        and only for a field approved for display.
+        """
+        rule = self.config.mapping.get(public_field)
+        if rule is None or not self.config.publication.displays(public_field):
+            return []
+        value = self._apply_mode(rule.mode, rule.model_dump(), doc)
+        items = value if isinstance(value, list) else [value]
+        out: list[str] = []
+        for item in items:
+            if isinstance(item, str) and item.strip():
+                out.append(item.strip())
+            elif isinstance(item, (int, float)) and not isinstance(item, bool):
+                out.append(str(item))
+        return out
 
     @staticmethod
     def _apply_mode(mode: str, rule: dict[str, Any], doc: dict[str, Any]) -> Any:

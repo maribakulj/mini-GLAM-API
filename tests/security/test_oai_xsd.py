@@ -32,11 +32,12 @@ def schema() -> xmlschema.XMLSchema:
 def oai(client: TestClient) -> Any:
     cfg = container.config_manager.config
     cfg.oai.enabled = True
+    cfg.publication.anonymous_capabilities = ["search", "oai"]
     cfg.oai.datestamp_field = "modified"
     cfg.oai.repository_identifier = "collections.example.org"
     cfg.oai.admin_email = "oai@example.org"
     cfg.oai.repository_name = "Musée & Archives <test>"
-    cfg.auth.public_mode = "anonymous_allowed"
+    cfg.publication.status = "public"
     container.policy.profile.page_size_max = PAGE
     adapter = container.adapter
     adapter.oai_docs = [
@@ -49,7 +50,7 @@ def oai(client: TestClient) -> Any:
         }
         for i in range(PAGE + 2)
     ]
-    adapter.get_record = lambda rid: {  # type: ignore[method-assign]
+    adapter.get_record = lambda rid, _scope=None: {  # type: ignore[method-assign]
         "id": rid,
         "type": "object",
         "title": "Seul & unique",
@@ -202,7 +203,7 @@ def test_review_12_well_formed_set_is_no_set_hierarchy(
 def test_review_12_list_metadata_formats_for_an_unknown_item(
     schema: xmlschema.XMLSchema, client: TestClient, oai: Any
 ) -> None:
-    oai.get_record = lambda rid: None
+    oai.get_record = lambda rid, _scope=None: None
     known = "oai:collections.example.org:ark%3A%2F1"
     root = _valid(schema, client, verb="ListMetadataFormats", identifier=known)
     assert _code(root) == "idDoesNotExist"

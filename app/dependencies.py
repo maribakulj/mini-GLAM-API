@@ -16,6 +16,8 @@ from app.config.manager import ConfigManager
 from app.config.models import AppConfig
 from app.errors import AppError
 from app.mappers.schema_mapper import MappingHealthService, SchemaMapper
+from app.publication.policy import PublicationPolicy
+from app.publication.revision import with_revision
 from app.query_policy.engine import QueryPolicyEngine
 from app.rate_limit.limiter import InMemoryRateLimiter
 from app.rate_limit.lockout import PublicAuthLockout
@@ -311,6 +313,11 @@ class Container:
         )
 
     @property
+    def publication(self) -> PublicationPolicy:
+        """The publication boundary for the live configuration (lot L1)."""
+        return PublicationPolicy(self._state.config_manager.config)
+
+    @property
     def adapter(self) -> BackendAdapter:
         return self._state.adapter
 
@@ -340,6 +347,9 @@ class Container:
             # Refuse to carry stored backend credentials to a new origin
             # (audit 2026-12, C4) and restore masked "***" secrets.
             config = bind_backend_credentials(previous.config_manager.config, config)
+            # The revision is the server's: it moves with the publication
+            # block, whoever reloads (ETags, OAI tokens; TST-08).
+            config = with_revision(previous.config_manager.config, config)
             # Build first, persist second, swap last (audit 2026-12, P2.5):
             # a config that cannot be turned into a working state (bad
             # sqlite_path, missing prod key…) raises here and leaves both

@@ -34,6 +34,7 @@ from app.importers.ead import (
     oai_record_to_docs,
     parse_ead_bytes,
 )
+from tests._publication import showing
 
 # ---------------------------------------------------------------------------
 # EAD XML factories — cover both the 2002 (no namespace) and EAD3 shapes
@@ -375,7 +376,7 @@ def _archive_config():
                 },
                 "archive.parent_id": {"source": "parent_id", "mode": "direct"},
             },
-            "allowed_include_fields": ["id", "type", "title", "archive"],
+            "publication": showing("id", "type", "title", "archive"),
         }
     )
 
@@ -430,7 +431,7 @@ def test_app_config_allows_archive_head_in_include_fields() -> None:
                 "type": {"source": "type", "mode": "direct", "criticality": "required"},
                 "archive.unit_id": {"source": "unitid", "mode": "direct"},
             },
-            "allowed_include_fields": ["id", "type", "archive"],
+            "publication": showing("id", "type", "archive"),
         }
     )
     assert "archive" in cfg.allowed_include_fields

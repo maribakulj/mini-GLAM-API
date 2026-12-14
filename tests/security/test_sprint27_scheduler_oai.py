@@ -304,6 +304,7 @@ _OAI_NS = "{http://www.openarchives.org/OAI/2.0/}"
 def _enable_oai_provider() -> None:
     # The provider is opt-in since the 2026-12 audit (C3).
     container.config_manager.config.oai.enabled = True
+    container.config_manager.config.publication.anonymous_capabilities = ["search", "oai"]
     container.config_manager.config.oai.datestamp_field = "modified"
 
 
@@ -407,7 +408,7 @@ def test_oai_resumption_token_round_trip(client: TestClient) -> None:
 
 
 def test_oai_get_record_not_found(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(container.adapter, "get_record", lambda _id: None)
+    monkeypatch.setattr(container.adapter, "get_record", lambda _id, _scope: None)
     resp = client.get(
         "/v1/oai",
         params={

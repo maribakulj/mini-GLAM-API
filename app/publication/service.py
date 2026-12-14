@@ -1,0 +1,125 @@
+"""The single path that applies a configuration (spec V1 §12.1, lot L1).
+
+``PUT /admin/v1/config``, ``POST /admin/v1/import-config``,
+``POST /admin/v1/setup/create-config``, the admin UI settings form, the
+setup wizard's publish button and the emergency suspend / resume all go
+through :func:`apply_config`, so they share one validation:
+
+1. backend credentials are bound to their origin;
+2. the publication revision is server-managed: it moves on whenever the
+   ``publication`` block changes, and only then;
+3. a configuration that serves records is checked against the real
+   index first (``_field_caps``): blocking issues refuse it;
+4. the service swaps atomically to the new configuration.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from app.admin_ui.capability_check import (
+    CapabilityIssue,
+    check_before_publish,
+    check_capabilities,
+)
+from app.config.credential_binding import bind_backend_credentials
+from app.config.models import AppConfig
+from app.dependencies import container
+from app.errors import AppError
+from app.publication.models import SERVING_STATUSES, PublicationConfig, PublicationStatus
+from app.publication.revision import publication_body, with_revision
+
+# What the backend capability check reads: when none of it changes and the
+# live configuration already serves, the check has nothing new to say.
+_CHECKED_PARTS = ("backend", "mapping", "query_fields", "oai")
+
+
+def _needs_check(previous: AppConfig, candidate: AppConfig) -> bool:
+    if candidate.publication.status not in SERVING_STATUSES:
+        return False
+    if previous.publication.status not in SERVING_STATUSES:
+        return True
+    if publication_body(previous) != publication_body(candidate):
+        return True
+    return any(getattr(previous, part) != getattr(candidate, part) for part in _CHECKED_PARTS)
+
+
+def _same_backend(a: AppConfig, b: AppConfig) -> bool:
+    return a.backend == b.backend
+
+
+def verify_backend(candidate: AppConfig, *, previous: AppConfig) -> list[CapabilityIssue]:
+    """Ask the index what each field ``candidate`` relies on can do.
+
+    The live adapter answers when the backend settings are unchanged;
+    otherwise a throwaway adapter for the candidate does.
+    """
+    if _same_backend(previous, candidate):
+        return check_capabilities(candidate, container.adapter)
+    return check_before_publish(candidate)
+
+
+def apply_config(
+    candidate: AppConfig,
+    *,
+    verify: Callable[..., list[CapabilityIssue]] | None = None,
+) -> list[CapabilityIssue]:
+    """Validate, check and swap to ``candidate``; return the warnings.
+
+    Raises :class:`AppError` (400, ``capability_check_failed``) with the
+    blocking issues when the index cannot serve the configuration.
+    """
+    previous = container.config_manager.config
+    candidate = bind_backend_credentials(previous, candidate)
+    candidate = with_revision(previous, candidate)
+    issues: list[CapabilityIssue] = []
+    if _needs_check(previous, candidate):
+        issues = (verify or verify_backend)(candidate, previous=previous)
+        blocking = [i.message for i in issues if i.blocking]
+        if blocking:
+            raise AppError(
+                "capability_check_failed",
+                "The index cannot serve this configuration",
+                {"issues": blocking},
+                status_code=400,
+            )
+    container.reload(candidate)
+    return [i for i in issues if not i.blocking]
+
+
+def suspend() -> AppConfig:
+    """Emergency unpublication (SEC-05): every public surface answers 503.
+
+    Idempotent. The status to restore is kept in ``resume_status``.
+    """
+    live = container.config_manager.config
+    if live.publication.status == "suspended":
+        return live
+    resume_status: PublicationStatus = live.publication.status
+    publication = live.publication.model_copy(
+        update={"status": "suspended", "resume_status": resume_status}
+    )
+    apply_config(AppConfig.model_validate(_with_publication(live, publication)))
+    return container.config_manager.config
+
+
+def resume() -> tuple[AppConfig, list[CapabilityIssue]]:
+    """Lift a suspension: restore the status in force before it."""
+    live = container.config_manager.config
+    pub = live.publication
+    if pub.status != "suspended" or pub.resume_status is None:
+        raise AppError(
+            "conflict",
+            "Publication is not suspended",
+            {"status": pub.status},
+            status_code=409,
+        )
+    publication = pub.model_copy(update={"status": pub.resume_status, "resume_status": None})
+    warnings = apply_config(AppConfig.model_validate(_with_publication(live, publication)))
+    return container.config_manager.config, warnings
+
+
+def _with_publication(config: AppConfig, publication: PublicationConfig) -> dict[str, object]:
+    payload = config.model_dump(mode="python")
+    payload["publication"] = publication.model_dump(mode="python")
+    return payload

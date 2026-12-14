@@ -19,8 +19,9 @@ from typing import ClassVar
 
 from fastapi import Request
 
-from app.config.models import PUBLIC_FILTER_FIELDS, AppConfig, SecurityProfile
+from app.config.models import AppConfig, SecurityProfile
 from app.errors import AppError
+from app.publication.models import FILTER_PARAM_FIELDS, FLAG_PARAM_FIELDS
 from app.schemas.query import NormalizedQuery
 
 _DATE_BOUND_RE = re.compile(r"^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$")
@@ -53,7 +54,9 @@ class QueryPolicyEngine:
         "has_iiif",
     }
 
-    filter_params: ClassVar[set[str]] = set(PUBLIC_FILTER_FIELDS)
+    # Every filter the API knows; which ones a caller may use is decided
+    # by ``publication.fields`` (spec V1 §8.2): an unapproved one is a 403.
+    filter_params: ClassVar[set[str]] = {*FILTER_PARAM_FIELDS, "collection"}
 
     # Hard caps protecting the backend from oversized inputs, independent of
     # the per-profile policy knobs.
@@ -128,6 +131,27 @@ class QueryPolicyEngine:
                 "unsupported_operation",
                 "Deep pagination is not supported",
                 {"max_depth": self.profile.max_depth, "requested": requested_depth},
+            )
+
+        pub = self.config.publication
+        approved_filters = set(pub.allowed_filters()) | {"collection"}
+        used_filters = sorted(
+            name
+            for name in (*self.filter_params, *FLAG_PARAM_FIELDS)
+            if name in qp and name not in approved_filters
+        )
+        if (qp.get("date_from") or qp.get("date_to")) and not pub.allows_date_filter():
+            used_filters.append("date")
+        if used_filters:
+            raise AppError("forbidden", "Filter is not allowed", {"filters": used_filters})
+        unknown_collections = sorted(
+            {c for c in qp.getlist("collection") if pub.collection(c) is None}
+        )
+        if unknown_collections:
+            raise AppError(
+                "invalid_parameter",
+                "Unknown collection",
+                {"collections": unknown_collections[:10]},
             )
 
         sort = qp.get("sort")

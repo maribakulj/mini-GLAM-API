@@ -17,15 +17,16 @@ from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.config.models import AppConfig
 from app.dependencies import container
 from app.schemas.query import NormalizedQuery
+from tests._publication import authorized
 
 # ---------------------------------------------------------------------------
 # S5.1 — Literal/Enum in Pydantic models
 # ---------------------------------------------------------------------------
 
 
-def test_s5_1_public_mode_literal_rejects_unknown() -> None:
+def test_s5_1_publication_status_literal_rejects_unknown() -> None:
     with pytest.raises(ValueError):
-        AppConfig.model_validate({"auth": {"public_mode": "bogus"}})
+        AppConfig.model_validate({"publication": {"status": "bogus"}})
 
 
 def test_s5_1_cors_mode_literal_rejects_unknown() -> None:
@@ -48,12 +49,15 @@ def test_s5_1_mapping_mode_literal_rejects_unknown() -> None:
 def test_s5_1_literal_aliases_match_historical_tokens() -> None:
     # The Literal aliases replaced the _VALID_* sets; their values must
     # stay in lockstep with what the admin config API used to accept.
-    from app.config.models import CorsMode, Criticality, MappingMode, PublicAuthMode, SameSite
+    from app.config.models import CorsMode, Criticality, MappingMode, SameSite
+    from app.publication.models import PublicationStatus
 
-    assert set(PublicAuthMode.__args__) == {  # type: ignore[attr-defined]
-        "anonymous_allowed",
-        "api_key_optional",
-        "api_key_required",
+    assert set(PublicationStatus.__args__) == {  # type: ignore[attr-defined]
+        "unpublished",
+        "private",
+        "partners",
+        "public",
+        "suspended",
     }
     assert set(CorsMode.__args__) == {"off", "allowlist", "wide_open"}  # type: ignore[attr-defined]
     assert set(SameSite.__args__) == {"strict", "lax", "none"}  # type: ignore[attr-defined]
@@ -97,7 +101,7 @@ def test_s5_2_mapper_unknown_mode_returns_none() -> None:
 
 
 def test_s5_3_cache_control_public_for_anonymous_mode(client) -> None:
-    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.config_manager.config.publication.status = "public"
     response = client.get("/v1/search?q=abc")
     assert response.status_code == 200
     assert response.headers["Cache-Control"].startswith("public, ")
@@ -107,7 +111,7 @@ def test_s5_3_cache_control_public_for_anonymous_mode(client) -> None:
 
 
 def test_s5_3_cache_control_private_for_api_key_modes(client) -> None:
-    container.config_manager.config.auth.public_mode = "api_key_required"
+    container.config_manager.config.publication.status = "partners"
     partner = {"x-api-key": container.api_keys.create("partner").key}
     try:
         response = client.get("/v1/search?q=abc", headers=partner)
@@ -115,7 +119,7 @@ def test_s5_3_cache_control_private_for_api_key_modes(client) -> None:
         assert response.headers["Cache-Control"].startswith("private, ")
         assert response.headers["Vary"] == "Accept"
     finally:
-        container.config_manager.config.auth.public_mode = "anonymous_allowed"
+        container.config_manager.config.publication.status = "public"
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +182,7 @@ def test_s5_7_x_opaque_id_forwarded_to_backend() -> None:
     structlog.contextvars.clear_contextvars()
     structlog.contextvars.bind_contextvars(request_id="req-abc-123")
     try:
-        adapter.search(NormalizedQuery(q="x"))
+        adapter.search(authorized(NormalizedQuery(q="x")))
     finally:
         structlog.contextvars.clear_contextvars()
     assert seen["x_opaque_id"] == "req-abc-123"
@@ -199,7 +203,7 @@ def test_s5_7_no_header_when_context_missing() -> None:
         retry_backoff_seconds=0,
     )
     structlog.contextvars.clear_contextvars()
-    adapter.search(NormalizedQuery(q="x"))
+    adapter.search(authorized(NormalizedQuery(q="x")))
     assert seen.get("x_opaque_id") is None
 
 
@@ -208,7 +212,20 @@ def test_s5_7_no_header_when_context_missing() -> None:
 # ---------------------------------------------------------------------------
 
 
+def _anonymous_csv() -> None:
+    # CSV export is a capability (lot L1): not granted to anonymous callers
+    # unless the publication says so.
+    container.config_manager.config.publication.anonymous_capabilities = ["search", "csv"]
+
+
+def test_s5_8_csv_anonymous_needs_the_capability(client) -> None:
+    response = client.get("/v1/search?q=abc&format=csv")
+    assert response.status_code == 403
+    assert response.json()["error"]["details"] == {"capability": "csv"}
+
+
 def test_s5_8_csv_format_returns_csv_media_type(client) -> None:
+    _anonymous_csv()
     response = client.get("/v1/search?q=abc&format=csv")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/csv")
@@ -216,6 +233,7 @@ def test_s5_8_csv_format_returns_csv_media_type(client) -> None:
 
 
 def test_s5_8_csv_header_matches_expected_columns(client) -> None:
+    _anonymous_csv()
     response = client.get("/v1/search?q=abc&format=csv")
     assert response.status_code == 200
     reader = csv.reader(StringIO(response.text))

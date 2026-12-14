@@ -186,14 +186,17 @@ def _search_after_is_well_formed(values: Any) -> bool:
 def _list_context() -> str:
     """Fingerprint of what a token's ``search_after`` values mean.
 
-    Repository, backend index, datestamp field and tie-breaker: if any of
-    them changes, outstanding tokens would resume a different list, so
-    they are refused instead (decision DP-7).
+    Repository, backend index, datestamp field, tie-breaker and
+    publication revision: if any of them changes, outstanding tokens
+    would resume a different list (or one wider than what is published
+    now), so they are refused instead (decision DP-7, lot L1).
     """
     cfg = container.config_manager.config
     base_id, _ = _repository_identity()
     datestamp_field, tiebreaker = _harvest_fields()
-    material = json.dumps([base_id, cfg.backend.index, datestamp_field, tiebreaker])
+    material = json.dumps(
+        [base_id, cfg.backend.index, datestamp_field, tiebreaker, cfg.publication.revision]
+    )
     return hashlib.sha256(material.encode("utf-8")).hexdigest()[:24]
 
 
@@ -409,7 +412,7 @@ def _repository_identity() -> tuple[str, str]:
     OAI is enabled.
     """
     cfg = container.config_manager.config
-    name = cfg.oai.repository_name or cfg.collection.label
+    name = cfg.oai.repository_name or cfg.publication.scope.collections[0].label
     return cfg.oai.repository_identifier or "silene.invalid", name
 
 
@@ -515,6 +518,7 @@ def _harvest(
         until_exclusive=until_exclusive,
         search_after=search_after,
         size=page_size + 1,
+        scope=container.publication.scope(),
     )
     hits_block = payload.get("hits", {}) or {}
     hits = list(hits_block.get("hits", []) or [])
@@ -574,7 +578,7 @@ def _earliest_datestamp() -> str:
     because they carry no datestamp (decision DP-2).
     """
     datestamp_field, _ = _harvest_fields()
-    stats = container.adapter.datestamp_stats(datestamp_field)
+    stats = container.adapter.datestamp_stats(datestamp_field, container.publication.scope())
     missing = int(stats.get("missing") or 0)
     if missing:
         logger.warning(
@@ -807,7 +811,7 @@ def _lookup_oai_record(identifier: str) -> tuple[dict[str, Any], str] | None:
         container.policy.validate_record_id(record_id)
     except AppError:
         return None
-    raw = container.adapter.get_record(record_id)
+    raw = container.adapter.get_record(record_id, container.publication.scope())
     if raw is None:
         return None
     datestamp_field, _ = _harvest_fields()

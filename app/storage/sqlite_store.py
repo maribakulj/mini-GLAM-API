@@ -31,6 +31,17 @@ class ApiKeyRecord:
     # ``admin`` keys reach /admin/*, the admin UI and /metrics; ``public``
     # keys only identify a consumer of /v1/* (audit 2026-12, C1).
     role: str = "public"
+    # What a public key may do (spec V1 §1.3): search, csv, oai, preview.
+    capabilities: tuple[str, ...] = ("search",)
+    # Requests per rate-limit window; ``None`` = the public default.
+    quota: int | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.capabilities, str):
+            self.capabilities = tuple(c for c in self.capabilities.split(",") if c)
+
+
+KEY_CAPABILITIES: frozenset[str] = frozenset({"search", "csv", "oai", "preview"})
 
 
 KEY_ROLES: frozenset[str] = frozenset({"admin", "public"})
@@ -250,28 +261,65 @@ class SQLiteStore:
             )
             return True
 
-    def create_api_key(self, key_id: str, role: str = "public") -> tuple[str, ApiKeyRecord]:
+    @staticmethod
+    def _checked_access(capabilities: tuple[str, ...], quota: int | None) -> str:
+        unknown = sorted(set(capabilities) - KEY_CAPABILITIES)
+        if unknown:
+            raise ValueError(f"Unknown key capabilities: {unknown}")
+        if quota is not None and quota < 1:
+            raise ValueError("quota must be a positive number of requests")
+        return ",".join(sorted(set(capabilities)))
+
+    def set_api_key_access(
+        self, key_id: str, *, capabilities: tuple[str, ...], quota: int | None
+    ) -> bool:
+        """Replace what a key may do (spec V1 §1.3); ``False`` if unknown."""
+        caps = self._checked_access(capabilities, quota)
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE api_keys SET capabilities = ?, quota = ? WHERE key_id = ?",
+                (caps, quota, key_id),
+            )
+            return cur.rowcount > 0
+
+    def create_api_key(
+        self,
+        key_id: str,
+        role: str = "public",
+        *,
+        capabilities: tuple[str, ...] = ("search",),
+        quota: int | None = None,
+    ) -> tuple[str, ApiKeyRecord]:
         if role not in KEY_ROLES:
             raise ValueError(f"Unknown key role: {role!r}")
+        caps = self._checked_access(capabilities, quota)
         secret = secrets.token_urlsafe(24)
         now = datetime.now(timezone.utc).isoformat()
         digest, variant = self._hash_with_variant(secret)
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO api_keys(key_id, key_hash, prefix, status, created_at, hash_variant, role)
-                VALUES (?, ?, ?, 'active', ?, ?, ?)
+                INSERT INTO api_keys(key_id, key_hash, prefix, status, created_at, hash_variant,
+                                     role, capabilities, quota)
+                VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?)
                 """,
-                (key_id, digest, secret[:8], now, variant, role),
+                (key_id, digest, secret[:8], now, variant, role, caps, quota),
             )
         return secret, ApiKeyRecord(
-            key_id=key_id, status="active", created_at=now, prefix=secret[:8], role=role
+            key_id=key_id,
+            status="active",
+            created_at=now,
+            prefix=secret[:8],
+            role=role,
+            capabilities=tuple(caps.split(",")) if caps else (),
+            quota=quota,
         )
 
     def list_api_keys(self) -> list[ApiKeyRecord]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT key_id, status, created_at, prefix, last_used_at, role FROM api_keys ORDER BY key_id"
+                "SELECT key_id, status, created_at, prefix, last_used_at, role, capabilities, quota "
+                "FROM api_keys ORDER BY key_id"
             ).fetchall()
         return [ApiKeyRecord(**dict(row)) for row in rows]
 
@@ -341,7 +389,7 @@ class SQLiteStore:
         hashes = [digest for digest, _ in self._candidate_hashes(secret)]
         placeholders = ",".join("?" for _ in hashes)
         # placeholders is a fixed count of literal question marks.
-        sql = f"SELECT key_id, status, created_at, prefix, last_used_at, role FROM api_keys WHERE key_hash IN ({placeholders})"  # noqa: S608
+        sql = f"SELECT key_id, status, created_at, prefix, last_used_at, role, capabilities, quota FROM api_keys WHERE key_hash IN ({placeholders})"  # noqa: S608
         with self._connect() as conn:
             row = conn.execute(sql, tuple(hashes)).fetchone()
             if not row:

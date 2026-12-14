@@ -2,10 +2,10 @@
 
 Covers:
 
-- step 4 (security): profile + public_mode persistence, bad input
-  keeps the operator on the page;
-- step 5 (exposure): checkboxes round-trip through ``_form`` body
-  parsing, ``id``/``type`` are forced into the include-fields list;
+- step 4 (security): profile, publication mode and visibility
+  persistence; bad input keeps the operator on the page;
+- step 5 (exposure): the field x use matrix round-trips through the
+  body parsing; ``id``/``type`` stay displayed;
 - step 6 (keys): creating the first public key stashes it in the
   draft; "skip" and "next" both advance to the test screen;
 - step 7 (test): ``run`` action exercises ``run_probe_search`` via a
@@ -79,15 +79,23 @@ def _seed_mapped_draft(step: str = "done") -> None:
             },
             "detected_version": "8.0.0",
             "security_profile": "prudent",
-            "public_mode": "anonymous_allowed",
-            "exposure": {
-                "allowed_facets": ["type"],
-                "allowed_sorts": ["relevance"],
-                "allowed_include_fields": ["id", "type", "title"],
+            "publication_status": "public",
+            "visibility": _VISIBILITY,
+            "field_matrix": {
+                "id": {"display": True},
+                "type": {"display": True, "facet": True},
+                "title": {"display": True, "search": True},
             },
         },
         step,
     )
+
+
+_VISIBILITY = {"strategy": "verified_public_surface", "evidence": "synthetic test index"}
+_SECURITY_FORM = {
+    "visibility_strategy": "verified_public_surface",
+    "visibility_evidence": "synthetic test index",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -118,7 +126,10 @@ def test_security_submit_persists_profile(client: TestClient, admin_ui_session: 
         data={
             "csrf_token": admin_ui_session,
             "security_profile": "standard",
-            "public_mode": "api_key_required",
+            "publication_status": "partners",
+            "visibility_strategy": "field_predicate",
+            "visibility_field": "visibility",
+            "visibility_values": "public, open",
             "action": "next",
         },
         follow_redirects=False,
@@ -128,7 +139,47 @@ def test_security_submit_persists_profile(client: TestClient, admin_ui_session: 
     payload, step = container.store.load_setup_draft("admin")  # type: ignore[misc]
     assert step == "exposure"
     assert payload["security_profile"] == "standard"
-    assert payload["public_mode"] == "api_key_required"
+    assert payload["publication_status"] == "partners"
+    assert payload["visibility"] == {
+        "strategy": "field_predicate",
+        "field": "visibility",
+        "values": ["public", "open"],
+    }
+
+
+def test_security_blocks_undeclared_visibility(client: TestClient, admin_ui_session: str) -> None:
+    """SEC-01: without a way to tell public records apart, nothing goes further."""
+    _seed_mapped_draft()
+    resp = client.post(
+        "/admin/ui/setup/security",
+        data={
+            "csrf_token": admin_ui_session,
+            "security_profile": "prudent",
+            "publication_status": "public",
+            "action": "next",
+        },
+    )
+    assert resp.status_code == 400
+    assert "publication is blocked" in resp.text
+
+
+def test_security_refuses_evidence_free_public_surface(
+    client: TestClient, admin_ui_session: str
+) -> None:
+    _seed_mapped_draft()
+    resp = client.post(
+        "/admin/ui/setup/security",
+        data={
+            "csrf_token": admin_ui_session,
+            "security_profile": "prudent",
+            "publication_status": "public",
+            "visibility_strategy": "verified_public_surface",
+            "visibility_evidence": "",
+            "action": "next",
+        },
+    )
+    assert resp.status_code == 400
+    assert "evidence" in resp.text
 
 
 def test_security_rejects_unknown_profile(client: TestClient, admin_ui_session: str) -> None:
@@ -138,7 +189,8 @@ def test_security_rejects_unknown_profile(client: TestClient, admin_ui_session: 
         data={
             "csrf_token": admin_ui_session,
             "security_profile": "wild",
-            "public_mode": "anonymous_allowed",
+            "publication_status": "public",
+            **_SECURITY_FORM,
             "action": "next",
         },
     )
@@ -151,44 +203,56 @@ def test_security_rejects_unknown_profile(client: TestClient, admin_ui_session: 
 # ---------------------------------------------------------------------------
 
 
-def test_exposure_checkboxes_round_trip(client: TestClient, admin_ui_session: str) -> None:
+def test_exposure_matrix_round_trips(client: TestClient, admin_ui_session: str) -> None:
     _seed_mapped_draft()
     resp = _form_post(
         client,
         "/admin/ui/setup/exposure",
         [
             ("csrf_token", admin_ui_session),
-            ("allowed_facets", "type"),
-            ("allowed_facets", "language"),
-            ("allowed_sorts", "relevance"),
-            ("allowed_include_fields", "title"),
-            # Neither id nor type checked — the route must still force them in.
+            ("use", "type:facet"),
+            ("use", "title:display"),
+            ("use", "title:sort"),
+            # Neither id nor type displayed: the publication keeps them anyway.
         ],
         follow_redirects=False,
     )
-    assert resp.status_code == 303
+    assert resp.status_code == 303, resp.text
     assert resp.headers["location"] == "/admin/ui/setup/keys"
     payload, step = container.store.load_setup_draft("admin")  # type: ignore[misc]
     assert step == "keys"
-    assert sorted(payload["exposure"]["allowed_facets"]) == ["language", "type"]
-    assert payload["exposure"]["allowed_sorts"] == ["relevance"]
-    # id and type are mandatory members of the include-fields list.
-    assert set(payload["exposure"]["allowed_include_fields"]) == {"id", "type", "title"}
+    matrix = payload["field_matrix"]
+    assert matrix["type"]["facet"] is True and matrix["title"]["sort"] is True
+    assert matrix["title"]["search"] is False
+    config = draft_to_config(SetupDraftService(container.store).load("admin")[0])
+    assert config.publication.displays("id") and config.publication.displays("type")
+    assert config.allowed_sorts == ["relevance", "title_asc", "title_desc"]
 
 
-def test_exposure_drops_values_outside_catalog(client: TestClient, admin_ui_session: str) -> None:
+def test_exposure_ignores_unmapped_fields(client: TestClient, admin_ui_session: str) -> None:
     _seed_mapped_draft()
     _form_post(
         client,
         "/admin/ui/setup/exposure",
-        [
-            ("csrf_token", admin_ui_session),
-            ("allowed_facets", "type"),
-            ("allowed_facets", "cheese"),  # not in the catalog
-        ],
+        [("csrf_token", admin_ui_session), ("use", "cheese:display"), ("use", "type:facet")],
     )
     payload, _ = container.store.load_setup_draft("admin")  # type: ignore[misc]
-    assert "cheese" not in payload["exposure"]["allowed_facets"]
+    assert "cheese" not in payload["field_matrix"]
+
+
+def test_exposure_refuses_two_suggest_fields(client: TestClient, admin_ui_session: str) -> None:
+    _seed_mapped_draft()
+    resp = _form_post(
+        client,
+        "/admin/ui/setup/exposure",
+        [
+            ("csrf_token", admin_ui_session),
+            ("use", "title:suggest"),
+            ("use", "type:suggest"),
+        ],
+    )
+    assert resp.status_code == 400
+    assert "only one field may have suggest" in resp.text
 
 
 # ---------------------------------------------------------------------------
@@ -302,7 +366,8 @@ def test_publish_swaps_container_and_clears_draft(
         data={
             "csrf_token": admin_ui_session,
             "security_profile": "standard",
-            "public_mode": "anonymous_allowed",
+            "publication_status": "public",
+            **_SECURITY_FORM,
             "action": "next",
         },
     )
@@ -338,6 +403,7 @@ def test_draft_to_config_preserves_operator_only_fields() -> None:
     preserve.cors.allow_origins = ["https://partner.example"]
 
     draft = SetupDraft()
+    draft.visibility = dict(_VISIBILITY)
     draft.backend["url"] = "http://es.test:9200"
     draft.source["index"] = "records"
     draft.mapping = {
@@ -361,7 +427,7 @@ def test_run_probe_search_returns_summary_shape() -> None:
     # FakeAdapter in conftest seeds one hit; run_probe_search should
     # project it into the {query, total, samples} shape the template
     # consumes.
-    result = run_probe_search(container.adapter, "anything")
+    result = run_probe_search(container.adapter, container.config_manager.config, "anything")
     assert result["query"] == "anything"
     assert result["total"] >= 1
     assert isinstance(result["samples"], list)
@@ -537,7 +603,8 @@ def test_publish_surfaces_config_build_failure(client: TestClient, admin_ui_sess
                 "type": {"source": "type", "mode": "direct", "criticality": "required"},
             },
             "security_profile": "prudent",
-            "public_mode": "anonymous_allowed",
+            "publication_status": "public",
+            "visibility": _VISIBILITY,
         },
         "done",
     )
@@ -571,7 +638,8 @@ def test_done_page_renders_summary(client: TestClient, admin_ui_session: str) ->
         data={
             "csrf_token": admin_ui_session,
             "security_profile": "prudent",
-            "public_mode": "anonymous_allowed",
+            "publication_status": "public",
+            **_SECURITY_FORM,
             "action": "next",
         },
     )

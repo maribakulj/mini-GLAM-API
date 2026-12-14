@@ -13,6 +13,7 @@ from app.adapters.elasticsearch.adapter import (
 from app.dependencies import container
 from app.rate_limit.redis_limiter import RedisRateLimiter, build_rate_limiter
 from app.schemas.query import NormalizedQuery
+from tests._publication import authorized, suggestion
 
 TIEBREAK = {"id": {"order": "asc", "unmapped_type": "keyword"}}
 
@@ -64,7 +65,7 @@ def test_s8_1_cursor_is_no_longer_public(client) -> None:
 
 def test_s8_1_search_after_page_is_internal_only() -> None:
     adapter = ElasticsearchAdapter("http://es.local", "records")
-    body = adapter.translate_query(NormalizedQuery(q="x"))
+    body = adapter.translate_query(authorized(NormalizedQuery(q="x")))
     assert body["from"] == 0
     assert "search_after" not in body
     assert body["sort"] == [{"_score": "desc"}, TIEBREAK]
@@ -72,7 +73,7 @@ def test_s8_1_search_after_page_is_internal_only() -> None:
 
 def test_s8_1_translate_query_uses_from_size_without_cursor() -> None:
     adapter = ElasticsearchAdapter("http://es.local", "records")
-    body = adapter.translate_query(NormalizedQuery(q="x", page=2, page_size=10))
+    body = adapter.translate_query(authorized(NormalizedQuery(q="x", page=2, page_size=10)))
     assert body["from"] == 10
     assert "search_after" not in body
 
@@ -128,9 +129,12 @@ def test_s8_3_elasticsearch_suggest_hits_backend() -> None:
         max_retries=0,
         retry_backoff_seconds=0,
     )
-    result = adapter.suggest("alp", limit=5)
-    assert result == ["Alpha", "Beta"]
-    assert seen["body"]["query"]["match_phrase_prefix"] == {"title": "alp"}
+    result = adapter.suggest(suggestion("alp", 5))
+    # Documents come back; the route reads values through the mapper.
+    assert [doc["title"] for doc in result] == ["Alpha", "Alpha", "Beta"]
+    query = seen["body"]["query"]["bool"]
+    assert query["must"] == [{"match_phrase_prefix": {"title": "alp"}}]
+    assert seen["body"]["_source"] == ["title"]
 
 
 # ---------------------------------------------------------------------------

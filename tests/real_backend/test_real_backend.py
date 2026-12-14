@@ -452,7 +452,7 @@ def test_tricky_ids_through_a_real_uvicorn_process(es_index: str, tmp_path: Any)
     from tests._uvicorn import raw_get, running_app
 
     cfg = _config(es_index)
-    cfg.auth.public_mode = "anonymous_allowed"
+    cfg.publication.status = "public"
     with running_app(cfg, tmp_path / "home") as port:
         for record_id in _TRICKY_IDS:
             raw = "/v1/records/" + quote(record_id, safe="").replace(".", "%2E")

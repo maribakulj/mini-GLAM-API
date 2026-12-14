@@ -15,6 +15,7 @@ from app.errors import AppError
 from app.metrics import registry as metrics_registry
 from app.schemas.query import NormalizedQuery
 from app.storage.sqlite_store import SQLiteStore
+from tests._publication import authorized
 
 # ---------------------------------------------------------------------------
 # H9 — Prometheus /metrics
@@ -74,7 +75,7 @@ def test_h9_backend_error_counter_increments_on_transient_failure() -> None:
     )
 
     with pytest.raises(AppError):
-        adapter.search(NormalizedQuery(q="x"))
+        adapter.search(authorized(NormalizedQuery(q="x")))
 
     after = generate_latest(metrics_registry).decode()
     after_value = _extract_counter(

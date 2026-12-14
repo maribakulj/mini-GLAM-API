@@ -41,9 +41,14 @@ from app.dependencies import container
 CACHE_HEADERS: tuple[str, ...] = ("Cache-Control", "ETag", "Vary")
 
 
-def etag_for(kind: str, media_type: str, body: bytes) -> str:
-    """Weak ETag over the exact bytes and media type of a representation."""
-    digest = hashlib.sha256(media_type.encode("ascii") + b"\0" + body).hexdigest()[:32]
+def etag_for(kind: str, media_type: str, body: bytes, revision: int = 1) -> str:
+    """Weak ETag over the bytes, media type and publication revision.
+
+    The revision makes every validator change when the publication policy
+    changes (TST-08), even for a body that happens to be identical.
+    """
+    material = f"{media_type}\0{revision}\0".encode("ascii") + body
+    digest = hashlib.sha256(material).hexdigest()[:32]
     return f'W/"{kind}-{digest}"'
 
 
@@ -75,8 +80,10 @@ def _etag_matches(header_value: str, etag: str) -> bool:
 
 
 def _cache_control_directive(max_age: int) -> str:
-    mode = container.config_manager.config.auth.public_mode
-    directive = "public" if mode == "anonymous_allowed" else "private"
+    # Only an open publication may sit in shared caches: a private or
+    # partners publication is answered per key.
+    status = container.config_manager.config.publication.status
+    directive = "public" if status == "public" else "private"
     return f"{directive}, max-age={max_age}"
 
 
@@ -100,7 +107,7 @@ def cacheable_response(
         return response
     max_age = max(0, int(cache_cfg.public_max_age_seconds))
     response.headers["Cache-Control"] = _cache_control_directive(max_age)
-    etag = etag_for(kind, media_type, body)
+    etag = etag_for(kind, media_type, body, container.config_manager.config.publication.revision)
     response.headers["ETag"] = etag
     # The representation depends on content negotiation (JSON vs JSON-LD).
     response.headers["Vary"] = "Accept"

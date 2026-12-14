@@ -12,7 +12,11 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 from starlette.convertors import Convertor, register_url_convertor
 
 from app.adapters.base import hit_document
-from app.auth.dependencies import enforce_public_auth
+from app.auth.dependencies import (
+    authorize_public_caller,
+    enforce_public_auth,
+    require_capability,
+)
 from app.dependencies import container
 from app.errors import AppError
 from app.http_cache import cacheable_response, json_body
@@ -182,11 +186,14 @@ def search(
             {"format": fmt},
         )
 
+    if fmt == "csv":
+        require_capability(request, "csv")
     nq = container.policy.parse(request)
     # The backend is always queried: the ETag is a digest of the rendered
     # representation, so a revalidation sees writes made outside Silene too
-    # (phase 2, R2.11, decision DP-3).
-    payload = container.adapter.search(nq)
+    # (phase 2, R2.11, decision DP-3). The query carries the publication
+    # scope, enforced by the backend (lot L1).
+    payload = container.adapter.search(container.publication.authorize(nq))
     hits = payload.get("hits", {}).get("hits", [])
     results = [container.mapper.map_record(hit_document(h)) for h in hits]
 
@@ -255,7 +262,8 @@ def get_record(
     """
     container.policy.validate_record_id(record_id)
     record_fmt = "jsonld" if JSONLD_MEDIA_TYPE in request.headers.get("accept", "") else "json"
-    raw = container.adapter.get_record(record_id)
+    # Out of scope and missing are the same 404 (SEC-03).
+    raw = container.adapter.get_record(record_id, container.publication.scope())
     if raw is None:
         raise AppError("not_found", "Record not found", status_code=404)
     # map_record raises AppError("bad_gateway", 502) if the backend record
@@ -284,7 +292,7 @@ def facets(
 ) -> Response:
     """Return facet counts only (no hits), useful for sidebar UIs."""
     nq = container.policy.parse(request)
-    body = json_body({"facets": container.adapter.get_facets(nq)})
+    body = json_body({"facets": container.adapter.get_facets(container.publication.authorize(nq))})
     return cacheable_response(request, kind="facets", body=body, media_type="application/json")
 
 
@@ -293,15 +301,29 @@ def suggest(
     request: Request,
     _: None = Depends(enforce_public_auth),
 ) -> dict[str, object]:
-    """Autocomplete suggestions for ``q`` (prefix match on title).
+    """Autocomplete suggestions for ``q`` on the field approved for ``suggest``.
 
-    Returns up to ``limit`` (default 10, max 25) candidate strings. No
-    facets, no ranking surfacing. Re-added in Sprint 8 after being cut
-    in Sprint 5 for lacking backend plumbing.
+    Returns up to ``limit`` (default 10, max 25) distinct values. The
+    backend finds candidate records within the publication scope; each
+    value is read through the mapper, so a suggestion is exactly what the
+    published record shows (spec V1 §8, SEC-03). 404 when no field is
+    approved for suggestions.
     """
     prefix, limit = container.policy.parse_suggest(request)
-    suggestions = container.adapter.suggest(prefix, limit=limit)
-    return {"q": prefix, "suggestions": suggestions}
+    authorized = container.publication.authorize_suggestion(prefix, limit)
+    source = container.config_manager.config.suggest_source()
+    public_field = source[0] if source else ""
+    wanted = prefix.lower()
+    seen: list[str] = []
+    for document in container.adapter.suggest(authorized):
+        for value in container.mapper.field_values(public_field, document):
+            lowered = value.lower()
+            matches = lowered.startswith(wanted) or any(
+                word.startswith(wanted) for word in lowered.split()
+            )
+            if matches and value not in seen:
+                seen.append(value)
+    return {"q": prefix, "suggestions": seen[:limit]}
 
 
 @router.get("/auth/whoami")
@@ -338,7 +360,7 @@ def whoami(
         return {
             "authenticated": False,
             "subject": f"ip:{client_ip}",
-            "public_mode": container.config_manager.config.auth.public_mode,
+            "publication": container.config_manager.config.publication.status,
         }
     return {
         "authenticated": True,
@@ -346,7 +368,8 @@ def whoami(
         "status": identity.status,
         "created_at": identity.created_at,
         "last_used_at": identity.last_used_at,
-        "public_mode": container.config_manager.config.auth.public_mode,
+        "capabilities": list(identity.capabilities),
+        "publication": container.config_manager.config.publication.status,
     }
 
 
@@ -365,8 +388,8 @@ def collections(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
     Published from config, never from the backend: the raw index name is
     an internal detail (audit 2026-12, P3.4).
     """
-    coll = container.config_manager.config.collection
-    return {"collections": [{"id": coll.id, "label": coll.label}]}
+    scope = container.config_manager.config.publication.scope
+    return {"collections": [{"id": c.id, "label": c.label} for c in scope.collections]}
 
 
 @router.get("/manifest/{record_id:recordid}")
@@ -382,7 +405,7 @@ def iiif_manifest_redirect(
     has no IIIF link in its mapping or the record itself is missing.
     """
     container.policy.validate_record_id(record_id)
-    raw = container.adapter.get_record(record_id)
+    raw = container.adapter.get_record(record_id, container.publication.scope())
     if raw is None:
         raise AppError(
             "not_found",
@@ -413,27 +436,28 @@ def iiif_manifest_redirect(
 
 @router.get("/schema")
 def public_schema(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
-    """Return the active public schema for ``Record`` (SPECS §12.4).
+    """Return the published schema (SPECS §12.4, spec V1 §8.2).
 
-    Only exposes the *activated* fields (mapping + allowed_include_fields)
-    plus the facet and sort allowlists.
+    Only fields approved for display, each with the uses it is approved
+    for: an unpublished field is not even named.
     """
     cfg = container.config_manager.config
-    fields = []
-    for name, rule in cfg.mapping.items():
-        fields.append(
-            {
-                "name": name,
-                "mode": rule.mode,
-                "criticality": rule.criticality,
-            }
-        )
+    pub = cfg.publication
+    usages = ("display", "search", "filter", "facet", "sort", "suggest")
+    fields = [
+        {"name": name, "uses": [u for u in usages if getattr(usage, u)]}
+        for name, usage in pub.fields.items()
+        if usage.display
+    ]
+    filters = [*pub.allowed_filters(), "collection"]
+    if pub.allows_date_filter():
+        filters += ["date_from", "date_to"]
     return {
         "fields": fields,
         "allowed_include_fields": list(cfg.allowed_include_fields),
         "allowed_facets": list(cfg.allowed_facets),
         "allowed_sorts": list(cfg.allowed_sorts),
-        "filters": sorted(container.policy.filter_params),
+        "filters": sorted(filters),
     }
 
 
@@ -459,8 +483,8 @@ def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=No
 
     if not container.config_manager.config.oai.enabled:
         raise AppError("not_found", "OAI-PMH provider is disabled", status_code=404)
-    # Same gate as every other public read: auth mode + rate limit.
-    enforce_public_auth(request, x_api_key)
+    # Same gate as every other public read, with the ``oai`` capability.
+    authorize_public_caller(request, x_api_key, "oai")
 
     configured = container.config_manager.config.oai.base_url
     if configured:

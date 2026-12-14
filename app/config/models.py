@@ -8,14 +8,15 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.env import env_str
-
-# Structural public fields that are synthesized by the mapper regardless of
-# the declared mapping block; they always count as "mapped".
-_STRUCTURAL_FIELDS = {"id", "type"}
+from app.publication.models import (
+    FILTER_PARAM_FIELDS,
+    FLAG_PARAM_FIELDS,
+    STRUCTURAL_FIELDS,
+    PublicationConfig,
+)
 
 # Type aliases: drive OpenAPI enums and narrow mypy's view of the value.
 Criticality = Literal["required", "recommended", "optional"]
-PublicAuthMode = Literal["anonymous_allowed", "api_key_optional", "api_key_required"]
 CorsMode = Literal["off", "allowlist", "wide_open"]
 SameSite = Literal["strict", "lax", "none"]
 MappingMode = Literal[
@@ -54,8 +55,6 @@ class SecurityProfile(BaseModel):
     page_size_max: int = 50
     max_facets: int = 3
     max_buckets_per_facet: int = 20
-    allow_raw_fields: bool = False
-    allow_debug_translation: bool = False
     max_depth: int = 2000
 
 
@@ -248,7 +247,6 @@ class RateLimitConfig(BaseModel):
 class AuthConfig(BaseModel):
     model_config = _StrictModel
 
-    public_mode: PublicAuthMode = "anonymous_allowed"
     bootstrap_admin_key: str = ""
     admin_cookie_secure: bool = True
     admin_cookie_samesite: SameSite = "strict"
@@ -417,14 +415,7 @@ class OaiConfig(BaseModel):
 
 
 # Public filter parameters accepted by ``QueryPolicyEngine``.
-PUBLIC_FILTER_FIELDS: frozenset[str] = frozenset(
-    {"type", "collection", "language", "institution", "subject"}
-)
-
 _BACKEND_FIELD_RE = re.compile(r"^[A-Za-z0-9@][A-Za-z0-9_.@-]{0,127}$")
-_SEARCH_FIELD_RE = re.compile(
-    r"^[A-Za-z0-9_@][A-Za-z0-9_.@-]{0,127}(\^[0-9]{1,3}(\.[0-9]{1,2})?)?$"
-)
 
 
 class QueryFieldsConfig(BaseModel):
@@ -447,11 +438,6 @@ class QueryFieldsConfig(BaseModel):
     date_start: str = "date.start"
     date_end: str = "date.end"
     date_sort: str = "date.start"
-    # Full-text targets for ``q``. Empty → the backend sources declared
-    # in ``mapping`` (never ``*``).
-    search_fields: list[str] = Field(default_factory=list)
-    # Field read by ``/v1/suggest``.
-    suggest_field: str = "title"
     # Unique keyword field appended to every sort (``search_after``
     # needs a total order). ``None`` → the backend source of the public
     # ``id``. Never ``_id``: ES 8 rejects fielddata on it by default.
@@ -482,11 +468,10 @@ class QueryFieldsConfig(BaseModel):
 
     @model_validator(mode="after")
     def _validate_names(self) -> QueryFieldsConfig:
-        single = [self.date_start, self.date_end, self.date_sort, self.suggest_field]
+        single = [self.date_start, self.date_end, self.date_sort]
         single += [self.tiebreaker] if self.tiebreaker else []
         single += list(self.fields.values())
         bad = [name for name in single if not _BACKEND_FIELD_RE.match(name)]
-        bad += [name for name in self.search_fields if not _SEARCH_FIELD_RE.match(name)]
         if bad:
             raise ValueError(f"query_fields: invalid backend field name(s): {bad}")
         return self
@@ -504,19 +489,6 @@ def search_fields_from_mapping(mapping: dict[str, FieldMapping]) -> list[str]:
             if name and name not in out and _BACKEND_FIELD_RE.match(name):
                 out.append(name)
     return out
-
-
-class CollectionConfig(BaseModel):
-    """Public identity of the collection served by ``/v1/collections``.
-
-    Audit 2026-12 (P3.4): the endpoint used to echo the raw backend index
-    name; it now only publishes this operator-chosen id and label.
-    """
-
-    model_config = _StrictModel
-
-    id: str = Field(default="main", pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
-    label: str = Field(default="Main collection", min_length=1, max_length=200)
 
 
 class ImportsConfig(BaseModel):
@@ -564,8 +536,18 @@ class AppConfig(BaseModel):
     rate_limit: RateLimitConfig = Field(default_factory=RateLimitConfig)
     oai: OaiConfig = Field(default_factory=OaiConfig)
     imports: ImportsConfig = Field(default_factory=ImportsConfig)
-    collection: CollectionConfig = Field(default_factory=CollectionConfig)
+    # What leaves Silene, for whom and how (spec V1 §8, lot L1).
+    publication: PublicationConfig = Field(default_factory=PublicationConfig)
     query_fields: QueryFieldsConfig = Field(default_factory=QueryFieldsConfig)
+    mapping: dict[str, FieldMapping] = Field(
+        default_factory=lambda: {
+            "id": FieldMapping(source="id", mode="direct", criticality="required"),
+            "type": FieldMapping(source="type", mode="direct", criticality="required"),
+            "title": FieldMapping(source="title", mode="direct"),
+            "description": FieldMapping(source="description", mode="direct"),
+            "creators": FieldMapping(source="creator_csv", mode="split_list", separator=";"),
+        }
+    )
 
     def effective_tiebreaker(self) -> str:
         if self.query_fields.tiebreaker:
@@ -597,31 +579,78 @@ class AppConfig(BaseModel):
         return None
 
     def effective_search_fields(self) -> list[str]:
-        return list(self.query_fields.search_fields) or search_fields_from_mapping(self.mapping)
+        """Backend sources of the fields approved for ``search`` (never ``*``).
 
-    allowed_sorts: list[str] = Field(
-        default_factory=lambda: ["relevance", "date_desc", "date_asc", "title_asc"]
-    )
-    allowed_facets: list[str] = Field(
-        default_factory=lambda: ["type", "language", "collection", "institution", "subject"]
-    )
-    allowed_include_fields: list[str] = Field(
-        default_factory=lambda: ["id", "type", "title", "description", "creators"]
-    )
-    mapping: dict[str, FieldMapping] = Field(
-        default_factory=lambda: {
-            "id": FieldMapping(source="id", mode="direct", criticality="required"),
-            "type": FieldMapping(source="type", mode="direct", criticality="required"),
-            "title": FieldMapping(source="title", mode="direct"),
-            "description": FieldMapping(source="description", mode="direct"),
-            "creators": FieldMapping(source="creator_csv", mode="split_list", separator=";"),
-        }
-    )
+        A field that is not published must not influence results (SEC-03):
+        only the sources of search-approved fields are queried.
+        """
+        approved = set(self.publication.uses("search"))
+        return search_fields_from_mapping(
+            {name: rule for name, rule in self.mapping.items() if name in approved}
+        )
+
+    def mapped_source(self, public_field: str) -> str | None:
+        """Backend field a public field is a plain copy of, if any."""
+        rule = self.mapping.get(public_field)
+        if rule is None or not rule.source:
+            return None
+        if rule.mode in {"direct", "split_list", "boolean_cast", "date_parser"}:
+            return rule.source
+        return None
+
+    def suggest_source(self) -> tuple[str, str] | None:
+        """``(public field, backend field)`` read by ``/v1/suggest``, if one is approved."""
+        for name in self.publication.uses("suggest"):
+            source = self.mapped_source(name)
+            if source:
+                return name, source
+        return None
+
+    def resolved_query_fields(self) -> QueryFieldsConfig:
+        """``query_fields`` with every approved filter/facet/sort name resolved.
+
+        Public names used to fall back to themselves as backend field names,
+        so a default facet aggregated an unpublished backend field (audit V1).
+        Every approved name now has an explicit backend field: a declared
+        translation or the source of its mapping rule.
+        """
+        fields = dict(self.query_fields.fields)
+        for param in self._approved_params():
+            if param not in fields:
+                source = self._param_source(param)
+                if source:
+                    fields[param] = source
+        return self.query_fields.model_copy(
+            update={"fields": fields, "tiebreaker": self.effective_tiebreaker()}
+        )
+
+    def _param_source(self, param: str) -> str | None:
+        record_field = FILTER_PARAM_FIELDS.get(param) or FLAG_PARAM_FIELDS.get(param) or param
+        return self.mapped_source(record_field)
+
+    def _approved_params(self) -> list[str]:
+        return self.publication.approved_params()
+
+    @property
+    def allowed_sorts(self) -> list[str]:
+        """Derived from ``publication.fields`` (sort)."""
+        return self.publication.allowed_sorts()
+
+    @property
+    def allowed_facets(self) -> list[str]:
+        """Derived from ``publication.fields`` (facet)."""
+        return self.publication.allowed_facets()
+
+    @property
+    def allowed_include_fields(self) -> list[str]:
+        """Derived from ``publication.fields`` (display)."""
+        names = self.publication.uses("display")
+        return list(dict.fromkeys([*sorted(STRUCTURAL_FIELDS), *names]))
 
     @model_validator(mode="after")
     def _validate_cross_references(self) -> AppConfig:
         # Security profile must exist in the profiles dict. Pydantic handles
-        # the token-level validation (public_mode, cors.mode, samesite,
+        # the token-level validation (publication.status, cors.mode, samesite,
         # criticality, mapping mode) via Literal aliases; this validator
         # covers the constraints that span multiple fields.
         if self.oai.enabled and self.effective_oai_datestamp_field() is None:
@@ -643,33 +672,7 @@ class AppConfig(BaseModel):
                 "auth.admin_cookie_samesite='none' requires admin_cookie_secure=true; "
                 "set both or pick 'lax'/'strict'"
             )
-        # Every allowed_include_field must either be a structural field or be
-        # explicitly declared in the mapping block — otherwise the API surface
-        # references a field the mapper will always return None for.
-        mapped_fields = _STRUCTURAL_FIELDS | set(self.mapping.keys())
-        # Sprint 23: dotted mapping keys ("museum.inventory_number")
-        # expose their head ("museum") to allowed_include_fields so the
-        # operator can list "museum" as a top-level include without
-        # tripping the cross-validator.
-        mapped_fields |= {k.split(".", 1)[0] for k in self.mapping if "." in k}
-        unmapped = [f for f in self.allowed_include_fields if f not in mapped_fields]
-        if unmapped:
-            raise ValueError(
-                f"allowed_include_fields references fields absent from mapping: {unmapped}"
-            )
-        # query_fields may only translate public names the API accepts.
-        sort_fields = {
-            name.rsplit("_", 1)[0] if name.endswith(("_asc", "_desc")) else name
-            for name in self.allowed_sorts
-            if name != "relevance"
-        }
-        known = PUBLIC_FILTER_FIELDS | set(self.allowed_facets) | sort_fields
-        unknown = sorted(set(self.query_fields.fields) - known)
-        if unknown:
-            raise ValueError(
-                f"query_fields.fields translates unknown public field(s): {unknown} "
-                f"(known: {sorted(known)})"
-            )
+        self._validate_publication_fields()
         # Required/recommended mapping rules must declare a source (or sources
         # for first_non_empty, or a constant/template) — otherwise they can
         # never succeed.
@@ -685,3 +688,35 @@ class AppConfig(BaseModel):
                         "no source/sources/constant/template"
                     )
         return self
+
+    def _validate_publication_fields(self) -> None:
+        """Every approved use must be one Silene can honour (spec V1 §8.2)."""
+        pub = self.publication
+        mapped = STRUCTURAL_FIELDS | set(self.mapping)
+        heads = {k.split(".", 1)[0] for k in self.mapping if "." in k}
+        unknown = sorted(n for n in pub.fields if n not in mapped and n not in heads)
+        if unknown:
+            raise ValueError(f"publication.fields names fields absent from mapping: {unknown}")
+        problems: list[str] = []
+        for param in self._approved_params():
+            if not (self.query_fields.fields.get(param) or self._param_source(param)):
+                problems.append(
+                    f"{param!r} needs a backend field: map it directly or declare "
+                    f"query_fields.fields.{param}"
+                )
+        for name in pub.uses("search"):
+            rule = self.mapping.get(name)
+            if rule is None or not search_fields_from_mapping({name: rule}):
+                problems.append(f"{name!r} is approved for search but has no backend source")
+        suggest = pub.uses("suggest")
+        if suggest and self.suggest_source() is None:
+            problems.append(f"{suggest[0]!r} is approved for suggest but is not a plain copy")
+        if problems:
+            raise ValueError("publication.fields: " + "; ".join(problems))
+        known = set(self._approved_params())
+        stray = sorted(set(self.query_fields.fields) - known)
+        if stray:
+            raise ValueError(
+                f"query_fields.fields translates names no approved use needs: {stray} "
+                f"(approved: {sorted(known)})"
+            )

@@ -7,6 +7,14 @@
 <form method="post" action="/admin/ui/keys/create" class="inline-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
   <label>Key label <input name="key_id" required /></label>
+  <fieldset>
+    <legend>This key may</legend>
+    <label><input type="checkbox" name="capability" value="search" checked /> search and read records</label>
+    <label><input type="checkbox" name="capability" value="csv" /> export CSV</label>
+    <label><input type="checkbox" name="capability" value="oai" /> harvest with OAI-PMH</label>
+    <label><input type="checkbox" name="capability" value="preview" /> preview a private publication</label>
+  </fieldset>
+  <label>Requests per rate-limit window <input name="quota" type="number" min="1" placeholder="default" /></label>
   <button type="submit">Create API key</button>
 </form>
 
@@ -18,12 +26,14 @@
 {% endif %}
 
 <table>
-  <thead><tr><th>Key label</th><th>Role</th><th>Status</th><th>Created</th><th>Last used</th><th>Actions</th></tr></thead>
+  <thead><tr><th>Key label</th><th>Role</th><th>May</th><th>Quota</th><th>Status</th><th>Created</th><th>Last used</th><th>Actions</th></tr></thead>
   <tbody>
     {% for key in keys %}
     <tr>
       <td>{{ key.key_id }}</td>
       <td>{{ key.role }}</td>
+      <td>{{ key.capabilities | join(', ') or '-' }}</td>
+      <td>{{ key.quota or 'default' }}</td>
       <td>{{ key.status }}</td>
       <td>{{ key.created_at }}</td>
       <td>{{ key.last_used_at or '-' }}</td>

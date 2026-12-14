@@ -12,6 +12,7 @@ from app.config.models import AppConfig
 from app.dependencies import container
 from app.rate_limit.limiter import InMemoryRateLimiter
 from app.schemas.query import NormalizedQuery
+from tests._publication import approve, authorized, open_scope
 
 # ---------------------------------------------------------------------------
 # H1 — /search must not issue a second backend call for facets
@@ -50,7 +51,7 @@ class CountingAdapter:
         self.get_facets_calls += 1
         return {"type": {"object": 2}}
 
-    def get_record(self, record_id: str) -> dict[str, Any] | None:
+    def get_record(self, record_id: str, scope: Any) -> dict[str, Any] | None:
         return {"id": record_id, "type": "object", "title": "x"}
 
     @staticmethod
@@ -112,7 +113,7 @@ def test_h2_timeout_is_retried_then_succeeds() -> None:
         retry_backoff_seconds=0,
     )
     nq = NormalizedQuery(q="x", page=1, page_size=10)
-    payload = adapter.search(nq)
+    payload = adapter.search(authorized(nq))
     assert payload["hits"]["total"]["value"] == 0
     assert transport.calls == 3  # 2 failures + 1 success
 
@@ -131,7 +132,7 @@ def test_h2_timeout_exhausts_retries_raises_backend_unavailable() -> None:
 
     nq = NormalizedQuery(q="x", page=1, page_size=10)
     with pytest.raises(AppError) as excinfo:
-        adapter.search(nq)
+        adapter.search(authorized(nq))
     assert excinfo.value.code == "backend_unavailable"
     assert excinfo.value.status_code == 503
     assert transport.calls == 2  # initial + 1 retry
@@ -157,7 +158,7 @@ def test_h2_5xx_response_is_retried() -> None:
         max_retries=2,
         retry_backoff_seconds=0,
     )
-    adapter.search(NormalizedQuery(q="x"))
+    adapter.search(authorized(NormalizedQuery(q="x")))
     assert call_log["n"] == 3
 
 
@@ -193,6 +194,11 @@ def test_h3_non_integer_page_returns_invalid_parameter(client) -> None:
 
 
 def test_h3_boolean_parser_strips_whitespace_and_case(client) -> None:
+    from app.config.models import FieldMapping
+
+    cfg = container.config_manager.config
+    cfg.mapping["availability.digital"] = FieldMapping(source="digital", mode="boolean_cast")
+    approve(cfg, "availability", filter=True)
     for value in ("TRUE", "  yes ", "On", "FALSE", "no"):
         response = client.get(f"/v1/search?q=x&has_digital={value}")
         assert response.status_code == 200, f"failed for {value!r}"
@@ -315,7 +321,7 @@ def test_h11_redirect_is_not_followed_by_adapter() -> None:
     from app.errors import AppError
 
     with pytest.raises(AppError) as excinfo:
-        adapter.get_record("42")
+        adapter.get_record("42", open_scope())
     assert excinfo.value.code == "backend_unavailable"
 
 
@@ -327,14 +333,14 @@ def test_h11_redirect_is_not_followed_by_adapter() -> None:
 def test_translate_query_respects_max_buckets_per_facet() -> None:
     adapter = ElasticsearchAdapter("http://es.local", "records")
     nq = NormalizedQuery(q="x", facets=["type"])
-    body = adapter.translate_query(nq, max_buckets_per_facet=5)
+    body = adapter.translate_query(authorized(nq), max_buckets_per_facet=5)
     assert body["aggs"]["type"]["terms"]["size"] == 5
 
 
 def test_translate_query_size_override_zero_for_facets_only() -> None:
     adapter = ElasticsearchAdapter("http://es.local", "records")
     nq = NormalizedQuery(q="x", page=1, page_size=20, facets=["type"])
-    body = adapter.translate_query(nq, size_override=0)
+    body = adapter.translate_query(authorized(nq), size_override=0)
     assert body["size"] == 0
     assert "aggs" in body
 

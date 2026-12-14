@@ -11,6 +11,8 @@ class ApiKey:
     key: str
     created_at: str
     role: str = "public"
+    capabilities: tuple[str, ...] = ("search",)
+    quota: int | None = None
 
 
 class ApiKeyManager:
@@ -19,12 +21,26 @@ class ApiKeyManager:
         self._store.ensure_admin_key(bootstrap_admin_key)
         self.default_admin_key = bootstrap_admin_key
 
-    def create(self, key_id: str, role: str = "public") -> ApiKey:
+    def create(
+        self,
+        key_id: str,
+        role: str = "public",
+        *,
+        capabilities: tuple[str, ...] = ("search",),
+        quota: int | None = None,
+    ) -> ApiKey:
         if not key_id:
             raise ValueError("Key label is required")
-        secret, record = self._store.create_api_key(key_id, role=role)
+        secret, record = self._store.create_api_key(
+            key_id, role=role, capabilities=capabilities, quota=quota
+        )
         return ApiKey(
-            key_id=record.key_id, key=secret, created_at=record.created_at, role=record.role
+            key_id=record.key_id,
+            key=secret,
+            created_at=record.created_at,
+            role=record.role,
+            capabilities=record.capabilities,
+            quota=record.quota,
         )
 
     def list_keys(self) -> list[ApiKeyRecord]:

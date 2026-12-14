@@ -6,6 +6,7 @@ demonstrated, so a regression reopens the exact hole that was closed.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -15,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.dependencies import container
+from tests._publication import approve, authorized, open_scope, published
 
 # ---------------------------------------------------------------------------
 # Shared helpers (P0.2)
@@ -28,12 +30,18 @@ def _private_config_file(tmp_path, monkeypatch):
 
 
 def create_key(
-    client: TestClient, admin_headers: dict[str, str], key_id: str, role: str | None = None
+    client: TestClient,
+    admin_headers: dict[str, str],
+    key_id: str,
+    role: str | None = None,
+    capabilities: list[str] | None = None,
 ) -> str:
     """Mint a key through the admin API and return its raw secret."""
     body: dict[str, Any] = {"key_id": key_id}
     if role is not None:
         body["role"] = role
+    if capabilities is not None:
+        body["capabilities"] = capabilities
     response = client.post("/admin/v1/keys", json=body, headers=admin_headers)
     assert response.status_code == 201, response.text
     return str(response.json()["key"])
@@ -91,7 +99,7 @@ def test_c1_public_key_cannot_read_readyz_or_metrics(client, admin_headers, monk
 
 
 def test_c1_public_key_still_works_on_public_api(client, admin_headers):
-    container.config_manager.config.auth.public_mode = "api_key_required"
+    container.config_manager.config.publication.status = "partners"
     pub = {"x-api-key": create_key(client, admin_headers, "partner")}
     assert client.get("/v1/search", params={"q": "x"}, headers=pub).status_code == 200
 
@@ -136,61 +144,55 @@ def test_c1_migration_demotes_existing_non_bootstrap_keys(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# C2 — identifiers are confined to /{index}/_doc/<one encoded segment>
+# C2 — identifiers never reach a backend path (lot L1: every lookup is a
+# scoped search, the identifier travels whole in the body)
 # ---------------------------------------------------------------------------
 
 
 def _recording_adapter(seen: list[str]) -> ElasticsearchAdapter:
+    """Records the identifiers looked up; any path but ``_search`` fails."""
+
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.raw_path.decode()
-        if path.endswith("/_search"):
-            # Review finding 4: the id is looked up first in the query body,
-            # never in the path.
-            assert path == "/public_idx/_search"
-            return httpx.Response(200, json={"hits": {"hits": []}})
-        seen.append(path)
-        return httpx.Response(404, json={"found": False})
+        assert path == "/public_idx/_search", path
+        clause = json.loads(request.content)["query"]["bool"]["filter"][0]
+        seen.append(clause["term"]["id"] if "term" in clause else clause["ids"]["values"][0])
+        return httpx.Response(200, json={"hits": {"hits": []}})
 
     return mock_es_adapter(handler, base_url="http://es:9200", index="public_idx")
 
 
-def test_c2_adapter_encodes_record_id_as_single_segment():
+def test_c2_record_id_only_travels_in_a_search_body():
     seen: list[str] = []
     adapter = _recording_adapter(seen)
-    for rid in ("../../hr_private/_doc/1", "abc?_source_includes=secret", "..", "a/b", "a#b"):
-        assert adapter.get_record(rid) is None
-    for path in seen:
-        assert path.startswith("/public_idx/_doc/")
-        tail = path[len("/public_idx/_doc/") :]
-        assert "/" not in tail and "?" not in tail and "#" not in tail
-        assert tail not in {".", ".."}
+    ids = ("../../hr_private/_doc/1", "abc?_source_includes=secret", "..", "a/b", "a#b")
+    for rid in ids:
+        assert adapter.get_record(rid, open_scope()) is None
+    # ``term`` on the id field, then ``ids``: the identifier is never split.
+    assert seen == [rid for rid in ids for _ in range(2)]
 
 
 def test_c2_public_routes_do_not_escape_the_index(client):
     seen: list[str] = []
     container.adapter = _recording_adapter(seen)
-    container.config_manager.config.auth.public_mode = "anonymous_allowed"
     for rid in ("..%3Fpretty", "%2E%2E", "x%3F_source_includes%3Dsecret"):
         assert client.get(f"/v1/records/{rid}").status_code == 404
         assert client.get(f"/v1/manifest/{rid}").status_code == 404
-    assert seen and all(p.startswith("/public_idx/_doc/") for p in seen)
-    assert all("?" not in p for p in seen)
+    assert {"..?pretty", "..", "x?_source_includes=secret"} <= set(seen)
 
 
 def test_p4_1_slash_bearing_ids_reach_the_adapter_whole(client):
-    """ARK/Handle ids hold ``/``: they must route, then stay one encoded segment."""
+    """ARK/Handle ids hold ``/``: they must route, then stay whole."""
     seen: list[str] = []
     container.adapter = _recording_adapter(seen)
-    container.config_manager.config.auth.public_mode = "anonymous_allowed"
     assert client.get("/v1/records/ark:/12148/btv1b").status_code == 404
     assert client.get("/v1/manifest/a/b/c").status_code == 404
     assert client.get("/v1/records/../../hr_private/_doc/1").status_code in {400, 404}
-    assert seen[:2] == ["/public_idx/_doc/ark%3A%2F12148%2Fbtv1b", "/public_idx/_doc/a%2Fb%2Fc"]
-    assert all(p.startswith("/public_idx/_doc/") and p.count("/") == 3 for p in seen)
+    assert seen[:4] == ["ark:/12148/btv1b", "ark:/12148/btv1b", "a/b/c", "a/b/c"]
 
 
 def test_p4_1_metrics_label_hides_the_convertor(client, admin_headers):
-    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.config_manager.config.publication.status = "public"
     container.adapter = _recording_adapter([])
     client.get("/v1/records/x/y")
     body = client.get("/metrics", headers=admin_headers).text
@@ -201,8 +203,9 @@ def test_p4_1_metrics_label_hides_the_convertor(client, admin_headers):
 def test_c2_oai_getrecord_cannot_reach_another_index(client):
     seen: list[str] = []
     container.adapter = _recording_adapter(seen)
-    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.config_manager.config.publication.status = "public"
     container.config_manager.config.oai.enabled = True
+    container.config_manager.config.publication.anonymous_capabilities = ["search", "oai"]
     container.config_manager.config.oai.datestamp_field = "modified"
     response = client.get(
         "/v1/oai",
@@ -213,11 +216,11 @@ def test_c2_oai_getrecord_cannot_reach_another_index(client):
         },
     )
     assert "idDoesNotExist" in response.text
-    assert seen == ["/public_idx/_doc/%2E%2E%2F%2E%2E%2Fhr_private%2F_doc%2F1"]
+    assert seen == ["../../hr_private/_doc/1", "../../hr_private/_doc/1"]
 
 
 def test_c2_record_id_policy_rejects_control_chars_and_oversize(client):
-    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.config_manager.config.publication.status = "public"
     assert client.get("/v1/records/a%0Ab").status_code == 400
     assert client.get("/v1/records/" + "x" * 513).status_code == 400
 
@@ -238,10 +241,14 @@ def test_c3_oai_is_disabled_by_default(client):
 
 def test_c3_oai_requires_a_key_in_api_key_required_mode(client, admin_headers):
     container.config_manager.config.oai.enabled = True
+    container.config_manager.config.publication.anonymous_capabilities = ["search", "oai"]
     container.config_manager.config.oai.datestamp_field = "modified"
-    container.config_manager.config.auth.public_mode = "api_key_required"
+    container.config_manager.config.publication.status = "partners"
     assert client.get("/v1/oai", params=_OAI_LIST).status_code == 401
-    pub = {"x-api-key": create_key(client, admin_headers, "harvester")}
+    # A partner key harvests only with the ``oai`` capability (lot L1).
+    searcher = {"x-api-key": create_key(client, admin_headers, "searcher")}
+    assert client.get("/v1/oai", params=_OAI_LIST, headers=searcher).status_code == 403
+    pub = {"x-api-key": create_key(client, admin_headers, "harvester", capabilities=["oai"])}
     ok = client.get("/v1/oai", params=_OAI_LIST, headers=pub)
     assert ok.status_code == 200 and "<record>" in ok.text
 
@@ -251,8 +258,10 @@ def test_c3_oai_is_rate_limited(client):
 
     container.config_manager.config.oai.enabled = True
 
+    container.config_manager.config.publication.anonymous_capabilities = ["search", "oai"]
+
     container.config_manager.config.oai.datestamp_field = "modified"
-    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.config_manager.config.publication.status = "public"
     container.rate_limiter = InMemoryRateLimiter(max_requests=2, window_seconds=60)
     codes = [client.get("/v1/oai", params=_OAI_LIST).status_code for _ in range(3)]
     assert codes == [200, 200, 429]
@@ -359,7 +368,6 @@ def test_c4_admin_ui_form_cannot_move_credentials(client, admin_ui_session):
             "backend_url": "http://attacker.example:9200",
             "backend_index": cfg.backend.index,
             "security_profile": cfg.security_profile,
-            "public_mode": cfg.auth.public_mode,
             "sqlite_path": cfg.storage.sqlite_path,
         },
     )
@@ -401,7 +409,9 @@ def test_p21_lockout_uses_forwarded_client_ip(tmp_path):
     config = tmp_path / "silene.yaml"
     config.write_text(
         "proxy:\n  trusted_proxies: ['testclient']\n"
-        "auth:\n  public_mode: api_key_required\n  public_401_lockout_threshold: 3\n"
+        "auth:\n  public_401_lockout_threshold: 3\n"
+        "publication:\n  status: partners\n  scope:\n    visibility:\n"
+        "      strategy: verified_public_surface\n      evidence: synthetic test index\n"
     )
     env = {
         **os.environ,
@@ -447,7 +457,7 @@ def test_p22_invalid_date_is_a_400_and_never_reaches_backend(client):
         return httpx.Response(200, json={"hits": {"hits": []}})
 
     container.adapter = mock_es_adapter(handler)
-    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    approve(container.config_manager.config, "date", filter=True)
     response = client.get("/v1/search", params={"q": "x", "date_from": "not-a-date"})
     assert response.status_code == 400
     assert response.json()["error"]["details"]["parameter"] == "date_from"
@@ -461,7 +471,7 @@ def test_p22_invalid_date_is_a_400_and_never_reaches_backend(client):
 
 def test_p22_backend_4xx_is_502_without_backend_details(client):
     container.adapter = _es_answering(400)
-    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.config_manager.config.publication.status = "public"
     response = client.get("/v1/search", params={"q": "x"})
     assert response.status_code == 502
     assert response.json()["error"]["code"] == "backend_rejected_request"
@@ -470,7 +480,7 @@ def test_p22_backend_4xx_is_502_without_backend_details(client):
 
 def test_p22_backend_5xx_is_503_without_details(client):
     container.adapter = _es_answering(500)
-    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.config_manager.config.publication.status = "public"
     response = client.get("/v1/search", params={"q": "x"})
     assert response.status_code == 503
     assert response.json()["error"]["details"] == {}
@@ -479,7 +489,7 @@ def test_p22_backend_5xx_is_503_without_details(client):
 
 def test_p22_non_json_backend_body_is_502_not_500(client):
     container.adapter = mock_es_adapter(lambda r: httpx.Response(200, text="<html>proxy</html>"))
-    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.config_manager.config.publication.status = "public"
     response = client.get("/v1/search", params={"q": "x"})
     assert response.status_code == 502
 
@@ -507,7 +517,7 @@ class _DocsAdapter:
     def extract_facets(self, payload: dict[str, Any]) -> dict[str, Any]:
         return {}
 
-    def get_record(self, record_id: str) -> dict[str, Any] | None:
+    def get_record(self, record_id: str, scope: Any) -> dict[str, Any] | None:
         return self.docs[0] if self.docs else None
 
 
@@ -515,9 +525,10 @@ def test_p23_multivalued_and_numeric_values_are_coerced(client):
     from app.config.models import FieldMapping
 
     cfg = container.config_manager.config
-    cfg.auth.public_mode = "anonymous_allowed"
+    cfg.publication.status = "public"
     cfg.mapping["subjects"] = FieldMapping(source="subject", mode="direct")
     cfg.mapping["collection"] = FieldMapping(source="fonds", mode="direct")
+    approve(cfg, "subjects", "collection")
     container.adapter = _DocsAdapter(
         [
             {"id": 42, "type": ["book", "print"], "title": ["Titre", "Title"]},
@@ -535,7 +546,7 @@ def test_p23_multivalued_and_numeric_values_are_coerced(client):
 
 
 def test_p23_unrecoverable_record_is_an_explicit_502(client):
-    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.config_manager.config.publication.status = "public"
     container.adapter = _DocsAdapter([{"type": "book", "title": "no id"}])
     response = client.get("/v1/search", params={"q": "x"})
     assert response.status_code == 502
@@ -605,7 +616,7 @@ def test_p25_failed_reload_changes_nothing(tmp_path):
     yaml_before = manager.path.read_text()
     adapter_before = container.adapter
     candidate = manager.config.model_copy(deep=True)
-    candidate.auth.public_mode = "api_key_required"
+    candidate.publication.status = "partners"
     blocker = tmp_path / "not-a-dir"
     blocker.write_text("file, not a directory")
     candidate.storage.sqlite_path = str(blocker / "state.sqlite3")
@@ -614,7 +625,7 @@ def test_p25_failed_reload_changes_nothing(tmp_path):
         container.reload(candidate)
 
     assert manager.path.read_text() == yaml_before
-    assert container.config_manager.config.auth.public_mode == "anonymous_allowed"
+    assert container.config_manager.config.publication.status == "public"
     assert container.adapter is adapter_before
 
 
@@ -638,12 +649,14 @@ def test_p25_wizard_publish_keeps_settings_it_does_not_own():
     live.backend.timeout_seconds = 3.0
     live.storage.usage_events_retention_days = 7
     live.oai.enabled = True
+    live.publication.anonymous_capabilities = ["search", "oai"]
     live.oai.datestamp_field = "modified"
     live.oai.repository_identifier = "repo.example.org"
     live.oai.admin_email = "oai@example.org"
     live.auth.bootstrap_admin_key = "kept-bootstrap-key-0123456789"
 
     draft = SetupDraft()
+    draft.visibility = {"strategy": "verified_public_surface", "evidence": "synthetic test index"}
     draft.backend = {"type": "elasticsearch", "url": "http://es:9200", "auth": {"mode": "none"}}
     draft.source = {"index": "records_v2"}
     published = draft_to_config(draft, preserve=live)
@@ -666,7 +679,9 @@ def test_p25_wizard_without_backend_answer_keeps_live_credentials():
     live.backend.auth = BackendAuthConfig(
         mode="basic", username="u", password_env="SILENE_BACKEND_PW"
     )
-    published = draft_to_config(SetupDraft(), preserve=live)
+    draft = SetupDraft()
+    draft.visibility = {"strategy": "verified_public_surface", "evidence": "synthetic test index"}
+    published = draft_to_config(draft, preserve=live)
     assert published.backend.auth.mode == "basic"
     assert published.backend.auth.password_env == "SILENE_BACKEND_PW"
 
@@ -683,7 +698,11 @@ def _seed_keys_step_draft() -> None:
             "backend": {"type": "elasticsearch", "url": "http://x", "auth": {"mode": "none"}},
             "source": {"index": "records"},
             "security_profile": "prudent",
-            "public_mode": "anonymous_allowed",
+            "publication_status": "public",
+            "visibility": {
+                "strategy": "verified_public_surface",
+                "evidence": "synthetic test index, public records only",
+            },
         },
         "keys",
     )
@@ -873,34 +892,59 @@ def test_p31_translation_uses_query_fields() -> None:
     from app.adapters.factory import build_adapter
     from app.schemas.query import NormalizedQuery
 
-    cfg = _p31_config(
-        fields={"type": "doc_type.keyword", "title": "title.keyword", "subject": "subj"},
-        date_start="period.from",
-        date_end="period.to",
-        date_sort="period.from",
-        search_fields=["title^3", "body"],
+    # Searched fields are the sources of the fields approved for search
+    # (lot L1); filters, facets and sorts read declared translations or
+    # the mapped source.
+    cfg = published(
+        {
+            "mapping": {
+                "id": {"source": "id", "mode": "direct", "criticality": "required"},
+                "type": {"source": "type", "mode": "direct", "criticality": "required"},
+                "title": {"source": "title", "mode": "direct"},
+                "description": {"source": "body", "mode": "direct"},
+                "subjects": {"source": "subj", "mode": "direct"},
+                "date": {"source": "period.from", "mode": "direct"},
+            },
+            "query_fields": {
+                "fields": {"type": "doc_type.keyword", "title": "title.keyword"},
+                "date_start": "period.from",
+                "date_end": "period.to",
+                "date_sort": "period.from",
+            },
+        },
+        fields={
+            "id": {"display": True},
+            "type": {"display": True, "filter": True},
+            "title": {"display": True, "search": True, "sort": True},
+            "description": {"display": True, "search": True},
+            "subjects": {"display": True, "facet": True},
+            "date": {"display": True, "filter": True, "sort": True},
+        },
     )
     adapter = build_adapter(cfg)
     assert isinstance(adapter, ElasticsearchAdapter)
     body = adapter.translate_query(
-        NormalizedQuery(
-            q="chat",
-            filters={"type": ["map"]},
-            facets=["subject"],
-            sort="title_asc",
-            date_from="1900",
-            date_to="1950",
+        authorized(
+            NormalizedQuery(
+                q="chat",
+                filters={"type": ["map"]},
+                facets=["subject"],
+                sort="title_asc",
+                date_from="1900",
+                date_to="1950",
+            ),
+            cfg,
         )
     )
     sqs = body["query"]["bool"]["must"][0]["simple_query_string"]
-    assert sqs["fields"] == ["title^3", "body"]
+    assert sqs["fields"] == ["title", "body"]
     filters = body["query"]["bool"]["filter"]
     assert {"terms": {"doc_type.keyword": ["map"]}} in filters
     assert {"range": {"period.from": {"lte": "1950"}}} in filters
     assert {"range": {"period.to": {"gte": "1900"}}} in filters
     assert body["aggs"] == {"subject": {"terms": {"field": "subj", "size": 20}}}
     assert body["sort"][0] == {"title.keyword": "asc"}
-    date_body = adapter.translate_query(NormalizedQuery(sort="date_desc"))
+    date_body = adapter.translate_query(authorized(NormalizedQuery(sort="date_desc"), cfg))
     assert date_body["sort"][0] == {"period.from": "desc"}
 
 
@@ -911,10 +955,11 @@ def test_p31_default_search_fields_come_from_mapping_never_star() -> None:
 
     adapter = build_adapter(AppConfig())
     assert isinstance(adapter, ElasticsearchAdapter)
-    sqs = adapter.translate_query(NormalizedQuery(q="x"))["query"]["bool"]["must"][0][
+    sqs = adapter.translate_query(authorized(NormalizedQuery(q="x")))["query"]["bool"]["must"][0][
         "simple_query_string"
     ]
-    assert sqs["fields"] == ["id", "type", "title", "description", "creator_csv"]
+    # Only the fields approved for search are queried (SEC-03).
+    assert sqs["fields"] == ["title", "description", "creator_csv"]
     assert "*" not in sqs["fields"]
 
 
@@ -1044,9 +1089,10 @@ def test_p34_landing_hides_backend_version_and_caches_probe(
 
 
 def test_p34_collections_uses_configured_label_not_index(client: TestClient) -> None:
-    from app.config.models import CollectionConfig
+    from app.publication.models import CollectionScope
 
-    container.config_manager.config.collection = CollectionConfig(id="fonds", label="Fonds X")
+    scope = container.config_manager.config.publication.scope
+    scope.collections = [CollectionScope(id="fonds", label="Fonds X")]
     body = client.get("/v1/collections").json()
     assert body == {"collections": [{"id": "fonds", "label": "Fonds X"}]}
     assert container.config_manager.config.backend.index not in str(body)
@@ -1246,6 +1292,7 @@ _OAI = "{http://www.openarchives.org/OAI/2.0/}"
 @pytest.fixture
 def oai_on() -> None:
     container.config_manager.config.oai.enabled = True
+    container.config_manager.config.publication.anonymous_capabilities = ["search", "oai"]
     container.config_manager.config.oai.datestamp_field = "modified"
     container.config_manager.config.oai.repository_identifier = "repo.example.org"
 
@@ -1275,7 +1322,7 @@ def test_p38_illegal_xml_characters_are_stripped(
     monkeypatch.setattr(
         container.adapter,
         "get_record",
-        lambda rid: {
+        lambda rid, _scope: {
             "id": rid,
             "type": "object",
             "title": "bad\x01ti\x0btle￾",
@@ -1665,16 +1712,20 @@ def test_p313_unchecking_every_facet_and_sort_is_respected() -> None:
     from app.admin_ui.setup_service import SetupDraft, draft_to_config
     from app.config.models import AppConfig
 
+    unchecked = {"display": False, "search": False, "facet": False, "sort": False}
     draft = SetupDraft.from_json(
-        {"exposure": {"allowed_facets": [], "allowed_sorts": [], "allowed_include_fields": []}}
+        {
+            "visibility": {"strategy": "verified_public_surface", "evidence": "synthetic index"},
+            "mapping": {"title": {"source": "title", "mode": "direct"}},
+            "field_matrix": {"title": unchecked, "type": unchecked},
+        }
     )
-    assert draft.exposure["allowed_facets"] == []
-    assert draft.exposure["allowed_sorts"] == []
     cfg = draft_to_config(draft, preserve=AppConfig())
     assert cfg.allowed_facets == []
-    assert cfg.allowed_sorts == []
-    # Absent keys still fall back to the defaults.
-    assert SetupDraft.from_json({}).exposure["allowed_facets"]
+    assert cfg.allowed_sorts == ["relevance"]
+    # Nothing ticked: only the structural fields are shown, nothing searched.
+    assert sorted(cfg.publication.uses("display")) == ["id", "type"]
+    assert cfg.effective_search_fields() == []
 
 
 @pytest.mark.parametrize(

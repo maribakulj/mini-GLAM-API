@@ -4,19 +4,27 @@
   <h3>Step 8 — Review &amp; publish</h3>
   <p class="help">
     Look over the summary below. Clicking <strong>Publish</strong>
-    swaps the service onto this configuration: existing callers keep
-    working, but the backend URL, mapping, security profile and
-    exposure allowlists become effective immediately.
+    approves this publication scope and swaps the service onto it: the
+    backend URL, mapping, access mode, visibility rule and field uses
+    become effective immediately.
   </p>
 
   <table>
     <tr><th>Backend</th><td>{{ draft.backend.type }} at <code class="muted">{{ draft.backend.url }}</code></td></tr>
     <tr><th>Index</th><td><code class="muted">{{ draft.source.index }}</code></td></tr>
     <tr><th>Auth to backend</th><td>{{ draft.backend.auth.mode }}</td></tr>
-    <tr><th>Security profile</th><td>{{ draft.security_profile }} ({{ draft.public_mode }})</td></tr>
-    <tr><th>Allowed facets</th><td>{{ draft.exposure.allowed_facets | join(', ') or '—' }}</td></tr>
-    <tr><th>Allowed sorts</th><td>{{ draft.exposure.allowed_sorts | join(', ') or '—' }}</td></tr>
-    <tr><th>Allowed include fields</th><td>{{ draft.exposure.allowed_include_fields | join(', ') or '—' }}</td></tr>
+    <tr><th>Security profile</th><td>{{ draft.security_profile }}</td></tr>
+    <tr><th>Access</th><td>{{ draft.publication_status }}</td></tr>
+    {% set vis = draft.visibility or {} %}
+    <tr><th>Visibility</th><td>
+      {% if vis.strategy == 'field_predicate' %}records where <code class="muted">{{ vis.field }}</code> is {{ (vis.get('values') or []) | join(', ') }}
+      {% elif vis.strategy == 'verified_public_surface' %}the whole source (checked: {{ vis.evidence }})
+      {% else %}not declared: publication is blocked{% endif %}
+    </td></tr>
+    <tr><th>Field uses</th><td>
+      {% for name, uses in draft.field_matrix.items() %}{% set on = uses | dictsort | selectattr(1) | map(attribute=0) | list %}{% if on %}<div>{{ name }}: {{ on | join(', ') }}</div>{% endif %}{% endfor %}
+      {% if not draft.field_matrix %}defaults{% endif %}
+    </td></tr>
     <tr><th>Mapped public fields</th><td>{{ draft.mapping.keys() | list | join(', ') or '—' }}</td></tr>
     {% if draft.first_key %}<tr><th>First public key</th><td>{{ draft.first_key.key_id }}</td></tr>{% endif %}
   </table>

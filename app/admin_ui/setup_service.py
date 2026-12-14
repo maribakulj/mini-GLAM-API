@@ -35,6 +35,9 @@ from app.config.models import AppConfig, BackendAuthConfig
 from app.env import env_str
 from app.errors import AppError
 from app.logging import get_logger
+from app.mappers.schema_mapper import SchemaMapper
+from app.publication.models import FieldUsage, PublicationConfig, default_field_usage
+from app.publication.policy import PublicationPolicy
 from app.runtime_paths import get_secrets_dir, write_private_file
 from app.schemas.query import NormalizedQuery
 from app.storage.sqlite_store import SQLiteStore
@@ -56,46 +59,29 @@ WIZARD_STEPS: tuple[str, ...] = (
 )
 
 
-# Facet / sort / include-field catalog offered on the exposure screen.
-# These are the defaults shipped in ``AppConfig``; the wizard surfaces
-# them as checkboxes so non-technical operators pick from a menu rather
-# than typing YAML.
-_DEFAULT_EXPOSURE_FACETS: tuple[str, ...] = (
-    "type",
-    "language",
-    "collection",
-    "institution",
-    "subject",
-)
-_DEFAULT_EXPOSURE_SORTS: tuple[str, ...] = (
-    "relevance",
-    "date_desc",
-    "date_asc",
-    "title_asc",
-)
-_DEFAULT_EXPOSURE_INCLUDE_FIELDS: tuple[str, ...] = (
-    "id",
-    "type",
-    "title",
-    "description",
-    "creators",
-)
+# Uses offered per field on the exposure screen (spec V1 §8.2): the
+# operator approves each use explicitly; nothing is published by default
+# beyond what :func:`default_field_matrix` pre-checks.
+FIELD_USES: tuple[str, ...] = ("display", "search", "filter", "facet", "sort", "suggest")
+
+# Publication modes the wizard offers. ``private`` is the default
+# (INS-05): only keys with the ``preview`` capability see the API.
+PUBLICATION_MODES: tuple[str, ...] = ("private", "partners", "public")
+VISIBILITY_STRATEGIES: tuple[str, ...] = ("field_predicate", "verified_public_surface")
 
 
-def default_exposure() -> dict[str, list[str]]:
-    """Return the pre-checked exposure options for a fresh draft."""
-    return {
-        "allowed_facets": list(_DEFAULT_EXPOSURE_FACETS),
-        "allowed_sorts": list(_DEFAULT_EXPOSURE_SORTS),
-        "allowed_include_fields": list(_DEFAULT_EXPOSURE_INCLUDE_FIELDS),
-    }
+def default_field_matrix(mapped: list[str]) -> dict[str, dict[str, bool]]:
+    """Pre-checked uses for the mapped fields: the shipped defaults, nothing else.
 
-
-EXPOSURE_CATALOG: dict[str, tuple[str, ...]] = {
-    "allowed_facets": _DEFAULT_EXPOSURE_FACETS,
-    "allowed_sorts": _DEFAULT_EXPOSURE_SORTS,
-    "allowed_include_fields": _DEFAULT_EXPOSURE_INCLUDE_FIELDS,
-}
+    A field the defaults do not know (any new source field) starts with
+    no approved use at all (TST-21).
+    """
+    defaults = default_field_usage()
+    out: dict[str, dict[str, bool]] = {}
+    for name in mapped:
+        usage = defaults.get(name)
+        out[name] = {use: bool(usage and getattr(usage, use)) for use in FIELD_USES}
+    return out
 
 
 # Heuristic: Silene public field → ordered list of backend field-name hints.
@@ -188,8 +174,12 @@ class SetupDraft:
     schema_profile: str = "library"
     # Sprint 15 additions.
     security_profile: str = "prudent"
-    public_mode: str = "anonymous_allowed"
-    exposure: dict[str, list[str]] = field(default_factory=default_exposure)
+    # Lot L1: the publication the wizard proposes. ``private`` until the
+    # operator picks otherwise; visibility must be declared before publish.
+    publication_status: str = "private"
+    visibility: dict[str, Any] = field(default_factory=lambda: {"strategy": "undeclared"})
+    # ``{public field: {use: bool}}``; empty until the exposure step.
+    field_matrix: dict[str, dict[str, bool]] = field(default_factory=dict)
     # Tracks the first public key minted from the wizard. The raw
     # ``key`` is cleared after the operator navigates past the "keys"
     # screen — the draft never persists a reusable secret.
@@ -209,8 +199,9 @@ class SetupDraft:
             "mapping": {k: dict(v) for k, v in self.mapping.items()},
             "schema_profile": self.schema_profile,
             "security_profile": self.security_profile,
-            "public_mode": self.public_mode,
-            "exposure": {k: list(v) for k, v in self.exposure.items()},
+            "publication_status": self.publication_status,
+            "visibility": dict(self.visibility),
+            "field_matrix": {k: dict(v) for k, v in self.field_matrix.items()},
             "first_key": dict(self.first_key) if self.first_key else None,
             "test_result": dict(self.test_result) if self.test_result else None,
         }
@@ -220,13 +211,6 @@ class SetupDraft:
         default = cls()
         backend = payload.get("backend") or default.backend
         source = payload.get("source") or default.source
-        exposure_raw = payload.get("exposure") or {}
-        # An explicitly empty list ("expose no facet") is an answer, not a
-        # missing value: only absent keys fall back to the defaults (P3.13).
-        exposure = {
-            k: list(exposure_raw[k] or []) if k in exposure_raw else list(v)
-            for k, v in default_exposure().items()
-        }
         return cls(
             backend=dict(backend),
             source=dict(source),
@@ -236,8 +220,13 @@ class SetupDraft:
             mapping={k: dict(v) for k, v in (payload.get("mapping") or {}).items()},
             schema_profile=str(payload.get("schema_profile") or "library"),
             security_profile=str(payload.get("security_profile") or "prudent"),
-            public_mode=str(payload.get("public_mode") or "anonymous_allowed"),
-            exposure=exposure,
+            publication_status=str(payload.get("publication_status") or "private"),
+            visibility=dict(payload.get("visibility") or {"strategy": "undeclared"}),
+            field_matrix={
+                str(k): {use: bool(v.get(use)) for use in FIELD_USES}
+                for k, v in (payload.get("field_matrix") or {}).items()
+                if isinstance(v, dict)
+            },
             first_key=dict(payload["first_key"]) if payload.get("first_key") else None,
             test_result=dict(payload["test_result"]) if payload.get("test_result") else None,
         )
@@ -453,24 +442,11 @@ def draft_to_config(draft: SetupDraft, *, preserve: AppConfig | None = None) -> 
     # Always keep at least ``id`` / ``type`` available to the mapper.
     # The mapping step enforces this, but guard here too so bad input
     # from a hand-crafted draft can't build a half-mapped service.
-    exposure = draft.exposure or default_exposure()
     sorted_mapping = dict(mapping_in)
     if "id" not in sorted_mapping:
         sorted_mapping["id"] = {"source": "id", "mode": "direct", "criticality": "required"}
     if "type" not in sorted_mapping:
         sorted_mapping["type"] = {"source": "type", "mode": "direct", "criticality": "required"}
-
-    # ``allowed_include_fields`` must be a subset of
-    # {id, type} UNION mapping.keys(); filter whatever the draft carries
-    # to keep the AppConfig cross-validator happy. Operators cannot
-    # expose a public field they never mapped.
-    structural = {"id", "type"}
-    mapped = set(sorted_mapping.keys()) | structural
-    include_source = exposure.get("allowed_include_fields") or preserve.allowed_include_fields
-    filtered_includes = [f for f in include_source if f in mapped]
-    for mandatory in ("id", "type"):
-        if mandatory not in filtered_includes:
-            filtered_includes.append(mandatory)
 
     # Merge onto the live config instead of rebuilding from an allow-list:
     # every setting the wizard does not own (default_language, bootstrap
@@ -488,21 +464,69 @@ def draft_to_config(draft: SetupDraft, *, preserve: AppConfig | None = None) -> 
         backend["auth"] = draft_backend["auth"]
     payload["schema_profile"] = draft.schema_profile or preserve.schema_profile
     payload["security_profile"] = draft.security_profile or preserve.security_profile
-    payload["auth"]["public_mode"] = draft.public_mode or preserve.auth.public_mode
-    # Unchecking every box means "none", not "keep the previous list".
-    for key in ("allowed_sorts", "allowed_facets"):
-        payload[key] = list(exposure[key]) if key in exposure else list(getattr(preserve, key))
-    payload["allowed_include_fields"] = filtered_includes
     payload["mapping"] = sorted_mapping
+    payload["publication"] = _draft_publication(draft, preserve, sorted_mapping)
+    # A translation the new matrix no longer needs would be refused as
+    # stray: keep only those for names the matrix still approves.
+    approved = _approved_param_names(payload["publication"]["fields"])
+    payload["query_fields"]["fields"] = {
+        k: v for k, v in preserve.query_fields.fields.items() if k in approved
+    }
     return AppConfig.model_validate(payload)
 
 
-def run_probe_search(adapter: BackendAdapter, query: str) -> dict[str, Any]:
-    """Execute a minimal search against the probe adapter.
+def _draft_publication(
+    draft: SetupDraft, preserve: AppConfig, mapping: dict[str, Any]
+) -> dict[str, Any]:
+    """The ``publication`` block the wizard publishes (lot L1).
 
-    Only used by step 7 ("Test") to give the operator a concrete
-    success signal before publishing. Returns a shape the template can
-    render directly (total hits + a couple of sample ids/titles).
+    Publishing is the explicit approval of the scope (spec V1 §5.2 step
+    4): the status the operator chose, the declared visibility and the
+    field matrix, restricted to mapped fields. The revision is bumped by
+    the apply path, not here.
+    """
+    pub: dict[str, Any] = preserve.publication.model_dump(mode="python")
+    pub["status"] = draft.publication_status
+    pub["resume_status"] = None
+    visibility = dict(draft.visibility or {})
+    if visibility.get("strategy") in VISIBILITY_STRATEGIES:
+        pub["scope"]["visibility"] = {
+            "strategy": visibility["strategy"],
+            "field": visibility.get("field") or None,
+            "values": list(visibility.get("values") or []),
+            "evidence": visibility.get("evidence") or None,
+            "unknown": "deny",
+        }
+    mapped = {"id", "type", *mapping}
+    heads = {name.split(".", 1)[0] for name in mapping if "." in name}
+    matrix = draft.field_matrix or default_field_matrix(sorted(mapped))
+    fields: dict[str, dict[str, bool]] = {}
+    for name, uses in matrix.items():
+        if name not in mapped and name not in heads:
+            continue
+        approved = {use: bool(uses.get(use)) for use in FIELD_USES}
+        if any(approved.values()):
+            fields[name] = approved
+    for structural in ("id", "type"):
+        fields.setdefault(structural, dict.fromkeys(FIELD_USES, False))
+        fields[structural]["display"] = True
+    pub["fields"] = fields
+    return pub
+
+
+def _approved_param_names(fields: dict[str, dict[str, bool]]) -> set[str]:
+    """Query parameters a matrix approves (to keep their translations)."""
+    usage = {name: FieldUsage(**uses) for name, uses in fields.items()}
+    return set(PublicationConfig.model_construct(fields=usage).approved_params())
+
+
+def run_probe_search(adapter: BackendAdapter, config: AppConfig, query: str) -> dict[str, Any]:
+    """Run a search through the candidate configuration (INS-12).
+
+    Only used by step 7 ("Test"): the query goes through the candidate's
+    publication policy, so the backend sees the same scope the published
+    API would send, and the samples are mapped records showing only
+    approved fields. Returns a shape the template renders directly.
     """
     nq = NormalizedQuery(
         q=query or None,
@@ -517,7 +541,7 @@ def run_probe_search(adapter: BackendAdapter, query: str) -> dict[str, Any]:
         has_digital=None,
         has_iiif=None,
     )
-    raw = adapter.search(nq)
+    raw = adapter.search(PublicationPolicy(config).authorize(nq))
     hits = (raw.get("hits") or {}).get("hits") or []
     total_raw = (raw.get("hits") or {}).get("total")
     if isinstance(total_raw, dict):
@@ -526,10 +550,12 @@ def run_probe_search(adapter: BackendAdapter, query: str) -> dict[str, Any]:
         total = total_raw
     else:
         total = len(hits)
+    mapper = SchemaMapper(config)
     samples = []
     for hit in hits[:3]:
         src = hit_document(hit) if isinstance(hit, dict) else {}
-        samples.append({"id": src.get("id") or src.get("_id"), "title": src.get("title")})
+        record = mapper.map_record(src)
+        samples.append({"id": record.id, "title": record.title})
     return {"query": query, "total": total, "samples": samples}
 
 

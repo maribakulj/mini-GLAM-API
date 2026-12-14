@@ -36,9 +36,7 @@ def build_adapter(config: AppConfig) -> BackendAdapter:
             retry_deadline_seconds=backend.retry_deadline_seconds,
             max_buckets_per_facet=profile.max_buckets_per_facet,
             auth_config=backend.auth,
-            query_fields=config.query_fields.model_copy(
-                update={"tiebreaker": config.effective_tiebreaker()}
-            ),
+            query_fields=config.resolved_query_fields(),
             search_fields=config.effective_search_fields(),
             id_field=config.effective_id_field(),
         )
@@ -53,9 +51,7 @@ def build_adapter(config: AppConfig) -> BackendAdapter:
             retry_deadline_seconds=backend.retry_deadline_seconds,
             max_buckets_per_facet=profile.max_buckets_per_facet,
             auth_config=backend.auth,
-            query_fields=config.query_fields.model_copy(
-                update={"tiebreaker": config.effective_tiebreaker()}
-            ),
+            query_fields=config.resolved_query_fields(),
             search_fields=config.effective_search_fields(),
             id_field=config.effective_id_field(),
         )
