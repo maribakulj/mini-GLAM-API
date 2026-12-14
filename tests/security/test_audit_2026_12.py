@@ -10,6 +10,7 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
@@ -18,6 +19,12 @@ from app.dependencies import container
 # ---------------------------------------------------------------------------
 # Shared helpers (P0.2)
 # ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _private_config_file(tmp_path, monkeypatch):
+    """Keep Container.reload() writes out of the worker-shared config file."""
+    monkeypatch.setattr(container.config_manager, "path", tmp_path / "egg.yaml")
 
 
 def create_key(
@@ -329,3 +336,61 @@ def test_c4_admin_ui_form_cannot_move_credentials(client, admin_ui_session):
     assert response.status_code == 400
     assert "re-enter the backend credentials" in response.text
     assert container.config_manager.config.backend.url == "http://es-prod.internal:9200"
+
+
+# ---------------------------------------------------------------------------
+# P2.1 — behind a trusted proxy, the 401 lockout keys on the real client
+# ---------------------------------------------------------------------------
+
+_PROXY_SCRIPT = """
+import os, sys
+sys.path.insert(0, os.environ["REPO_ROOT"])
+from fastapi.testclient import TestClient
+from app.main import app
+from app.dependencies import container
+from tests._fakes import FakeAdapter
+container.adapter = FakeAdapter()
+c = TestClient(app)
+for _ in range(3):
+    assert c.get("/v1/search?q=x", headers={"x-api-key": "bad",
+                 "x-forwarded-for": "6.6.6.6"}).status_code == 401
+attacker = c.get("/v1/search?q=x", headers={"x-api-key": "bad", "x-forwarded-for": "6.6.6.6"})
+innocent = c.get("/v1/search?q=x", headers={"x-api-key": os.environ["EGG_BOOTSTRAP_ADMIN_KEY"],
+                 "x-forwarded-for": "1.2.3.4"})
+print(attacker.status_code, innocent.status_code)
+"""
+
+
+def test_p21_lockout_uses_forwarded_client_ip(tmp_path):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    config = tmp_path / "egg.yaml"
+    config.write_text(
+        "proxy:\n  trusted_proxies: ['testclient']\n"
+        "auth:\n  public_mode: api_key_required\n  public_401_lockout_threshold: 3\n"
+    )
+    env = {
+        **os.environ,
+        "EGG_HOME": str(tmp_path / "home"),
+        "EGG_CONFIG_PATH": str(config),
+        "EGG_BOOTSTRAP_ADMIN_KEY": "proxy-test-admin-key-0123456789",
+        "EGG_SCHEDULER": "off",
+        "REPO_ROOT": str(Path(__file__).resolve().parents[2]),
+    }
+    result = subprocess.run(
+        [sys.executable, "-c", _PROXY_SCRIPT],
+        env=env,
+        # The state DB path is still CWD-relative (plan P3.12): isolate it.
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    attacker, innocent = result.stdout.strip().splitlines()[-1].split()
+    assert attacker == "429"  # the attacker's own IP is locked out
+    assert innocent == "200"  # ...but nobody else behind the proxy is

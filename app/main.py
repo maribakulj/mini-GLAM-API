@@ -143,24 +143,6 @@ app = FastAPI(
     lifespan=_lifespan,
 )
 
-# Rewrite request.client.host and request.url.scheme from X-Forwarded-* when
-# the request arrives from a configured trusted hop. Without this, every
-# client behind the reverse proxy shares the proxy's IP for rate-limiting
-# and audit logs.
-_proxy_cfg = container.config_manager.config.proxy
-_trusted = _proxy_cfg.trusted_proxies
-if _trusted:
-    trusted_hosts = "*" if _trusted == ["*"] else ",".join(_trusted)
-    app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_hosts)
-
-# Reject requests whose ``Host`` header does not match the configured list.
-# Starlette compares case-insensitively and supports a single ``*`` suffix
-# wildcard (``*.example.org``). Empty list → middleware skipped (local dev
-# and tests run against 127.0.0.1/testserver where host validation would
-# only create friction).
-_allowed_hosts = [h for h in _proxy_cfg.allowed_hosts if h]
-if _allowed_hosts:
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
 
 # Expose the container on ``app.state`` so handlers/tests can take it via
 # ``Depends(get_container)`` (see app.dependencies.get_container) instead of
@@ -374,6 +356,35 @@ async def usage_audit_middleware(request: Request, call_next):
             usage_persist_errors.inc()
 
         structlog.contextvars.clear_contextvars()
+
+
+def _install_edge_middlewares(app_instance: FastAPI) -> None:
+    """Register the proxy / host middlewares as the OUTERMOST layers.
+
+    Starlette runs the last-added middleware first. These used to be added
+    before the ``@app.middleware`` functions above, so the lockout and
+    audit middlewares read ``request.client`` before X-Forwarded-For was
+    applied: behind a reverse proxy every client shared the proxy's IP and
+    a handful of bad keys locked everyone out (audit 2026-12, P2.1).
+    Keep this call after every other middleware registration.
+    """
+    proxy_cfg = container.config_manager.config.proxy
+    # Reject requests whose ``Host`` header does not match the configured
+    # list (case-insensitive, single ``*`` suffix wildcard). Empty list ->
+    # skipped (local dev and tests use 127.0.0.1/testserver).
+    allowed_hosts = [h for h in proxy_cfg.allowed_hosts if h]
+    if allowed_hosts:
+        app_instance.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
+    # Rewrite request.client.host / scheme from X-Forwarded-* when the
+    # request arrives from a configured trusted hop. Added last, so it runs
+    # first.
+    trusted = proxy_cfg.trusted_proxies
+    if trusted:
+        trusted_hosts = "*" if trusted == ["*"] else ",".join(trusted)
+        app_instance.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_hosts)
+
+
+_install_edge_middlewares(app)
 
 
 @app.get("/metrics")

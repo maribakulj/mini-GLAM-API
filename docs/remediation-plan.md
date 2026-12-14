@@ -88,7 +88,7 @@ publiques ; routes fines, logique dans des services.
 
 ## Phase 2 — Élevés
 
-- [ ] **P2.1 Verrouillage derrière proxy.** `ProxyHeadersMiddleware`
+- [x] **P2.1 Verrouillage derrière proxy.** ✅ (voir log) `ProxyHeadersMiddleware`
   devient le middleware le plus externe (ajouté après les
   `@app.middleware`), ou la logique de verrouillage est déplacée dans une
   dépendance. *Accepté si* : 3 échecs d'un client X-Forwarded-For A ne
@@ -212,6 +212,16 @@ publiques ; routes fines, logique dans des services.
 - [ ] **D-4 Lockfile périmé.** `requirements*.txt` ne contenait pas
   `defusedxml` (corrigé dans P0.1). Ajouter un contrôle CI
   `pip-compile --dry-run` / diff pour qu'il ne dérive plus.
+
+- [ ] **D-5 Secrets inline non redémarrables.** `ConfigManager.save`
+  retire `password`/`token` inline du YAML : après redémarrage, une
+  config `basic`/`bearer` saisie dans l'assistant ne se charge plus
+  (le service ne démarre pas). Choisir : fichier de secret 0600 référencé
+  (`password_file`) écrit par l'assistant, ou refus explicite des secrets
+  inline persistés avec message vers `*_env`.
+- [ ] **D-6 Base d'état dans le répertoire courant.** Les tests et le
+  CLI créent `./data/egg_state.sqlite3` dans le dépôt ; sous xdist les
+  workers partagent ce fichier (instabilité). Traité par P3.12.
 
 ## Bilan
 
