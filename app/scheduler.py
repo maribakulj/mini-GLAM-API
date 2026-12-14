@@ -33,7 +33,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
-from app.importers import run_import
+from app.importers import run_import, run_status
 
 if TYPE_CHECKING:
     from app.storage.sqlite_store import ImportSource, SQLiteStore
@@ -164,7 +164,7 @@ class Scheduler:
             self._reschedule(source, now=now)
             return
 
-        status = "failed" if result.error else "succeeded"
+        status = run_status(result)
         self._store.finish_import_run(
             run_id,
             status=status,

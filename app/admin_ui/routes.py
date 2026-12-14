@@ -740,7 +740,9 @@ async def imports_run(request: Request, source_id: int):
         )
         return _render_imports(request, error=f"Import failed: {exc}", status_code=500)
 
-    status = "failed" if result.error else "succeeded"
+    from app.importers import run_status
+
+    status = run_status(result)
     container.store.finish_import_run(
         run_id,
         status=status,

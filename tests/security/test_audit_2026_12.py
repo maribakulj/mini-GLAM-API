@@ -1470,3 +1470,92 @@ def test_p310_declared_encoding_is_honoured(tmp_path: Any) -> None:
     source.metadata_prefix = "oai_dc"  # not an encoding → strict UTF-8
     result = run_import(source, bulk_index=bulk)
     assert result.error and "not valid utf-8" in result.error
+
+
+# ---------------------------------------------------------------------------
+# P3.11 — import contracts
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        ("oaipmh", "oai_dc"),
+        ("oaipmh_lido", "lido"),
+        ("oaipmh_ead", "ead"),
+        ("oaipmh_marcxml", "marc21"),
+        ("marc_file", "marc21"),
+        ("lido_file", None),
+        ("csv_file", None),
+    ],
+)
+def test_p311_rest_create_uses_the_kind_default_prefix(
+    client: TestClient, admin_headers: dict[str, str], kind: str, expected: str | None
+) -> None:
+    resp = client.post(
+        "/admin/v1/imports",
+        headers=admin_headers,
+        json={"label": f"src-{kind}", "kind": kind, "url": "https://oai.example.org/oai"},
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["metadata_prefix"] == expected
+
+
+@pytest.mark.parametrize(
+    ("kind", "prefix"),
+    [
+        ("oaipmh_lido", "oai_dc"),
+        ("oaipmh_marcxml", "marc22"),
+        ("csv_file", "ebcdic"),
+        ("lido_file", "lido"),
+        ("oaipmh", "bad prefix"),
+    ],
+)
+def test_p311_rest_create_rejects_inconsistent_prefix(
+    client: TestClient, admin_headers: dict[str, str], kind: str, prefix: str
+) -> None:
+    resp = client.post(
+        "/admin/v1/imports",
+        headers=admin_headers,
+        json={"label": "bad", "kind": kind, "url": "https://x/oai", "metadata_prefix": prefix},
+    )
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "invalid_parameter"
+
+
+def test_p311_rejected_documents_mark_the_run_partial_or_failed(
+    imports_enabled: None,
+    client: TestClient,
+    admin_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.importers as importers
+
+    results = iter([importers.ImportDispatchResult(3, 2), importers.ImportDispatchResult(0, 4)])
+    import app.admin_api.imports as imports_api
+
+    monkeypatch.setattr(imports_api, "run_import", lambda src, bulk_index: next(results))
+    src = container.store.add_import_source(label="p311", kind="oaipmh", url="https://x/oai")
+    first = client.post(f"/admin/v1/imports/{src.id}/run", headers=admin_headers).json()
+    second = client.post(f"/admin/v1/imports/{src.id}/run", headers=admin_headers).json()
+    assert first["status"] == "partial"
+    assert second["status"] == "failed"
+
+
+def test_p311_bulk_never_sends_documents_without_id() -> None:
+    sent: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.content)
+        return httpx.Response(200, json={"errors": False, "items": [{"index": {"status": 201}}]})
+
+    adapter = mock_es_adapter(handler)
+    ingested, failed = adapter.bulk_index([{"id": "a", "t": 1}, {"t": 2}, {"id": "", "t": 3}])
+    assert (ingested, failed) == (1, 2)
+    assert len(sent) == 1
+    lines = sent[0].decode().strip().split("\n")
+    assert len(lines) == 2
+    assert '"_id":"a"' in lines[0]
+
+    assert adapter.bulk_index([{"t": 4}]) == (0, 1)
+    assert len(sent) == 1

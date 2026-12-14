@@ -36,10 +36,15 @@ fixes welcome, new semantic coverage is not.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
-from app.importers.csv_importer import csv_encoding_for, ingest_csv_file
+from app.importers.csv_importer import (
+    SUPPORTED_CSV_ENCODINGS,
+    csv_encoding_for,
+    ingest_csv_file,
+)
 from app.importers.ead import (
     ingest_file as ead_ingest_file,
     oai_record_to_docs as ead_oai_record_to_docs,
@@ -84,6 +89,59 @@ class ImportDispatchResult:
     ingested: int
     failed: int
     error: str | None = None
+
+
+_OAI_PREFIX_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
+_DEFAULT_OAI_PREFIX = {"oaipmh": "oai_dc", "oaipmh_lido": "lido", "oaipmh_ead": "ead"}
+_MARC_KINDS = frozenset({"oaipmh_marcxml", "marc_file", "marcxml_file"})
+
+
+def normalize_metadata_prefix(kind: str, raw: str | None) -> str | None:
+    """Validate the per-kind ``metadata_prefix`` and fill the kind default.
+
+    Audit 2026-12 (P3.11): the REST API defaulted every source to
+    ``oai_dc``, so a LIDO or EAD source created without an explicit
+    prefix harvested Dublin Core and parsed it as LIDO/EAD, and a bad
+    MARC flavor silently became ``marc21``. Raises ``ValueError``.
+    """
+    value = (raw or "").strip()
+    if kind in _DEFAULT_OAI_PREFIX:
+        if not value:
+            return _DEFAULT_OAI_PREFIX[kind]
+        if not _OAI_PREFIX_RE.match(value):
+            raise ValueError(f"invalid OAI metadataPrefix {value!r}")
+        if kind != "oaipmh" and value == "oai_dc":
+            raise ValueError(f"{kind} sources cannot harvest oai_dc")
+        return value
+    if kind in _MARC_KINDS:
+        flavor = value.lower() or "marc21"
+        if flavor not in SUPPORTED_MARC_FLAVORS:
+            raise ValueError(f"MARC flavor must be one of {sorted(SUPPORTED_MARC_FLAVORS)}")
+        return flavor
+    if kind == "csv_file":
+        if not value:
+            return None
+        if value.lower() not in SUPPORTED_CSV_ENCODINGS:
+            raise ValueError(f"CSV encoding must be one of {sorted(SUPPORTED_CSV_ENCODINGS)}")
+        return value.lower()
+    if kind in {"lido_file", "ead_file"}:
+        if value:
+            raise ValueError(f"{kind} sources take no metadata_prefix")
+        return None
+    raise ValueError(f"unknown import kind {kind!r}")
+
+
+def run_status(result: Any) -> str:
+    """Run status from an import result: failed / partial / succeeded.
+
+    A harvest whose documents were rejected by the backend used to be
+    recorded as ``succeeded`` (audit 2026-12, P3.11).
+    """
+    if result.error:
+        return "failed"
+    if result.failed:
+        return "partial" if result.ingested else "failed"
+    return "succeeded"
 
 
 def _marc_flavor(source: Any) -> str:

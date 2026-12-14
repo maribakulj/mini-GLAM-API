@@ -566,17 +566,29 @@ class ElasticsearchAdapter:
         A per-document failure reported in the response is counted in
         ``failed`` without aborting the batch. An HTTP-level error on
         the whole request surfaces as ``backend_unavailable``.
+
+        Every document must carry an ``id`` (audit 2026-12, P3.11): with
+        an explicit ``_id`` the request is idempotent, so the transport
+        retry in ``_request`` can never duplicate records. Documents
+        without one are counted as failed and never sent.
         """
         if not docs:
             return 0, 0
         lines: list[str] = []
+        rejected = 0
         for doc in docs:
             doc_id = doc.get("id")
-            action: dict[str, Any] = {"index": {"_index": self.index}}
-            if doc_id:
-                action["index"]["_id"] = str(doc_id)
+            if doc_id is None or str(doc_id).strip() == "":
+                rejected += 1
+                continue
+            action: dict[str, Any] = {"index": {"_index": self.index, "_id": str(doc_id)}}
             lines.append(json.dumps(action, separators=(",", ":")))
             lines.append(json.dumps(doc, separators=(",", ":"), default=str))
+        if rejected:
+            logger.warning("bulk_index_docs_without_id", rejected=rejected)
+        if not lines:
+            return 0, rejected
+        sent = len(lines) // 2
         body = "\n".join(lines) + "\n"
         response = self._request(
             "POST",
@@ -588,7 +600,7 @@ class ElasticsearchAdapter:
         payload = self._json(response) if response.content else {}
         items = payload.get("items", []) if isinstance(payload, dict) else []
         ingested = 0
-        failed = 0
+        failed = rejected
         for item in items:
             if not isinstance(item, dict):
                 failed += 1
@@ -602,5 +614,5 @@ class ElasticsearchAdapter:
         # Fallback for adapters / fixtures that do not report per-item
         # status: count every doc as ingested.
         if not items:
-            ingested = len(docs)
+            ingested = sent
         return ingested, failed

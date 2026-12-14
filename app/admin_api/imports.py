@@ -49,10 +49,11 @@ class CreateImportSourceRequest(_StrictModel):
         "ead_file",
     ] = "oaipmh"
     url: str = Field(..., min_length=1, max_length=2048)
-    # For OAI-PMH kinds this is the metadataPrefix; for MARC flat files
-    # it carries the flavor (``marc21`` or ``unimarc``); for CSV it is
-    # ignored. Empty string means "use the kind's default".
-    metadata_prefix: str = Field(default="oai_dc", max_length=64)
+    # For OAI-PMH kinds this is the metadataPrefix; for MARC kinds the
+    # flavor (``marc21`` / ``unimarc``); for CSV the file encoding.
+    # Omitted / empty means "use the kind's default" (``oai_dc``,
+    # ``lido``, ``ead``, ``marc21``, UTF-8) — see normalize_metadata_prefix.
+    metadata_prefix: str | None = Field(default=None, max_length=64)
     set_spec: str | None = Field(default=None, max_length=256)
     schema_profile: Literal["library", "museum", "archive", "custom"] = "library"
     # Sprint 27: optional cadence for the background scheduler. ``None``
@@ -104,14 +105,21 @@ def list_sources() -> list[ImportSourceResponse]:
 
 @router.post("", response_model=ImportSourceResponse, status_code=201)
 def create_source(payload: CreateImportSourceRequest) -> ImportSourceResponse:
+    from app.importers import normalize_metadata_prefix
     from app.scheduler import compute_next_run_at
 
+    try:
+        metadata_prefix = normalize_metadata_prefix(payload.kind, payload.metadata_prefix)
+    except ValueError as exc:
+        raise AppError(
+            "invalid_parameter", str(exc), {"field": "metadata_prefix"}, status_code=400
+        ) from exc
     next_run_at = compute_next_run_at(payload.schedule) if payload.schedule else None
     src = container.store.add_import_source(
         label=payload.label,
         kind=payload.kind,
         url=payload.url,
-        metadata_prefix=payload.metadata_prefix,
+        metadata_prefix=metadata_prefix,
         set_spec=payload.set_spec,
         schema_profile=payload.schema_profile,
         schedule=payload.schedule,
@@ -223,7 +231,9 @@ def run_source(source_id: int) -> RunResult:
         )
         raise
 
-    status = "failed" if result.error else "succeeded"
+    from app.importers import run_status
+
+    status = run_status(result)
     container.store.finish_import_run(
         run_id,
         status=status,
