@@ -10,7 +10,7 @@ launching pywebview or uvicorn:
   back when the preferred window is busy;
 - ``prepare_state_and_mint_otp`` creates config/DB on first run and
   mints a usable magic-link OTP;
-- ``pyproject.toml`` registers the ``egg-api-desktop`` entry point,
+- ``pyproject.toml`` registers the ``silene-desktop`` entry point,
   the ``[desktop]`` extra and the Briefcase bundle metadata.
 """
 
@@ -67,7 +67,7 @@ def test_ensure_desktop_home_honours_existing_env(
 def test_ensure_desktop_home_creates_directory_when_unset(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    target = tmp_path / "Application Support" / "EGG-API"
+    target = tmp_path / "Application Support" / "Silene"
     monkeypatch.delenv("SILENE_HOME", raising=False)
     monkeypatch.setattr(desktop, "desktop_home_dir", lambda: target)
 
@@ -128,18 +128,18 @@ def test_prepare_state_and_mint_otp_returns_usable_token(
     # Pin both the home and the state-db explicitly so the desktop
     # helper writes deterministically inside the tmp_path sandbox.
     monkeypatch.setenv("SILENE_HOME", str(tmp_path))
-    monkeypatch.setenv("SILENE_STATE_DB_PATH", str(tmp_path / "egg_state.sqlite3"))
+    monkeypatch.setenv("SILENE_STATE_DB_PATH", str(tmp_path / "silene_state.sqlite3"))
     monkeypatch.setenv("SILENE_BOOTSTRAP_ADMIN_KEY", "test-key-long-enough-to-pass")
 
     bootstrap_key, otp = desktop.prepare_state_and_mint_otp(ttl_seconds=60)
     assert bootstrap_key == "test-key-long-enough-to-pass"
     assert otp
     # The helper must have created the DB file at the pinned path.
-    assert (tmp_path / "egg_state.sqlite3").exists()
+    assert (tmp_path / "silene_state.sqlite3").exists()
     # And the OTP must redeem through a fresh store pointed at the same file.
     from app.storage.sqlite_store import SQLiteStore
 
-    store = SQLiteStore(tmp_path / "egg_state.sqlite3")
+    store = SQLiteStore(tmp_path / "silene_state.sqlite3")
     store.initialize()
     assert store.consume_setup_otp(otp) == "admin"
 
@@ -157,14 +157,14 @@ def test_desktop_extra_declared() -> None:
 
 def test_desktop_entry_point_declared() -> None:
     scripts = _PYPROJECT["project"]["scripts"]
-    assert scripts.get("egg-api-desktop") == "app.desktop:main"
+    assert scripts.get("silene-desktop") == "app.desktop:main"
 
 
 def test_briefcase_bundle_is_configured() -> None:
     tool = _PYPROJECT["tool"]["briefcase"]
-    assert tool["project_name"] == "EGG-API"
-    app_cfg = tool["app"]["egg-api"]
-    assert app_cfg["formal_name"] == "EGG-API"
+    assert tool["project_name"] == "Silene"
+    app_cfg = tool["app"]["silene"]
+    assert app_cfg["formal_name"] == "Silene"
     assert "pywebview" in " ".join(app_cfg["requires"])
 
 

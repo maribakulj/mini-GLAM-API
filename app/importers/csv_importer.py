@@ -32,7 +32,7 @@ from typing import Any
 
 from app.errors import AppError
 
-logger = logging.getLogger("egg.importers.csv")
+logger = logging.getLogger("silene.importers.csv")
 
 
 DEFAULT_LIST_SEPARATOR = "|"

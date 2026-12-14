@@ -53,7 +53,7 @@ def raw_get(port: int, raw_path: str) -> tuple[int, Any]:
 def running_app(config: AppConfig, home: Path) -> Iterator[int]:
     """Start ``uvicorn app.main:app`` on ``config``; yield its port."""
     home.mkdir(parents=True, exist_ok=True)
-    config_path = home / "config" / "egg.yaml"
+    config_path = home / "config" / "silene.yaml"
     ConfigManager(config_path).save(config)
     port = free_port()
     env = {

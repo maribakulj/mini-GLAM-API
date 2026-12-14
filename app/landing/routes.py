@@ -1,13 +1,13 @@
 """Landing page routes (Sprint 28 + Sprint 29 i18n).
 
 Serves ``GET /`` and ``GET /about`` with HTML pages that introduce
-EGG-API to non-technical visitors. These pages are rendered server-side
+Silene to non-technical visitors. These pages are rendered server-side
 from Jinja2 templates so no JavaScript is required — the same constraint
 the operator console already lives under.
 
 Sprint 29 plumbs :mod:`app.i18n` through so the same templates render in
 English or French depending on the ``?lang`` query param, an
-``egg_lang`` cookie, or the ``Accept-Language`` header. Selecting a
+``silene_lang`` cookie, or the ``Accept-Language`` header. Selecting a
 language via ``?lang=fr`` / ``?lang=en`` also writes the cookie so the
 preference survives navigation.
 """
@@ -28,12 +28,12 @@ from app import __version__
 from app.dependencies import container
 from app.i18n import LANG_COOKIE, SUPPORTED_LANGS, resolve_lang, translator
 
-logger = logging.getLogger("egg.landing")
+logger = logging.getLogger("silene.landing")
 
 
 router = APIRouter(tags=["landing"])
 
-_BRAND = "EGG-API"
+_BRAND = "Silene"
 
 _env = Environment(
     loader=FileSystemLoader(Path(__file__).parent / "templates"),

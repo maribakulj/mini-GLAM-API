@@ -244,7 +244,7 @@ def test_d3_rate_limit_redis_errors_metric_registered() -> None:
 
     assert rate_limit_redis_errors is not None
     dumped = {m.name for m in registry.collect()}
-    assert "egg_rate_limit_redis_errors" in dumped
+    assert "silene_rate_limit_redis_errors" in dumped
 
 
 def test_d4_usage_persist_errors_metric_registered() -> None:
@@ -252,7 +252,7 @@ def test_d4_usage_persist_errors_metric_registered() -> None:
 
     assert usage_persist_errors is not None
     dumped = {m.name for m in registry.collect()}
-    assert "egg_usage_persist_errors" in dumped
+    assert "silene_usage_persist_errors" in dumped
 
 
 # ---------------------------------------------------------------------------

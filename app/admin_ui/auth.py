@@ -9,7 +9,7 @@ from app.dependencies import container
 from app.errors import AppError
 from app.runtime_paths import resolve_csrf_signing_key
 
-SESSION_COOKIE = "egg_admin_session"
+SESSION_COOKIE = "silene_admin_session"
 CSRF_FORM_FIELD = "csrf_token"
 CSRF_HEADER = "x-csrf-token"
 

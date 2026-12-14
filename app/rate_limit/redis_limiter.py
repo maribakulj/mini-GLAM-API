@@ -7,7 +7,7 @@ package installed, but :func:`build_rate_limiter` falls through to the
 in-memory limiter and emits a warning.
 
 Strategy: fixed-window counter keyed by
-``egg:rl:{scope}:{subject}:{window_start}`` with ``INCR`` + ``EXPIRE``.
+``silene:rl:{scope}:{subject}:{window_start}`` with ``INCR`` + ``EXPIRE``.
 Sliding windows are nicer in theory; ``INCR`` is cheaper on the wire and
 fine enough for the single-worker+multi-worker crossover this limiter
 targets (the tail imprecision is bounded by ``window_seconds``). A
@@ -25,7 +25,7 @@ from app.logging import redact_url
 from app.metrics import rate_limit_redis_errors
 from app.rate_limit.limiter import InMemoryRateLimiter
 
-logger = logging.getLogger("egg.rate_limit.redis")
+logger = logging.getLogger("silene.rate_limit.redis")
 
 
 class RedisRateLimiter:
@@ -53,7 +53,7 @@ class RedisRateLimiter:
     def allow(self, subject: str) -> bool:
         now = int(time.time())
         window_start = now - (now % self.window_seconds)
-        key = f"egg:rl:{self._scope}:{subject}:{window_start}"
+        key = f"silene:rl:{self._scope}:{subject}:{window_start}"
         try:
             # Pipeline the INCR + EXPIRE so a failure in EXPIRE doesn't
             # leak a counter that never expires.

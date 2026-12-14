@@ -175,7 +175,7 @@ def test_c3_invalid_key_falls_back_to_client_host(client) -> None:
 
 
 def test_c4_save_does_not_persist_bootstrap_admin_key(tmp_path: Path) -> None:
-    cfg_path = tmp_path / "egg.yaml"
+    cfg_path = tmp_path / "silene.yaml"
     manager = ConfigManager(path=cfg_path)
 
     cfg = AppConfig()
@@ -190,7 +190,7 @@ def test_c4_save_does_not_persist_bootstrap_admin_key(tmp_path: Path) -> None:
 
 
 def test_c4_in_memory_config_keeps_the_key(tmp_path: Path) -> None:
-    cfg_path = tmp_path / "egg.yaml"
+    cfg_path = tmp_path / "silene.yaml"
     manager = ConfigManager(path=cfg_path)
     cfg = AppConfig()
     cfg.auth.bootstrap_admin_key = "keep-me-in-memory"

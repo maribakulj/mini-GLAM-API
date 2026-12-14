@@ -22,17 +22,17 @@ registry = CollectorRegistry()
 # --- HTTP request metrics ----------------------------------------------------
 
 request_count = Counter(
-    "egg_requests_total",
-    "Total HTTP requests handled by EGG-API.",
+    "silene_requests_total",
+    "Total HTTP requests handled by Silene.",
     labelnames=("endpoint", "method", "status"),
     registry=registry,
 )
 
 request_duration = Histogram(
-    "egg_request_duration_seconds",
+    "silene_request_duration_seconds",
     "HTTP request latency in seconds.",
     labelnames=("endpoint", "method"),
-    # Buckets tuned for typical EGG latency (ms range) with a long tail.
+    # Buckets tuned for typical Silene latency (ms range) with a long tail.
     buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0),
     registry=registry,
 )
@@ -40,14 +40,14 @@ request_duration = Histogram(
 # --- Backend and policy counters --------------------------------------------
 
 backend_errors = Counter(
-    "egg_backend_errors_total",
+    "silene_backend_errors_total",
     "Backend call failures grouped by error code.",
     labelnames=("error_code",),
     registry=registry,
 )
 
 rate_limit_hits = Counter(
-    "egg_rate_limit_hits_total",
+    "silene_rate_limit_hits_total",
     "Number of requests rejected by a rate limiter.",
     labelnames=("scope",),
     registry=registry,
@@ -59,14 +59,14 @@ rate_limit_hits = Counter(
 # the Prometheus alerts notice.
 
 rate_limit_redis_errors = Counter(
-    "egg_rate_limit_redis_errors_total",
+    "silene_rate_limit_redis_errors_total",
     "Redis errors swallowed by the rate limiter's fail-open path.",
     labelnames=("scope",),
     registry=registry,
 )
 
 usage_persist_errors = Counter(
-    "egg_usage_persist_errors_total",
+    "silene_usage_persist_errors_total",
     "Failures while writing a usage_events row from the audit middleware.",
     registry=registry,
 )

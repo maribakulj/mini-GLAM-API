@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>{{ t('admin.title') if t else 'EGG-API Admin' }}</title>
+  <title>{{ t('admin.title') if t else 'Silene Admin' }}</title>
   <link rel="stylesheet" href="/admin-static/admin.css" />
 </head>
 <body>
   <header>
-    <h1>{{ t('admin.title') if t else 'EGG-API Admin' }}</h1>
+    <h1>{{ t('admin.title') if t else 'Silene Admin' }}</h1>
     {% if current_key_id %}
     <p>{{ t('admin.signed_in_as') if t else 'Signed in as' }} <strong>{{ current_key_id }}</strong></p>
     {% endif %}

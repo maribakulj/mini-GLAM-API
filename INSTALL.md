@@ -4,13 +4,13 @@
 
 ```bash
 ./scripts/setup.sh
-egg-api start
+silene start
 ```
 
-`egg-api start` is the first-run-friendly launcher introduced in
+`silene start` is the first-run-friendly launcher introduced in
 Sprint 16. It:
 
-1. creates `config/egg.yaml` + the state DB if they do not exist;
+1. creates `config/silene.yaml` + the state DB if they do not exist;
 2. generates the bootstrap admin key and **prints it to the terminal**
    (and also stores it in `data/bootstrap_admin.key`, 0600);
 3. mints a one-time magic link
@@ -21,23 +21,23 @@ Sprint 16. It:
 5. drops into uvicorn so the service actually answers.
 
 The magic link is single-use and expires after 5 minutes. A subsequent
-`egg-api start` reuses the existing key and mints a fresh link.
+`silene start` reuses the existing key and mints a fresh link.
 
 ## Manual flow (operator-oriented)
 
 ```bash
 ./scripts/setup.sh          # venv + editable install
-egg-api init                # scaffold config + state DB
-egg-api check-config        # validate egg.yaml
-egg-api run                 # production-style (no --reload)
+silene init                # scaffold config + state DB
+silene check-config        # validate silene.yaml
+silene run                 # production-style (no --reload)
 # or: make dev              # auto-reload for development
 ```
 
 ## Useful operations
 
 ```bash
-egg-api print-paths
-egg-api check-backend
+silene print-paths
+silene check-backend
 ```
 
 ## Desktop bundle (experimental, Sprint 17)
@@ -51,17 +51,17 @@ window:
 python -m pip install -e ".[desktop]"
 
 # launch in a pywebview window
-egg-api-desktop
+silene-desktop
 ```
 
 The launcher auto-selects a loopback port, mints the same one-time
-magic link as `egg-api start`, and opens the wizard inside the
+magic link as `silene start`, and opens the wizard inside the
 native webview. Config and state live in the OS-native user data
 directory:
 
-- Windows: `%APPDATA%\EGG-API`
-- macOS: `~/Library/Application Support/EGG-API`
-- Linux: `$XDG_DATA_HOME/egg-api` (or `~/.local/share/egg-api`)
+- Windows: `%APPDATA%\Silene`
+- macOS: `~/Library/Application Support/Silene`
+- Linux: `$XDG_DATA_HOME/silene` (or `~/.local/share/silene`)
 
 Binary installers (`.msi`, `.pkg`, AppImage) are produced by the
 `release.yml` GitHub Actions workflow on every release tag.
@@ -71,15 +71,15 @@ Windows SmartScreen and macOS Gatekeeper will warn at first launch;
 see [docs/first-launch.md](./docs/first-launch.md) for the 2-click
 bypass procedure.
 
-The launcher redirects its output to a log file under `EGG_HOME`
+The launcher redirects its output to a log file under `SILENE_HOME`
 because the Windows build is windowed (no attached cmd console).
 Logs land at:
 
-- Windows: `%APPDATA%\EGG-API\logs\launcher.log`
-- macOS: `~/Library/Application Support/EGG-API/logs/launcher.log`
-- Linux: `$XDG_DATA_HOME/egg-api/logs/launcher.log`
+- Windows: `%APPDATA%\Silene\logs\launcher.log`
+- macOS: `~/Library/Application Support/Silene/logs/launcher.log`
+- Linux: `$XDG_DATA_HOME/silene/logs/launcher.log`
 
-Set `EGG_DESKTOP_CONSOLE=1` to keep stdout/stderr attached to the
+Set `SILENE_DESKTOP_CONSOLE=1` to keep stdout/stderr attached to the
 terminal when running the launcher from a shell.
 
 If the embedded `pywebview` window fails to open (missing WebView2
@@ -100,16 +100,16 @@ into any browser — the server itself is unaffected.
 
 ## Runtime path variables
 
-- `EGG_HOME`
-- `EGG_CONFIG_PATH`
-- `EGG_STATE_DB_PATH`
-- `EGG_BOOTSTRAP_ADMIN_KEY`
-- `EGG_METRICS_TOKEN` — bearer token required to scrape `/metrics` in production
+- `SILENE_HOME`
+- `SILENE_CONFIG_PATH`
+- `SILENE_STATE_DB_PATH`
+- `SILENE_BOOTSTRAP_ADMIN_KEY`
+- `SILENE_METRICS_TOKEN` — bearer token required to scrape `/metrics` in production
 
 ## Stop/restart
 
 - Stop: `Ctrl+C`
-- Restart: `egg-api run`
+- Restart: `silene run`
 
 ## Constrained environments
 
@@ -119,24 +119,24 @@ If internet access is restricted, install from internal mirror/wheelhouse:
 python -m pip install --no-index --find-links /path/to/wheels -e .[dev]
 ```
 
-Then continue with `egg-api init` and `egg-api run`.
+Then continue with `silene init` and `silene run`.
 
 ## Deploying behind a reverse proxy
 
-EGG-API is a plain ASGI app; put it behind nginx, Traefik, Caddy, or any TLS
+Silene is a plain ASGI app; put it behind nginx, Traefik, Caddy, or any TLS
 terminator. Two knobs must be aligned between the proxy and the app:
 
 1. **Trusted-proxy list**: enables rewriting `request.client.host` and
    `request.url.scheme` from `X-Forwarded-For` / `Forwarded` headers so that
    rate limiting and audit logs attribute traffic to the real client, not
    the proxy loopback.
-2. **HTTPS**: with `EGG_ENV=production`, HSTS and secure cookies rely on the
+2. **HTTPS**: with `SILENE_ENV=production`, HSTS and secure cookies rely on the
    request reaching the app as HTTPS. `ProxyHeadersMiddleware` needs to see
    `X-Forwarded-Proto: https` from a trusted hop.
 
 ### Config
 
-Add a `proxy` block to `config/egg.yaml`:
+Add a `proxy` block to `config/silene.yaml`:
 
 ```yaml
 proxy:
@@ -144,7 +144,7 @@ proxy:
     - 127.0.0.1
     - 10.0.0.0/8
   allowed_hosts:
-    - egg.example.org
+    - silene.example.org
 ```
 
 - `trusted_proxies` gates the `X-Forwarded-*` rewrite. Use `["*"]`
@@ -165,8 +165,8 @@ backend:
   url: https://elasticsearch.internal:9200
   auth:
     mode: basic          # none | basic | bearer | api_key
-    username: egg_ro
-    password_env: EGG_BACKEND_PASSWORD   # secret read from env at boot
+    username: silene_ro
+    password_env: SILENE_BACKEND_PASSWORD   # secret read from env at boot
 ```
 
 Inline `password` / `token` values are accepted in-memory (so a
@@ -178,35 +178,35 @@ The `*_env` indirection is the recommended form.
 
 The default rate limiter is **per-process**. Running with more than one
 worker without a shared backend silently multiplies the published
-public rate limit by the worker count. EGG-API therefore:
+public rate limit by the worker count. Silene therefore:
 
-- refuses to start in production (`EGG_ENV=production`) when
-  `EGG_WORKERS` / `WEB_CONCURRENCY` / `UVICORN_WORKERS > 1` and
-  `EGG_RATE_LIMIT_REDIS_URL` is unset;
+- refuses to start in production (`SILENE_ENV=production`) when
+  `SILENE_WORKERS` / `WEB_CONCURRENCY` / `UVICORN_WORKERS > 1` and
+  `SILENE_RATE_LIMIT_REDIS_URL` is unset;
 - prints a loud warning in development in the same situation.
 
-Set `EGG_RATE_LIMIT_REDIS_URL=redis://...` to share state across
+Set `SILENE_RATE_LIMIT_REDIS_URL=redis://...` to share state across
 workers, or keep the default single-worker run.
 
 ### Example: nginx
 
 ```nginx
-upstream egg {
+upstream silene {
   server 127.0.0.1:8000;
 }
 
 server {
   listen 443 ssl http2;
-  server_name egg.example.org;
+  server_name silene.example.org;
 
-  ssl_certificate     /etc/ssl/egg.crt;
-  ssl_certificate_key /etc/ssl/egg.key;
+  ssl_certificate     /etc/ssl/silene.crt;
+  ssl_certificate_key /etc/ssl/silene.key;
 
-  # Force HTTPS; EGG emits HSTS with EGG_ENV=production.
+  # Force HTTPS; Silene emits HSTS with SILENE_ENV=production.
   add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
   location / {
-    proxy_pass http://egg;
+    proxy_pass http://silene;
     proxy_set_header Host              $host;
     proxy_set_header X-Forwarded-Proto https;
     proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
@@ -217,7 +217,7 @@ server {
 
 server {
   listen 80;
-  server_name egg.example.org;
+  server_name silene.example.org;
   return 301 https://$host$request_uri;
 }
 ```
@@ -227,10 +227,10 @@ server {
 ```yaml
 labels:
   - traefik.enable=true
-  - traefik.http.routers.egg.rule=Host(`egg.example.org`)
-  - traefik.http.routers.egg.entrypoints=websecure
-  - traefik.http.routers.egg.tls=true
-  - traefik.http.services.egg.loadbalancer.server.port=8000
+  - traefik.http.routers.silene.rule=Host(`silene.example.org`)
+  - traefik.http.routers.silene.entrypoints=websecure
+  - traefik.http.routers.silene.tls=true
+  - traefik.http.services.silene.loadbalancer.server.port=8000
   # Ensure Traefik forwards the standard X-Forwarded-* headers (default on).
 ```
 
@@ -240,15 +240,15 @@ After deploying, from an external client:
 
 ```bash
 # Public liveness should be reachable without a key.
-curl -sfI https://egg.example.org/v1/livez
+curl -sfI https://silene.example.org/v1/livez
 
 # /metrics should refuse anonymous scrapes in prod.
-curl -sI https://egg.example.org/metrics               # expect 401
-curl -sI https://egg.example.org/metrics \
-     -H "Authorization: Bearer $EGG_METRICS_TOKEN"     # expect 200
+curl -sI https://silene.example.org/metrics               # expect 401
+curl -sI https://silene.example.org/metrics \
+     -H "Authorization: Bearer $SILENE_METRICS_TOKEN"     # expect 200
 
 # /docs should be hidden (404) in prod.
-curl -sI https://egg.example.org/docs                  # expect 404
+curl -sI https://silene.example.org/docs                  # expect 404
 ```
 
 Audit logs (look for `"route":"/v1/..."` entries) should carry the real

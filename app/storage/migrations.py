@@ -128,7 +128,7 @@ def _m006_setup_drafts(conn: sqlite3.Connection) -> None:
     One row per ``key_id`` (the public admin label). The wizard persists
     its state here so an operator can step out of the flow and resume
     later, and so a brief screen refresh does not wipe progress. The
-    draft is NOT a config: nothing here reaches ``egg.yaml`` until the
+    draft is NOT a config: nothing here reaches ``silene.yaml`` until the
     final step calls ``container.reload()``.
     """
     conn.execute(
@@ -146,7 +146,7 @@ def _m006_setup_drafts(conn: sqlite3.Connection) -> None:
 def _m007_setup_otps(conn: sqlite3.Connection) -> None:
     """Sprint 16: one-time tokens for the first-run magic link.
 
-    ``egg-api start`` mints an OTP that, when exchanged at
+    ``silene start`` mints an OTP that, when exchanged at
     ``/admin/setup-otp/<token>``, issues a fresh admin UI session
     without forcing the operator to copy-paste the bootstrap key into
     the login form. Tokens are single-use, short-lived (5 minutes by

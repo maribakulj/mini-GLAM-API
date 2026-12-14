@@ -87,3 +87,22 @@ def test_pre_rename_desktop_directory_is_kept(
     assert desktop_home_dir() == tmp_path / "egg-api"
     (tmp_path / "silene").mkdir()
     assert desktop_home_dir() == tmp_path / "silene"
+
+
+def test_legacy_cli_name_warns_and_runs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    try:
+        import tomllib as toml  # Python 3.11+
+    except ModuleNotFoundError:  # pragma: no cover - Python 3.10
+        import tomli as toml  # type: ignore[import-not-found,no-redef]
+
+    from app import cli
+
+    scripts = toml.loads(Path("pyproject.toml").read_text())["project"]["scripts"]
+    assert scripts["silene"] == "app.cli:main"
+    assert scripts["egg-api"] == "app.cli:legacy_main"
+
+    monkeypatch.setattr(cli, "main", lambda: 0)
+    assert cli.legacy_main() == 0
+    assert "use `silene`" in capsys.readouterr().err

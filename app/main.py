@@ -40,7 +40,7 @@ from app.runtime_paths import check_rate_limit_worker_safety, is_production
 from app.tracing import configure_tracing
 
 configure_logging()
-logger = structlog.get_logger("egg.http")
+logger = structlog.get_logger("silene.http")
 
 # Multi-worker + in-memory rate limit is a silent security downgrade. Crash
 # on prod, warn in dev. Runs at import so uvicorn workers pick it up before
@@ -140,7 +140,7 @@ async def _lifespan(_: FastAPI):
 # programmatic clients.
 _PROD = is_production()
 app = FastAPI(
-    title="EGG-API",
+    title="Silene",
     version=__version__,
     docs_url=None if _PROD else "/docs",
     redoc_url=None if _PROD else "/redoc",

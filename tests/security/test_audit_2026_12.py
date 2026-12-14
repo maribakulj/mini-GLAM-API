@@ -24,7 +24,7 @@ from app.dependencies import container
 @pytest.fixture(autouse=True)
 def _private_config_file(tmp_path, monkeypatch):
     """Keep Container.reload() writes out of the worker-shared config file."""
-    monkeypatch.setattr(container.config_manager, "path", tmp_path / "egg.yaml")
+    monkeypatch.setattr(container.config_manager, "path", tmp_path / "silene.yaml")
 
 
 def create_key(
@@ -80,7 +80,7 @@ def test_c1_public_key_cannot_open_admin_ui_session(client, admin_headers):
     secret = create_key(client, admin_headers, "partner")
     response = client.post("/admin/login", data={"api_key": secret}, follow_redirects=False)
     assert response.status_code != 303
-    assert not client.cookies.get("egg_admin_session")
+    assert not client.cookies.get("silene_admin_session")
 
 
 def test_c1_public_key_cannot_read_readyz_or_metrics(client, admin_headers, monkeypatch):
@@ -210,7 +210,7 @@ def test_c2_oai_getrecord_cannot_reach_another_index(client):
         params={
             "verb": "GetRecord",
             "metadataPrefix": "oai_dc",
-            "identifier": "oai:egg-api.invalid:../../hr_private/_doc/1",
+            "identifier": "oai:silene.invalid:../../hr_private/_doc/1",
         },
     )
     assert "idDoesNotExist" in response.text
@@ -276,7 +276,7 @@ def test_d1_shipped_example_configs_validate():
         yaml.safe_load((root / "examples" / "config.yaml").read_text()),
         yaml.safe_load((root / "examples" / "config.docker.yaml").read_text()),
     ]
-    for manifest in yaml.safe_load_all((root / "deploy" / "k8s" / "egg-api.yaml").read_text()):
+    for manifest in yaml.safe_load_all((root / "deploy" / "k8s" / "silene.yaml").read_text()):
         if manifest and manifest.get("kind") == "ConfigMap":
             for value in manifest.get("data", {}).values():
                 docs.append(yaml.safe_load(value))
@@ -398,7 +398,7 @@ def test_p21_lockout_uses_forwarded_client_ip(tmp_path):
     import sys
     from pathlib import Path
 
-    config = tmp_path / "egg.yaml"
+    config = tmp_path / "silene.yaml"
     config.write_text(
         "proxy:\n  trusted_proxies: ['testclient']\n"
         "auth:\n  public_mode: api_key_required\n  public_401_lockout_threshold: 3\n"
@@ -1151,7 +1151,7 @@ def test_p36_logging_pipeline_redacts_and_silences_httpx() -> None:
         pytest.skip("root logging handler replaced by the test harness")
     formatter = formatters[0]
     record = logging.LogRecord(
-        "egg.test", logging.WARNING, __file__, 1, "backend %s down", ("http://u:pw@es",), None
+        "silene.test", logging.WARNING, __file__, 1, "backend %s down", ("http://u:pw@es",), None
     )
     rendered = formatter.format(record)
     assert "pw" not in rendered
@@ -1602,7 +1602,7 @@ def test_p311_bulk_never_sends_documents_without_id() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_p312_relative_sqlite_path_is_anchored_at_egg_home(
+def test_p312_relative_sqlite_path_is_anchored_at_silene_home(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.runtime_paths import get_state_db_path
@@ -1622,12 +1622,12 @@ def test_p312_state_db_and_journals_are_0600(tmp_path: Any) -> None:
 
     old_umask = os.umask(0o022)
     try:
-        store = SQLiteStore(tmp_path / "state" / "egg.sqlite3")
+        store = SQLiteStore(tmp_path / "state" / "silene.sqlite3")
         store.initialize()
         store.save_setup_draft("admin", {"a": 1}, "backend")
     finally:
         os.umask(old_umask)
-    files = [p for p in (tmp_path / "state").iterdir() if p.name.startswith("egg.sqlite3")]
+    files = [p for p in (tmp_path / "state").iterdir() if p.name.startswith("silene.sqlite3")]
     assert any(p.name.endswith("-wal") for p in files)
     for p in files:
         assert stat.S_IMODE(p.stat().st_mode) == 0o600, p.name
@@ -1723,7 +1723,7 @@ def test_d5_inline_secret_survives_restart(
     from app.config.models import AppConfig, BackendAuthConfig
 
     monkeypatch.setenv("SILENE_HOME", str(tmp_path / "home"))
-    path = tmp_path / "egg.yaml"
+    path = tmp_path / "silene.yaml"
     manager = ConfigManager(path)
     cfg = AppConfig()
     if mode == "basic":
@@ -1759,7 +1759,7 @@ def test_d5_secret_file_must_be_a_bare_name(name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["AWS_SECRET_ACCESS_KEY", "SILENE_CSRF_SIGNING_KEY", "PATH", "egg_backend_x", "A-B"]
+    "name", ["AWS_SECRET_ACCESS_KEY", "SILENE_CSRF_SIGNING_KEY", "PATH", "silene_backend_x", "A-B"]
 )
 def test_d3_arbitrary_env_names_are_refused(name: str) -> None:
     from pydantic import ValidationError

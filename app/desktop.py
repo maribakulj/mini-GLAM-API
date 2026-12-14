@@ -1,6 +1,6 @@
 """Desktop launcher (Sprint 17, hardened in Sprint 21).
 
-Entry point for the Briefcase-packaged EGG-API desktop app. Runs
+Entry point for the Briefcase-packaged Silene desktop app. Runs
 uvicorn in a daemon thread, primes the config + state DB on first
 launch, mints a magic link, and opens it inside a pywebview window.
 
@@ -41,7 +41,7 @@ from app.runtime_paths import (
 )
 from app.storage.sqlite_store import SQLiteStore
 
-logger = logging.getLogger("egg.desktop")
+logger = logging.getLogger("silene.desktop")
 
 
 DEFAULT_PORT_RANGE_START = 8765
@@ -239,14 +239,14 @@ def launch(*, host: str = "127.0.0.1", port: int | None = None) -> int:
     magic_url = f"http://{host}:{selected_port}/admin/setup-otp/{otp}"
 
     logger.info("desktop_launching url=%s", magic_url)
-    print("EGG-API desktop launcher")
+    print("Silene desktop launcher")
     print("------------------------")
     print(f"Home directory: {home}")
     print("Open this URL if the window does not appear:")
     print(f"  {magic_url}")
 
     server_thread = threading.Thread(
-        target=_run_server, args=(host, selected_port), daemon=True, name="egg-uvicorn"
+        target=_run_server, args=(host, selected_port), daemon=True, name="silene-uvicorn"
     )
     server_thread.start()
     _wait_for_port(host, selected_port, timeout=5.0)
@@ -259,9 +259,9 @@ def launch(*, host: str = "127.0.0.1", port: int | None = None) -> int:
         # keep the server running so the operator can paste into a
         # browser if the dialog is dismissed.
         show_native_dialog(
-            "EGG-API",
+            "Silene",
             (
-                "EGG-API is running but the embedded window is unavailable.\n\n"
+                "Silene is running but the embedded window is unavailable.\n\n"
                 f"Open this URL in your browser to finish setup:\n{magic_url}"
             ),
         )
@@ -270,7 +270,7 @@ def launch(*, host: str = "127.0.0.1", port: int | None = None) -> int:
         return 0
 
     try:
-        webview.create_window("EGG-API", magic_url, width=1100, height=820)
+        webview.create_window("Silene", magic_url, width=1100, height=820)
         webview.start()  # blocking — returns when the user closes the window
     except Exception:
         # WebView2 runtime missing on Windows 10 <2004, WebKitGTK
@@ -279,9 +279,9 @@ def launch(*, host: str = "127.0.0.1", port: int | None = None) -> int:
         # has a way forward.
         logger.exception("pywebview_start_failed; falling back to native dialog")
         show_native_dialog(
-            "EGG-API — embedded window failed to open",
+            "Silene — embedded window failed to open",
             (
-                "EGG-API is running but the embedded window failed to start "
+                "Silene is running but the embedded window failed to start "
                 "(usually a missing WebView2 runtime on Windows 10, or "
                 "missing WebKitGTK on Linux).\n\n"
                 f"Open this URL in your browser to finish setup:\n{magic_url}"
@@ -309,9 +309,9 @@ def main() -> int:
     except Exception:  # pragma: no cover - defensive top-level catch
         logger.exception("desktop_launcher_failed")
         show_native_dialog(
-            "EGG-API — launcher crashed",
+            "Silene — launcher crashed",
             (
-                "The EGG-API launcher crashed during startup.\n"
+                "The Silene launcher crashed during startup.\n"
                 f"Check the log at: {home}/logs/launcher.log"
             ),
         )

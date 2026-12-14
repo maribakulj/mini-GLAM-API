@@ -11,7 +11,7 @@ Covers:
   human-readable messages for the common AppError codes and for
   Pydantic ValidationError payloads.
 
-The ``egg-api start`` command itself is not executed end-to-end (that
+The ``silene start`` command itself is not executed end-to-end (that
 would launch uvicorn); we unit-test its helpers through the store and
 the user-errors module.
 """
@@ -95,7 +95,7 @@ def test_magic_link_issues_session_and_redirects(client: TestClient) -> None:
     assert resp.status_code == 303
     assert resp.headers["location"] == "/admin/ui/setup"
     # The session cookie is set so the wizard loads without a login.
-    assert "egg_admin_session" in resp.headers.get("set-cookie", "")
+    assert "silene_admin_session" in resp.headers.get("set-cookie", "")
 
 
 def test_magic_link_for_unknown_token_renders_login(client: TestClient) -> None:

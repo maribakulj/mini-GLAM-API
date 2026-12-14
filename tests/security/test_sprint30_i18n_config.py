@@ -6,7 +6,7 @@ Covers:
   before env/default — and never overrides the visitor's own pick;
 - Wizard landing page renders a language picker; posting to
   ``/admin/ui/setup/language`` writes the config **and** sets the
-  ``egg_lang`` cookie;
+  ``silene_lang`` cookie;
 - Unsupported language POSTs are refused (400);
 - Admin config form exposes a ``default_language`` dropdown; saving it
   round-trips through ``/admin/ui/config``;

@@ -6,7 +6,7 @@ import tempfile
 # Pin env vars before any app modules load so the container doesn't
 # generate a sidecar file under the repo working tree.
 os.environ.setdefault("SILENE_BOOTSTRAP_ADMIN_KEY", "test-admin-key-abcdefghijklmnop")
-os.environ.setdefault("SILENE_HOME", tempfile.mkdtemp(prefix="egg-test-home-"))
+os.environ.setdefault("SILENE_HOME", tempfile.mkdtemp(prefix="silene-test-home-"))
 
 import pytest
 from fastapi.testclient import TestClient
@@ -101,7 +101,7 @@ def admin_ui_session(client: TestClient, admin_headers: dict[str, str]) -> str:
         follow_redirects=False,
     )
     assert response.status_code == 303
-    session_token = client.cookies.get("egg_admin_session")
+    session_token = client.cookies.get("silene_admin_session")
     assert session_token, "login should set the session cookie"
     return _csrf_for_session(session_token)
 

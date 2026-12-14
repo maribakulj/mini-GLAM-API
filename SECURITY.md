@@ -1,6 +1,6 @@
 # Security Policy
 
-EGG-API is aimed at small GLAM institutions (galleries, libraries, archives,
+Silene is aimed at small GLAM institutions (galleries, libraries, archives,
 museums) that expose public data through a hardened façade. Because users may
 not have in-house security staff, we take vulnerability reports seriously and
 try to respond quickly.
@@ -43,7 +43,7 @@ In scope:
 
 - The `app/` runtime (FastAPI service, admin API, admin UI, adapters).
 - The default configuration templates under `examples/`.
-- The operator CLI (`egg-api`) and the setup scripts.
+- The operator CLI (`silene`) and the setup scripts.
 - The documented deployment paths (Docker image, reverse-proxy recipes in
   `INSTALL.md`).
 

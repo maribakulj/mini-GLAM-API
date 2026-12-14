@@ -114,12 +114,12 @@ def test_s6_5_alerts_yaml_parses_and_covers_core_alerts() -> None:
         if "alert" in rule
     }
     expected = {
-        "EGGApiDown",
-        "EGGApiHighErrorRate",
-        "EGGApiP99Slow",
-        "EGGBackendUnavailable",
-        "EGGBackendVersionUnsupported",
-        "EGGRateLimitBurst",
+        "SileneDown",
+        "SileneHighErrorRate",
+        "SileneP99Slow",
+        "SileneBackendUnavailable",
+        "SileneBackendVersionUnsupported",
+        "SileneRateLimitBurst",
     }
     missing = expected - alert_names
     assert not missing, f"missing Prometheus alerts: {missing}"
@@ -131,19 +131,19 @@ def test_s6_5_alerts_yaml_parses_and_covers_core_alerts() -> None:
 
 
 def test_s6_3_grafana_dashboard_parses() -> None:
-    dashboard_path = _REPO_ROOT / "ops" / "grafana" / "egg-api-overview.json"
-    assert dashboard_path.exists(), "ops/grafana/egg-api-overview.json is missing"
+    dashboard_path = _REPO_ROOT / "ops" / "grafana" / "silene-overview.json"
+    assert dashboard_path.exists(), "ops/grafana/silene-overview.json is missing"
     data = json.loads(dashboard_path.read_text())
-    assert data["title"] == "EGG-API — Overview"
+    assert data["title"] == "Silene — Overview"
     # Every panel targets a metric we actually export.
     exprs = " ".join(
         target.get("expr", "") for panel in data["panels"] for target in panel.get("targets", [])
     )
     for metric in (
-        "egg_requests_total",
-        "egg_request_duration_seconds_bucket",
-        "egg_backend_errors_total",
-        "egg_rate_limit_hits_total",
+        "silene_requests_total",
+        "silene_request_duration_seconds_bucket",
+        "silene_backend_errors_total",
+        "silene_rate_limit_hits_total",
     ):
         assert metric in exprs, f"dashboard never references {metric}"
 
@@ -174,7 +174,7 @@ def test_s6_4_runbook_has_section_for_each_alert() -> None:
 
 
 def test_s6_8_k8s_manifest_is_well_formed_multi_doc() -> None:
-    manifest = (_REPO_ROOT / "deploy" / "k8s" / "egg-api.yaml").read_text()
+    manifest = (_REPO_ROOT / "deploy" / "k8s" / "silene.yaml").read_text()
     docs = list(yaml.safe_load_all(manifest))
     assert len(docs) >= 4, "expected Namespace + Secret + ConfigMap + Deployment + Service"
     kinds = {doc["kind"] for doc in docs if isinstance(doc, dict)}
@@ -183,7 +183,7 @@ def test_s6_8_k8s_manifest_is_well_formed_multi_doc() -> None:
 
 
 def test_s6_8_deployment_runs_as_non_root() -> None:
-    manifest = (_REPO_ROOT / "deploy" / "k8s" / "egg-api.yaml").read_text()
+    manifest = (_REPO_ROOT / "deploy" / "k8s" / "silene.yaml").read_text()
     docs = list(yaml.safe_load_all(manifest))
     deploy = next(doc for doc in docs if isinstance(doc, dict) and doc.get("kind") == "Deployment")
     sec = deploy["spec"]["template"]["spec"]["securityContext"]
@@ -192,7 +192,7 @@ def test_s6_8_deployment_runs_as_non_root() -> None:
 
 
 def test_s6_8_liveness_and_readiness_hit_livez() -> None:
-    manifest = (_REPO_ROOT / "deploy" / "k8s" / "egg-api.yaml").read_text()
+    manifest = (_REPO_ROOT / "deploy" / "k8s" / "silene.yaml").read_text()
     docs = list(yaml.safe_load_all(manifest))
     deploy = next(doc for doc in docs if isinstance(doc, dict) and doc.get("kind") == "Deployment")
     container = deploy["spec"]["template"]["spec"]["containers"][0]
@@ -233,7 +233,7 @@ def test_s6_9_locustfile_is_importable(monkeypatch) -> None:
         sys.modules["locust"] = fake
 
     locustfile = _REPO_ROOT / "scripts" / "locustfile.py"
-    spec = importlib.util.spec_from_file_location("_egg_locust", locustfile)
+    spec = importlib.util.spec_from_file_location("_silene_locust", locustfile)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

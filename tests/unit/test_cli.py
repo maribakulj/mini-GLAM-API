@@ -7,8 +7,8 @@ from app import cli
 
 
 def test_init_creates_config_and_state(tmp_path: Path, monkeypatch, capsys) -> None:
-    config = tmp_path / "config" / "egg.yaml"
-    state = tmp_path / "state" / "egg.sqlite3"
+    config = tmp_path / "config" / "silene.yaml"
+    state = tmp_path / "state" / "silene.sqlite3"
     monkeypatch.setenv("SILENE_CONFIG_PATH", str(config))
     monkeypatch.setenv("SILENE_STATE_DB_PATH", str(state))
     monkeypatch.setenv("SILENE_BOOTSTRAP_ADMIN_KEY", "bootstrap-test")
@@ -35,7 +35,7 @@ def test_check_config_fails_cleanly_when_missing(tmp_path: Path, monkeypatch, ca
 
 
 def test_print_paths_json_output(tmp_path: Path, monkeypatch, capsys) -> None:
-    config = tmp_path / "config" / "egg.yaml"
+    config = tmp_path / "config" / "silene.yaml"
     state = tmp_path / "data" / "state.sqlite3"
     monkeypatch.setenv("SILENE_CONFIG_PATH", str(config))
     monkeypatch.setenv("SILENE_STATE_DB_PATH", str(state))

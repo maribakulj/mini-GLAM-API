@@ -201,7 +201,7 @@ class SchemaMapper:
         # `setdefault` does NOT overwrite an explicit None that a mapping rule
         # produced when the configured source was absent. Guard both structural
         # fields explicitly: missing id/type from the backend is an upstream
-        # data issue, not an EGG config bug -> raise 502 instead of a Pydantic
+        # data issue, not a Silene config bug -> raise 502 instead of a Pydantic
         # 500 later.
         if not mapped.get("id"):
             fallback = coerce_for_model(Record, {"id": doc.get("id") or doc.get("_id")})

@@ -3,7 +3,7 @@
 The wizard lives outside the declarative config: operators step through
 four screens (landing → backend → source → mapping) and the draft is
 persisted per-admin in ``setup_drafts``. Only the final step
-(:func:`promote_draft_to_config`, Sprint 15) writes to ``egg.yaml``.
+(:func:`promote_draft_to_config`, Sprint 15) writes to ``silene.yaml``.
 
 Keeping the service thin on purpose:
 
@@ -33,7 +33,7 @@ from app.logging import get_logger
 from app.schemas.query import NormalizedQuery
 from app.storage.sqlite_store import SQLiteStore
 
-logger = get_logger("egg.admin_ui.setup")
+logger = get_logger("silene.admin_ui.setup")
 
 
 # Valid wizard steps in order.  Kept as a tuple so index math ("what is
@@ -92,7 +92,7 @@ EXPOSURE_CATALOG: dict[str, tuple[str, ...]] = {
 }
 
 
-# Heuristic: EGG public field → ordered list of backend field-name hints.
+# Heuristic: Silene public field → ordered list of backend field-name hints.
 # First match wins. Used by :func:`propose_mapping` to pre-populate the
 # mapping screen so operators rarely have to edit manually.
 #
@@ -316,7 +316,7 @@ def _flatten_es_properties(properties: dict[str, Any], prefix: str = "") -> dict
     """Turn a nested ES ``properties`` block into ``{dotted_name: type}``.
 
     Nested objects are walked with dot-separated names; multi-fields
-    (the ``fields`` sub-tree) are ignored because EGG only targets the
+    (the ``fields`` sub-tree) are ignored because Silene only targets the
     primary analyzer chain.
     """
     out: dict[str, str] = {}

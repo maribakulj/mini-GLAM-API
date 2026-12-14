@@ -1,6 +1,6 @@
 # First launch on Windows and macOS
 
-EGG-API desktop installers (`.msi`, `.pkg`, AppImage) ship **unsigned
+Silene desktop installers (`.msi`, `.pkg`, AppImage) ship **unsigned
 by choice** to keep the project free. At the first launch, Windows
 SmartScreen and macOS Gatekeeper will warn you that the publisher is
 not recognised. This is expected — the app is safe to use, the
@@ -9,7 +9,7 @@ once per installation.
 
 ## Windows 10 and 11
 
-At first double-click on `EGG-API-x.y.z.msi`:
+At first double-click on `Silene-x.y.z.msi`:
 
 1. A blue window appears: *"Windows protected your PC. Microsoft
    Defender SmartScreen prevented an unrecognised app from starting"*.
@@ -23,7 +23,7 @@ download.
 
 ### WebView2 runtime
 
-The EGG-API desktop app uses Microsoft Edge's WebView2 to render the
+The Silene desktop app uses Microsoft Edge's WebView2 to render the
 admin UI inside a native window.
 
 - **Windows 11** ships WebView2 by default — nothing to do.
@@ -33,25 +33,25 @@ admin UI inside a native window.
   from Microsoft (free, ~2 MB bootstrapper, will fetch the runtime
   silently).
 
-If EGG-API cannot start its window, it shows a native message box
+If Silene cannot start its window, it shows a native message box
 with the URL to open in any browser — so even without WebView2 the
 service is usable.
 
 ### Windows Defender Firewall
 
 At first launch, Windows may ask *"Do you want to allow this app to
-communicate on the network?"*. EGG-API only binds to **localhost**,
+communicate on the network?"*. Silene only binds to **localhost**,
 so you can safely click **Cancel** (the service still works). If you
 plan to expose the service on your LAN, click **Allow**.
 
 ## macOS 11+
 
-At first open of `EGG-API-x.y.z.pkg`:
+At first open of `Silene-x.y.z.pkg`:
 
-1. A dialog says *"EGG-API can't be opened because Apple cannot check
+1. A dialog says *"Silene can't be opened because Apple cannot check
    it for malicious software"*. Click **OK** to dismiss.
 2. Open **System Settings → Privacy & Security**.
-3. Scroll down to the *Security* section — a message says *"EGG-API
+3. Scroll down to the *Security* section — a message says *"Silene
    was blocked to protect your Mac"* with an **"Open Anyway"** button.
 4. Click **Open Anyway**, confirm with your password.
 5. The installer proceeds normally.
@@ -59,7 +59,7 @@ At first open of `EGG-API-x.y.z.pkg`:
 Alternative one-liner for power users:
 
 ```bash
-xattr -d com.apple.quarantine /Applications/EGG-API.app
+xattr -d com.apple.quarantine /Applications/Silene.app
 ```
 
 ## Linux (AppImage)
@@ -68,8 +68,8 @@ AppImages don't trigger an OS-level warning but must be made
 executable:
 
 ```bash
-chmod +x EGG-API-x.y.z.AppImage
-./EGG-API-x.y.z.AppImage
+chmod +x Silene-x.y.z.AppImage
+./Silene-x.y.z.AppImage
 ```
 
 The launcher depends on **WebKitGTK 4.1** for its native window.
@@ -87,10 +87,10 @@ sudo dnf install webkit2gtk4.1
 
 On any OS, the launcher writes its log + the magic URL to:
 
-- **Windows**: `%APPDATA%\EGG-API\logs\launcher.log`
-- **macOS**: `~/Library/Application Support/EGG-API/logs/launcher.log`
-- **Linux**: `$XDG_DATA_HOME/egg-api/logs/launcher.log` (or
-  `~/.local/share/egg-api/logs/launcher.log`).
+- **Windows**: `%APPDATA%\Silene\logs\launcher.log`
+- **macOS**: `~/Library/Application Support/Silene/logs/launcher.log`
+- **Linux**: `$XDG_DATA_HOME/silene/logs/launcher.log` (or
+  `~/.local/share/silene/logs/launcher.log`).
 
 Open that file, copy the `http://127.0.0.1:<port>/admin/setup-otp/...`
 URL, and paste it in your browser. The server is running — only the
@@ -112,5 +112,5 @@ the software itself — the code is public, audited, and the binaries
 are built by GitHub Actions from a known commit, with SHA256SUMS
 published alongside each release. If you work at an institution that
 is willing to sponsor a signing certificate, please
-[open an issue](https://github.com/maribakulj/egg-api/issues) — we
+[open an issue](https://github.com/maribakulj/mini-GLAM-API/issues) — we
 will add the signing step to the release workflow.

@@ -52,7 +52,7 @@ from app.errors import AppError
 from app.logging import get_logger
 from app.user_errors import safe_error_text
 
-logger = get_logger("egg.admin_ui")
+logger = get_logger("silene.admin_ui")
 
 
 def _log_failure(event: str, exc: BaseException, **fields: Any) -> None:
@@ -195,7 +195,7 @@ def login_page(request: Request) -> HTMLResponse:
 def setup_otp_exchange(token: str, request: Request):
     """Exchange a first-run OTP for an admin UI session.
 
-    Minted by ``egg-api start``. The token is single-use, short-lived
+    Minted by ``silene start``. The token is single-use, short-lived
     and hashed at rest; on success the caller is redirected to the
     setup wizard landing page with a session cookie set. On failure
     we render the login page so the operator can fall back to typing
@@ -209,7 +209,7 @@ def setup_otp_exchange(token: str, request: Request):
             error=(
                 "This one-time link has expired or was already used. "
                 "Sign in with the bootstrap admin key printed by "
-                "`egg-api start`, or mint a new link."
+                "`silene start`, or mint a new link."
             ),
             status_code=401,
         )
@@ -810,7 +810,7 @@ async def imports_delete(request: Request, source_id: int):
 # with the product. Every screen is a server-rendered form with one
 # clear action; progress is persisted in ``setup_drafts`` scoped by the
 # signed-in admin ``key_id`` so a refresh or tab close never loses work.
-# Nothing written here reaches ``egg.yaml`` — Sprint 15 adds the final
+# Nothing written here reaches ``silene.yaml`` — Sprint 15 adds the final
 # "Publish" step.
 # ---------------------------------------------------------------------------
 
@@ -878,7 +878,7 @@ async def setup_language(request: Request):
 
     Sprint 30: sets ``AppConfig.default_language`` (every visitor
     without their own preference will see this language) and writes an
-    ``egg_lang`` cookie so the operator who made the pick carries it
+    ``silene_lang`` cookie so the operator who made the pick carries it
     through the rest of the wizard without re-selecting on every page.
     """
 

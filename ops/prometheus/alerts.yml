@@ -1,38 +1,38 @@
-# EGG-API Prometheus alerting rules.
+# Silene Prometheus alerting rules.
 #
 # Load via `rule_files:` in the Prometheus config. The expressions target the
 # counters + histograms exposed by `app/metrics/__init__.py`:
-#   egg_requests_total{endpoint,method,status}
-#   egg_request_duration_seconds_bucket{endpoint,method}
-#   egg_backend_errors_total{error_code}
-#   egg_rate_limit_hits_total{scope}
+#   silene_requests_total{endpoint,method,status}
+#   silene_request_duration_seconds_bucket{endpoint,method}
+#   silene_backend_errors_total{error_code}
+#   silene_rate_limit_hits_total{scope}
 #
 # Severities follow the "page / ticket" convention: `critical` wakes on-call,
 # `warning` opens a ticket during business hours.
 
 groups:
-  - name: egg-api.availability
+  - name: silene.availability
     interval: 30s
     rules:
-      - alert: EGGApiDown
+      - alert: SileneDown
         # The /metrics scrape itself is the canary — `up` drops to 0 when
         # Prometheus can't reach the service for two consecutive intervals.
-        expr: up{job="egg-api"} == 0
+        expr: up{job="silene"} == 0
         for: 2m
         labels:
           severity: critical
         annotations:
-          summary: "EGG-API instance {{ $labels.instance }} is not scraping"
+          summary: "Silene instance {{ $labels.instance }} is not scraping"
           description: |
             Prometheus has failed to scrape /metrics for 2+ minutes. Check the
-            container logs and `egg-api check-backend` on the host.
+            container logs and `silene check-backend` on the host.
 
-      - alert: EGGApiHighErrorRate
+      - alert: SileneHighErrorRate
         # 5xx share > 5% of total traffic over the last 5 min.
         expr: |
           (
-            sum(rate(egg_requests_total{status=~"5.."}[5m]))
-            / clamp_min(sum(rate(egg_requests_total[5m])), 1)
+            sum(rate(silene_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(silene_requests_total[5m])), 1)
           ) > 0.05
         for: 10m
         labels:
@@ -44,16 +44,16 @@ groups:
             Common causes: backend (ES) outage, storage failure, unhandled
             exception regression.
 
-  - name: egg-api.latency
+  - name: silene.latency
     interval: 30s
     rules:
-      - alert: EGGApiP99Slow
+      - alert: SileneP99Slow
         # p99 latency over the public API > 1 s for 10 min.
         expr: |
           histogram_quantile(
             0.99,
             sum by (le, endpoint) (
-              rate(egg_request_duration_seconds_bucket{endpoint=~"/v1/.*"}[5m])
+              rate(silene_request_duration_seconds_bucket{endpoint=~"/v1/.*"}[5m])
             )
           ) > 1
         for: 10m
@@ -63,15 +63,15 @@ groups:
           summary: "p99 latency > 1s on {{ $labels.endpoint }}"
           description: |
             Check backend health (`/v1/readyz` with admin key) and the
-            egg_backend_errors_total counter. See RUNBOOK §slow-backend.
+            silene_backend_errors_total counter. See RUNBOOK §slow-backend.
 
-  - name: egg-api.backend
+  - name: silene.backend
     interval: 30s
     rules:
-      - alert: EGGBackendUnavailable
+      - alert: SileneBackendUnavailable
         # Any sustained rate of backend_unavailable errors is worth paging.
         expr: |
-          sum(rate(egg_backend_errors_total{error_code="backend_unavailable"}[5m])) > 0.1
+          sum(rate(silene_backend_errors_total{error_code="backend_unavailable"}[5m])) > 0.1
         for: 5m
         labels:
           severity: critical
@@ -82,8 +82,8 @@ groups:
             cluster state, the `backend.url` config, and firewall/egress
             rules. See RUNBOOK §es-outage.
 
-      - alert: EGGBackendVersionUnsupported
-        expr: increase(egg_backend_errors_total{error_code="unsupported_backend_version"}[15m]) > 0
+      - alert: SileneBackendVersionUnsupported
+        expr: increase(silene_backend_errors_total{error_code="unsupported_backend_version"}[15m]) > 0
         for: 1m
         labels:
           severity: warning
@@ -91,16 +91,16 @@ groups:
           summary: "Backend version below supported floor"
           description: |
             Minimum major is 7 (see adapter._MIN_SUPPORTED_MAJOR_VERSION).
-            Either upgrade the backend or pin a compatible EGG-API version.
+            Either upgrade the backend or pin a compatible Silene version.
 
-  - name: egg-api.rate-limit
+  - name: silene.rate-limit
     interval: 30s
     rules:
-      - alert: EGGRateLimitBurst
+      - alert: SileneRateLimitBurst
         # A sudden spike of 429s usually means either a misbehaving client or
         # an under-provisioned quota. Both are operator concerns.
         expr: |
-          sum(rate(egg_rate_limit_hits_total[5m])) > 5
+          sum(rate(silene_rate_limit_hits_total[5m])) > 5
         for: 10m
         labels:
           severity: warning
@@ -111,10 +111,10 @@ groups:
             usage_events log and raise the per-key quota if the traffic is
             legitimate.
 
-  - name: egg-api.purge
+  - name: silene.purge
     interval: 1m
     rules:
-      - alert: EGGRetentionStalled
+      - alert: SileneRetentionStalled
         # Background purge updates last_purge.last_run_at (unix timestamp)
         # through /admin/v1/storage/stats; no direct Prom metric today, so
         # this alert is a placeholder until the loop exports its own gauge.
@@ -128,4 +128,4 @@ groups:
           summary: "Background purge stalled (rule needs a dedicated gauge)"
           description: |
             Placeholder until the purge loop emits
-            `egg_storage_last_purge_timestamp_seconds`. See RUNBOOK §purge.
+            `silene_storage_last_purge_timestamp_seconds`. See RUNBOOK §purge.

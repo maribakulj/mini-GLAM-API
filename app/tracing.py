@@ -7,7 +7,7 @@ is a lazy optional dependency (install with ``pip install -e '.[otel]'``)
 and we never import it if OTel is disabled.
 
 Rationale: tracing is an operator concern, not part of the MVP contract.
-Pinning hard OTel dependencies on every EGG install would balloon the
+Pinning hard OTel dependencies on every Silene install would balloon the
 runtime image and force a collector endpoint even for dev smoke tests.
 
 State shape:
@@ -29,7 +29,7 @@ from app.env import env, env_str
 
 # Local stdlib logger: importing app.logging here would create a cycle
 # (app.logging configure() pulls this module for the processor below).
-logger = logging.getLogger("egg.tracing")
+logger = logging.getLogger("silene.tracing")
 
 if TYPE_CHECKING:  # pragma: no cover - import-only typing aid
     from fastapi import FastAPI
@@ -101,7 +101,7 @@ def configure_tracing(app: FastAPI) -> bool:
         logger.warning("tracing_disabled: opentelemetry not installed (%s)", exc)
         return False
 
-    service_name = env_str("OTEL_SERVICE_NAME", "egg-api")
+    service_name = env_str("OTEL_SERVICE_NAME", "silene")
     env = env_str("ENV", "development")
     resource = Resource.create({"service.name": service_name, "deployment.environment": env})
     provider = TracerProvider(resource=resource)

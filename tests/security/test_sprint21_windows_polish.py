@@ -184,7 +184,7 @@ def test_launch_falls_back_to_native_dialog_when_pywebview_import_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("SILENE_HOME", str(tmp_path))
-    monkeypatch.setenv("SILENE_STATE_DB_PATH", str(tmp_path / "egg_state.sqlite3"))
+    monkeypatch.setenv("SILENE_STATE_DB_PATH", str(tmp_path / "silene_state.sqlite3"))
     monkeypatch.setenv("SILENE_BOOTSTRAP_ADMIN_KEY", "test-key-long-enough")
     # Avoid the real uvicorn.run().
     monkeypatch.setattr(desktop, "_run_server", lambda *a, **kw: None)
@@ -233,7 +233,7 @@ def test_launch_falls_back_to_native_dialog_when_pywebview_import_fails(
     assert exit_code == 0
     assert dialog_calls, "native dialog should have been triggered"
     title, body = dialog_calls[0]
-    assert "EGG-API" in title
+    assert "Silene" in title
     assert "http://127.0.0.1:54321/admin/setup-otp/" in body
 
 
@@ -243,7 +243,7 @@ def test_launch_falls_back_to_native_dialog_when_pywebview_import_fails(
 
 
 def test_briefcase_windows_is_windowed() -> None:
-    win_cfg = _PYPROJECT["tool"]["briefcase"]["app"]["egg-api"]["windows"]
+    win_cfg = _PYPROJECT["tool"]["briefcase"]["app"]["silene"]["windows"]
     assert win_cfg.get("console_app") is False, (
         "Windows Briefcase build must be windowed (console_app = false) "
         "so the MSI does not flash a cmd window at launch. S21 redirects "

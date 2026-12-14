@@ -10,5 +10,5 @@ python -m pip install --upgrade pip
 python -m pip install --no-build-isolation -e ".[dev]"
 
 echo "Setup complete. Next steps:"
-echo "  egg-api init"
-echo "  egg-api run --reload"
+echo "  silene init"
+echo "  silene run --reload"

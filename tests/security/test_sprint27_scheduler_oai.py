@@ -412,7 +412,7 @@ def test_oai_get_record_not_found(client: TestClient, monkeypatch: pytest.Monkey
         "/v1/oai",
         params={
             "verb": "GetRecord",
-            "identifier": "oai:egg-api:ghost",
+            "identifier": "oai:silene:ghost",
             "metadataPrefix": "oai_dc",
         },
     )

@@ -22,7 +22,7 @@ backend:
     # password_env: SILENE_BACKEND_PASSWORD
 
 storage:
-  sqlite_path: data/egg_state.sqlite3
+  sqlite_path: data/silene_state.sqlite3
 
 # Sprint 23: shape of the public Record. Change to ``museum`` to expose
 # the museum sub-block (inventory number, artist, medium, dimensions,
@@ -62,13 +62,13 @@ auth:
   admin_session_ttl_hours: 12
 
 proxy:
-  # IP addresses of trusted reverse-proxy hops. Only set this if EGG-API
+  # IP addresses of trusted reverse-proxy hops. Only set this if Silene
   # sits behind nginx/Traefik/Caddy; otherwise an attacker could forge
   # X-Forwarded-For and bypass per-IP rate limits.
   trusted_proxies: []
   # Host names the app will answer to. Empty = accept any Host header
   # (fine for local dev). In production behind a shared proxy, pin this
-  # to the externally-advertised name(s), e.g. ["egg.example.org"].
+  # to the externally-advertised name(s), e.g. ["silene.example.org"].
   allowed_hosts: []
 
 cors:
@@ -93,7 +93,7 @@ oai:
   # repository_name: Example heritage collections   # default: collection.label
   # base_url: https://collections.example.org/v1/oai  # default: from the Host header
 
-# Backend writes (importers + scheduler). Off by default: EGG stays a
+# Backend writes (importers + scheduler). Off by default: Silene stays a
 # read-only facade until you opt in. While false, "Run now" (UI and
 # admin API) answers 409 imports_disabled and the scheduler never starts.
 imports:

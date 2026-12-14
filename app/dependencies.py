@@ -86,7 +86,7 @@ def _build_state(
     if generated and previous is None:
         # Only emit on the initial boot — reloads never re-generate.
         sys.stderr.write(
-            "[EGG-API] Generated a bootstrap admin key (saved to the sidecar file). "
+            "[Silene] Generated a bootstrap admin key (saved to the sidecar file). "
             "Set SILENE_BOOTSTRAP_ADMIN_KEY to pin it across restarts.\n"
         )
     rate_limiter = build_rate_limiter(

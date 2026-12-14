@@ -162,7 +162,7 @@ _ID_DESC = (
             "<protocolVersion>2.0</protocolVersion><adminEmail>a@b.org</adminEmail>"
             "<earliestDatestamp>1970-01-01T00:00:00Z</earliestDatestamp>"
             "<deletedRecord>no</deletedRecord><granularity>YYYY-MM-DDThh:mm:ssZ</granularity>"
-            + _ID_DESC.format(repo="egg-api")  # not a domain-like repositoryIdentifier
+            + _ID_DESC.format(repo="silene")  # not a domain-like repositoryIdentifier
             + "</Identify>",
         ),
     ],

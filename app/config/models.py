@@ -41,7 +41,7 @@ SchemaProfile = Literal["library", "museum", "archive", "custom"]
 # Reject typos and stale fields everywhere in the config tree.  Silently
 # dropping an unknown key (Pydantic's default) turned renames into latent
 # bugs: operators kept editing a field the model no longer read.  "forbid"
-# fails config-load fast and makes the mistake visible at ``egg-api
+# fails config-load fast and makes the mistake visible at ``silene
 # check-config`` time.
 _StrictModel: ConfigDict = ConfigDict(extra="forbid")
 
@@ -61,7 +61,7 @@ class SecurityProfile(BaseModel):
 
 # Audit 2026-12 (D-3): ``password_env`` / ``token_env`` may only name
 # variables meant for backend credentials — otherwise an admin could make
-# the service send any process secret (cloud keys, EGG's own signing key)
+# the service send any process secret (cloud keys, Silene's own signing key)
 # to the backend as its password. Allowed: ``SILENE_BACKEND_*`` plus names
 # listed at startup in ``SILENE_SECRET_ENV_ALLOWLIST`` (comma-separated).
 SECRET_ENV_PREFIX = "SILENE_BACKEND_"  # noqa: S105 - name prefix
@@ -259,7 +259,7 @@ class AuthConfig(BaseModel):
     # request for ``admin_session_idle_timeout_minutes``. 0 disables
     # the check (legacy behaviour). Sprint 18 default: 15 minutes.
     admin_session_idle_timeout_minutes: int = 15
-    # Max sequential 401s a public-API caller may trigger before EGG
+    # Max sequential 401s a public-API caller may trigger before Silene
     # starts refusing *every* subsequent request from the same IP
     # with 429 for ``public_401_lockout_window_seconds``. Set to 0
     # to disable the lockout entirely.
@@ -524,7 +524,7 @@ class CollectionConfig(BaseModel):
 class ImportsConfig(BaseModel):
     """Backend writes (harvest imports + scheduler).
 
-    Off by default (audit 2026-12, D1): EGG-API is a read-only facade
+    Off by default (audit 2026-12, D1): Silene is a read-only facade
     unless the operator explicitly opts in. While disabled every write
     path — admin API ``run``, admin UI ``Run now`` and the background
     scheduler — refuses with ``imports_disabled`` and nothing reaches
@@ -547,7 +547,7 @@ class AppConfig(BaseModel):
     schema_profile: SchemaProfile = "library"
     # Sprint 30: deployment-wide default language for the admin UI and
     # public landing page. Individual visitors can still override via
-    # the ``?lang=`` query, ``egg_lang`` cookie or ``Accept-Language``
+    # the ``?lang=`` query, ``silene_lang`` cookie or ``Accept-Language``
     # header; this field only kicks in when none of those express a
     # preference. ``None`` → fall back to ``SILENE_DEFAULT_LANG`` env →
     # English (the historical behaviour).

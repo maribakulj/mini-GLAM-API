@@ -93,7 +93,7 @@ def test_releases_surfaces_upstream_payload(
             "published_at": "2026-05-01T09:00:00Z",
             "assets": [
                 {
-                    "name": "egg-api-2.0.1.msi",
+                    "name": "silene-2.0.1.msi",
                     "browser_download_url": "https://example.org/file.msi",
                     "size": 1234,
                 }
@@ -104,7 +104,7 @@ def test_releases_surfaces_upstream_payload(
     body = client.get("/admin/v1/releases", headers=admin_headers).json()
     assert body["latest_version"] == "2.0.1"
     assert body["update_available"] is True
-    assert body["assets"][0]["name"] == "egg-api-2.0.1.msi"
+    assert body["assets"][0]["name"] == "silene-2.0.1.msi"
 
 
 def test_releases_honours_disable_env(
@@ -174,5 +174,5 @@ def test_landing_page_exists() -> None:
     assert (site / "index.html").exists()
     assert (site / "assets" / "site.css").exists()
     html = (site / "index.html").read_text()
-    assert "EGG-API" in html
+    assert "Silene" in html
     assert "Download" in html

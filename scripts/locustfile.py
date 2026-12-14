@@ -1,9 +1,9 @@
-"""Locust profile for EGG-API load testing.
+"""Locust profile for Silene load testing.
 
 Usage (requires ``pip install locust``; not pinned in pyproject because it
 is an ops tool, not a runtime dep):
 
-    locust -f scripts/locustfile.py --host https://egg.example.org \\
+    locust -f scripts/locustfile.py --host https://silene.example.org \\
            -u 50 -r 5 --run-time 2m --headless
 
 Envs:

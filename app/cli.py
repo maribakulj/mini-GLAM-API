@@ -44,7 +44,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     store.ensure_admin_key(bootstrap_key)
 
     print(f"Initialized state DB: {db_path}")
-    print("Bootstrap complete. Next: egg-api start   (or: egg-api run)")
+    print("Bootstrap complete. Next: silene start   (or: silene run)")
     return 0
 
 
@@ -77,7 +77,7 @@ def cmd_check_config(_: argparse.Namespace) -> int:
     except Exception as exc:
         print(
             f"Configuration check failed.\n{format_for_terminal(exc)}\n"
-            "Hint: run `egg-api init` to generate a baseline config.",
+            "Hint: run `silene init` to generate a baseline config.",
             file=sys.stderr,
         )
         return 2
@@ -173,7 +173,7 @@ def cmd_start(args: argparse.Namespace) -> int:
     magic_url = f"http://{args.host}:{args.port}/admin/setup-otp/{otp}"
 
     # 3. Show the operator exactly what they need.
-    print("\nEGG-API — first-run launcher")
+    print("\nSilene — first-run launcher")
     print("----------------------------")
     print(f"Admin key (keep this safe — used for CLI/API access):\n  {bootstrap_key}\n")
     print("One-time setup link (opens the wizard, expires in 5 minutes):")
@@ -192,7 +192,7 @@ def cmd_start(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="egg-api", description="EGG-API operator CLI")
+    parser = argparse.ArgumentParser(prog="silene", description="Silene operator CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
     init = sub.add_parser("init", help="Create default config/state files and initialize storage")
@@ -239,6 +239,14 @@ def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
     return int(args.func(args))
+
+
+def legacy_main() -> int:
+    """``egg-api``: the pre-rename command name, kept for one release."""
+    sys.stderr.write(
+        "`egg-api` is deprecated and will be removed in a future release: use `silene`.\n"
+    )
+    return main()
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-# ADR 001 — Async I/O strategy for EGG-API storage
+# ADR 001 — Async I/O strategy for Silene storage
 
 Status: **Accepted** (2026-04, Sprint 3)
 Supersedes: n/a
@@ -32,7 +32,7 @@ Go with **Option A** for v0.3.x.
 
 ## Rationale
 
-- **Scope fit**: EGG-API is an MVP facade. SQLite is used for state
+- **Scope fit**: Silene is an MVP facade. SQLite is used for state
   (~10k rows at realistic scale) — not the hot path. The hot path is
   Elasticsearch over `httpx`, which is already threadpool-friendly.
 - **Blast radius**: Option B rewires every route into `async def`, which

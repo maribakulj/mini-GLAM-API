@@ -49,7 +49,7 @@ below simply turns "suspicious binary" into "known publisher".
    - name: Briefcase package (signed + notarized)
      if: matrix.name == 'macOS'
      env:
-       IDENTITY: "Developer ID Installer: EGG-API Contributors (${{ secrets.APPLE_DEVELOPER_ID }})"
+       IDENTITY: "Developer ID Installer: Silene Contributors (${{ secrets.APPLE_DEVELOPER_ID }})"
      run: briefcase package macOS app --identity "$IDENTITY" --notarize
    ```
 5. **Test**: download the signed `.pkg` on a clean Mac. Gatekeeper
@@ -93,7 +93,7 @@ below simply turns "suspicious binary" into "known publisher".
 
 ## Auto-update flow
 
-EGG-API does **not** ship an in-process auto-updater. The desktop
+Silene does **not** ship an in-process auto-updater. The desktop
 launcher exposes a small GET endpoint that tells the admin dashboard
 whether a newer version exists; downloading it and running the
 platform-native installer is the operator's choice.
@@ -106,13 +106,13 @@ platform-native installer is the operator's choice.
     "python": "3.12.3",
     "latest_version": "2.0.1",
     "update_available": true,
-    "html_url": "https://github.com/maribakulj/egg-api/releases/tag/v2.0.1",
+    "html_url": "https://github.com/maribakulj/mini-GLAM-API/releases/tag/v2.0.1",
     "assets": [ ... ],
-    "repository": "maribakulj/egg-api"
+    "repository": "maribakulj/mini-GLAM-API"
   }
   ```
 - The upstream check is cached for 10 minutes in-process.
-- `EGG_DISABLE_RELEASE_CHECK=1` turns the check off for air-gapped
+- `SILENE_DISABLE_RELEASE_CHECK=1` turns the check off for air-gapped
   deployments; the endpoint still reports `current_version`.
 
 Briefcase also ships its own platform-native auto-update machinery

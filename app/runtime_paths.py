@@ -270,7 +270,7 @@ def get_bootstrap_admin_key(config_value: str) -> str:
 # Env vars operators commonly use to declare a worker count.  We read all
 # three because different process managers pick different conventions:
 # gunicorn's ``$WEB_CONCURRENCY``, uvicorn/systemd's ``$UVICORN_WORKERS``,
-# and ``$SILENE_WORKERS`` as an explicit EGG-specific override.
+# and ``$SILENE_WORKERS`` as an explicit override.
 _WORKER_ENV_VARS: tuple[str, ...] = (
     "SILENE_WORKERS",
     "EGG_WORKERS",  # deprecated name, still honoured for one release
@@ -312,7 +312,7 @@ def check_rate_limit_worker_safety() -> None:
     if env_str("RATE_LIMIT_REDIS_URL", "").strip():
         return
     message = (
-        f"EGG-API was started with {workers} workers but no "
+        f"Silene was started with {workers} workers but no "
         "SILENE_RATE_LIMIT_REDIS_URL is configured. The in-memory rate limiter "
         "is per-process, so every worker has its own counter — the effective "
         "public limit is silently multiplied by the worker count. "
@@ -324,4 +324,4 @@ def check_rate_limit_worker_safety() -> None:
     # Dev: loud warning on stderr, but don't block the CLI loop.
     import sys
 
-    sys.stderr.write(f"[EGG-API] WARNING: {message}\n")
+    sys.stderr.write(f"[Silene] WARNING: {message}\n")

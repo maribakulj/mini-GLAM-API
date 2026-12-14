@@ -23,7 +23,7 @@ JSONLD_MEDIA_TYPE = "application/ld+json"
 _CONTEXT: dict[str, str] = {
     "@vocab": "https://schema.org/",
     "dcterms": "http://purl.org/dc/terms/",
-    "egg": "https://egg-api.example/vocab#",
+    "silene": "https://silene.example/vocab#",
     "id": "@id",
     "type": "@type",
     "title": "name",
@@ -34,14 +34,14 @@ _CONTEXT: dict[str, str] = {
     "subjects": "about",
     "keywords": "keywords",
     "identifiers": "identifier",
-    "links": "egg:links",
+    "links": "silene:links",
     "rights": "license",
-    "availability": "egg:availability",
+    "availability": "silene:availability",
     "collection": "isPartOf",
     "holding_institution": "provider",
     "date": "temporal",
-    "timestamps": "egg:timestamps",
-    "raw_fields": "egg:rawFields",
+    "timestamps": "silene:timestamps",
+    "raw_fields": "silene:rawFields",
     "media": "associatedMedia",
 }
 

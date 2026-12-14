@@ -310,7 +310,7 @@ def test_s4_5_storage_stats_requires_admin(client) -> None:
 
 
 # ---------------------------------------------------------------------------
-# S4.1 — `egg-api migrate` CLI
+# S4.1 — `silene migrate` CLI
 # ---------------------------------------------------------------------------
 
 
@@ -322,7 +322,7 @@ def test_s4_1_cli_migrate_reports_applied(tmp_path: Path, monkeypatch, capsys) -
     # NOTE: conftest.reset_container initializes ``tmp_path / 'state.sqlite3'``
     # already; using the same name would leak that migration into the CLI
     # test's "before" reading. A unique filename keeps the DB pristine.
-    config = tmp_path / "config" / "egg.yaml"
+    config = tmp_path / "config" / "silene.yaml"
     db = tmp_path / "cli-migrate.sqlite3"
     monkeypatch.setenv("SILENE_CONFIG_PATH", str(config))
     monkeypatch.setenv("SILENE_STATE_DB_PATH", str(db))

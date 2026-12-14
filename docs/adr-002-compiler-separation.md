@@ -1,4 +1,4 @@
-# ADR 002 — Separation between EGG-API runtime and document compiler
+# ADR 002 — Separation between Silene runtime and document compiler
 
 Status: **Accepted** (2026-04, post-maturity pass)
 Supersedes: n/a
@@ -6,7 +6,7 @@ Relates to: ADR 001 (async I/O strategy), SPECS §4 (future MCP layer)
 
 ## Context
 
-Two review rounds converged on the same question: as EGG-API grows,
+Two review rounds converged on the same question: as Silene grows,
 should the Python runtime absorb deep semantic work — Linked Art
 projection, CIDOC CRM alignment, structured patrimonial dates
 ("vers 1880", "XVIIIe siècle"), cross-institution agent fusion, rich
@@ -17,7 +17,7 @@ The project owner has a separate, independent project: a **document
 compiler written in Clojure** that translates between GLAM exchange
 formats (LIDO, MARC, EAD, CSV, OAI-PMH flavors) and produces a
 canonical representation with diagnostics. That compiler already
-does the intellectual work EGG-API would otherwise grow into.
+does the intellectual work Silene would otherwise grow into.
 
 Both projects could theoretically implement the same mapping logic.
 Without a decision, three failure modes are likely:
@@ -40,7 +40,7 @@ Without a decision, three failure modes are likely:
 We split responsibilities along a hard functional boundary and
 codify it.
 
-### EGG-API owns publication
+### Silene owns publication
 
 - Public API (`/v1/search`, `/v1/records/{id}`, `/v1/facets`,
   `/v1/suggest`, `/v1/collections`, `/v1/schema`).
@@ -55,7 +55,7 @@ codify it.
 ### The document compiler owns transformation
 
 - Format parsing for rich formats (LIDO, EAD, MARCXML / MARC-binary)
-  beyond the "extract flat fields" level EGG's built-in importers
+  beyond the "extract flat fields" level Silene's built-in importers
   already cover.
 - Canonical model construction (objects, agents, events, places,
   dates, digital resources, rights, identifiers).
@@ -69,12 +69,12 @@ codify it.
 
 ### Contract
 
-- The compiler is **optional**. EGG-API boots and serves without it.
+- The compiler is **optional**. Silene boots and serves without it.
 - Integration is external: CLI subprocess or HTTP sidecar, configured
   by the admin. No in-process JVM, no Python-side re-implementation
   of the compiler's pipeline.
-- The compiler owns the canonical JSON schema (`egg-canonical/<vN>`).
-  EGG-API reads and stores compiler outputs but does not define the
+- The compiler owns the canonical JSON schema (`silene-canonical/<vN>`).
+  Silene reads and stores compiler outputs but does not define the
   shape.
 - Advanced import sources will gain an `engine=compiler` mode
   alongside the existing `engine=builtin` path. Both co-exist.
@@ -94,7 +94,7 @@ codify it.
   belong to the compiler's output.
 - **No patrimonial date normalisation library in Python.** The
   interval-overlap query on `date.start` / `date.end` assumes the
-  importer (compiler or caller-side) already normalised dates. EGG
+  importer (compiler or caller-side) already normalised dates. Silene
   does not parse "vers 1880" itself.
 - **The built-in LIDO / EAD / MARC importers are in maintenance.**
   They stay functional as a fallback for minimal deployments but
@@ -122,23 +122,23 @@ counterparty.
 
 **Positive.**
 
-- EGG-API stays focused on being a robust GLAM API gateway. The
+- Silene stays focused on being a robust GLAM API gateway. The
   existing scope (API, admin, imports for CSV / OAI-DC, indexing,
   caching, security) is finishable without growing.
 - The compiler stays focused on what it is good at — semantic
   transformation — without having to grow an HTTP API, admin UI,
   rate limiter or authentication stack.
-- Institutions get a gradient: minimal deployments use EGG alone
+- Institutions get a gradient: minimal deployments use Silene alone
   with built-in importers; advanced deployments add the compiler
   for richer format support and semantic outputs.
 - Source-of-truth ownership is unambiguous: transformation belongs
-  to the compiler, publication belongs to EGG-API, and the canonical
+  to the compiler, publication belongs to Silene, and the canonical
   JSON schema is versioned in the compiler's repo.
 
 **Trade-offs we accept.**
 
 - Rich semantic features are gated on the compiler landing. Users
-  who want Linked Art today cannot get it from EGG alone; they get
+  who want Linked Art today cannot get it from Silene alone; they get
   it when the compiler is ready.
 - The two built-in importers for LIDO / EAD / MARC stay intentionally
   shallow. Users with serious LIDO / EAD / MARC needs are routed to

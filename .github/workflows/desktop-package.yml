@@ -77,7 +77,7 @@ jobs:
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: egg-api-${{ matrix.name }}
+          name: silene-${{ matrix.name }}
           path: ${{ matrix.artifact_glob }}
           if-no-files-found: error
           retention-days: 14

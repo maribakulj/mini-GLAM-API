@@ -1,6 +1,6 @@
 """Minimal i18n (Sprint 29 + Sprint 30).
 
-The target audience of EGG-API (Koha, PMB, AtoM, Mnesys, Ligeo
+The target audience of Silene (Koha, PMB, AtoM, Mnesys, Ligeo
 deployments) includes a large francophone user base — we need the
 landing page and the admin UI to speak French without pulling a
 full Babel / gettext toolchain.
@@ -9,7 +9,7 @@ This module ships a tiny in-memory catalogue with two languages
 (``en`` default, ``fr``) and a resolver that inspects, in order:
 
 1. ``?lang=`` query parameter (operator intent, always wins);
-2. ``egg_lang`` cookie (remembered preference);
+2. ``silene_lang`` cookie (remembered preference);
 3. ``Accept-Language`` request header (browser defaults);
 4. ``AppConfig.default_language`` (Sprint 30: deployment-wide pick
    chosen once by the admin in the setup wizard or config screen);
@@ -32,12 +32,12 @@ from starlette.requests import Request
 
 from app.env import env_str
 
-logger = logging.getLogger("egg.i18n")
+logger = logging.getLogger("silene.i18n")
 
 
 DEFAULT_LANG = "en"
 SUPPORTED_LANGS: tuple[str, ...] = ("en", "fr")
-LANG_COOKIE = "egg_lang"
+LANG_COOKIE = "silene_lang"
 
 
 # ---------------------------------------------------------------------------
@@ -51,7 +51,7 @@ EN: dict[str, str] = {
     # Landing — hero
     "landing.hero.title": "The heritage API for institutions without an IT team.",
     "landing.hero.lead": (
-        "EGG-API publishes your library, museum or archive catalogue as a "
+        "Silene publishes your library, museum or archive catalogue as a "
         "clean, standards-compliant public API — set up through a step-by-step "
         "wizard, no code required. Import from OAI-PMH, LIDO, MARC, MARCXML, "
         "EAD or CSV; expose Dublin Core back out as an OAI-PMH provider; "
@@ -75,7 +75,7 @@ EN: dict[str, str] = {
         "Aggregators (Europeana, Gallica, Isidore, BASE) can harvest this deployment directly:"
     ),
     # Landing — sections
-    "landing.who.heading": "Who is EGG-API for?",
+    "landing.who.heading": "Who is Silene for?",
     "landing.who.body": (
         "It is built for the people who actually curate heritage collections "
         "— archivists, librarians, museum registrars — and who do not have a "
@@ -90,7 +90,7 @@ EN: dict[str, str] = {
         "Every source can be scheduled (hourly / every 6 h / daily / weekly) "
         "so the catalogue refreshes itself — no cron job to maintain."
     ),
-    "landing.not.heading": "What EGG-API is not",
+    "landing.not.heading": "What Silene is not",
     "landing.next.heading": "Next steps",
     # Landing — nav + footer
     "landing.nav.home": "Home",
@@ -100,9 +100,9 @@ EN: dict[str, str] = {
     "landing.nav.about": "About",
     "landing.footer.tagline": "heritage API for non-technical operators",
     # Landing — /about
-    "about.heading": "About EGG-API",
+    "about.heading": "About Silene",
     "about.intro": (
-        "EGG-API started as a thin façade over Elasticsearch for heritage "
+        "Silene started as a thin façade over Elasticsearch for heritage "
         "institutions. After a full product review it grew into a complete "
         "publication layer that ingests the file and protocol formats every "
         "SIGB, DAMS and archive CMS actually exports, republishes through a "
@@ -137,7 +137,7 @@ EN: dict[str, str] = {
     "lang.fr": "Français",
     "lang.switch_to": "Switch language",
     # Admin shell (Sprint 30)
-    "admin.title": "EGG-API Admin",
+    "admin.title": "Silene Admin",
     "admin.signed_in_as": "Signed in as",
     "admin.nav.dashboard": "Dashboard",
     "admin.nav.setup": "Setup wizard",
@@ -153,7 +153,7 @@ EN: dict[str, str] = {
     # Imports dashboard (Sprint 30)
     "imports.page.title": "Data imports",
     "imports.page.help": (
-        "Connect your library, museum or archive catalogue to EGG-API "
+        "Connect your library, museum or archive catalogue to Silene "
         "through an OAI-PMH endpoint or a flat file. The importer "
         "harvests the records into the active search backend; your "
         "public API then serves them."
@@ -186,7 +186,7 @@ EN: dict[str, str] = {
 FR: dict[str, str] = {
     "landing.hero.title": "L'API patrimoniale pour les institutions sans équipe informatique.",
     "landing.hero.lead": (
-        "EGG-API publie le catalogue de votre bibliothèque, musée ou service "
+        "Silene publie le catalogue de votre bibliothèque, musée ou service "
         "d'archives sous forme d'API publique propre et standardisée — "
         "configurée via un assistant pas à pas, sans code. Importez depuis "
         "OAI-PMH, LIDO, MARC, MARCXML, EAD ou CSV ; réexposez du Dublin Core "
@@ -209,7 +209,7 @@ FR: dict[str, str] = {
         "Les agrégateurs (Europeana, Gallica, Isidore, BASE) peuvent "
         "moissonner directement cette installation :"
     ),
-    "landing.who.heading": "À qui s'adresse EGG-API ?",
+    "landing.who.heading": "À qui s'adresse Silene ?",
     "landing.who.body": (
         "Il est conçu pour les personnes qui gèrent les collections "
         "patrimoniales — archivistes, bibliothécaires, régisseurs d'œuvres — "
@@ -226,7 +226,7 @@ FR: dict[str, str] = {
         "quotidien, hebdomadaire) pour que le catalogue se rafraîchisse "
         "tout seul — sans cron à maintenir."
     ),
-    "landing.not.heading": "Ce qu'EGG-API n'est pas",
+    "landing.not.heading": "Ce que Silene n'est pas",
     "landing.next.heading": "Étapes suivantes",
     "landing.nav.home": "Accueil",
     "landing.nav.console": "Console d'administration",
@@ -234,9 +234,9 @@ FR: dict[str, str] = {
     "landing.nav.openapi": "OpenAPI",
     "landing.nav.about": "À propos",
     "landing.footer.tagline": "API patrimoniale pour opérateurs non techniques",
-    "about.heading": "À propos d'EGG-API",
+    "about.heading": "À propos de Silene",
     "about.intro": (
-        "EGG-API a commencé comme une fine façade au-dessus d'Elasticsearch "
+        "Silene a commencé comme une fine façade au-dessus d'Elasticsearch "
         "pour les institutions patrimoniales. Après une revue produit "
         "complète, il est devenu une couche de publication complète qui "
         "ingère les formats de fichiers et protocoles que tout SIGB, DAMS "
@@ -273,7 +273,7 @@ FR: dict[str, str] = {
     "lang.fr": "Français",
     "lang.switch_to": "Changer de langue",
     # Admin shell (Sprint 30)
-    "admin.title": "Console EGG-API",
+    "admin.title": "Console Silene",
     "admin.signed_in_as": "Connecté en tant que",
     "admin.nav.dashboard": "Tableau de bord",
     "admin.nav.setup": "Assistant de configuration",
@@ -290,7 +290,7 @@ FR: dict[str, str] = {
     "imports.page.title": "Imports de données",
     "imports.page.help": (
         "Connectez le catalogue de votre bibliothèque, musée ou service "
-        "d'archives à EGG-API via un endpoint OAI-PMH ou un fichier plat. "
+        "d'archives à Silene via un endpoint OAI-PMH ou un fichier plat. "
         "L'importeur moissonne les enregistrements vers le moteur de "
         "recherche actif ; votre API publique les sert ensuite."
     ),

@@ -90,7 +90,7 @@ def test_adapter_surfaces_auth_headers(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_config_manager_strips_inline_backend_secrets_on_save(tmp_path) -> None:
-    path = tmp_path / "egg.yaml"
+    path = tmp_path / "silene.yaml"
     cfg = AppConfig(
         backend={  # type: ignore[arg-type]
             "type": "elasticsearch",
@@ -113,7 +113,7 @@ def test_config_manager_strips_inline_backend_secrets_on_save(tmp_path) -> None:
 
 def test_trusted_host_middleware_rejects_bad_host() -> None:
     app = FastAPI()
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["egg.example.org"])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["silene.example.org"])
 
     @app.get("/ping")
     def _ping() -> dict[str, str]:
@@ -121,7 +121,7 @@ def test_trusted_host_middleware_rejects_bad_host() -> None:
 
     client = TestClient(app)
     # Good host: served.
-    ok = client.get("/ping", headers={"host": "egg.example.org"})
+    ok = client.get("/ping", headers={"host": "silene.example.org"})
     assert ok.status_code == 200
     # Bad host: rejected before the handler runs.
     bad = client.get("/ping", headers={"host": "evil.example.com"})
@@ -132,8 +132,8 @@ def test_proxy_allowed_hosts_exposed_on_config() -> None:
     cfg = AppConfig()
     # Default empty list; operator opts in.
     assert cfg.proxy.allowed_hosts == []
-    cfg2 = AppConfig(proxy={"allowed_hosts": ["egg.example.org"]})  # type: ignore[arg-type]
-    assert cfg2.proxy.allowed_hosts == ["egg.example.org"]
+    cfg2 = AppConfig(proxy={"allowed_hosts": ["silene.example.org"]})  # type: ignore[arg-type]
+    assert cfg2.proxy.allowed_hosts == ["silene.example.org"]
 
 
 # ---------------------------------------------------------------------------

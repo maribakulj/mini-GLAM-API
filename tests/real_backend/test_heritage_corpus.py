@@ -79,7 +79,7 @@ def _corpus_config(index: str) -> AppConfig:
 
 @pytest.fixture(scope="module")
 def corpus_index() -> Iterator[str]:
-    index = f"egg-it-corpus-{uuid.uuid4().hex[:10]}"
+    index = f"silene-it-corpus-{uuid.uuid4().hex[:10]}"
     with httpx.Client(base_url=BACKEND_URL, timeout=60) as es:
         es.put(f"/{index}", json=_MAPPING).raise_for_status()
         cfg = _corpus_config(index)

@@ -1,6 +1,6 @@
 # Adding a search backend
 
-EGG-API treats the backend as a pluggable read-only index. Every consumer
+Silene treats the backend as a pluggable read-only index. Every consumer
 route talks to the search store through :class:`app.adapters.base.BackendAdapter`,
 a runtime-checkable :class:`typing.Protocol`. Adding support for a new
 backend (Solr, Meilisearch, Typesense, a custom REST API) means
@@ -20,7 +20,7 @@ Read `app/adapters/base.py`. The Protocol is intentionally minimal:
   aggregations into the uniform `{facet: {bucket: count}}` shape.
 
 Errors: raise `app.errors.AppError` with a typed code. Use
-`egg_backend_errors_total{error_code=...}` conventions from
+`silene_backend_errors_total{error_code=...}` conventions from
 `app/metrics/__init__.py` — the alerts in `ops/prometheus/alerts.yml`
 already know the pre-existing codes.
 

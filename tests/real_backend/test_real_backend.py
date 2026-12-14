@@ -102,7 +102,7 @@ def _docs() -> list[dict[str, Any]]:
 
 @pytest.fixture(scope="module")
 def es_index() -> Iterator[str]:
-    index = f"egg-it-{uuid.uuid4().hex[:10]}"
+    index = f"silene-it-{uuid.uuid4().hex[:10]}"
     with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
         es.put(f"/{index}", json=_MAPPING).raise_for_status()
         cfg = _config(index)
@@ -310,7 +310,7 @@ def test_oai_identify_reports_the_real_earliest_datestamp(live: TestClient) -> N
 def test_external_write_is_visible_to_a_revalidating_client(
     live: TestClient, es_index: str
 ) -> None:
-    """Phase 2, R2.11: an ES write made outside EGG defeats the old 304."""
+    """Phase 2, R2.11: an ES write made outside Silene defeats the old 304."""
     path = "/v1/records/rec-007"
     first = live.get(path)
     etag = first.headers["ETag"]
@@ -320,11 +320,11 @@ def test_external_write_is_visible_to_a_revalidating_client(
         try:
             es.post(
                 f"/{es_index}/_update/rec-007?refresh=true",
-                json={"doc": {"title": "Changed outside EGG"}},
+                json={"doc": {"title": "Changed outside Silene"}},
             ).raise_for_status()
             after = live.get(path, headers={"If-None-Match": etag})
             assert after.status_code == 200
-            assert after.json()["title"] == "Changed outside EGG"
+            assert after.json()["title"] == "Changed outside Silene"
             search = live.get("/v1/search", params={"q": "Changed"})
             assert [r["id"] for r in search.json()["results"]] == ["rec-007"]
         finally:

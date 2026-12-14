@@ -26,7 +26,7 @@ class ConfigManager:
 
         if require_existing:
             raise FileNotFoundError(
-                f"Configuration file does not exist: {self.path}. Run `egg-api init` to create it."
+                f"Configuration file does not exist: {self.path}. Run `silene init` to create it."
             )
 
     @property
@@ -143,10 +143,10 @@ class ConfigManager:
         return updated, files
 
     def _orphaned_secret_files(self, config: AppConfig) -> list[Path]:
-        """Sidecars EGG wrote that the new config no longer references (R2.13).
+        """Sidecars Silene wrote that the new config no longer references (R2.13).
 
         Switching from basic to bearer auth (or to none) must not leave
-        the old password on disk. Only EGG's own sidecar names are
+        the old password on disk. Only Silene's own sidecar names are
         managed; operator-provided ``*_file`` secrets are never deleted.
         """
         from app.runtime_paths import get_secrets_dir
