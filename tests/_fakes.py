@@ -108,6 +108,8 @@ class FakeAdapter:
             stamp = instant(doc.get(datestamp_field))
             if stamp is None or (low and stamp < low) or (high and stamp >= high):
                 continue
+            if doc.get("id") in (None, ""):  # no tie-breaker value: not harvestable
+                continue
             rows.append(([int(stamp.timestamp() * 1000), str(doc.get("id"))], doc))
         rows.sort(key=lambda row: row[0])
         total = len(rows)

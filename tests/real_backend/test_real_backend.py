@@ -438,3 +438,31 @@ def test_tricky_ids_through_a_real_uvicorn_process(es_index: str, tmp_path: Any)
             assert body["id"] == record_id
         status, body = raw_get(port, "/v1/search?q=" + quote("café"))
         assert status == 200, body
+
+
+def test_records_without_a_tiebreaker_value_never_break_the_harvest(es_index: str) -> None:
+    """Review finding 2: 4 of 6 records lack the tie-breaker value."""
+    from app.main import app
+    from app.rate_limit.limiter import InMemoryRateLimiter
+
+    index = f"{es_index}-mixed"
+    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
+        es.put(f"/{index}", json=_MAPPING).raise_for_status()
+        try:
+            for i in range(6):
+                doc: dict[str, Any] = {"type": "book", "modified": "2024-01-01T00:00:00Z"}
+                if i < 2:
+                    doc["id"] = f"k{i}"
+                es.put(f"/{index}/_doc/d{i}", json=doc).raise_for_status()
+            es.post(f"/{index}/_refresh").raise_for_status()
+            cfg = _config(index)
+            cfg.profiles[cfg.security_profile].page_size_max = 1
+            container.config_manager._config = cfg
+            container.adapter = build_adapter(cfg)
+            container.mapper = SchemaMapper(cfg)
+            container.policy = QueryPolicyEngine(cfg)
+            container.rate_limiter = InMemoryRateLimiter(max_requests=1000, window_seconds=60)
+            with TestClient(app) as client:
+                assert _harvest_ids(client) == ["k0", "k1"]
+        finally:
+            es.delete(f"/{index}")

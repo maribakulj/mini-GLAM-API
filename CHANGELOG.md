@@ -101,6 +101,8 @@ Every item below has a regression test in
   lockout buckets are evicted, and survive a config reload.
 - One request id per request, in the `X-Request-ID` header, error bodies,
   logs and the usage log; unhandled errors return a JSON `500`.
+- Wizard connection probes and the pre-publish capability check never send
+  server-held backend secrets to an origin typed in the wizard.
 
 #### Fixed
 
@@ -116,6 +118,9 @@ Every item below has a regression test in
 - Messy backend values are coerced instead of failing with `500`.
 - The UI *Run now* import no longer blocks the event loop.
 - Wizard: unticking every facet or sort is kept as an empty list.
+- OAI-PMH lists no longer stop at the first record without a tiebreaker
+  value: such records are excluded from harvesting, like records without a
+  datestamp.
 
 #### Tooling
 

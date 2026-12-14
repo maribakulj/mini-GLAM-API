@@ -537,6 +537,11 @@ class ElasticsearchAdapter:
                 "bool": {
                     "filter": [
                         {"exists": {"field": datestamp_field}},
+                        # A record without a tie-breaker value sorts with a
+                        # null key: ``search_after`` cannot page past it and
+                        # later records were silently lost (review, finding
+                        # 2). Such records are not harvestable (DP-4).
+                        {"exists": {"field": self.tiebreaker}},
                         {"range": {datestamp_field: bounds}},
                     ]
                 }

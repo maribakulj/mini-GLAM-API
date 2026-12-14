@@ -128,6 +128,7 @@ def test_r2_4_from_until_reach_the_backend_as_a_range() -> None:
     )
     body = bodies[0]
     assert {"exists": {"field": "modified"}} in body["query"]["bool"]["filter"]
+    assert {"exists": {"field": "id"}} in body["query"]["bool"]["filter"]
     assert {
         "range": {
             "modified": {
