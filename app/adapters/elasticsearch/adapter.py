@@ -403,7 +403,7 @@ class ElasticsearchAdapter:
 
     def _field(self, public_name: str) -> str:
         """Backend field for a public filter / facet / sort name."""
-        return self.query_fields.fields.get(public_name, public_name)
+        return self.query_fields.backend_field(public_name)
 
     def _parse_sort(self, sort_name: str | None) -> list[dict[str, Any]]:
         """Translate a symbolic sort name into an ES sort clause.
@@ -423,19 +423,10 @@ class ElasticsearchAdapter:
         tie-breaker is then a no-op and ex-aequo order is not guaranteed.
         """
         tiebreak: dict[str, Any] = {self.tiebreaker: {"order": "asc", "unmapped_type": "keyword"}}
-        if not sort_name or sort_name == "relevance":
+        resolved = self.query_fields.sort_backend_field(sort_name)
+        if resolved is None:
             return [{"_score": "desc"}, tiebreak]
-        if sort_name.endswith("_desc"):
-            name, order = sort_name[:-5], "desc"
-        elif sort_name.endswith("_asc"):
-            name, order = sort_name[:-4], "asc"
-        else:
-            # Allowlist-validated opaque name — treat as a bare field, asc.
-            name, order = sort_name, "asc"
-        if name == "date" and name not in self.query_fields.fields:
-            backend = self.query_fields.date_sort
-        else:
-            backend = self._field(name)
+        backend, order = resolved
         return [{backend: order}, tiebreak]
 
     def translate_query(

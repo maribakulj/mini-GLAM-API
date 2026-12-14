@@ -37,6 +37,15 @@ from app.dependencies import container
 from app.errors import AppError
 
 
+@pytest.fixture(autouse=True)
+def _index_serves_every_field(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Publication tests; the capability check has its own (R2.16)."""
+    from app.admin_ui import capability_check
+    from tests._fakes import PermissiveCapsAdapter
+
+    monkeypatch.setattr(capability_check, "build_adapter", lambda _cfg: PermissiveCapsAdapter())
+
+
 def _form_post(client: TestClient, path: str, pairs: list[tuple[str, str]], **kwargs: object):
     """Post a form body that can repeat the same key (e.g. checkboxes).
 

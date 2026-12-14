@@ -2,6 +2,11 @@
 {% block content %}
 <h2>Configuration published</h2>
 <p class="success">Your API is now live on this configuration.</p>
+{% if capability_warnings %}
+<ul class="warning" id="capability-warnings">
+  {% for warning in capability_warnings %}<li>{{ warning }}</li>{% endfor %}
+</ul>
+{% endif %}
 
 <div class="panel">
   <h3>What you can do next</h3>

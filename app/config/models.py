@@ -371,6 +371,29 @@ class QueryFieldsConfig(BaseModel):
     # ``id``. Never ``_id``: ES 8 rejects fielddata on it by default.
     tiebreaker: str | None = None
 
+    def backend_field(self, public_name: str) -> str:
+        """Backend field for a public filter / facet / sort name."""
+        return self.fields.get(public_name, public_name)
+
+    def sort_backend_field(self, sort_name: str | None) -> tuple[str, str] | None:
+        """``(backend field, order)`` of a symbolic sort; ``None`` for relevance.
+
+        ``<field>_asc`` / ``<field>_desc``; any other allowlisted name is a
+        bare field sorted ascending. ``date`` uses ``date_sort`` unless
+        ``fields`` maps it explicitly.
+        """
+        if not sort_name or sort_name == "relevance":
+            return None
+        if sort_name.endswith("_desc"):
+            name, order = sort_name[:-5], "desc"
+        elif sort_name.endswith("_asc"):
+            name, order = sort_name[:-4], "asc"
+        else:
+            name, order = sort_name, "asc"
+        if name == "date" and name not in self.fields:
+            return self.date_sort, order
+        return self.backend_field(name), order
+
     @model_validator(mode="after")
     def _validate_names(self) -> QueryFieldsConfig:
         single = [self.date_start, self.date_end, self.date_sort, self.suggest_field]

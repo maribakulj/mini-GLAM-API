@@ -51,6 +51,12 @@ Every item below has a regression test in
   order is not guaranteed). OAI-PMH refuses such an index with
   `invalid_configuration` (500), as it does a non-date datestamp field:
   a complete harvest needs a total order (DP-4).
+- **The wizard verifies the index before publishing.** *Publish* now
+  queries `_field_caps` and refuses, with one message per field, a sort
+  or facet on a field that is absent or not aggregatable (a `text` field
+  without `keyword`), an explicit search field that does not exist, or
+  an OAI datestamp that is not a `date`. An unreachable backend blocks
+  publication instead of publishing an unverified configuration.
 - **Query names go through `query_fields`.** Filters, facets, sorts and
   dates use the configured backend fields, `q` searches an explicit
   `search_fields` list (never `*`), and date sorts use `date.start`.

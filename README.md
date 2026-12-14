@@ -520,7 +520,13 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   has to type a URL. Extend the allowlist via `EGG_DISCOVERY_HOSTS`
   when ES lives on a known internal hostname. Nothing reaches
   `config/egg.yaml` until the operator clicks *Publish*; drafts are
-  per-admin and survive disconnects.
+  per-admin and survive disconnects. *Publish* first asks the index
+  (`_field_caps`) whether every sort, facet, explicit search field,
+  the tie-breaker and the OAI datestamp exist and can serve their use;
+  a text field without a `keyword` sub-field, an absent field or a
+  non-date datestamp blocks publication with one message per field.
+  An identifier stored only in `_id` and mapped fields missing from
+  the index are reported as warnings.
 - `/admin/ui/imports` — **Data imports** (Sprint 22-26), **off by
   default**: set `imports.enabled: true` to allow any backend write.
   While disabled, *Run now* (UI and `POST /admin/v1/imports/{id}/run`)

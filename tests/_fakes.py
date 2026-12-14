@@ -167,3 +167,16 @@ class FakeAdapter:
             buckets = values.get("buckets", []) if isinstance(values, dict) else []
             result[facet] = {b["key"]: b["doc_count"] for b in buckets}
         return result
+
+
+class PermissiveCapsAdapter(FakeAdapter):
+    """Every field exists and can be searched, sorted and aggregated.
+
+    For wizard tests about publication itself, not about the R2.16 check.
+    """
+
+    def field_caps(self, fields: list[str]) -> dict[str, dict[str, Any]]:
+        return {
+            name: {"types": ["keyword"], "searchable": True, "aggregatable": True}
+            for name in fields
+        }

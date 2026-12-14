@@ -29,6 +29,7 @@ from app.admin_ui.auth import (
     get_ui_key_id,
     verify_csrf,
 )
+from app.admin_ui.capability_check import check_before_publish
 from app.admin_ui.setup_service import (
     EXPOSURE_CATALOG,
     WIZARD_STEPS,
@@ -1640,6 +1641,33 @@ async def setup_publish(request: Request):
             status_code=400,
         )
 
+    # Ask the real index what each sort, facet, search field, tie-breaker
+    # and OAI datestamp can do before anything goes live (R2.16).
+    try:
+        issues = check_before_publish(new_config)
+    except AppError as exc:
+        logger.warning("setup_publish_capability_check_failed", key_id=key_id, code=exc.code)
+        return _render_wizard(
+            request,
+            "setup/done.html",
+            draft=draft,
+            current_step="done",
+            error=f"Could not verify the backend before publishing: {exc.message}",
+            status_code=502,
+        )
+    blocking = [i.message for i in issues if i.blocking]
+    if blocking:
+        return _render_wizard(
+            request,
+            "setup/done.html",
+            draft=draft,
+            current_step="done",
+            error="The index cannot serve this configuration. Fix the mapping, "
+            "sorts or facets below, or the index, then publish again.",
+            capability_issues=blocking,
+            status_code=400,
+        )
+
     try:
         container.reload(new_config)
     except Exception as exc:
@@ -1661,6 +1689,7 @@ async def setup_publish(request: Request):
         "setup/published.html",
         request,
         shared_key=shared_key,
+        capability_warnings=[i.message for i in issues if not i.blocking],
     )
 
 

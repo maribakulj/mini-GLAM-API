@@ -369,3 +369,38 @@ def test_id_only_index_refuses_oai_explicitly(id_only: TestClient) -> None:
     resp = id_only.get("/v1/oai", params={"verb": "ListRecords", "metadataPrefix": "oai_dc"})
     assert resp.status_code == 500
     assert resp.json()["error"]["code"] == "invalid_configuration"
+
+
+def test_capability_check_against_real_mappings(es_index: str) -> None:
+    """Phase 2, R2.16: ``_field_caps`` verdicts on a real index."""
+    from app.admin_ui.capability_check import check_capabilities
+
+    cfg = _config(es_index)
+    cfg.oai.enabled = False
+    adapter = build_adapter(cfg)
+    assert [i for i in check_capabilities(cfg, adapter) if i.blocking] == []
+
+    cfg.query_fields.fields = {}  # ``title_asc`` now sorts on the text field
+    cfg.allowed_facets = ["type", "creator_csv", "nowhere"]
+    cfg.query_fields.search_fields = ["title^2", "missing_text"]
+    found = {(i.field, i.problem) for i in check_capabilities(cfg, adapter) if i.blocking}
+    assert found == {
+        ("title", "not_sortable"),
+        ("creator_csv", "not_sortable"),
+        ("nowhere", "absent"),
+        ("missing_text", "absent"),
+    }
+
+
+def test_capability_check_on_id_only_index(id_only: TestClient) -> None:
+    from app.admin_ui.capability_check import check_capabilities
+
+    cfg = container.config_manager.config
+    cfg.allowed_facets = ["type"]
+    cfg.allowed_sorts = ["relevance", "date_desc"]
+    issues = check_capabilities(cfg, container.adapter)
+    assert ("id", "absent", True) in {(i.field, i.problem, i.blocking) for i in issues}  # OAI on
+    cfg.oai.enabled = False
+    issues = check_capabilities(cfg, container.adapter)
+    assert [(i.field, i.problem) for i in issues if i.blocking] == []
+    assert ("id", "tiebreaker_absent") in {(i.field, i.problem) for i in issues}

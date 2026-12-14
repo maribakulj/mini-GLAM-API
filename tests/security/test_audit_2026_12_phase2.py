@@ -905,3 +905,232 @@ def test_r2_15_oai_refuses_an_index_without_a_total_order(
     assert error["code"] == "invalid_configuration"
     assert f'"{field}"' not in json.dumps(error)  # mapping details stay in the operator log
     assert oai.harvest_calls == calls  # refused before any harvest query
+
+
+# ---------------------------------------------------------------------------
+# R2.16 — the wizard verifies the index before publishing
+# ---------------------------------------------------------------------------
+
+from app.admin_ui import capability_check  # noqa: E402
+from app.admin_ui.capability_check import check_capabilities  # noqa: E402
+from tests._fakes import FakeAdapter, PermissiveCapsAdapter  # noqa: E402
+
+
+def _caps_adapter(fields: dict[str, dict[str, Any]]) -> ElasticsearchAdapter:
+    """A real adapter whose ``_field_caps`` answer is ``fields``."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/_field_caps")
+        return httpx.Response(200, json={"fields": fields})
+
+    return _id_only_adapter(handler)
+
+
+def _kw(es_type: str = "keyword") -> dict[str, dict[str, Any]]:
+    aggregatable = es_type not in {"text"}
+    return {es_type: {"type": es_type, "searchable": True, "aggregatable": aggregatable}}
+
+
+def _wizard_config(**overrides: Any) -> AppConfig:
+    payload: dict[str, Any] = {
+        "allowed_sorts": ["relevance", "title_asc"],
+        "allowed_facets": ["subject"],
+        "query_fields": {"search_fields": ["title^3", "description"]},
+    }
+    payload.update(overrides)
+    return AppConfig.model_validate(payload)
+
+
+def _problems(issues: list[Any]) -> set[tuple[str, str, bool]]:
+    """Field issues; mapping warnings have their own test."""
+    return {(i.field, i.problem, i.blocking) for i in issues if i.problem != "mapping_absent"}
+
+
+_MAPPED = {"type": _kw(), "creator_csv": _kw("text")}
+
+
+def test_r2_16_compatible_index_has_no_issue() -> None:
+    adapter = _caps_adapter(
+        {
+            "id": _kw(),
+            "title": _kw("text"),
+            "title.keyword": _kw(),
+            "description": _kw("text"),
+            "subject": _kw(),
+            **_MAPPED,
+        }
+    )
+    cfg = _wizard_config(query_fields={"fields": {"title": "title.keyword"}})
+    cfg.query_fields.search_fields = ["title^3", "description"]
+    assert check_capabilities(cfg, adapter) == []
+
+
+def test_r2_16_mapping_source_missing_from_the_index_is_a_warning() -> None:
+    adapter = _caps_adapter(
+        {"id": _kw(), "title": _kw("text"), "description": _kw("text"), "subject": _kw()}
+    )
+    cfg = _wizard_config(allowed_sorts=["relevance"])
+    issues = [i for i in check_capabilities(cfg, adapter) if i.problem == "mapping_absent"]
+    assert {(i.field, i.usage, i.blocking) for i in issues} == {
+        ("type", "Public field 'type'", False),
+        ("creator_csv", "Public field 'creators'", False),
+    }
+
+
+def test_r2_16_search_fields_derived_from_the_mapping_do_not_include_id() -> None:
+    adapter = _caps_adapter({"title": _kw("text"), "description": _kw("text"), **_MAPPED})
+    cfg = AppConfig.model_validate({"allowed_sorts": ["relevance"], "allowed_facets": []})
+    assert _problems(check_capabilities(cfg, adapter)) == {("id", "tiebreaker_absent", False)}
+
+
+def test_r2_16_identifier_only_in_underscore_id_is_a_warning() -> None:
+    adapter = _caps_adapter({"title": _kw("text"), "description": _kw("text"), "subject": _kw()})
+    cfg = _wizard_config(allowed_sorts=["relevance"])
+    issues = check_capabilities(cfg, adapter)
+    assert _problems(issues) == {("id", "tiebreaker_absent", False)}
+    assert any("keyword copy of the identifier" in i.message for i in issues)
+
+
+def test_r2_16_identifier_only_in_underscore_id_blocks_oai() -> None:
+    adapter = _caps_adapter(
+        {
+            "title": _kw("text"),
+            "description": _kw("text"),
+            "subject": _kw(),
+            "modified": _kw("date"),
+        }
+    )
+    cfg = _wizard_config(
+        allowed_sorts=["relevance"],
+        oai={
+            "enabled": True,
+            "datestamp_field": "modified",
+            "repository_identifier": "repo.example.org",
+            "admin_email": "oai@example.org",
+        },
+    )
+    assert _problems(check_capabilities(cfg, adapter)) == {("id", "absent", True)}
+
+
+def test_r2_16_text_field_without_keyword_cannot_sort_or_facet() -> None:
+    adapter = _caps_adapter(
+        {"id": _kw(), "title": _kw("text"), "description": _kw("text"), "subject": _kw("text")}
+    )
+    issues = check_capabilities(_wizard_config(), adapter)
+    assert _problems(issues) == {
+        ("title", "not_sortable", True),
+        ("subject", "not_sortable", True),
+    }
+    assert any("Sort 'title_asc'" in i.message for i in issues)
+    assert any("Facet 'subject'" in i.message for i in issues)
+
+
+def test_r2_16_absent_fields_are_reported_per_usage() -> None:
+    adapter = _caps_adapter({"id": _kw(), "title": _kw("text")})
+    cfg = _wizard_config(
+        allowed_sorts=["relevance", "date_desc"],
+        oai={
+            "enabled": True,
+            "datestamp_field": "modified",
+            "repository_identifier": "repo.example.org",
+            "admin_email": "oai@example.org",
+        },
+    )
+    assert _problems(check_capabilities(cfg, adapter)) == {
+        ("description", "absent", True),
+        ("subject", "absent", True),
+        ("date.start", "absent", True),
+        ("modified", "absent", True),
+    }
+
+
+def test_r2_16_oai_datestamp_must_be_a_date() -> None:
+    adapter = _caps_adapter(
+        {
+            "id": _kw(),
+            "title": _kw(),
+            "description": _kw("text"),
+            "subject": _kw(),
+            "modified": _kw(),
+        }
+    )
+    cfg = _wizard_config(
+        oai={
+            "enabled": True,
+            "datestamp_field": "modified",
+            "repository_identifier": "repo.example.org",
+            "admin_email": "oai@example.org",
+        }
+    )
+    assert _problems(check_capabilities(cfg, adapter)) == {("modified", "not_date", True)}
+
+
+def _ready_to_publish(sorts: list[str]) -> None:
+    container.store.save_setup_draft(
+        "admin",
+        {
+            "backend": {"type": "elasticsearch", "url": "http://x", "auth": {"mode": "none"}},
+            "source": {"index": "records"},
+            "mapping": {
+                "id": {"source": "id", "mode": "direct", "criticality": "required"},
+                "type": {"source": "type", "mode": "direct", "criticality": "required"},
+                "title": {"source": "title", "mode": "direct", "criticality": "optional"},
+            },
+            "security_profile": "prudent",
+            "public_mode": "anonymous_allowed",
+            "exposure": {
+                "allowed_facets": ["type"],
+                "allowed_sorts": sorts,
+                "allowed_include_fields": ["id", "type", "title"],
+            },
+        },
+        "done",
+    )
+
+
+def test_r2_16_publish_is_blocked_with_one_message_per_field(
+    client: TestClient, admin_ui_session: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(capability_check, "build_adapter", lambda _cfg: FakeAdapter())
+    before = container.config_manager.config
+    _ready_to_publish(["relevance", "title_asc"])
+    resp = client.post("/admin/ui/setup/publish", data={"csrf_token": admin_ui_session})
+    assert resp.status_code == 400
+    assert "Sort &#39;title_asc&#39;: field &#39;title&#39; cannot be sorted" in resp.text
+    assert container.config_manager.config is before
+    assert container.store.load_setup_draft("admin") is not None
+
+
+def test_r2_16_unreachable_backend_blocks_publication(
+    client: TestClient, admin_ui_session: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.errors import AppError
+
+    class Down(FakeAdapter):
+        def field_caps(self, fields: list[str]) -> dict[str, dict[str, Any]]:
+            raise AppError("backend_unavailable", "Backend is unavailable", status_code=503)
+
+    monkeypatch.setattr(capability_check, "build_adapter", lambda _cfg: Down())
+    before = container.config_manager.config
+    _ready_to_publish(["relevance"])
+    resp = client.post("/admin/ui/setup/publish", data={"csrf_token": admin_ui_session})
+    assert resp.status_code == 502
+    assert "Could not verify the backend" in resp.text
+    assert container.config_manager.config is before
+
+
+def test_r2_16_non_blocking_warning_is_shown_after_publication(
+    client: TestClient, admin_ui_session: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class IdOnly(PermissiveCapsAdapter):
+        def field_caps(self, fields: list[str]) -> dict[str, dict[str, Any]]:
+            caps = super().field_caps(fields)
+            caps.pop("id", None)
+            return caps
+
+    monkeypatch.setattr(capability_check, "build_adapter", lambda _cfg: IdOnly())
+    _ready_to_publish(["relevance"])
+    resp = client.post("/admin/ui/setup/publish", data={"csrf_token": admin_ui_session})
+    assert resp.status_code == 200, resp.text
+    assert 'id="capability-warnings"' in resp.text
+    assert "order of equal results is not guaranteed" in resp.text
