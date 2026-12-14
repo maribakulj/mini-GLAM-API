@@ -659,11 +659,14 @@ def _verb_list(
             search_after=search_after,
             page_size=page_size,
         )
-    except AppError:
-        if search_after is None:
+    except AppError as exc:
+        # Only a backend *rejection* of the resumed query means the token
+        # no longer fits the index (index rebuilt with other field types).
+        # An outage, a timeout or a malformed backend answer is ours: it
+        # propagates as HTTP 503 + Retry-After and the token stays usable
+        # (phase 2, R2.6).
+        if search_after is None or exc.code != "backend_rejected_request":
             raise
-        # A token that decodes but no longer fits the index (forged sort
-        # values, index rebuilt…) is the harvester's problem, not a 5xx.
         return _error(
             request_url=request_url,
             verb=verb,

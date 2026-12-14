@@ -318,3 +318,52 @@ def test_r2_2_rotating_the_key_invalidates_tokens(
     token = _first_token(client)
     monkeypatch.setenv("EGG_OAI_TOKEN_KEY", "ab" * 32)
     assert _resume_error(client, token) == "badResumptionToken"
+
+
+# ---------------------------------------------------------------------------
+# R2.6 — a backend outage is not a bad resumption token
+# ---------------------------------------------------------------------------
+
+
+def _outage(**_: Any) -> Any:
+    from app.errors import AppError
+
+    raise AppError("backend_unavailable", "Backend is unavailable", status_code=503)
+
+
+def test_r2_6_outage_during_resumption_is_503_and_token_survives(
+    client: TestClient, oai: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    oai.oai_docs = _docs(2 * PAGE)
+    token = _first_token(client)
+    real = oai.harvest_page
+    monkeypatch.setattr(oai, "harvest_page", _outage)
+    down = client.get("/v1/oai", params={"verb": "ListIdentifiers", "resumptionToken": token})
+    assert down.status_code == 503
+    assert down.headers["Retry-After"].isdigit()
+    assert "badResumptionToken" not in down.text
+    monkeypatch.setattr(oai, "harvest_page", real)
+    assert _resume_error(client, token) is None  # same token, once the backend is back
+
+
+def test_r2_6_outage_on_first_request_is_503(
+    client: TestClient, oai: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(oai, "harvest_page", _outage)
+    response = client.get("/v1/oai", params={"verb": "ListRecords", "metadataPrefix": "oai_dc"})
+    assert response.status_code == 503 and "Retry-After" in response.headers
+
+
+def test_r2_6_backend_rejection_of_a_resumed_query_is_bad_token(
+    client: TestClient, oai: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.errors import AppError
+
+    oai.oai_docs = _docs(2 * PAGE)
+    token = _first_token(client)
+
+    def rejected(**_: Any) -> Any:
+        raise AppError("backend_rejected_request", "bad search_after", status_code=502)
+
+    monkeypatch.setattr(oai, "harvest_page", rejected)
+    assert _resume_error(client, token) == "badResumptionToken"

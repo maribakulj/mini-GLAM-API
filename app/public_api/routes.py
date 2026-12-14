@@ -40,6 +40,9 @@ register_url_convertor("recordid", _RecordIdConvertor())
 
 router = APIRouter(prefix="/v1", tags=["public"])
 
+# Delay suggested to OAI-PMH harvesters when the backend is down.
+OAI_RETRY_AFTER_SECONDS = 60
+
 
 # Columns surfaced in the CSV export for /v1/search. Keeping the list
 # deterministic (and intentionally flat) lets a GLAM consumer pipe the
@@ -398,11 +401,13 @@ def public_schema(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
 def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=None)) -> Response:
     """OAI-PMH 2.0 provider at ``/v1/oai``.
 
-    Unauthenticated by protocol contract: aggregators (Europeana,
-    Gallica, Isidore, BASE, OpenAIRE) expect to harvest without
-    credentials. The handler lives in :mod:`app.oai_provider`; this
-    thin wrapper reconstructs the request URL for the ``<request>``
-    element and returns the XML body with the canonical content type.
+    Opt-in (``oai.enabled``) and subject to the public auth mode and rate
+    limit. The handler lives in :mod:`app.oai_provider`; this thin
+    wrapper reconstructs the request URL for the ``<request>`` element
+    and returns the XML body with the canonical content type. A backend
+    outage is answered with ``503`` + ``Retry-After`` (OAI-PMH §3.1.2.2
+    flow control), never with an OAI error that would make the harvester
+    drop its resumption token.
     """
 
     from app.oai_provider import build_request_url, handle
@@ -415,9 +420,18 @@ def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=No
     scheme = request.url.scheme
     host = request.headers.get("host") or request.url.netloc
     request_url = build_request_url(scheme=scheme, host=host, path=str(request.url.path))
-    body = handle(
-        request_url=request_url,
-        query_params=dict(request.query_params),
-        query_items=list(request.query_params.multi_items()),
-    )
+    try:
+        body = handle(
+            request_url=request_url,
+            query_params=dict(request.query_params),
+            query_items=list(request.query_params.multi_items()),
+        )
+    except AppError as exc:
+        if exc.status_code != 503:
+            raise
+        return PlainTextResponse(
+            "The repository backend is temporarily unavailable; retry later.",
+            status_code=503,
+            headers={"Retry-After": str(OAI_RETRY_AFTER_SECONDS)},
+        )
     return Response(content=body, media_type="text/xml; charset=utf-8")
