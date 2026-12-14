@@ -41,6 +41,7 @@ from app.admin_ui.setup_service import (
     run_probe_search,
 )
 from app.auth.key_service import ApiKeyService
+from app.config.credential_binding import backend_origin, bind_backend_credentials
 from app.config.models import AppConfig
 from app.dependencies import container
 from app.errors import AppError
@@ -353,6 +354,15 @@ async def config_update(request: Request):
         if cfg.security_profile not in cfg.profiles:
             raise ValueError("Unknown security profile")
 
+        # This form never collects backend credentials: the ones it would
+        # carry over are server-held, so they must not follow a new origin
+        # (audit 2026-12, C4). Drop them and let the binding policy explain.
+        previous = container.config_manager.config
+        if backend_origin(previous.backend.url) != backend_origin(cfg.backend.url):
+            auth = cfg.backend.auth
+            auth.password = auth.token = auth.password_env = auth.token_env = None
+            bind_backend_credentials(previous, cfg)
+
         target_profile = cfg.profiles[cfg.security_profile]
         target_profile.allow_empty_query = data.get("allow_empty_query", "false").lower() == "true"
         target_profile.page_size_default = int(data.get("page_size_default", "20"))
@@ -365,6 +375,10 @@ async def config_update(request: Request):
 
         container.reload(AppConfig.model_validate(cfg.model_dump(mode="python")))
         return _render_config(request, message="Configuration saved successfully.")
+    except AppError as exc:
+        # Explicit, operator-facing policy errors (e.g. C4 credential
+        # binding) are safe to show verbatim.
+        return _render_config(request, error=exc.message, status_code=exc.status_code)
     except Exception:
         # Detail goes to the structured log; the form stays generic so we
         # don't leak internal state (Pydantic traces, paths, DB errors) to

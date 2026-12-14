@@ -251,3 +251,81 @@ def test_d1_bare_yaml_off_is_read_as_cors_off():
     from app.config.models import CorsConfig
 
     assert CorsConfig.model_validate({"mode": False}).mode == "off"
+
+
+# ---------------------------------------------------------------------------
+# C4 — stored backend credentials never follow a new backend origin
+# ---------------------------------------------------------------------------
+
+
+def _with_basic_auth(url: str = "http://es-prod.internal:9200", **auth: Any) -> None:
+    cfg = container.config_manager.config
+    cfg.backend.url = url
+    payload = {"mode": "basic", "username": "elastic", "password": "ProdPassw0rd"}
+    payload.update(auth)
+    from app.config.models import BackendAuthConfig
+
+    cfg.backend.auth = BackendAuthConfig.model_validate(payload)
+
+
+def _config_payload(**backend_overrides: Any) -> dict[str, Any]:
+    data = container.config_manager.config.model_dump(mode="python")
+    data["backend"].update(backend_overrides)
+    return data
+
+
+def test_c4_api_rejects_new_origin_with_carried_over_credentials(client, admin_headers):
+    _with_basic_auth()
+    masked = client.get("/admin/v1/config", headers=admin_headers).json()
+    assert masked["backend"]["auth"]["password"] == "***"
+    masked["backend"]["url"] = "http://attacker.example:9200"
+    response = client.put("/admin/v1/config", json=masked, headers=admin_headers)
+    assert response.status_code == 400
+    assert "re-enter the backend credentials" in response.json()["error"]["message"]
+    live = container.config_manager.config
+    assert live.backend.url == "http://es-prod.internal:9200"
+    assert live.backend.auth.password == "ProdPassw0rd"
+
+
+def test_c4_env_reference_cannot_be_redirected(client, admin_headers):
+    _with_basic_auth(password=None, password_env="AWS_SECRET_ACCESS_KEY")
+    payload = _config_payload(url="https://attacker.example")
+    response = client.put("/admin/v1/config", json=payload, headers=admin_headers)
+    assert response.status_code == 400
+
+
+def test_c4_new_origin_with_fresh_inline_credentials_is_accepted(client, admin_headers):
+    _with_basic_auth()
+    payload = _config_payload(url="http://es-new.internal:9200")
+    payload["backend"]["auth"]["password"] = "NewClusterPassword"
+    response = client.put("/admin/v1/config", json=payload, headers=admin_headers)
+    assert response.status_code == 200
+    assert container.config_manager.config.backend.url == "http://es-new.internal:9200"
+
+
+def test_c4_masked_round_trip_on_same_origin_keeps_the_real_secret(client, admin_headers):
+    _with_basic_auth()
+    masked = client.get("/admin/v1/config", headers=admin_headers).json()
+    masked["backend"]["index"] = "records_v2"
+    assert client.put("/admin/v1/config", json=masked, headers=admin_headers).status_code == 200
+    assert container.config_manager.config.backend.auth.password == "ProdPassw0rd"
+    assert container.config_manager.config.backend.index == "records_v2"
+
+
+def test_c4_admin_ui_form_cannot_move_credentials(client, admin_ui_session):
+    _with_basic_auth()
+    cfg = container.config_manager.config
+    response = client.post(
+        "/admin/ui/config",
+        data={
+            "csrf_token": admin_ui_session,
+            "backend_url": "http://attacker.example:9200",
+            "backend_index": cfg.backend.index,
+            "security_profile": cfg.security_profile,
+            "public_mode": cfg.auth.public_mode,
+            "sqlite_path": cfg.storage.sqlite_path,
+        },
+    )
+    assert response.status_code == 400
+    assert "re-enter the backend credentials" in response.text
+    assert container.config_manager.config.backend.url == "http://es-prod.internal:9200"

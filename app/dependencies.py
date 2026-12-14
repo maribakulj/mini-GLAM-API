@@ -11,6 +11,7 @@ from fastapi import Request
 from app.adapters.base import BackendAdapter
 from app.adapters.factory import build_adapter
 from app.auth.api_keys import ApiKeyManager
+from app.config.credential_binding import bind_backend_credentials
 from app.config.manager import ConfigManager
 from app.config.models import AppConfig
 from app.mappers.schema_mapper import MappingHealthService, SchemaMapper
@@ -327,6 +328,9 @@ class Container:
     def reload(self, config: AppConfig) -> None:
         with self._reload_lock:
             previous = self._state
+            # Refuse to carry stored backend credentials to a new origin
+            # (audit 2026-12, C4) and restore masked "***" secrets.
+            config = bind_backend_credentials(previous.config_manager.config, config)
             previous.config_manager.save(config)
             new_state = _build_state(previous.config_manager, previous=previous)
             # Single assignment: readers see either ``previous`` or
