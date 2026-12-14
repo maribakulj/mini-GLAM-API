@@ -18,7 +18,7 @@ Silene is the middle layer that makes this possible. It sits between the public 
 ### What it does today
 
 1. **Normalize** — turn heterogeneous backend records into a stable public `Record` schema via a configuration-driven mapper (no code required, just a YAML or an admin-UI form).
-2. **Protect** — never expose the raw backend query DSL, enforce a configurable `SecurityProfile` (page size, facet/sort allowlists, pagination depth, field exposure), and rate-limit callers.
+2. **Protect** — publish nothing until an administrator says what is public: a publication policy (status, visibility predicate, collections, per-field approved uses, key capabilities) is compiled into every backend request; never expose the raw backend query DSL, enforce a configurable `SecurityProfile` (page size, pagination depth, facet buckets), and rate-limit callers.
 3. **Observe** — emit structured JSON logs and Prometheus metrics, persist an auditable usage log, and surface backend health.
 
 > Silene does not replace your source search engine, ILS, DAMS, or portal. It is a **normalizing, protective facade** that plugs on top of what you already run, and that can later serve as the base for an MCP connector (see SPECS §4).
@@ -62,7 +62,7 @@ Silene ships as a FastAPI service with a web-based admin UI at
 roadmap in early sprints are now in the codebase:
 
 1. **Admin UI setup wizard** — 7 screens (backend, source, mapping,
-   security, exposure, keys, live test) at ``/admin/ui/setup``. Stable.
+   access, fields, keys, live test) at ``/admin/ui/setup``. Stable.
 2. **Desktop package** (``.msi`` / ``.pkg`` / ``.AppImage``) via
    Briefcase + ``pywebview`` — launches the FastAPI runtime in a native
    window. **Experimental**: the release artefacts are unsigned, and the
@@ -131,11 +131,12 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 | **Public API** | `GET /v1/search`, `/v1/records/{id}`, `/v1/facets`, `/v1/suggest`, `/v1/collections`, `/v1/schema`, `/v1/auth/whoami`, `/v1/livez`, `/v1/readyz`, `/v1/openapi.json` |
 | **Response formats** | JSON default; `?format=csv` on `/v1/search`; JSON-LD via `Accept: application/ld+json` or `?format=jsonld` |
 | **Pagination** | `page` + `page_size`, always bounded by `max_depth` (no cursor, no deep-pagination bypass). Exhaustive traversal is only offered to harvesters through OAI-PMH resumption tokens. |
-| **Query policy** | Unknown-param rejection, sort/facet/field allowlists, hard caps on `q`/filter/`include_fields`, strict boolean parsing |
+| **Query policy** | Unknown-param rejection, filters/facets/sorts/`include_fields` limited to the uses each field is approved for, hard caps on `q`/filter/`include_fields`, strict boolean parsing |
 | **Mapping** | 9 modes (`direct`, `constant`, `split_list`, `first_non_empty`, `template`, `nested_object`, `date_parser`, `boolean_cast`, `url_passthrough`) with dispatch-dict handlers |
-| **Caching** | `Cache-Control` + `Vary: Accept` + **weak** `ETag` (`W/"…"`), a digest of the exact representation sent (body + media type). Every request, conditional or not, queries the backend; `If-None-Match` → `304` only when the freshly rendered body is unchanged, so writes made outside Silene (another indexer, a reindex) are always seen on revalidation. The `304` saves bandwidth, not backend load (`docs/decisions-phase2.md`, DP-3). `*` is never honoured; `private` when auth is required, `public` when anonymous is allowed. |
+| **Caching** | `Cache-Control` + `Vary: Accept` + **weak** `ETag` (`W/"…"`), a digest of the exact representation sent (body + media type). Every request, conditional or not, queries the backend; `If-None-Match` → `304` only when the freshly rendered body is unchanged, so writes made outside Silene (another indexer, a reindex) are always seen on revalidation. The `304` saves bandwidth, not backend load (`docs/decisions-phase2.md`, DP-3). `*` is never honoured. The ETag also carries the publication revision, so a policy change invalidates every cached copy. `public` only while the publication is `public`, `private` otherwise. |
 | **Security profiles** | Ship with `prudent` and `standard`; add your own via config |
-| **Auth modes** | Public: `anonymous_allowed` / `api_key_optional` / `api_key_required`; Admin: API key always required; optional HMAC pepper for stored hashes (`SILENE_API_KEY_PEPPER`) |
+| **Publication** | `unpublished` (fresh install: every public route answers `503 unpublished` without calling the backend) / `private` (keys with `preview`) / `partners` (any partner key) / `public` (anonymous callers get `anonymous_capabilities`) / `suspended` (emergency cut, one click) |
+| **Keys** | Admin keys never reach the public API; partner keys carry capabilities (`search`, `csv`, `oai`, `preview`) and an optional per-key quota; an invalid key is always a `401`; optional HMAC pepper for stored hashes (`SILENE_API_KEY_PEPPER`) |
 | **Rate limiting** | Per-subject limiter for public traffic (in-memory by default, Redis opt-in via `SILENE_RATE_LIMIT_REDIS_URL`); dedicated per-IP limiter on `/admin/login` |
 | **Security headers** | `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` + CSP on `/admin`, HSTS in production, CORS off by default; `/docs` hidden in production |
 | **Admin UI** | Jinja2 autoescape, CSRF double-submit on every POST, rotate + revoke + sign-out-everywhere flows |
@@ -256,16 +257,64 @@ auth:             # Admin bootstrap, cookie hardening, session TTL
 cors:             # off | allowlist | wide_open
 cache:            # Public response TTL + kill-switch
 rate_limit:       # Public + admin-login limits
-allowed_sorts:    # Sort allowlist
-allowed_facets:   # Facet allowlist
-allowed_include_fields:  # Fields that may appear in include_fields
+publication:      # What is public, to whom, and how each field may be used
 mapping:          # Public field → backend source rules
-query_fields:     # Public filter/sort/facet names → backend fields, search
-                  # fields, suggest field, pagination tiebreaker
-collection:       # Public id/label of the collection (index name never exposed)
+query_fields:     # Public filter/sort/facet names → backend fields, date
+                  # fields, pagination tiebreaker
 imports:          # enabled: false — the only write path (see Security model)
 oai:              # enabled: false — opt-in OAI-PMH provider
 ```
+
+### Publication
+
+A fresh install publishes nothing: every public route answers
+`503 unpublished` without calling the backend, until an administrator
+publishes from the setup wizard or the `publication` block.
+
+```yaml
+publication:
+  status: public          # unpublished | private | partners | public | suspended
+  scope:
+    visibility:           # how Silene tells public records from the others
+      strategy: field_predicate     # or verified_public_surface (+ evidence)
+      field: visibility             # a keyword field of the index
+      values: [public]
+    collections:          # D-3: an alias/index, or a predicate on a field
+      - id: maps
+        label: Maps
+        predicate: {field: fonds, values: [cartes]}
+  fields:                 # one line per public field: its approved uses
+    title: {display: true, search: true, sort: true, suggest: true}
+    type: {display: true, filter: true, facet: true}
+    description: {display: true, search: true}
+  anonymous_capabilities: [search]   # csv, oai and preview are opt-in
+```
+
+- **Status.** `private` serves keys holding the `preview` capability,
+  `partners` any partner key, `public` anonymous callers too (limited to
+  `anonymous_capabilities`). `suspended` cuts every surface at once
+  (`503 publication_suspended`); resuming restores the previous status.
+  Any serving status needs a declared visibility.
+- **Scope.** The visibility predicate, and the collection predicates when
+  `?collection=` narrows a request, are compiled into **every** backend
+  request: search, facets, suggestions, record lookups, OAI-PMH lists,
+  `GetRecord` and `Identify`. A record outside the scope is a plain `404`,
+  identical to a missing one, and counts nowhere. Only the publication
+  policy can issue the scope objects the adapters accept.
+- **Fields.** A mapped field is used only for what it is approved for:
+  `display` (records, JSON-LD, CSV, schema, suggestions), `search`,
+  `filter`, `facet`, `sort` (`<field>_asc`/`_desc`) and `suggest` (one
+  field, also displayed). A field the wizard discovers starts with no use.
+  An unapproved use is refused (`400 forbidden`), and never reaches the
+  backend.
+- **Revision.** Every change of the block bumps `publication.revision`
+  (server-managed: a submitted value is ignored). ETags and OAI-PMH
+  resumption tokens carry it, so a policy change invalidates them.
+- **One apply path.** `PUT /admin/v1/config`, config import, the settings
+  form and the wizard all go through the same service: a configuration
+  that serves records is first checked against the index (`_field_caps`),
+  and a blocking problem refuses it (`400 capability_check_failed`, the
+  live configuration is unchanged).
 
 `query_fields` is how public names reach the backend. Map a text field to
 its keyword sub-field (`title: title.keyword`) to sort and facet on it with
@@ -304,8 +353,6 @@ profiles:
     page_size_max: 50
     max_facets: 3
     max_buckets_per_facet: 20
-    allow_raw_fields: false
-    allow_debug_translation: false
     max_depth: 2000
 ```
 
@@ -330,9 +377,9 @@ The engine rejects any request that would violate the active profile with a type
 The config is validated by Pydantic + custom `model_validator`s that check:
 
 - `security_profile` exists in `profiles`.
-- `auth.public_mode` ∈ {`anonymous_allowed`, `api_key_optional`, `api_key_required`}.
+- A serving `publication.status` has a declared visibility; at most one field is approved for `suggest`, and it is displayed too.
 - `cors.mode` ∈ {`off`, `allowlist`, `wide_open`}.
-- Every `allowed_include_fields` entry is either structural (`id`/`type`) or declared in `mapping`.
+- Every field named in `publication.fields` is mapped, every approved use has a backend field, and `query_fields.fields` translates only names an approved use needs.
 - Any `required`/`recommended` mapping rule declares at least one of `source`, `sources`, `constant`, or `template`.
 
 Invalid configs fail `silene check-config` fast with a structured error.
@@ -355,7 +402,8 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 - **Key labels are regex-validated** (`^[a-zA-Z0-9_.-]{1,64}$`) at creation and on status-action routes.
 - **Key roles.** Every API key is `public` (default) or `admin`. Only `admin` keys reach `/admin/*`, the admin UI login and `/metrics`; a partner key can never administer the service, and an admin key is refused (`403`) on the public API: it is not a partner key.
 - **Read-only by default.** `imports.enabled: false` is the default: no import, scheduler tick or UI *Run now* can write to the backend until an operator turns it on. Every write goes through one guarded path (`container.ingest`).
-- **OAI-PMH is opt-in** (`oai.enabled: false`) and, once on, obeys the public auth mode and rate limit like `/v1/search`.
+- **Nothing is published by default.** A fresh install answers `503 unpublished` on every public route without calling the backend; publishing needs a declared visibility, and its predicate is compiled into every backend request (see *Publication*).
+- **OAI-PMH is opt-in** (`oai.enabled: false`) and, once on, needs the `oai` capability, serves the publication scope only and shares the public rate limit.
 - **Record ids cannot escape the index.** An id is always sent as one percent-encoded path segment of `/{index}/_doc/`, ids with control characters or over 512 characters are refused with `400`, and the public responses never name the backend, its version or its index.
 - **Backend credentials stay bound to their origin.** Changing `backend.url` to a new host drops stored credentials instead of sending them there. `password_env`/`token_env` may only name variables starting with `SILENE_BACKEND_` (or listed in `SILENE_SECRET_ENV_ALLOWLIST` at startup). Secrets typed in the wizard are written to `SILENE_HOME/secrets/` with mode `0600` and referenced by `password_file`/`token_file`, never stored in the YAML. While the wizard is in progress they stay out of the `setup_drafts` table too: a per-admin `0600` sidecar holds them; it is deleted when the draft is reset or published, and swept by the purge loop once the draft expires (24 h).
 - **State files are private.** The SQLite DB (with its `-wal`/`-shm` journals) and key sidecars are created `0600` under `SILENE_HOME`.
@@ -428,8 +476,9 @@ All responses are JSON. Errors follow SPECS §19:
 > **OAI-PMH provider (Sprint 27)** — Silene now re-exposes its own indexed
 > content as an OAI-PMH endpoint so aggregators (Europeana, Gallica,
 > Isidore, BASE, OpenAIRE, CollEx) can harvest from it. **Off by
-> default**: set `oai.enabled: true`. It then follows the public auth mode
-> (`api_key_required` means harvesters need a key) and the public rate
+> default**: set `oai.enabled: true`. It then needs the `oai` capability
+> (a harvester key, or `oai` in `anonymous_capabilities`), serves only the
+> publication scope, and follows the public rate
 > limit. Dublin Core (`oai_dc`) metadataPrefix, the six verbs, `from`/`until`
 > (UTC, `YYYY-MM-DD` or `YYYY-MM-DDThh:mm:ssZ`) and resumption tokens for
 > paging; sets are not supported (`noSetHierarchy`). It needs a backend
@@ -489,7 +538,7 @@ All admin routes require `x-api-key: <admin-key>`.
 | `POST /admin/v1/setup/scan-fields` | Return the backend index mapping |
 | `POST /admin/v1/setup/create-config` | Replace the current config with a validated payload |
 | `GET  /admin/v1/config` | Read the current config (secrets redacted) |
-| `PUT  /admin/v1/config` | Persist a full config replacement |
+| `PUT  /admin/v1/config` | Persist a full config replacement, checked against the index when it serves records; returns the non-blocking `warnings` |
 | `POST /admin/v1/config/validate` | Dry-run validation |
 | `POST /admin/v1/test-query` | Translate a query to backend DSL without running it |
 | `GET  /admin/v1/usage?limit=&offset=` | Paginated usage events |
@@ -499,6 +548,10 @@ All admin routes require `x-api-key: <admin-key>`.
 | `GET  /admin/v1/keys/{key_id}` | Fetch a single key's public record |
 | `PATCH /admin/v1/keys/{key_id}` | `{"action": "activate\|suspend\|revoke\|rotate"}` |
 | `DELETE /admin/v1/keys/{key_id}` | Soft-delete: revoke + invalidate sessions |
+| `PUT  /admin/v1/keys/{key_id}/access` | `{"capabilities": [...], "quota": n\|null}` |
+| `GET  /admin/v1/publication` | Status, revision and resume status |
+| `POST /admin/v1/publication/suspend` | Emergency suspension of every public surface (idempotent) |
+| `POST /admin/v1/publication/resume` | Restore the status in force before the suspension (`409` if not suspended) |
 | `GET  /admin/v1/logs?…` | Filterable structured-log query (SPECS §13.12) |
 | `GET  /admin/v1/export-config` | Dump the active config as redacted YAML |
 | `POST /admin/v1/import-config` | Validate + swap to a new config body (JSON) |
@@ -529,10 +582,13 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
 - `/admin/setup-otp/{token}` — one-time magic-link login minted by
   `silene start` (Sprint 16). Single-use, 5-minute TTL, hashed at
   rest. Use the CLI instead of hand-crafting URLs.
-- `/admin/ui` — dashboard (service + backend health, usage summary).
+- `/admin/ui` — dashboard (service + backend health, publication status
+  and revision with a *Suspend publication* / *Resume publication*
+  button, usage summary).
 - `/admin/ui/setup` — **setup wizard** (8 steps, SPECS §26): a guided
-  flow covering backend → source → mapping → security → exposure →
-  first public key → live test → review & publish. Step 1 includes a
+  flow covering backend → source → mapping → access (publication
+  status and visibility) → fields (one row per field, one checkbox per
+  approved use) → first public key → live test → review & publish. Step 1 includes a
   *Detect a backend on this machine* button that probes loopback +
   common docker-compose hostnames in parallel so the operator rarely
   has to type a URL. Extend the allowlist via `SILENE_DISCOVERY_HOSTS`

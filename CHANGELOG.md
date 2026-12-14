@@ -21,6 +21,73 @@ the old names are simply gone.
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
 
+### V1 conformity, lot L1: publication policy
+
+One boundary between the public and the backend (spec V1 §8, plan
+[docs/plan-v1.md](./docs/plan-v1.md) L1, decisions D-3 and D-4). Tests:
+`tests/security/test_v1_l1_publication.py`, and canary records on real
+Elasticsearch and OpenSearch in
+`tests/real_backend/test_publication_canary.py`.
+
+#### Changed — read before upgrading
+
+- **A fresh install publishes nothing** (INS-05). The new `publication`
+  block starts `unpublished`: every public route but the probes answers
+  `503 unpublished` without calling the backend.
+- **`publication` replaces** `auth.public_mode`, `allowed_sorts`,
+  `allowed_facets`, `allowed_include_fields`, `collection`,
+  `query_fields.search_fields`, `query_fields.suggest_field` and the
+  profile switches `allow_raw_fields` / `allow_debug_translation`, all
+  removed. The block holds:
+  - `status`: `unpublished`, `private` (keys with `preview`), `partners`
+    (any partner key), `public` (anonymous callers get
+    `anonymous_capabilities`, `search` by default) or `suspended`;
+  - `scope`: the declared visibility (`field_predicate` or
+    `verified_public_surface` with its evidence; any serving status
+    needs one, SEC-01) and the collections, each an alias/index or a
+    field predicate (D-3);
+  - `fields`: per public field, the approved uses `display`, `search`,
+    `filter`, `facet`, `sort`, `suggest`. The sort, facet, filter and
+    `include_fields` allowlists, the search fields and the suggest field
+    are derived from it; a suggest field must be displayed too.
+- **The scope is compiled into every backend request** (D-4): search,
+  facets, suggestions, record lookups (now a scoped search, not a
+  `GET _doc`), OAI-PMH lists, `GetRecord` and `Identify`. Adapters only
+  accept the scope objects the publication policy issues. A record out
+  of scope is a `404` identical to a missing one. `?collection=` narrows
+  the scope; an unknown collection is a `400`.
+- **Keys carry capabilities and a quota.** `search`, `csv`, `oai`,
+  `preview`; CSV export and OAI-PMH need their capability (anonymous
+  callers too). `quota` overrides the per-window request allowance for
+  one key. `POST /admin/v1/keys` takes both; `PUT
+  /admin/v1/keys/{key_id}/access` changes them. An invalid key is a
+  `401` even on a public publication.
+- **One apply path** for `PUT /admin/v1/config`, config import, the
+  settings form and the wizard: a configuration that serves records is
+  checked against the index first, and a blocking problem refuses it
+  (`400 capability_check_failed`, issues listed, live configuration
+  unchanged). The responses carry the non-blocking `warnings`.
+- **`publication.revision`** is managed by the server and bumped by any
+  change of the block. ETags and OAI-PMH resumption tokens carry it.
+  `Cache-Control` is `public` only while the publication is `public`.
+- The suggestion values are read through the mapper, from the approved
+  field only.
+
+#### Added
+
+- Emergency suspension (SEC-05): `POST /admin/v1/publication/suspend`
+  and `/resume` (`409 conflict` when not suspended), `GET
+  /admin/v1/publication`, and a button on the admin dashboard. A
+  suspended publication answers `503 publication_suspended` everywhere.
+- Wizard step *Access* (publication status, visibility strategy) and
+  step *Fields* (one row per field, one checkbox per use; a field found
+  in the index starts with no use). The live test runs through the
+  candidate policy and shows mapped records.
+- The capability check verifies the scope fields (absent or not
+  aggregatable: blocking).
+- Error codes `unpublished`, `publication_suspended`,
+  `capability_check_failed`, `conflict`.
+
 ### V1 conformity, lot L0-bis
 
 Defects found by the V1 conformity audit

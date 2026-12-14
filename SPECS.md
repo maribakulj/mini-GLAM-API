@@ -1035,6 +1035,41 @@ Le Query Policy Engine est obligatoire. Il constitue le cœur de sécurité fonc
 - normaliser booléens et dates
 - produire des messages d’erreur explicites
 
+### 19.3 Politique de publication (lot V1 L1)
+
+La politique de publication (bloc `publication`) s'applique avant le
+moteur de politique de requête, sur toutes les surfaces publiques.
+
+- **Statut** : `unpublished` (défaut d'une installation neuve : toute
+  route publique hors sondes répond `503 unpublished` sans appeler le
+  backend), `private` (clés portant `preview`), `partners` (toute clé
+  partenaire), `public` (les anonymes reçoivent
+  `anonymous_capabilities`, `search` par défaut), `suspended`
+  (`503 publication_suspended` partout ; la reprise restaure le statut
+  antérieur, `409 conflict` si rien n'est suspendu).
+- **Périmètre** : une visibilité déclarée est exigée pour tout statut
+  qui sert des notices (`field_predicate`, ou `verified_public_surface`
+  avec sa justification). Une collection est un alias/index ou un
+  prédicat sur un champ (D-3). Le prédicat de visibilité, et celui des
+  collections demandées par `?collection=`, est compilé dans chaque
+  requête backend : recherche, facettes, suggestions, lecture de notice,
+  listes et `GetRecord`/`Identify` OAI-PMH (D-4). Seule la politique
+  émet les objets de périmètre que les adaptateurs acceptent. Une notice
+  hors périmètre reçoit un `404` identique à celui d'une notice absente.
+- **Champs** : chaque champ public porte ses usages approuvés
+  (`display`, `search`, `filter`, `facet`, `sort`, `suggest`). Les listes
+  de tris, facettes, filtres, `include_fields`, les champs de recherche
+  et le champ de suggestion en dérivent. Un champ découvert dans l'index
+  ne reçoit aucun usage. Un usage non approuvé est refusé et n'atteint
+  jamais le backend.
+- **Révision** : `publication.revision` est gérée par le serveur et
+  augmente à chaque changement du bloc ; ETags et jetons de reprise
+  OAI-PMH la portent.
+- **Application unique** : API d'administration, import, formulaire et
+  assistant passent par le même service ; une configuration qui sert des
+  notices est vérifiée contre l'index (`_field_caps`) et refusée en cas
+  de problème bloquant (`400 capability_check_failed`).
+
 ---
 
 ## 20. Profils de sécurité
@@ -1048,8 +1083,6 @@ Le Query Policy Engine est obligatoire. Il constitue le cœur de sécurité fonc
 - `page_size_max = 50`
 - `max_facets = 3`
 - `max_buckets_per_facet = 20`
-- `allow_raw_fields = false`
-- `allow_debug_translation = false`
 - `cache_enabled = true`
 - `rate_limit_per_minute = 60`
 - tris très limités
@@ -1072,7 +1105,6 @@ Le Query Policy Engine est obligatoire. Il constitue le cœur de sécurité fonc
 
 ### 20.4 Profil expert
 
-- autorise certains champs bruts
 - debug avancé
 - plus de personnalisation
 - jamais de requête libre native
@@ -1110,6 +1142,21 @@ Le Query Policy Engine est obligatoire. Il constitue le cœur de sécurité fonc
 - seule l’empreinte doit être stockée ;
 - les clés doivent pouvoir être révoquées immédiatement ;
 - le système doit associer l’usage à une clé quand elle existe.
+
+### 21.3 Capacités et quota (lot V1 L1)
+
+Le modèle ci-dessus est l'intention d'origine ; la mise en œuvre retient :
+
+- un rôle `public` ou `admin` ; une clé d'administration est refusée
+  (`403`) sur l'API publique ;
+- des capacités : `search` (recherche, notices, facettes, suggestions,
+  collections, schéma), `csv` (export CSV), `oai` (OAI-PMH), `preview`
+  (accès quand la publication est `private`) ;
+- un `quota` optionnel : nombre de requêtes par fenêtre de limitation,
+  propre à la clé ;
+- une clé invalide reçoit toujours un `401`, jamais l'accès anonyme ;
+- `POST /admin/v1/keys` et `PUT /admin/v1/keys/{key_id}/access` règlent
+  capacités et quota.
 
 ---
 
@@ -1186,18 +1233,22 @@ Le système doit toujours répondre avec un code métier stable.
 - `unsupported_backend_version`
 - `configuration_error`
 - `unsupported_operation`
+- `unpublished` (rien n'est publié)
+- `publication_suspended` (suspension d'urgence)
+- `capability_check_failed` (l'index ne peut pas servir la configuration)
+- `conflict` (reprise sans suspension)
 - `internal_error`
 
 ### 24.2 Correspondance HTTP
 
-- `400` → `invalid_parameter`, `missing_parameter`
+- `400` → `invalid_parameter`, `missing_parameter`, `capability_check_failed`
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`
-- `409` → `configuration_error`
+- `409` → `configuration_error`, `conflict`
 - `429` → `quota_exceeded`
 - `502/503` → `backend_unavailable`
-- `503` → `not_ready`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
+- `503` → `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
 - `500` → `internal_error`
 
 ---
