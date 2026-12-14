@@ -88,7 +88,7 @@ publiques ; routes fines, logique dans des services.
 
 ## Phase 2 — Élevés
 
-- [x] **P2.1 Verrouillage derrière proxy.** ✅ (voir log) `ProxyHeadersMiddleware`
+- [x] **P2.1 Verrouillage derrière proxy.** ✅ `a5884bd` `ProxyHeadersMiddleware`
   devient le middleware le plus externe (ajouté après les
   `@app.middleware`), ou la logique de verrouillage est déplacée dans une
   dépendance. *Accepté si* : 3 échecs d'un client X-Forwarded-For A ne
