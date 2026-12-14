@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # Structural public fields that are synthesized by the mapper regardless of
 # the declared mapping block; they always count as "mapped".
@@ -173,6 +173,15 @@ class CorsConfig(BaseModel):
 
     mode: CorsMode = "off"
     allow_origins: list[str] = Field(default_factory=list)
+
+    @field_validator("mode", mode="before")
+    @classmethod
+    def _yaml_off_is_a_string(cls, value: object) -> object:
+        # YAML 1.1 (PyYAML) reads a bare ``mode: off`` as boolean False,
+        # which every shipped example used to do. Map exactly that case
+        # back to the literal; ``True`` stays an error.
+        return "off" if value is False else value
+
     allow_methods: list[str] = Field(default_factory=lambda: ["GET"])
     allow_headers: list[str] = Field(default_factory=lambda: ["x-api-key", "content-type"])
 

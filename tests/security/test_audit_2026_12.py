@@ -219,3 +219,35 @@ def test_c3_oai_is_rate_limited(client):
     container.rate_limiter = InMemoryRateLimiter(max_requests=2, window_seconds=60)
     codes = [client.get("/v1/oai", params=_OAI_LIST).status_code for _ in range(3)]
     assert codes == [200, 200, 429]
+
+
+# ---------------------------------------------------------------------------
+# Discovery D-1 — every shipped configuration must load
+# ---------------------------------------------------------------------------
+
+
+def test_d1_shipped_example_configs_validate():
+    from pathlib import Path
+
+    import yaml
+
+    from app.config.models import AppConfig
+
+    root = Path(__file__).resolve().parents[2]
+    docs = [
+        yaml.safe_load((root / "examples" / "config.yaml").read_text()),
+        yaml.safe_load((root / "examples" / "config.docker.yaml").read_text()),
+    ]
+    for manifest in yaml.safe_load_all((root / "deploy" / "k8s" / "egg-api.yaml").read_text()):
+        if manifest and manifest.get("kind") == "ConfigMap":
+            for value in manifest.get("data", {}).values():
+                docs.append(yaml.safe_load(value))
+    assert len(docs) >= 3
+    for data in docs:
+        AppConfig.model_validate(data)
+
+
+def test_d1_bare_yaml_off_is_read_as_cors_off():
+    from app.config.models import CorsConfig
+
+    assert CorsConfig.model_validate({"mode": False}).mode == "off"

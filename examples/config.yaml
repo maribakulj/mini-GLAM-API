@@ -69,7 +69,7 @@ proxy:
   allowed_hosts: []
 
 cors:
-  mode: off  # off | allowlist | wide_open
+  mode: "off"  # off | allowlist | wide_open (quote "off": bare off is a YAML boolean)
   allow_origins: []
   allow_methods: ["GET"]
   allow_headers: ["x-api-key", "content-type"]
