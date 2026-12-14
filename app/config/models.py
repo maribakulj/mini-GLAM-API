@@ -88,11 +88,8 @@ class BackendAuthConfig(BaseModel):
                 raise ValueError(
                     "backend.auth.mode='basic' requires either password or password_env"
                 )
-        elif self.mode in {"bearer", "api_key"}:
-            if not (self.token or self.token_env):
-                raise ValueError(
-                    f"backend.auth.mode={self.mode!r} requires either token or token_env"
-                )
+        elif self.mode in {"bearer", "api_key"} and not (self.token or self.token_env):
+            raise ValueError(f"backend.auth.mode={self.mode!r} requires either token or token_env")
         return self
 
     def resolve_password(self) -> str | None:

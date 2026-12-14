@@ -142,9 +142,12 @@ def _production_and_acquisition(lido: ET.Element) -> tuple[str, str, str]:
                     artist = actor_names[0]
             if not production_date and display_date:
                 production_date = display_date
-        elif event_type in {"acquisition", "acquired", "accession"}:
-            if not acquisition_date and display_date:
-                acquisition_date = display_date
+        elif (
+            event_type in {"acquisition", "acquired", "accession"}
+            and not acquisition_date
+            and display_date
+        ):
+            acquisition_date = display_date
     return artist, production_date, acquisition_date
 
 

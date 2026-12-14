@@ -28,8 +28,13 @@ RUN groupadd --system --gid 1000 egg \
  && chown -R egg:egg /var/lib/egg
 
 COPY --from=builder /wheels /tmp/wheels
-RUN python -m pip install /tmp/wheels/*.whl \
- && rm -rf /tmp/wheels
+COPY requirements.txt /tmp/requirements.txt
+# Install the hash-locked runtime dependencies first, then the project
+# wheel without resolving anything else: the image is reproducible and
+# every third-party artefact is verified against requirements.txt.
+RUN python -m pip install --require-hashes -r /tmp/requirements.txt \
+ && python -m pip install --no-deps /tmp/wheels/*.whl \
+ && rm -rf /tmp/wheels /tmp/requirements.txt
 
 USER egg
 WORKDIR /var/lib/egg
