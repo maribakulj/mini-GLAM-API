@@ -516,7 +516,11 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   - **CSV — flat spreadsheet** (S25): save from Excel /
     LibreOffice as UTF-8 CSV, name one column `id`, EGG ingests.
     Semicolon, tab and comma dialects are all sniffed; plural
-    columns (`creators`, `subject`, …) accept the `|` separator.
+    columns (`creators`, `subject`, …) accept the `|` separator;
+    quoted cells may span several lines. Decoding is strict: a file
+    that is not UTF-8 fails with a clear error unless the source
+    declares its encoding in `metadata_prefix` (`cp1252`, `latin-1`,
+    `iso-8859-15`, `mac-roman`, `utf-8-sig`).
   - **EAD — flat XML file** (S26): archive finding aids (EAD 2002
     or EAD3) served up as a single XML file. Same tree expansion
     as the OAI variant.

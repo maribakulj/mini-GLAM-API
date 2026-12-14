@@ -1420,3 +1420,53 @@ def test_p39_no_records_match_is_an_empty_harvest() -> None:
         return httpx.Response(200, content=body.encode())
 
     assert _harvest(handler) == []
+
+
+# ---------------------------------------------------------------------------
+# P3.10 — CSV importer: multi-line cells, explicit encoding
+# ---------------------------------------------------------------------------
+
+
+def test_p310_quoted_multiline_cells_stay_in_one_record() -> None:
+    from app.importers.csv_importer import parse_csv_bytes
+
+    data = b'id,title,description\r\n1,"A","line one\nline two"\r\n2,"B","x"\r\n'
+    docs = list(parse_csv_bytes(data))
+    assert [d["id"] for d in docs] == ["1", "2"]
+    assert docs[0]["description"] == "line one\nline two"
+
+
+def test_p310_non_utf8_file_fails_with_a_clear_error() -> None:
+    from app.errors import AppError
+    from app.importers.csv_importer import parse_csv_bytes
+
+    data = "id,title\n1,Musée\n".encode("cp1252")
+    with pytest.raises(AppError) as excinfo:
+        list(parse_csv_bytes(data))
+    assert "not valid utf-8" in excinfo.value.message
+    assert "cp1252" in excinfo.value.message
+
+
+def test_p310_declared_encoding_is_honoured(tmp_path: Any) -> None:
+    from types import SimpleNamespace
+
+    from app.importers import run_import
+
+    path = tmp_path / "export.csv"
+    path.write_bytes("id;title\n1;Musée d'Orsay\n".encode("cp1252"))
+    stored: list[dict[str, Any]] = []
+
+    def bulk(docs: list[dict[str, Any]]) -> tuple[int, int]:
+        stored.extend(docs)
+        return len(docs), 0
+
+    source = SimpleNamespace(
+        kind="csv_file", url=str(path), metadata_prefix="cp1252", set_spec=None
+    )
+    result = run_import(source, bulk_index=bulk)
+    assert result.error is None
+    assert stored[0]["title"] == "Musée d'Orsay"
+
+    source.metadata_prefix = "oai_dc"  # not an encoding → strict UTF-8
+    result = run_import(source, bulk_index=bulk)
+    assert result.error and "not valid utf-8" in result.error

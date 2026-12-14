@@ -39,7 +39,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from app.importers.csv_importer import ingest_csv_file
+from app.importers.csv_importer import csv_encoding_for, ingest_csv_file
 from app.importers.ead import (
     ingest_file as ead_ingest_file,
     oai_record_to_docs as ead_oai_record_to_docs,
@@ -165,7 +165,11 @@ def run_import(source: Any, *, bulk_index: Any) -> ImportDispatchResult:
     if kind == "csv_file":
         if not url:
             return ImportDispatchResult(0, 0, "CSV file source has no path")
-        csv_result = ingest_csv_file(path=url, bulk_index=bulk_index)
+        csv_result = ingest_csv_file(
+            path=url,
+            bulk_index=bulk_index,
+            encoding=csv_encoding_for(source.metadata_prefix),
+        )
         return ImportDispatchResult(csv_result.ingested, csv_result.failed, csv_result.error)
     if kind == "ead_file":
         if not url:
