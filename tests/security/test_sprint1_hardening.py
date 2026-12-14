@@ -57,9 +57,13 @@ def test_s1_7_rejects_whitespace_in_request_id(client) -> None:
 
 
 def test_s1_7_get_request_id_fallback_on_invalid_input() -> None:
+    from types import SimpleNamespace
+
     class _Req:
         def __init__(self, value: str) -> None:
             self.headers = {"x-request-id": value}
+            # get_request_id caches the id on request.state (P3.7).
+            self.state = SimpleNamespace()
 
     # Oversized input -> fallback UUID.
     rid = get_request_id(_Req("x" * 200))

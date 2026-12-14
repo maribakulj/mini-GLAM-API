@@ -1124,3 +1124,76 @@ def test_p36_logging_pipeline_redacts_and_silences_httpx() -> None:
         None, "info", {"event": "x", "url": "http://a:b@h", "nested": {"u": ["http://c:d@h"]}}
     )
     assert event == {"event": "x", "url": "http://***@h", "nested": {"u": ["http://***@h"]}}
+
+
+# ---------------------------------------------------------------------------
+# P3.7 — one request id per request, everywhere
+# ---------------------------------------------------------------------------
+
+
+def _last_usage_request_id() -> str:
+    import sqlite3
+
+    with sqlite3.connect(container.store.db_path) as conn:
+        row = conn.execute(
+            "SELECT request_id FROM usage_events ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    assert row
+    return str(row[0])
+
+
+def test_p37_generated_request_id_is_consistent(client: TestClient) -> None:
+    resp = client.get("/v1/records/missing")
+    assert resp.status_code == 404
+    rid = resp.headers["X-Request-ID"]
+    assert resp.json()["error"]["request_id"] == rid
+    assert _last_usage_request_id() == rid
+
+
+def test_p37_valid_client_request_id_is_adopted(client: TestClient) -> None:
+    resp = client.get("/v1/records/missing", headers={"X-Request-ID": "trace-42.a_b"})
+    assert resp.headers["X-Request-ID"] == "trace-42.a_b"
+    assert resp.json()["error"]["request_id"] == "trace-42.a_b"
+    assert _last_usage_request_id() == "trace-42.a_b"
+
+
+def test_p37_invalid_client_request_id_is_not_echoed(client: TestClient) -> None:
+    bad = "x" * 65
+    resp = client.get("/v1/search?q=x", headers={"X-Request-ID": bad})
+    assert resp.headers["X-Request-ID"] != bad
+    assert _last_usage_request_id() == resp.headers["X-Request-ID"]
+
+
+def test_p37_lockout_and_validation_bodies_carry_the_same_id(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    for _ in range(container.public_lockout.threshold):
+        container.public_lockout.record_failure("testclient")
+    locked = client.get("/v1/search?q=x", headers={"X-Request-ID": "<script>"})
+    assert locked.status_code == 429
+    assert locked.json()["error"]["request_id"] == locked.headers["X-Request-ID"]
+    assert locked.json()["error"]["request_id"] != "<script>"
+
+    invalid = client.post("/admin/v1/keys", headers=admin_headers, json={"key_id": 12})
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["request_id"] == invalid.headers["X-Request-ID"]
+
+
+def test_p37_unhandled_error_is_json_with_request_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.main import app as fastapi_app
+
+    def boom(_: Any) -> Any:
+        raise RuntimeError("kaboom")
+
+    monkeypatch.setattr(container.adapter, "search", boom)
+    with TestClient(fastapi_app, raise_server_exceptions=False) as c:
+        resp = c.get("/v1/search?q=x", headers={"X-Request-ID": "trace-500"})
+    assert resp.status_code == 500
+    assert resp.json()["error"] == {
+        "code": "internal_error",
+        "message": "Internal server error",
+        "details": {},
+        "request_id": "trace-500",
+    }
+    assert resp.headers["X-Request-ID"] == "trace-500"
+    assert "kaboom" not in resp.text

@@ -272,7 +272,7 @@ async def public_auth_lockout_middleware(request: Request, call_next):
                     "code": "rate_limited",
                     "message": "Too many invalid credentials from this IP.",
                     "details": {"scope": "public_auth"},
-                    "request_id": request.headers.get("x-request-id", "generated"),
+                    "request_id": get_request_id(request),
                 }
             },
         )
@@ -301,6 +301,7 @@ async def usage_audit_middleware(request: Request, call_next):
         response = await call_next(request)
         status_code = response.status_code
         error_code = None
+        response.headers["X-Request-ID"] = request_id
         return response
     finally:
         # Never log the raw API key. Resolve it to the key_id (public label);
@@ -449,6 +450,29 @@ async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     return to_error_response(request, exc)
 
 
+@app.exception_handler(Exception)
+async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Uniform JSON 500 that still carries the request id (P3.7).
+
+    Starlette routes this handler through its outermost error middleware,
+    after the audit middleware has unwound, so the header is set here.
+    """
+    request_id = get_request_id(request)
+    logger.error("unhandled_exception", request_id=request_id, exc_info=exc)
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": {
+                "code": "internal_error",
+                "message": "Internal server error",
+                "details": {},
+                "request_id": request_id,
+            }
+        },
+        headers={"X-Request-ID": request_id},
+    )
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     return JSONResponse(
@@ -458,7 +482,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
                 "code": "invalid_parameter",
                 "message": "Validation error",
                 "details": {"errors": exc.errors()},
-                "request_id": request.headers.get("x-request-id", "generated"),
+                "request_id": get_request_id(request),
             }
         },
     )
