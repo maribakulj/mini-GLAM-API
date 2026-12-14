@@ -124,11 +124,11 @@ publiques ; routes fines, logique dans des services.
   clair dans le brouillon, ou le brouillon expire et est purgé.
   *Accepté si* : aucune valeur secrète dans la table après chaque étape ;
   le secret n'est plus réaffiché.
-- [ ] **P2.7 « Run now » hors boucle d'événements.** L'import manuel de
+- [x] **P2.7 « Run now » hors boucle d'événements.** ✅ `b193f7f` L'import manuel de
   l'UI s'exécute dans le threadpool et passe par `container.ingest`.
   *Accepté si* : test qui vérifie l'appel via threadpool et le bump de
   l'epoch ETag.
-- [ ] **P2.8 Écritures désactivées par défaut (D1).** Config
+- [x] **P2.8 Écritures désactivées par défaut (D1).** ✅ `6e061a6` Config
   `imports.enabled` (défaut `false`) ; désactivé → routes d'import admin
   et UI renvoient une erreur explicite, planificateur non démarré. Le
   planificateur ne démarre que si `imports.enabled` et
