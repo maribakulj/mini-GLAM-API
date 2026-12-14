@@ -18,11 +18,12 @@
 {% endif %}
 
 <table>
-  <thead><tr><th>Key label</th><th>Status</th><th>Created</th><th>Last used</th><th>Actions</th></tr></thead>
+  <thead><tr><th>Key label</th><th>Role</th><th>Status</th><th>Created</th><th>Last used</th><th>Actions</th></tr></thead>
   <tbody>
     {% for key in keys %}
     <tr>
       <td>{{ key.key_id }}</td>
+      <td>{{ key.role }}</td>
       <td>{{ key.status }}</td>
       <td>{{ key.created_at }}</td>
       <td>{{ key.last_used_at or '-' }}</td>

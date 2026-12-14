@@ -7,8 +7,12 @@ from app.errors import AppError
 
 
 def require_admin_key(x_api_key: str | None = Header(default=None)) -> str:
-    if not container.api_keys.validate(x_api_key):
+    identity = container.api_keys.get_identity(x_api_key) if x_api_key else None
+    if identity is None:
         raise AppError("invalid_api_key", "Invalid admin API key", status_code=401)
+    if identity.role != "admin":
+        # A valid consumer key is not an admin credential (audit 2026-12, C1).
+        raise AppError("forbidden", "Admin role required", status_code=403)
     return x_api_key or ""
 
 

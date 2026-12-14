@@ -71,7 +71,7 @@ class ApiKeyService:
         )
 
     # -- Writes --------------------------------------------------------------
-    def create(self, key_id: str) -> ApiKey:
+    def create(self, key_id: str, role: str = "public") -> ApiKey:
         self.validate_label(key_id)
         # Duplicate labels would raise sqlite3.IntegrityError; surface a
         # clean 409 instead of leaking the SQL exception.
@@ -83,7 +83,7 @@ class ApiKeyService:
                     {"key_id": key_id},
                     status_code=409,
                 )
-        return self._manager.create(key_id)
+        return self._manager.create(key_id, role=role)
 
     def rotate(self, key_id: str) -> KeyRotationResult:
         self.validate_label(key_id)

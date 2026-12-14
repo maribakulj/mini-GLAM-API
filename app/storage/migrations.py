@@ -246,6 +246,16 @@ def _m010_import_sources_schedule(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m011_api_keys_role(conn: sqlite3.Connection) -> None:
+    # Audit 2026-12 (C1): before this migration every active key was an
+    # admin credential. Existing non-bootstrap keys become ``public`` —
+    # deliberately, since that is what the operator created them for.
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(api_keys)").fetchall()}
+    if "role" not in cols:
+        conn.execute("ALTER TABLE api_keys ADD COLUMN role TEXT NOT NULL DEFAULT 'public'")
+    conn.execute("UPDATE api_keys SET role = 'admin' WHERE key_id = 'admin'")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline", _m001_baseline),
     Migration(2, "ui_sessions_expires_at", _m002_ui_sessions_expires_at),
@@ -261,6 +271,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(8, "ui_sessions_last_activity", _m008_ui_sessions_last_activity),
     Migration(9, "import_sources_and_runs", _m009_import_sources_and_runs),
     Migration(10, "import_sources_schedule", _m010_import_sources_schedule),
+    Migration(11, "api_keys_role", _m011_api_keys_role),
 )
 
 

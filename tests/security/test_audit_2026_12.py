@@ -1,0 +1,129 @@
+"""Regression tests for the 2026-12 audit (docs/remediation-plan.md).
+
+One section per plan ID. Each test reproduces the failure the audit
+demonstrated, so a regression reopens the exact hole that was closed.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+from fastapi.testclient import TestClient
+
+from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
+from app.dependencies import container
+
+# ---------------------------------------------------------------------------
+# Shared helpers (P0.2)
+# ---------------------------------------------------------------------------
+
+
+def create_key(
+    client: TestClient, admin_headers: dict[str, str], key_id: str, role: str | None = None
+) -> str:
+    """Mint a key through the admin API and return its raw secret."""
+    body: dict[str, Any] = {"key_id": key_id}
+    if role is not None:
+        body["role"] = role
+    response = client.post("/admin/v1/keys", json=body, headers=admin_headers)
+    assert response.status_code == 201, response.text
+    return str(response.json()["key"])
+
+
+def mock_es_adapter(
+    handler: Callable[[httpx.Request], httpx.Response],
+    *,
+    base_url: str = "http://es-internal.corp.local:9200",
+    index: str = "records",
+) -> ElasticsearchAdapter:
+    """Real ElasticsearchAdapter wired to an in-process transport."""
+    return ElasticsearchAdapter(
+        base_url,
+        index,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        max_retries=0,
+    )
+
+
+# ---------------------------------------------------------------------------
+# C1 — key roles: a consumer key is never an admin credential
+# ---------------------------------------------------------------------------
+
+
+def test_c1_new_keys_default_to_public_role(client, admin_headers):
+    create_key(client, admin_headers, "partner")
+    listed = client.get("/admin/v1/keys", headers=admin_headers).json()["keys"]
+    roles = {k["key_id"]: k["role"] for k in listed}
+    assert roles == {"admin": "admin", "partner": "public"}
+
+
+def test_c1_public_key_is_refused_on_admin_api(client, admin_headers):
+    pub = {"x-api-key": create_key(client, admin_headers, "partner")}
+    assert client.get("/admin/v1/config", headers=pub).status_code == 403
+    assert client.post("/admin/v1/keys", json={"key_id": "x"}, headers=pub).status_code == 403
+    rotate = client.patch("/admin/v1/keys/admin", json={"action": "rotate"}, headers=pub)
+    assert rotate.status_code == 403
+    # The operator's admin key still works afterwards.
+    assert client.get("/admin/v1/config", headers=admin_headers).status_code == 200
+
+
+def test_c1_public_key_cannot_open_admin_ui_session(client, admin_headers):
+    secret = create_key(client, admin_headers, "partner")
+    response = client.post("/admin/login", data={"api_key": secret}, follow_redirects=False)
+    assert response.status_code != 303
+    assert not client.cookies.get("egg_admin_session")
+
+
+def test_c1_public_key_cannot_read_readyz_or_metrics(client, admin_headers, monkeypatch):
+    pub = {"x-api-key": create_key(client, admin_headers, "partner")}
+    assert client.get("/v1/readyz", headers=pub).status_code == 403
+    monkeypatch.setenv("EGG_METRICS_TOKEN", "scrape-token")
+    assert client.get("/metrics", headers=pub).status_code == 401
+    assert client.get("/metrics", headers=admin_headers).status_code == 200
+
+
+def test_c1_public_key_still_works_on_public_api(client, admin_headers):
+    container.config_manager.config.auth.public_mode = "api_key_required"
+    pub = {"x-api-key": create_key(client, admin_headers, "partner")}
+    assert client.get("/v1/search", params={"q": "x"}, headers=pub).status_code == 200
+
+
+def test_c1_admin_can_mint_an_explicit_admin_key(client, admin_headers):
+    secret = create_key(client, admin_headers, "ops-2", role="admin")
+    assert client.get("/admin/v1/config", headers={"x-api-key": secret}).status_code == 200
+
+
+def test_c1_migration_demotes_existing_non_bootstrap_keys(tmp_path):
+    import sqlite3
+
+    from app.storage.migrations import MIGRATIONS
+    from app.storage.sqlite_store import SQLiteStore
+
+    store = SQLiteStore(tmp_path / "legacy.sqlite3")
+    conn = sqlite3.connect(store.db_path)
+    conn.row_factory = sqlite3.Row
+    # Build a v10 database (pre-role) with an admin and a partner key.
+    from app.storage import migrations as mig
+
+    mig._ensure_schema_version_table(conn)
+    for m in MIGRATIONS:
+        if m.version <= 10:
+            m.apply(conn)
+            conn.execute(
+                "INSERT INTO schema_version(version, name, applied_at) VALUES (?, ?, 'x')",
+                (m.version, m.name),
+            )
+    for key_id in ("admin", "partner"):
+        conn.execute(
+            "INSERT INTO api_keys(key_id, key_hash, prefix, status, created_at) "
+            "VALUES (?, ?, 'p', 'active', 'now')",
+            (key_id, f"hash-{key_id}"),
+        )
+    conn.commit()
+    conn.close()
+
+    store.initialize()
+    roles = {k.key_id: k.role for k in store.list_api_keys()}
+    assert roles == {"admin": "admin", "partner": "public"}

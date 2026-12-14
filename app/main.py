@@ -395,14 +395,18 @@ def metrics(request: Request) -> Response:
         bearer = auth_header.split(" ", 1)[1].strip()
     x_api_key = request.headers.get("x-api-key")
 
-    if expected_token and bearer != expected_token and not container.api_keys.validate(x_api_key):
+    if (
+        expected_token
+        and bearer != expected_token
+        and not container.api_keys.validate_admin(x_api_key)
+    ):
         raise AppError(
             "invalid_api_key",
             "/metrics requires a bearer token or admin API key",
             status_code=401,
         )
     # Refuse unauthenticated scraping in prod when no token is configured.
-    if not expected_token and is_production() and not container.api_keys.validate(x_api_key):
+    if not expected_token and is_production() and not container.api_keys.validate_admin(x_api_key):
         raise AppError(
             "invalid_api_key",
             "/metrics is not exposed without EGG_METRICS_TOKEN in production",

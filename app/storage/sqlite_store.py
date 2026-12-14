@@ -27,6 +27,12 @@ class ApiKeyRecord:
     created_at: str
     prefix: str
     last_used_at: str | None = None
+    # ``admin`` keys reach /admin/*, the admin UI and /metrics; ``public``
+    # keys only identify a consumer of /v1/* (audit 2026-12, C1).
+    role: str = "public"
+
+
+KEY_ROLES: frozenset[str] = frozenset({"admin", "public"})
 
 
 @dataclass
@@ -174,32 +180,35 @@ class SQLiteStore:
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT OR IGNORE INTO api_keys(key_id, key_hash, prefix, status, created_at, hash_variant)
-                VALUES (?, ?, ?, 'active', ?, ?)
+                INSERT OR IGNORE INTO api_keys(key_id, key_hash, prefix, status, created_at, hash_variant, role)
+                VALUES (?, ?, ?, 'active', ?, ?, 'admin')
                 """,
                 (key_id, digest, key[:8], now, variant),
             )
+            conn.execute("UPDATE api_keys SET role = 'admin' WHERE key_id = ?", (key_id,))
 
-    def create_api_key(self, key_id: str) -> tuple[str, ApiKeyRecord]:
+    def create_api_key(self, key_id: str, role: str = "public") -> tuple[str, ApiKeyRecord]:
+        if role not in KEY_ROLES:
+            raise ValueError(f"Unknown key role: {role!r}")
         secret = secrets.token_urlsafe(24)
         now = datetime.now(timezone.utc).isoformat()
         digest, variant = self._hash_with_variant(secret)
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO api_keys(key_id, key_hash, prefix, status, created_at, hash_variant)
-                VALUES (?, ?, ?, 'active', ?, ?)
+                INSERT INTO api_keys(key_id, key_hash, prefix, status, created_at, hash_variant, role)
+                VALUES (?, ?, ?, 'active', ?, ?, ?)
                 """,
-                (key_id, digest, secret[:8], now, variant),
+                (key_id, digest, secret[:8], now, variant, role),
             )
         return secret, ApiKeyRecord(
-            key_id=key_id, status="active", created_at=now, prefix=secret[:8]
+            key_id=key_id, status="active", created_at=now, prefix=secret[:8], role=role
         )
 
     def list_api_keys(self) -> list[ApiKeyRecord]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT key_id, status, created_at, prefix, last_used_at FROM api_keys ORDER BY key_id"
+                "SELECT key_id, status, created_at, prefix, last_used_at, role FROM api_keys ORDER BY key_id"
             ).fetchall()
         return [ApiKeyRecord(**dict(row)) for row in rows]
 
@@ -269,7 +278,7 @@ class SQLiteStore:
         hashes = [digest for digest, _ in self._candidate_hashes(secret)]
         placeholders = ",".join("?" for _ in hashes)
         # placeholders is a fixed count of literal question marks.
-        sql = f"SELECT key_id, status, created_at, prefix, last_used_at FROM api_keys WHERE key_hash IN ({placeholders})"  # noqa: S608
+        sql = f"SELECT key_id, status, created_at, prefix, last_used_at, role FROM api_keys WHERE key_hash IN ({placeholders})"  # noqa: S608
         with self._connect() as conn:
             row = conn.execute(sql, tuple(hashes)).fetchone()
             if not row:
