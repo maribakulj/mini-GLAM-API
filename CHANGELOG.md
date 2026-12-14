@@ -10,36 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Renamed: EGG-API becomes Silene
 
-The project, its CLI, image, package, metrics and documentation are now
-named Silene. Existing installations keep working without any change:
-see [Upgrading from EGG-API](./README.md#upgrading-from-egg-api).
-
-#### Kept compatible (deprecated, removal announced here first)
-
-- `EGG_*` environment variables, read when the `SILENE_*` variable of
-  the same name is unset, with one warning per name; `password_env` /
-  `token_env` may still name `EGG_BACKEND_*` variables.
-- `config/egg.yaml`, `data/egg_state.sqlite3` and the `EGG-API` desktop
-  data directory, used in place when the new names do not exist.
-- `/var/lib/egg` in the Docker image (a link to `/var/lib/silene`).
-- The `egg-api` and `egg-api-desktop` commands.
-
-#### Breaking changes — read before upgrading
-
-- Prometheus metrics `egg_*` → `silene_*`; bundled alerts `EGG*` →
-  `Silene*`; Grafana dashboard `ops/grafana/silene-overview.json`.
-- Cookies `egg_admin_session` → `silene_admin_session` (operators log
-  in again once) and `egg_lang` → `silene_lang`.
-- Loggers `egg.*` → `silene.*`; Redis rate-limit keys `silene:rl:*`
-  (counters restart); default `OTEL_SERVICE_NAME` `silene`.
-- JSON-LD prefix `egg:` → `silene:` (`https://silene.example/vocab#`,
-  still a placeholder vocabulary).
-- Docker image `ghcr.io/<owner>/silene`, Kubernetes manifest
-  `deploy/k8s/silene.yaml`, compose service `silene`.
-- Python distribution `silene-api`; desktop bundle `org.silene` (does
-  not upgrade an `org.eggapi` install in place).
-- The release check and documentation links point at the actual
-  repository, `maribakulj/mini-GLAM-API`.
+The project, its CLI (`silene`, `silene-desktop`), Docker image
+(`ghcr.io/<owner>/silene`, home `/var/lib/silene`), Python distribution
+(`silene-api`), environment variables (`SILENE_*`), files
+(`config/silene.yaml`, `data/silene_state.sqlite3`), metrics
+(`silene_*`), alerts, cookies, loggers and JSON-LD prefix are now named
+Silene. EGG-API was never deployed, so no compatibility layer is kept:
+the old names are simply gone.
 
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.

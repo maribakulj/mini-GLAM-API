@@ -29,13 +29,11 @@ Expose a safe, normalized, backend-agnostic public API on top of an existing GLA
 - No multi-tenant in v1
 - No deep pagination workaround in v1
 
-## Naming and compatibility
+## Naming
 - Environment variables are `SILENE_*`, read through `app/env.py` (never
-  `os.getenv` directly): it also honours the deprecated `EGG_*` aliases.
-- Pre-rename installations (`EGG_*` variables, `config/egg.yaml`,
-  `data/egg_state.sqlite3`, the `EGG-API` desktop directory,
-  `/var/lib/egg` in Docker, the `egg-api` command) keep working until a
-  release announces their removal in CHANGELOG.md.
+  `os.getenv` directly).
+- The project has never been deployed: until a first release says
+  otherwise, prefer the coherent change over backward compatibility.
 
 ## Coding style
 - Python 3.10+

@@ -6,9 +6,8 @@
 > Socrates in Plato's *Symposium*.
 >
 > A modest catalogue on the outside, a heritage collection inside:
-> Silene opens the box safely. The project was called **EGG-API** (Easy
-> GLAM Gateway API) until December 2026; see
-> [Upgrading from EGG-API](#upgrading-from-egg-api).
+> Silene opens the box safely. (Working name until December 2026:
+> EGG-API, Easy GLAM Gateway API.)
 
 **A plug-and-play, safely-exposed public API for the collections of small heritage institutions (GLAM: Galleries, Libraries, Archives, Museums).**
 
@@ -624,37 +623,6 @@ Environment overrides:
 | `SILENE_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
 
 Run `silene print-paths` to inspect effective values.
-
-### Upgrading from EGG-API
-
-The rename keeps existing installations working without any change;
-nothing on disk is moved.
-
-- `EGG_*` environment variables are still read when the `SILENE_*`
-  variable of the same name is unset (one deprecation warning per name
-  in the logs); `SILENE_*` wins when both are set. `password_env` /
-  `token_env` may still name `EGG_BACKEND_*` variables.
-- `config/egg.yaml`, `data/egg_state.sqlite3` and the `EGG-API` desktop
-  data directory are used in place when the new names do not exist.
-- The Docker image lives in `/var/lib/silene`; `/var/lib/egg` is a link
-  to it, so a volume declared on the old path keeps its data.
-- `egg-api` and `egg-api-desktop` remain as deprecated command aliases.
-
-What does change, and may need action:
-
-- Prometheus metrics are `silene_*` (were `egg_*`) and the bundled
-  alerts `Silene*`: update dashboards and alert routing
-  (`ops/grafana/silene-overview.json`, `ops/prometheus/alerts.yml`).
-- Admin sessions use the `silene_admin_session` cookie: operators log
-  in again once. The language preference cookie is `silene_lang`.
-- Log events come from `silene.*` loggers.
-- JSON-LD responses use the `silene:` prefix
-  (`https://silene.example/vocab#`, still a placeholder vocabulary).
-- Redis rate-limit keys are `silene:rl:*`: counters restart from zero.
-- The desktop bundle identifier is `org.silene`: the new installer does
-  not upgrade an `org.eggapi` install in place; uninstall the old one
-  (its data directory is reused).
-- The default `OTEL_SERVICE_NAME` is `silene`.
 
 ### Constrained / offline environments
 

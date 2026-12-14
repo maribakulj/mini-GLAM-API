@@ -81,20 +81,11 @@ build() {  # context dir, tag
   docker build -q -f "$dockerfile" "${extra[@]}" -t "$tag" "$context" >/dev/null
 }
 
-# Deployment layout: "silene" (SILENE_* variables, /var/lib/silene) or
-# "egg", the pre-rename one (EGG_* variables, volume on /var/lib/egg). The
-# current image is started with the layout of the previous release, as an
-# operator upgrading without touching its deployment would: this exercises
-# the EGG_* aliases, the /var/lib/egg link and the legacy file names.
-LAYOUT="silene"
-
 start_api() {  # name, image
-  local prefix="SILENE" home="/var/lib/silene"
-  if [ "$LAYOUT" = "egg" ]; then prefix="EGG"; home="/var/lib/egg"; fi
   docker run -d --name "$1" --network host \
-    -v "$VOLUME:$home" \
-    -e "${prefix}_BOOTSTRAP_ADMIN_KEY=$ADMIN_KEY" \
-    -e "${prefix}_ENV=development" \
+    -v "$VOLUME:/var/lib/silene" \
+    -e SILENE_BOOTSTRAP_ADMIN_KEY="$ADMIN_KEY" \
+    -e SILENE_ENV=development \
     "$2" uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" >/dev/null
   wait_for "$API/v1/livez" 60
 }
@@ -153,7 +144,13 @@ PUBLIC_KEY=""
 if [ -n "$PREVIOUS_REF" ]; then
   log "previous version ($PREVIOUS_REF)"
   git -C "$ROOT" worktree add --detach "$WORK/previous" "$PREVIOUS_REF" >/dev/null 2>&1
-  [ -f "$WORK/previous/app/env.py" ] || LAYOUT="egg"
+fi
+if [ -n "$PREVIOUS_REF" ] && [ ! -f "$WORK/previous/app/env.py" ]; then
+  # A ref from before the rename to Silene: it had no installation to
+  # carry over (EGG-API was never deployed), so there is nothing to migrate.
+  log "skipped: $PREVIOUS_REF predates the Silene rename"
+  PREVIOUS_REF=""
+elif [ -n "$PREVIOUS_REF" ]; then
   build "$WORK/previous" silene:e2e-previous
   start_api "${RUN_ID}-prev" silene:e2e-previous
   PUBLIC_KEY="$(admin POST /admin/v1/keys '{"key_id": "partner"}' | json 'd["key"]')"
@@ -161,7 +158,7 @@ if [ -n "$PREVIOUS_REF" ]; then
 fi
 
 # --- 3. current version on the same volume ------------------------------
-log "build and start current version ($LAYOUT layout)"
+log "build and start current version"
 build "$ROOT" silene:e2e
 start_api "${RUN_ID}-api" silene:e2e
 
@@ -216,4 +213,4 @@ print(c.execute('SELECT MAX(version) FROM schema_version').fetchone()[0])")"
 EXPECTED="$(docker exec "${RUN_ID}-api" python -c "
 from app.storage.migrations import MIGRATIONS; print(max(m.version for m in MIGRATIONS))")"
 [ "$SCHEMA" = "$EXPECTED" ] || fail "state schema at $SCHEMA, expected $EXPECTED"
-log "OK (state schema version $SCHEMA, $LAYOUT layout${PREVIOUS_REF:+, migrated from $PREVIOUS_REF})"
+log "OK (state schema version $SCHEMA${PREVIOUS_REF:+, migrated from $PREVIOUS_REF})"

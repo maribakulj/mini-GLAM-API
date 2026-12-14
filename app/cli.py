@@ -241,13 +241,5 @@ def main() -> int:
     return int(args.func(args))
 
 
-def legacy_main() -> int:
-    """``egg-api``: the pre-rename command name, kept for one release."""
-    sys.stderr.write(
-        "`egg-api` is deprecated and will be removed in a future release: use `silene`.\n"
-    )
-    return main()
-
-
 if __name__ == "__main__":
     raise SystemExit(main())

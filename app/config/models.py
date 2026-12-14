@@ -65,8 +65,6 @@ class SecurityProfile(BaseModel):
 # to the backend as its password. Allowed: ``SILENE_BACKEND_*`` plus names
 # listed at startup in ``SILENE_SECRET_ENV_ALLOWLIST`` (comma-separated).
 SECRET_ENV_PREFIX = "SILENE_BACKEND_"  # noqa: S105 - name prefix
-# Pre-rename prefix, accepted for one release so existing configs load.
-LEGACY_SECRET_ENV_PREFIX = "EGG_BACKEND_"  # noqa: S105 - name prefix
 _ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,127}$")
 
 
@@ -76,7 +74,7 @@ def _check_secret_env_name(name: str | None) -> str | None:
     if not _ENV_NAME_RE.match(name):
         raise ValueError(f"invalid environment variable name {name!r}")
     extra = {n.strip() for n in env_str("SECRET_ENV_ALLOWLIST", "").split(",") if n.strip()}
-    if not name.startswith((SECRET_ENV_PREFIX, LEGACY_SECRET_ENV_PREFIX)) and name not in extra:
+    if not name.startswith(SECRET_ENV_PREFIX) and name not in extra:
         raise ValueError(
             f"{name!r} is not allowed as a backend secret variable: use a name starting "
             f"with {SECRET_ENV_PREFIX} or list it in SILENE_SECRET_ENV_ALLOWLIST"

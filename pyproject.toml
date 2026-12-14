@@ -60,10 +60,6 @@ desktop = [
 [project.scripts]
 silene = "app.cli:main"
 silene-desktop = "app.desktop:main"
-# Pre-rename command names, kept for one release: they print a
-# deprecation notice and run the same commands.
-egg-api = "app.cli:legacy_main"
-egg-api-desktop = "app.desktop:main"
 
 [tool.pytest.ini_options]
 # Coverage gate. Sprints 22-30 shipped the importer chain (OAI-PMH,

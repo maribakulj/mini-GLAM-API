@@ -12,37 +12,11 @@ from app.env import env, env_str
 DEFAULT_HOME_DIR = Path(".")
 DEFAULT_CONFIG_RELATIVE = Path("config/silene.yaml")
 DEFAULT_STATE_DB_RELATIVE = Path("data/silene_state.sqlite3")
-# Names used before the project was renamed from EGG-API. An installation
-# that still has them, and not the new ones, keeps using them in place:
-# nothing is moved or copied (see :func:`_prefer_existing`).
-LEGACY_CONFIG_RELATIVE = Path("config/egg.yaml")
-LEGACY_STATE_DB_RELATIVE = Path("data/egg_state.sqlite3")
 DEFAULT_BOOTSTRAP_KEY_FILE = Path("data/bootstrap_admin.key")
 DEFAULT_CSRF_KEY_FILE = Path("data/csrf_signing.key")
 DEFAULT_OAI_TOKEN_KEY_FILE = Path("data/oai_token.key")
 
 LEGACY_INSECURE_BOOTSTRAP_KEY = "admin-change-me"
-
-
-def _prefer_existing(current: Path, legacy: Path) -> Path:
-    """``legacy`` when only it exists (pre-rename installation), else ``current``."""
-    if not current.exists() and legacy.exists():
-        return legacy
-    return current
-
-
-def _desktop_dir(name: str) -> Path:
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / name
-    if os.name == "nt":
-        appdata = os.environ.get("APPDATA")
-        if appdata:
-            return Path(appdata) / name
-        return Path.home() / "AppData" / "Roaming" / name
-    # Linux + other POSIX (BSD, etc.): lowercase, XDG convention.
-    xdg_data_home = os.environ.get("XDG_DATA_HOME")
-    base = Path(xdg_data_home) if xdg_data_home else Path.home() / ".local" / "share"
-    return base / name.lower()
 
 
 def desktop_home_dir() -> Path:
@@ -54,17 +28,23 @@ def desktop_home_dir() -> Path:
     - macOS:   ``~/Library/Application Support/Silene``,
     - Linux:   ``$XDG_DATA_HOME/silene`` or ``~/.local/share/silene``.
 
-    A desktop installation made before the rename (``EGG-API`` /
-    ``egg-api`` directory) keeps being used when the new directory does
-    not exist yet.
-
     The CLI flow keeps honouring the plain working directory so a
     ``silene init`` in a checkout still writes to ``./config`` /
     ``./data``. The Briefcase launcher sets ``SILENE_HOME`` to this
     value before importing the app, which means every other module
     goes through :func:`get_home_dir` and picks the override up.
     """
-    return _prefer_existing(_desktop_dir("Silene"), _desktop_dir("EGG-API"))
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Silene"
+    if os.name == "nt":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            return Path(appdata) / "Silene"
+        return Path.home() / "AppData" / "Roaming" / "Silene"
+    # Linux + other POSIX (BSD, etc.): lowercase, XDG convention.
+    xdg_data_home = os.environ.get("XDG_DATA_HOME")
+    base = Path(xdg_data_home) if xdg_data_home else Path.home() / ".local" / "share"
+    return base / "silene"
 
 
 def get_home_dir() -> Path:
@@ -83,8 +63,7 @@ def get_config_path() -> Path:
     override = env("CONFIG_PATH")
     if override:
         return Path(override).expanduser()
-    home = get_home_dir()
-    return _prefer_existing(home / DEFAULT_CONFIG_RELATIVE, home / LEGACY_CONFIG_RELATIVE)
+    return get_home_dir() / DEFAULT_CONFIG_RELATIVE
 
 
 def get_state_db_path(config_db_path: str | None = None) -> Path:
@@ -100,8 +79,7 @@ def get_state_db_path(config_db_path: str | None = None) -> Path:
             return path
         if path != DEFAULT_STATE_DB_RELATIVE:
             return get_home_dir() / path
-    home = get_home_dir()
-    return _prefer_existing(home / DEFAULT_STATE_DB_RELATIVE, home / LEGACY_STATE_DB_RELATIVE)
+    return get_home_dir() / DEFAULT_STATE_DB_RELATIVE
 
 
 def get_secrets_dir() -> Path:
@@ -273,7 +251,6 @@ def get_bootstrap_admin_key(config_value: str) -> str:
 # and ``$SILENE_WORKERS`` as an explicit override.
 _WORKER_ENV_VARS: tuple[str, ...] = (
     "SILENE_WORKERS",
-    "EGG_WORKERS",  # deprecated name, still honoured for one release
     "WEB_CONCURRENCY",
     "UVICORN_WORKERS",
 )
