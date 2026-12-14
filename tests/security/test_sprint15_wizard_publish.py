@@ -257,7 +257,7 @@ def test_test_run_exercises_probe_and_stores_result(
     import app.admin_ui.routes as routes_mod
 
     original = routes_mod.build_probe_adapter
-    routes_mod.build_probe_adapter = lambda _d: container.adapter  # type: ignore[assignment]
+    routes_mod.build_probe_adapter = lambda _d, _live: container.adapter  # type: ignore[assignment]
     try:
         resp = client.post(
             "/admin/ui/setup/test",
@@ -375,21 +375,21 @@ def test_run_probe_search_returns_summary_shape() -> None:
 def test_build_probe_adapter_requires_url() -> None:
     draft = SetupDraft()
     with pytest.raises(AppError, match="URL is required"):
-        build_probe_adapter(draft)
+        build_probe_adapter(draft, AppConfig())
 
 
 def test_build_probe_adapter_picks_opensearch_for_opensearch_type() -> None:
     draft = SetupDraft()
     draft.backend["type"] = "opensearch"
     draft.backend["url"] = "http://os:9200"
-    adapter = build_probe_adapter(draft)
+    adapter = build_probe_adapter(draft, AppConfig())
     assert isinstance(adapter, OpenSearchAdapter)
 
 
 def test_build_probe_adapter_defaults_to_elasticsearch() -> None:
     draft = SetupDraft()
     draft.backend["url"] = "http://es:9200"
-    adapter = build_probe_adapter(draft)
+    adapter = build_probe_adapter(draft, AppConfig())
     assert isinstance(adapter, ElasticsearchAdapter)
 
 
@@ -398,7 +398,7 @@ def test_build_probe_adapter_rejects_misconfigured_auth() -> None:
     draft.backend["url"] = "http://es:9200"
     draft.backend["auth"] = {"mode": "basic"}  # missing username/password
     with pytest.raises(AppError, match="auth is misconfigured"):
-        build_probe_adapter(draft)
+        build_probe_adapter(draft, AppConfig())
 
 
 def test_setup_service_rejects_unknown_step() -> None:
@@ -458,7 +458,7 @@ def test_test_run_failure_surfaces_error(client: TestClient, admin_ui_session: s
     _seed_mapped_draft()
     import app.admin_ui.routes as routes_mod
 
-    def _boom(_d):  # type: ignore[no-untyped-def]
+    def _boom(_d, _live):  # type: ignore[no-untyped-def]
         raise RuntimeError("probe is unreachable")
 
     original = routes_mod.build_probe_adapter

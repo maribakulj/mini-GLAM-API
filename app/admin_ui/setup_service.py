@@ -26,6 +26,7 @@ import httpx
 from app.adapters.base import BackendAdapter, hit_document
 from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.adapters.opensearch.adapter import OpenSearchAdapter
+from app.config.credential_binding import bind_backend_credentials
 from app.config.models import AppConfig, BackendAuthConfig
 from app.errors import AppError
 from app.logging import get_logger
@@ -265,7 +266,7 @@ class SetupDraftService:
 # ---------------------------------------------------------------------------
 
 
-def build_probe_adapter(draft: SetupDraft) -> BackendAdapter:
+def build_probe_adapter(draft: SetupDraft, live: AppConfig) -> BackendAdapter:
     """Instantiate an adapter from the in-progress draft.
 
     Used by the wizard's "Test connection" and "Scan fields" actions so
@@ -273,6 +274,12 @@ def build_probe_adapter(draft: SetupDraft) -> BackendAdapter:
     config and reloading the container. Never goes through
     ``container.adapter``: the running service keeps its production
     settings.
+
+    The draft's credentials are bound to the live backend origin exactly
+    like a published config (phase 2 review, finding 1): a secret held on
+    the server (``*_env``, ``*_file``, stored value) is never sent to a URL
+    typed in the wizard; only credentials typed in the same draft follow a
+    new origin.
     """
     backend = draft.backend or {}
     btype = backend.get("type") or "elasticsearch"
@@ -295,6 +302,10 @@ def build_probe_adapter(draft: SetupDraft) -> BackendAdapter:
             {"field": "backend.auth"},
             status_code=400,
         ) from exc
+    candidate = live.model_copy(deep=True)
+    candidate.backend.url = url
+    candidate.backend.auth = auth_cfg
+    auth_cfg = bind_backend_credentials(live, candidate).backend.auth
     kwargs: dict[str, Any] = {"auth_config": auth_cfg}
     if btype == "opensearch":
         return OpenSearchAdapter(url, str(index), **kwargs)

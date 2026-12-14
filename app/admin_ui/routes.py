@@ -1055,7 +1055,7 @@ async def setup_backend_submit(request: Request):
         # success we record the version so the operator has feedback;
         # on failure we show the error but keep the form values.
         try:
-            adapter = build_probe_adapter(draft)
+            adapter = build_probe_adapter(draft, container.config_manager.config)
             probe = adapter.detect()
         except AppError as exc:
             svc.save(key_id, draft, "backend")
@@ -1143,7 +1143,7 @@ async def setup_source_submit(request: Request):
 
     if action == "scan":
         try:
-            adapter = build_probe_adapter(draft)
+            adapter = build_probe_adapter(draft, container.config_manager.config)
             payload = adapter.scan_fields()
         except AppError as exc:
             svc.save(key_id, draft, "source")
@@ -1561,7 +1561,7 @@ async def setup_test_submit(request: Request):
     if action == "run":
         query = (data.get("q") or "").strip()
         try:
-            adapter = build_probe_adapter(draft)
+            adapter = build_probe_adapter(draft, container.config_manager.config)
             result = run_probe_search(adapter, query)
         except AppError as exc:
             return _render_wizard(
@@ -1642,8 +1642,10 @@ async def setup_publish(request: Request):
         )
 
     # Ask the real index what each sort, facet, search field, tie-breaker
-    # and OAI datestamp can do before anything goes live (R2.16).
+    # and OAI datestamp can do before anything goes live (R2.16). The probe
+    # uses the credentials publication would keep: none follow a new origin.
     try:
+        new_config = bind_backend_credentials(container.config_manager.config, new_config)
         issues = check_before_publish(new_config)
     except AppError as exc:
         logger.warning("setup_publish_capability_check_failed", key_id=key_id, code=exc.code)
@@ -1653,7 +1655,7 @@ async def setup_publish(request: Request):
             draft=draft,
             current_step="done",
             error=f"Could not verify the backend before publishing: {exc.message}",
-            status_code=502,
+            status_code=exc.status_code if exc.status_code < 500 else 502,
         )
     blocking = [i.message for i in issues if i.blocking]
     if blocking:

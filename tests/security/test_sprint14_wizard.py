@@ -132,7 +132,7 @@ def test_backend_test_action_probes_fake_adapter_and_records_version(
     import app.admin_ui.routes as routes_mod
 
     original = routes_mod.build_probe_adapter
-    routes_mod.build_probe_adapter = lambda _d: container.adapter  # type: ignore[assignment]
+    routes_mod.build_probe_adapter = lambda _d, _live: container.adapter  # type: ignore[assignment]
     try:
         resp = client.post(
             "/admin/ui/setup/backend",
@@ -182,7 +182,7 @@ def test_source_scan_pulls_indices_and_fields(client: TestClient, admin_ui_sessi
     import app.admin_ui.routes as routes_mod
 
     original = routes_mod.build_probe_adapter
-    routes_mod.build_probe_adapter = lambda _d: container.adapter  # type: ignore[assignment]
+    routes_mod.build_probe_adapter = lambda _d, _live: container.adapter  # type: ignore[assignment]
     try:
         resp = client.post(
             "/admin/ui/setup/source",

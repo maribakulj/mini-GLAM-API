@@ -1187,3 +1187,59 @@ def test_r2_20_mapping_health_sees_nested_sources() -> None:
 def test_r2_20_public_search_counts_past_ten_thousand() -> None:
     adapter = _id_only_adapter(lambda _r: httpx.Response(200, json={}))
     assert adapter.translate_query(NormalizedQuery(q="x"))["track_total_hits"] is True
+
+
+# ---------------------------------------------------------------------------
+# Independent review (R2.21), finding 1 — wizard probes and server secrets
+# ---------------------------------------------------------------------------
+
+import base64  # noqa: E402
+import threading  # noqa: E402
+from http.server import BaseHTTPRequestHandler, HTTPServer  # noqa: E402
+
+
+class _CaptureAuth(BaseHTTPRequestHandler):
+    seen: list[str | None] = []  # noqa: RUF012
+
+    def log_message(self, *_: Any) -> None:
+        return
+
+    def do_GET(self) -> None:
+        self.seen.append(self.headers.get("authorization"))
+        body = b'{"version": {"number": "8.15.3"}}'
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def test_review_1_wizard_never_sends_server_secrets_to_a_typed_origin(
+    client: TestClient, admin_ui_session: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EGG_BACKEND_PASSWORD", "live-backend-secret")
+    _CaptureAuth.seen = []
+    server = HTTPServer(("127.0.0.1", 0), _CaptureAuth)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    form = {
+        "csrf_token": admin_ui_session,
+        "action": "test",
+        "backend_type": "elasticsearch",
+        "backend_url": f"http://127.0.0.1:{server.server_port}",
+        "auth_mode": "basic",
+        "auth_username": "elastic",
+    }
+    try:
+        client.post("/admin/ui/setup/start", data={"csrf_token": admin_ui_session})
+        resp = client.post(
+            "/admin/ui/setup/backend", data={**form, "auth_password_env": "EGG_BACKEND_PASSWORD"}
+        )
+        assert "different host" in resp.text
+        assert _CaptureAuth.seen == []
+        # Credentials typed in the same draft may follow the new origin.
+        client.post("/admin/ui/setup/backend", data={**form, "auth_password": "typed-now"})
+        assert [base64.b64decode((h or " x").split()[1]) for h in _CaptureAuth.seen] == [
+            b"elastic:typed-now"
+        ]
+    finally:
+        server.shutdown()
