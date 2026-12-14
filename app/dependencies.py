@@ -67,10 +67,11 @@ class ContainerState:
 def _build_state(
     config_manager: ConfigManager,
     *,
+    config: AppConfig | None = None,
     previous: ContainerState | None = None,
 ) -> ContainerState:
-    """Compose a fresh state snapshot from a config."""
-    config = config_manager.config
+    """Compose a fresh state snapshot from ``config`` (default: the manager's)."""
+    config = config if config is not None else config_manager.config
     store = SQLiteStore(get_state_db_path(config.storage.sqlite_path))
     store.initialize()
 
@@ -331,20 +332,32 @@ class Container:
             # Refuse to carry stored backend credentials to a new origin
             # (audit 2026-12, C4) and restore masked "***" secrets.
             config = bind_backend_credentials(previous.config_manager.config, config)
-            previous.config_manager.save(config)
-            new_state = _build_state(previous.config_manager, previous=previous)
+            # Build first, persist second, swap last (audit 2026-12, P2.5):
+            # a config that cannot be turned into a working state (bad
+            # sqlite_path, missing prod key…) raises here and leaves both
+            # the YAML on disk and the live services untouched.
+            new_state = _build_state(previous.config_manager, config=config, previous=previous)
+            try:
+                previous.config_manager.save(config)
+            except Exception:
+                _close_adapter(new_state.adapter)
+                raise
             # Single assignment: readers see either ``previous`` or
             # ``new_state`` — nothing in between.
             self._state = new_state
             self._public_lockout = _build_public_lockout(config)
 
             # Release the orphaned httpx client so we don't leak FDs.
-            client = getattr(previous.adapter, "client", None)
-            if client is not None:
-                try:
-                    client.close()
-                except Exception:
-                    logger.exception("previous_adapter_close_failed")
+            _close_adapter(previous.adapter)
+
+
+def _close_adapter(adapter: Any) -> None:
+    client = getattr(adapter, "client", None)
+    if client is not None:
+        try:
+            client.close()
+        except Exception:
+            logger.exception("adapter_close_failed")
 
 
 def _build_public_lockout(config: AppConfig) -> PublicAuthLockout:

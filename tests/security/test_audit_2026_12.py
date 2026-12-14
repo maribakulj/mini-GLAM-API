@@ -561,3 +561,75 @@ def test_p24_setup_otp_single_use_under_concurrency(tmp_path):
         for t in threads:
             t.join()
         assert results.count("admin") == 1, results
+
+
+# ---------------------------------------------------------------------------
+# P2.5 — reload is build -> persist -> swap; wizard publish merges
+# ---------------------------------------------------------------------------
+
+
+def test_p25_failed_reload_changes_nothing(tmp_path):
+    manager = container.config_manager
+    manager.save(manager.config)  # materialize the YAML in the private path
+    yaml_before = manager.path.read_text()
+    adapter_before = container.adapter
+    candidate = manager.config.model_copy(deep=True)
+    candidate.auth.public_mode = "api_key_required"
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("file, not a directory")
+    candidate.storage.sqlite_path = str(blocker / "state.sqlite3")
+
+    with pytest.raises(OSError):
+        container.reload(candidate)
+
+    assert manager.path.read_text() == yaml_before
+    assert container.config_manager.config.auth.public_mode == "anonymous_allowed"
+    assert container.adapter is adapter_before
+
+
+def test_p25_config_save_is_atomic_and_private(tmp_path):
+    import stat
+
+    manager = container.config_manager
+    manager.save(manager.config)
+    assert stat.S_IMODE(manager.path.stat().st_mode) == 0o600
+    assert [p.name for p in manager.path.parent.iterdir() if p.name.startswith(".")] == []
+
+
+def test_p25_wizard_publish_keeps_settings_it_does_not_own():
+    from app.admin_ui.setup_service import SetupDraft, draft_to_config
+    from app.config.models import AppConfig
+
+    live = AppConfig()
+    live.default_language = "fr"
+    live.auth.public_401_lockout_threshold = 5
+    live.auth.admin_session_idle_timeout_minutes = 60
+    live.backend.timeout_seconds = 3.0
+    live.storage.usage_events_retention_days = 7
+    live.oai.enabled = True
+    live.auth.bootstrap_admin_key = "kept-bootstrap-key-0123456789"
+
+    draft = SetupDraft()
+    draft.backend = {"type": "elasticsearch", "url": "http://es:9200", "auth": {"mode": "none"}}
+    draft.source = {"index": "records_v2"}
+    published = draft_to_config(draft, preserve=live)
+
+    assert published.default_language == "fr"
+    assert published.auth.public_401_lockout_threshold == 5
+    assert published.auth.admin_session_idle_timeout_minutes == 60
+    assert published.backend.timeout_seconds == 3.0
+    assert published.storage.usage_events_retention_days == 7
+    assert published.oai.enabled is True
+    assert published.auth.bootstrap_admin_key == "kept-bootstrap-key-0123456789"
+    assert published.backend.index == "records_v2"
+
+
+def test_p25_wizard_without_backend_answer_keeps_live_credentials():
+    from app.admin_ui.setup_service import SetupDraft, draft_to_config
+    from app.config.models import AppConfig, BackendAuthConfig
+
+    live = AppConfig()
+    live.backend.auth = BackendAuthConfig(mode="basic", username="u", password_env="ES_PW")
+    published = draft_to_config(SetupDraft(), preserve=live)
+    assert published.backend.auth.mode == "basic"
+    assert published.backend.auth.password_env == "ES_PW"

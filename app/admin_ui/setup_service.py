@@ -342,10 +342,9 @@ def extract_index_choices(scan_payload: dict[str, Any]) -> tuple[list[str], dict
 def draft_to_config(draft: SetupDraft, *, preserve: AppConfig | None = None) -> AppConfig:
     """Assemble a valid :class:`AppConfig` from a draft.
 
-    ``preserve`` is the currently-active config, if any; its
-    ``auth.bootstrap_admin_key``, ``storage.sqlite_path``, ``profiles``
-    dictionary and ``cors`` block are kept so promoting a draft never
-    regresses operator-only settings the wizard does not expose.
+    ``preserve`` is the currently-active config, if any. The draft is
+    merged onto it: only the settings the wizard collects change, so
+    promoting a draft never regresses operator-only settings.
     """
     if preserve is None:
         preserve = AppConfig()
@@ -372,32 +371,27 @@ def draft_to_config(draft: SetupDraft, *, preserve: AppConfig | None = None) -> 
         if mandatory not in filtered_includes:
             filtered_includes.append(mandatory)
 
-    payload: dict[str, Any] = {
-        "backend": {
-            "type": (draft.backend or {}).get("type") or preserve.backend.type,
-            "url": (draft.backend or {}).get("url") or preserve.backend.url,
-            "index": (draft.source or {}).get("index") or preserve.backend.index,
-            "auth": (draft.backend or {}).get("auth") or {"mode": "none"},
-        },
-        "storage": {"sqlite_path": preserve.storage.sqlite_path},
-        "schema_profile": (draft.schema_profile or preserve.schema_profile),
-        "security_profile": draft.security_profile or preserve.security_profile,
-        "profiles": {name: prof.model_dump() for name, prof in preserve.profiles.items()},
-        "auth": {
-            "public_mode": draft.public_mode or preserve.auth.public_mode,
-            "admin_cookie_secure": preserve.auth.admin_cookie_secure,
-            "admin_cookie_samesite": preserve.auth.admin_cookie_samesite,
-            "admin_session_ttl_hours": preserve.auth.admin_session_ttl_hours,
-        },
-        "proxy": preserve.proxy.model_dump(),
-        "cors": preserve.cors.model_dump(),
-        "cache": preserve.cache.model_dump(),
-        "rate_limit": preserve.rate_limit.model_dump(),
-        "allowed_sorts": list(exposure.get("allowed_sorts") or preserve.allowed_sorts),
-        "allowed_facets": list(exposure.get("allowed_facets") or preserve.allowed_facets),
-        "allowed_include_fields": filtered_includes,
-        "mapping": sorted_mapping,
-    }
+    # Merge onto the live config instead of rebuilding from an allow-list:
+    # every setting the wizard does not own (default_language, bootstrap
+    # key, lockout thresholds, backend timeouts, retention, oai, …) is
+    # kept as-is (audit 2026-12, P2.5).
+    payload: dict[str, Any] = preserve.model_dump(mode="python")
+    draft_backend = draft.backend or {}
+    backend = payload["backend"]
+    backend["type"] = draft_backend.get("type") or preserve.backend.type
+    backend["url"] = draft_backend.get("url") or preserve.backend.url
+    backend["index"] = (draft.source or {}).get("index") or preserve.backend.index
+    # The draft's auth only applies when the operator answered the backend
+    # step (a URL was entered); otherwise the live credentials stay.
+    if draft_backend.get("url") and draft_backend.get("auth"):
+        backend["auth"] = draft_backend["auth"]
+    payload["schema_profile"] = draft.schema_profile or preserve.schema_profile
+    payload["security_profile"] = draft.security_profile or preserve.security_profile
+    payload["auth"]["public_mode"] = draft.public_mode or preserve.auth.public_mode
+    payload["allowed_sorts"] = list(exposure.get("allowed_sorts") or preserve.allowed_sorts)
+    payload["allowed_facets"] = list(exposure.get("allowed_facets") or preserve.allowed_facets)
+    payload["allowed_include_fields"] = filtered_includes
+    payload["mapping"] = sorted_mapping
     return AppConfig.model_validate(payload)
 
 

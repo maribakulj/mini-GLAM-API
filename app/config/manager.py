@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import stat
+import tempfile
 from pathlib import Path
 from typing import ClassVar
 
@@ -88,16 +90,29 @@ class ConfigManager:
         return data
 
     def save(self, config: AppConfig) -> None:
-        self._config = config
+        """Persist ``config`` atomically, then make it the live config.
+
+        Written to a sibling temp file created 0600 and ``os.replace``d over
+        the target, so a crash or full disk never leaves a truncated YAML,
+        and the in-memory config only changes once the file is in place.
+        The file may hold sensitive values (backend URL with embedded
+        credentials, CORS allowlists revealing partner origins).
+        """
         self.path.parent.mkdir(parents=True, exist_ok=True)
         data = self.redact(config.model_dump(mode="python"), mask=False)
-        self.path.write_text(yaml.safe_dump(data, sort_keys=False))
-        # The config file may contain sensitive values (backend URL with
-        # embedded credentials, API-key pepper references, CORS allowlists
-        # revealing partner origins). Restrict it to the owner on POSIX;
-        # the chmod is a no-op on Windows, which is acceptable.
-        with contextlib.suppress(OSError):
-            self.path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+        body = yaml.safe_dump(data, sort_keys=False)
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{self.path.name}.", dir=self.path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(body)
+            with contextlib.suppress(OSError):
+                os.chmod(tmp_name, stat.S_IRUSR | stat.S_IWUSR)
+            os.replace(tmp_name, self.path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name)
+            raise
+        self._config = config
 
     def validate_data(self, data: dict[str, object]) -> tuple[bool, str | None]:
         try:
