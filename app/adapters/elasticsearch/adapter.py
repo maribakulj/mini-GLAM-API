@@ -148,6 +148,11 @@ def _build_auth_headers_and_basic(
     return {}, None
 
 
+def _is_transient(status: int) -> bool:
+    """5xx and ``429 Too Many Requests``: retry, then report an outage."""
+    return status >= 500 or status == 429
+
+
 class ElasticsearchAdapter:
     def __init__(
         self,
@@ -306,7 +311,7 @@ class ElasticsearchAdapter:
                 time.sleep(self._compute_sleep(attempt))
                 continue
 
-            if response.status_code >= 500 and attempt + 1 < attempts:
+            if _is_transient(response.status_code) and attempt + 1 < attempts:
                 if deadline is not None and time.monotonic() >= deadline:
                     # Overall deadline reached; surface the last 5xx rather
                     # than retrying into certain timeout.
@@ -340,7 +345,9 @@ class ElasticsearchAdapter:
         A 4xx means the backend rejected the query we built (bad field type,
         unsortable field, …): that is a gateway problem, not an outage, so
         it surfaces as 502 ``backend_rejected_request`` instead of a 503 that
-        invites retries. The backend URL and body never reach the error
+        invites retries. ``429`` (backend overloaded) is the exception: it is
+        an outage, so an OAI-PMH token is not declared bad for it (review,
+        finding 5). The backend URL and body never reach the error
         payload (audit 2026-12, P2.2); a truncated body goes to the log.
         """
         status = response.status_code
@@ -352,7 +359,7 @@ class ElasticsearchAdapter:
             message=message,
             body=response.text[:500],
         )
-        if 400 <= status < 500:
+        if 400 <= status < 500 and not _is_transient(status):
             _record_backend_error("backend_rejected_request")
             raise AppError("backend_rejected_request", message, {"status_code": status}, 502)
         _record_backend_error("backend_unavailable")

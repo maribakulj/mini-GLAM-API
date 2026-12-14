@@ -1335,3 +1335,51 @@ def test_review_4_lookup_field_follows_the_id_mapping() -> None:
     adapter, calls = _lookup_adapter([], {"_id": "a", "_source": {}}, id_field=None)
     adapter.get_record("a")
     assert calls == ["GET /idx/_doc/a"]
+
+
+# ---------------------------------------------------------------------------
+# Review finding 5 — an overloaded backend (429) is an outage
+# ---------------------------------------------------------------------------
+
+
+def test_review_5_backend_429_is_retried_then_reported_as_unavailable() -> None:
+    from app.errors import AppError
+
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(429, json={"error": "es_rejected_execution_exception"})
+
+    adapter = ElasticsearchAdapter(
+        "http://es:9200",
+        "idx",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        max_retries=1,
+        retry_backoff_seconds=0,
+    )
+    with pytest.raises(AppError) as excinfo:
+        adapter.harvest_page(
+            datestamp_field="modified",
+            from_inclusive=None,
+            until_exclusive="2030-01-01T00:00:00Z",
+            search_after=[1, "a"],
+            size=2,
+        )
+    assert (excinfo.value.code, excinfo.value.status_code) == ("backend_unavailable", 503)
+    assert len(calls) == 2
+
+
+def test_review_5_backend_429_on_resumption_keeps_the_token(
+    client: TestClient, oai: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    oai.oai_docs = _docs(2 * PAGE)
+    token = _first_token(client)
+    response = httpx.Response(429, request=httpx.Request("POST", "http://es/_search"))
+
+    def overloaded(**_: Any) -> Any:
+        ElasticsearchAdapter._ensure_ok(response, "Backend harvest failed")
+
+    monkeypatch.setattr(oai, "harvest_page", overloaded)
+    down = client.get("/v1/oai", params={"verb": "ListIdentifiers", "resumptionToken": token})
+    assert down.status_code == 503 and "badResumptionToken" not in down.text
