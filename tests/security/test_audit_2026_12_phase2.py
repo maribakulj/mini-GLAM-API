@@ -731,7 +731,7 @@ class _SlowBackend:
         backend = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
-            def do_POST(self) -> None:  # noqa: N802 - stdlib API
+            def do_POST(self) -> None:
                 import time
 
                 length = int(self.headers.get("content-length") or 0)

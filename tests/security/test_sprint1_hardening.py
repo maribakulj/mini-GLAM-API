@@ -213,7 +213,13 @@ def test_s1_5_reload_closes_previous_httpx_client(tmp_path) -> None:
     new_cfg.storage.sqlite_path = str(tmp_path / "state.sqlite3")
     container.reload(AppConfig.model_validate(new_cfg.model_dump(mode="python")))
 
-    # After reload, the old adapter's client is closed; the new one is fresh.
+    # After reload the old adapter is retired: closed once idle for its
+    # grace period (phase 2, R2.14), so no descriptor leaks.
+    import time
+
+    deadline = time.monotonic() + 5
+    while not real_adapter.client.is_closed and time.monotonic() < deadline:
+        time.sleep(0.05)
     assert real_adapter.client.is_closed
     assert container.adapter is not real_adapter
     assert not container.adapter.client.is_closed
