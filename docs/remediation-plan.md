@@ -35,7 +35,8 @@ publiques ; routes fines, logique dans des services.
   défaut**, activables par config explicite. AGENTS.md précisé.
 - D2 — OAI-PMH : **opt-in** (`oai.enabled: false` par défaut) ; une fois
   activé, soumis au mode d'auth public et à la limite de débit.
-- D3 — Pagination par curseur : **en attente** (voir P2.9).
+- D3 — Pagination par curseur : **option (c)** validée le 2026-12-14 —
+  retirée de l'API REST, reprise réservée à OAI-PMH (voir R2.1–R2.6).
 
 ---
 
@@ -134,7 +135,8 @@ publiques ; routes fines, logique dans des services.
   planificateur ne démarre que si `imports.enabled` et
   `EGG_SCHEDULER != off`. AGENTS.md et README précisés.
   *Accepté si* : config par défaut → aucun `bulk_index` possible.
-- [ ] **P2.9 Pagination par curseur — BLOQUÉ (décision D3).** Options :
+- [x] **P2.9 Pagination par curseur.** Décision D3 = (c), réalisée par
+  R2.1 (phase 2). Options :
   (a) supprimer `cursor`/`next_cursor` de l'API publique ; (b) curseur
   signé HMAC, lié à la requête et au tri, tie-breaker configurable
   compatible ES 8 ; (c) hybride : retiré de `/v1/search`, gardé signé
@@ -276,3 +278,141 @@ pourtant AGENTS.md (« no deep pagination workaround in v1 »). Options :
 **Limite connue** : le `TestClient` de Starlette décode deux fois le
 chemin. Les ids contenant un `%` littéral ne sont donc testés qu'au
 niveau de l'adaptateur. uvicorn ne décode qu'une fois.
+
+
+---
+
+# Phase 2 — Consolidation (revue indépendante du 2026-12-14)
+
+Périmètre : corriger et prouver, **aucune fonctionnalité nouvelle**. Même
+protocole que la phase 1 : test de non-régression d'abord
+(`tests/security/test_audit_2026_12_phase2.py`, une section par ID),
+puis un commit `fix(R2.x): …` par tâche. Les arbitrages sont rassemblés
+dans [`decisions-phase2.md`](./decisions-phase2.md) ; la boucle applique
+l'option recommandée et le note, l'utilisateur peut la renverser.
+
+## A — Pagination et OAI-PMH
+
+- [ ] **R2.1 Curseur public supprimé.** `cursor` retiré de
+  `NormalizedQuery`, de `QueryPolicyEngine`, de `SearchResponse`, du
+  JSON-LD, de la réponse « sparse », d'OpenAPI, de la doc et des tests.
+  La pagination profonde interne passe par une méthode d'adaptateur
+  dédiée (`search_after` explicite), appelée uniquement par OAI.
+  *Accepté si* : `?cursor=…` → 400 `invalid_parameter` ; aucune réponse
+  publique ni `/v1/openapi.json` ne contient `cursor` ; `max_depth`
+  s'applique sans exception.
+- [ ] **R2.2 resumptionToken signé.** Jeton versionné (`v1`), signé
+  HMAC-SHA256 avec une clé persistée 0600 sous `EGG_HOME`, avec date
+  d'expiration (`expirationDate` publié), lié au dépôt (`repositoryIdentifier`),
+  au verbe, à `metadataPrefix`, à `from`/`until`, au tri (champ de
+  datestamp + tie-breaker) et à l'empreinte de config.
+  *Accepté si* : jeton altéré, expiré, d'un autre verbe, d'un autre
+  dépôt ou d'un autre tri → `badResumptionToken` ; un jeton valide
+  continue la liste.
+- [ ] **R2.3 Cohérence du moissonnage.** Comparaison PIT / stateless
+  dans `decisions-phase2.md` (DP-1). Option retenue : stateless, tri
+  `(datestamp asc, tie-breaker asc)`, borne haute `until` gelée au
+  premier appel. *Accepté si* : une notice modifiée pendant un
+  moissonnage n'est ni dupliquée dans ce moissonnage, ni perdue pour le
+  moissonnage incrémental suivant (`from` = début du précédent).
+- [ ] **R2.4 from/until côté backend.** Filtre `range` sur le champ de
+  datestamp (dérivé de `mapping.timestamps.updated_at` ou
+  `oai.datestamp_field`), plus aucun filtrage de pages en Python ;
+  `completeListSize` exact, y compris avec `from`/`until`.
+  *Accepté si* : chaque page non finale est pleine ; la requête backend
+  porte le `range` ; config OAI activée sans champ de datestamp
+  utilisable → erreur de configuration explicite.
+- [ ] **R2.5 Fins de liste exactes.** Détection « page suivante » sans
+  page vide (taille + 1) ; jamais de `ListRecords`/`ListIdentifiers`
+  vide ; `noRecordsMatch` seulement si la liste entière est vide.
+  *Accepté si* : total multiple de la taille de page → dernière page
+  avec jeton vide, aucune requête supplémentaire vide.
+- [ ] **R2.6 Indisponibilité ≠ jeton invalide.** Erreur backend
+  transitoire (timeout, 5xx) pendant une reprise → HTTP 503 +
+  `Retry-After`, le jeton reste utilisable ; seul un jeton
+  structurellement invalide donne `badResumptionToken`.
+
+## B — Datestamps et conformité OAI
+
+- [ ] **R2.7 Pas de datestamp inventé.** Plus de repli sur l'heure
+  courante. Politique (DP-2) : une notice sans datestamp exploitable est
+  exclue d'OAI (filtre `exists`), `GetRecord` répond `idDoesNotExist`,
+  et le nombre de notices exclues est journalisé.
+  `earliestDatestamp` = minimum réel de l'index.
+- [ ] **R2.8 Identify configurable.** `oai.repository_name`,
+  `oai.admin_email` (obligatoire si `oai.enabled`),
+  `oai.repository_identifier` ; plus de `admin@localhost`.
+- [ ] **R2.9 Validation XSD.** Les réponses des six verbes (succès et
+  erreurs) sont validées contre les XSD officiels OAI-PMH 2.0, oai_dc
+  et oai-identifier, copiés dans `tests/fixtures/xsd/`.
+- [ ] **R2.10 Moissonnage incrémental réel.** Sur un vrai
+  Elasticsearch : moissonnage complet, modification d'une notice,
+  moissonnage `from=` → exactement la notice modifiée.
+
+## C — Cache HTTP
+
+- [ ] **R2.11 ETag sûr pour les index externes.** ETag calculé sur la
+  représentation réellement renvoyée (DP-3) : une revalidation
+  interroge toujours le backend, le 304 ne fait qu'économiser la bande
+  passante. *Accepté si* : un test modifie l'index hors d'EGG et un
+  client utilisant `If-None-Match` reçoit 200 avec la nouvelle donnée
+  (test unitaire + test sur vrai ES).
+
+## D — Configuration et secrets
+
+- [ ] **R2.12 Sauvegarde transactionnelle config + secrets.** Secrets
+  et YAML préparés en fichiers temporaires, puis validés ensemble ; en
+  cas d'échec, les anciens secrets sont restaurés.
+  *Accepté si* : un échec d'écriture du YAML après préparation des
+  secrets laisse YAML **et** secrets dans leur état antérieur.
+- [ ] **R2.13 Purge des secrets et brouillons obsolètes.** Un fichier
+  secret qui n'est plus référencé est supprimé après une sauvegarde
+  réussie ; la migration de schéma efface `first_key.key` des
+  brouillons d'assistant créés avant P2.6 et purge les brouillons
+  expirés.
+- [ ] **R2.14 Requêtes concurrentes au reload.** L'ancien adaptateur
+  n'est fermé qu'après la fin des requêtes qui l'utilisent.
+  *Accepté si* : une requête en vol pendant un reload aboutit ; le
+  client est fermé ensuite.
+
+## E — Capacités du backend
+
+- [ ] **R2.15 Identifiant dans `_id` seulement.** Les hits et
+  `get_record` transmettent `_id` au mapper ; le tri public ne casse pas
+  si le tie-breaker est absent de l'index ; OAI refuse explicitement un
+  index sans tie-breaker triable (DP-4).
+- [ ] **R2.16 Vérification avant publication.** L'assistant interroge
+  `_field_caps` et bloque la publication, avec un message par champ, si
+  un tri, une facette ou le tie-breaker n'est pas agrégeable, si un
+  champ de recherche n'existe pas, ou si le datestamp OAI n'est pas une
+  date. Cas testés : id seulement dans `_id`, champ `text` sans
+  sous-champ `keyword`, champ absent.
+
+## F — Intégration et déploiement
+
+- [ ] **R2.17 Matrice de backends réels.** Suite d'intégration
+  paramétrée par backend : Elasticsearch 7.17 et 8.x, OpenSearch 1.3 et
+  2.x en CI ; la README n'annonce que les versions testées (DP-5).
+- [ ] **R2.18 Vrai processus Uvicorn.** Identifiants patrimoniaux
+  (ARK avec `/`, `%`, espaces, Unicode, `..`) testés par HTTP brut
+  contre `uvicorn` lancé en sous-processus.
+- [ ] **R2.19 Parcours Docker complet.** Script CI : build, démarrage,
+  configuration, publication, recherche, redémarrage, migration d'une
+  base d'état de la version précédente.
+- [ ] **R2.20 Corpus réaliste et volume.** Corpus patrimonial fixe
+  (bibliothèque, musée, archives ; diacritiques, multivalués, dates
+  partielles, champs manquants) et scénario volumineux (≥ 20 000
+  notices : moissonnage OAI complet exact, limites de profondeur).
+
+## G — Revue indépendante et livraison
+
+- [ ] **R2.21 Revue des invariants** par un agent indépendant de
+  l'implémentation (sécurité, cohérence, conformité), sans s'appuyer
+  sur le nombre de tests ni la couverture. Chaque constat est corrigé
+  ou consigné.
+- [ ] **R2.22 PR vers `main`**, résultats réels de GitHub Actions
+  vérifiés et corrigés ; pas de fusion automatique.
+
+## Bilan phase 2
+
+(à compléter)
