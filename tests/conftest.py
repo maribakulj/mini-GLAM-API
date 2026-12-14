@@ -67,6 +67,9 @@ def reset_container(tmp_path, monkeypatch) -> None:
     cfg.auth.admin_cookie_samesite = "lax"
     # Deterministic admin key for tests without requiring a sidecar file.
     cfg.auth.bootstrap_admin_key = "test-admin-key-abcdefghijklmnop"
+    # A reload rebuilds the store from this path: keep it the test's own
+    # database so sessions and keys survive a configuration change.
+    cfg.storage.sqlite_path = str(tmp_path / "state.sqlite3")
     container.config_manager._config = cfg
     container.store = SQLiteStore(tmp_path / "state.sqlite3")
     container.store.initialize()

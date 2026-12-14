@@ -111,7 +111,7 @@ into any browser — the server itself is unaffected.
 - `SILENE_CONFIG_PATH`
 - `SILENE_STATE_DB_PATH`
 - `SILENE_BOOTSTRAP_ADMIN_KEY`
-- `SILENE_METRICS_TOKEN` — bearer token required to scrape `/metrics` in production
+- `SILENE_METRICS_TOKEN` — bearer token for scraping `/metrics`; without it only the admin key opens `/metrics`, in every environment (example scrape job: `ops/prometheus/prometheus.yml`)
 
 ## Stop/restart
 

@@ -410,11 +410,9 @@ _install_edge_middlewares(app)
 def metrics(request: Request) -> Response:
     """Expose Prometheus metrics in text exposition format.
 
-    Protected: the caller must present either the admin API key (via
-    ``X-API-Key``) or a bearer token equal to ``SILENE_METRICS_TOKEN``. In
-    development both checks are skipped when ``SILENE_METRICS_TOKEN`` is unset
-    and no admin key is provided, to preserve the local developer ergonomics.
-    Set the env var in production to require authenticated scraping.
+    Always protected, in every environment (decision DP-11): the caller
+    presents the admin API key (``X-API-Key``) or, when
+    ``SILENE_METRICS_TOKEN`` is set, that bearer token.
     """
 
     expected_token = env_str("METRICS_TOKEN", "").strip()
@@ -422,23 +420,13 @@ def metrics(request: Request) -> Response:
     bearer = ""
     if auth_header.lower().startswith("bearer "):
         bearer = auth_header.split(" ", 1)[1].strip()
-    x_api_key = request.headers.get("x-api-key")
-
-    if (
-        expected_token
-        and not hmac.compare_digest(bearer.encode(), expected_token.encode())
-        and not container.api_keys.validate_admin(x_api_key)
-    ):
+    token_ok = bool(expected_token) and hmac.compare_digest(
+        bearer.encode(), expected_token.encode()
+    )
+    if not token_ok and not container.api_keys.validate_admin(request.headers.get("x-api-key")):
         raise AppError(
             "invalid_api_key",
-            "/metrics requires a bearer token or admin API key",
-            status_code=401,
-        )
-    # Refuse unauthenticated scraping in prod when no token is configured.
-    if not expected_token and is_production() and not container.api_keys.validate_admin(x_api_key):
-        raise AppError(
-            "invalid_api_key",
-            "/metrics is not exposed without SILENE_METRICS_TOKEN in production",
+            "/metrics requires the admin API key or the SILENE_METRICS_TOKEN bearer token",
             status_code=401,
         )
 

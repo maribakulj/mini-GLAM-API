@@ -88,6 +88,11 @@ oai:
   # admin_email: oai-admin@example.org
   # repository_name: Example heritage collections   # default: first collection label
   # base_url: https://collections.example.org/v1/oai  # default: from the Host header
+  # Required when enabled over a search engine read directly (decision
+  # DP-9): incremental harvests are complete only if your indexer stamps
+  # each record when it becomes searchable. See "OAI-PMH in direct mode"
+  # in the README.
+  # direct_completeness_acknowledged: true
 
 # How approved query names reach the backend. Each approved filter,
 # facet or sort reads the field declared here, else the source field its

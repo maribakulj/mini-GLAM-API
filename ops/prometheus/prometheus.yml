@@ -1,0 +1,17 @@
+# Example Prometheus scrape job for Silene.
+#
+# /metrics is always protected (decision DP-11). Set SILENE_METRICS_TOKEN
+# on the Silene side and put the same value, alone on one line, in the
+# file below; Prometheus sends it as "Authorization: Bearer <token>".
+# Never give the scraper the admin API key.
+scrape_configs:
+  - job_name: silene
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/silene-metrics-token
+    static_configs:
+      - targets: ["silene:8000"]
+
+rule_files:
+  - alerts.yml

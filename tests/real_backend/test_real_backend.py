@@ -158,6 +158,7 @@ def _config(index: str, **publication: Any) -> AppConfig:
                 "datestamp_field": "modified",
                 "repository_identifier": "it.example.org",
                 "admin_email": "it@example.org",
+                "direct_completeness_acknowledged": True,
             },
         }
     )

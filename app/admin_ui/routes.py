@@ -323,7 +323,51 @@ def dashboard(request: Request) -> Response:
         "revision": cfg.publication.revision,
         "resume_status": cfg.publication.resume_status,
     }
-    return _render("dashboard.html", request, status=status)
+    return _render("dashboard.html", request, status=status, release=_release_state())
+
+
+def _release_state() -> dict[str, Any]:
+    """Maintenance card: the version check, off unless turned on (D-8)."""
+    from app.admin_api import releases
+
+    if not container.config_manager.config.maintenance.release_check:
+        return {"enabled": False}
+    # At most one bounded call (5 s) per 24 hours; the answer is cached.
+    payload = releases._get_payload_cached()
+    return {
+        "enabled": True,
+        "current": payload["current_version"],
+        "latest": payload.get("latest_version"),
+        "update_available": payload.get("update_available"),
+        "html_url": payload.get("html_url"),
+    }
+
+
+@router.post("/ui/maintenance/release-check", response_class=HTMLResponse)
+async def release_check_toggle(request: Request) -> Response:
+    """Turn the outbound version check on or off (decision D-8)."""
+    from app.admin_api import releases
+
+    guard = _require_login(request)
+    if guard is not None:
+        return guard
+    csrf_error = await _enforce_csrf(request)
+    if csrf_error is not None:
+        return csrf_error
+    form = await _form(request)
+    enabled = form.get("enabled", "").lower() == "true"
+    live = container.config_manager.config
+    candidate = live.model_copy(deep=True)
+    candidate.maintenance.release_check = enabled
+    try:
+        publication_service.apply_config(
+            AppConfig.model_validate(candidate.model_dump(mode="python")), base=live
+        )
+    except AppError as exc:
+        return _render("error.html", request, status_code=exc.status_code, message=_error_text(exc))
+    releases._invalidate_cache()
+    logger.info("release_check_toggled", enabled=enabled, key_id=get_ui_key_id(request))
+    return RedirectResponse("/admin/ui", status_code=303)
 
 
 @router.post("/ui/publication/{action}", response_class=HTMLResponse)

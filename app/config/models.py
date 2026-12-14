@@ -324,6 +324,16 @@ class FieldMapping(BaseModel):
     criticality: Criticality = "optional"
 
 
+class MaintenanceConfig(BaseModel):
+    """Day-to-day operation switches (decision D-8)."""
+
+    model_config = _StrictModel
+
+    # Outbound call to GitHub's release API. Off by default: Silene makes
+    # no external connection the operator did not turn on (spec V1 §9.3).
+    release_check: bool = False
+
+
 class OaiConfig(BaseModel):
     """Outbound OAI-PMH provider (``/v1/oai``).
 
@@ -354,6 +364,13 @@ class OaiConfig(BaseModel):
     # behind a proxy so harvesters always see one stable URL (review,
     # finding 16).
     base_url: str | None = None
+    # Decision DP-9. Over a search engine read directly, an incremental
+    # harvest is complete only if the indexer stamps each record when it
+    # becomes visible (or refreshes before stamping): Silene cannot see a
+    # record that is written with an older datestamp after a harvest
+    # passed it. Enabling OAI-PMH in direct mode requires the operator to
+    # acknowledge that; the mirror (lot L3) will not need it.
+    direct_completeness_acknowledged: bool = False
 
     @field_validator("base_url")
     @classmethod
@@ -405,6 +422,13 @@ class OaiConfig(BaseModel):
             ]
             if missing:
                 raise ValueError(f"oai.enabled requires oai.{' and oai.'.join(missing)}")
+            if not self.direct_completeness_acknowledged:
+                raise ValueError(
+                    "oai.enabled over a search engine read directly requires "
+                    "oai.direct_completeness_acknowledged: true. Incremental harvests are "
+                    "complete only if your indexer stamps each record when it becomes "
+                    "visible; see 'OAI-PMH in direct mode' in the README."
+                )
         return self
 
     @field_validator("datestamp_field")
@@ -521,6 +545,7 @@ class AppConfig(BaseModel):
     cache: CacheConfig = Field(default_factory=CacheConfig)
     rate_limit: RateLimitConfig = Field(default_factory=RateLimitConfig)
     oai: OaiConfig = Field(default_factory=OaiConfig)
+    maintenance: MaintenanceConfig = Field(default_factory=MaintenanceConfig)
     # What leaves Silene, for whom and how (spec V1 §8, lot L1).
     publication: PublicationConfig = Field(default_factory=PublicationConfig)
     query_fields: QueryFieldsConfig = Field(default_factory=QueryFieldsConfig)

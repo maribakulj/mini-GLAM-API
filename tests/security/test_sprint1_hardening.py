@@ -297,9 +297,11 @@ def test_s1_11_metrics_admin_key_also_works(client, admin_headers) -> None:
     assert response.status_code == 200
 
 
-def test_s1_11_metrics_open_in_dev_when_no_token(client, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_s1_11_metrics_closed_in_dev_without_token(
+    client, admin_headers, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Decision DP-11: /metrics is protected in every environment.
     monkeypatch.delenv("SILENE_METRICS_TOKEN", raising=False)
-    # tests default to SILENE_ENV=development; scraping without creds stays open
-    # for the local dev workflow.
-    response = client.get("/metrics")
-    assert response.status_code == 200
+    assert client.get("/metrics").status_code == 401
+    assert client.get("/metrics", headers={"Authorization": "Bearer "}).status_code == 401
+    assert client.get("/metrics", headers=admin_headers).status_code == 200

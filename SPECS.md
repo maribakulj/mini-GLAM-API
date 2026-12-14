@@ -1244,7 +1244,18 @@ Le système doit toujours répondre avec un code métier stable.
 - `publication_suspended` (suspension d'urgence)
 - `capability_check_failed` (l'index ne peut pas servir la configuration)
 - `conflict` (reprise sans suspension)
+- `imports_unavailable` (imports gelés jusqu'au magasin local, décision D-2)
+- `backend_access_denied` (la source refuse nos identifiants)
+- `backend_rejected_request` (la source refuse la requête construite)
+- `backend_quota_exceeded` (la source demande de ralentir)
+- `bad_gateway` (réponse de la source inexploitable)
+- `security_undetermined` (visibilité impossible à établir : publication bloquée)
 - `internal_error`
+
+Les erreurs des connecteurs suivent une taxonomie fermée de sept sortes
+(`app/connectors/errors.py`, spec V1 §3.3) : accès refusé, non supporté,
+indisponible, configuration invalide, donnée invalide, quota, sécurité
+indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 
 ### 24.2 Correspondance HTTP
 
@@ -1252,10 +1263,10 @@ Le système doit toujours répondre avec un code métier stable.
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`
-- `409` → `configuration_error`, `conflict`
+- `409` → `configuration_error`, `conflict`, `imports_unavailable`
 - `429` → `quota_exceeded`
-- `502/503` → `backend_unavailable`
-- `503` → `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
+- `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`
+- `503` → `backend_unavailable`, `backend_quota_exceeded`, `security_undetermined`, `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
 - `500` → `internal_error`
 
 ---

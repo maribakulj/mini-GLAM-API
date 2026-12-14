@@ -23,6 +23,27 @@
   <button type="submit" class="danger">Suspend publication</button>
 </form>
 {% endif %}
+<section class="card" aria-labelledby="maintenance-title">
+  <h3 id="maintenance-title">Maintenance</h3>
+  {% if release.enabled %}
+  <p>Installed version: {{ release.current }}.
+    {% if release.latest is none %}Latest release: unknown (GitHub did not answer).
+    {% elif release.update_available %}Version {{ release.latest }} is available{% if release.html_url %} (<a href="{{ release.html_url }}" rel="noopener noreferrer">release notes</a>){% endif %}.
+    {% else %}Up to date.{% endif %}</p>
+  <form method="post" action="/admin/ui/maintenance/release-check" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <input type="hidden" name="enabled" value="false" />
+    <button type="submit">Turn off the update check</button>
+  </form>
+  {% else %}
+  <p>Update check disabled: Silene does not contact GitHub, so whether a newer version exists is unknown.</p>
+  <form method="post" action="/admin/ui/maintenance/release-check" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <input type="hidden" name="enabled" value="true" />
+    <button type="submit">Check for updates once a day</button>
+  </form>
+  {% endif %}
+</section>
 <ul>
   <li><strong>Config file:</strong> {{ status.config_path }}</li>
   <li><strong>State database:</strong> {{ status.db_path }}</li>

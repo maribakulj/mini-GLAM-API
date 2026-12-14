@@ -30,8 +30,9 @@ stringData:
   # every existing key — legacy rows keep validating but only rotation
   # migrates them onto the pepper.
   SILENE_API_KEY_PEPPER: ""
-  # Optional Bearer token for /metrics (Sprint 1 S1.11). When unset in
-  # production, /metrics requires an admin X-API-Key instead.
+  # Bearer token for /metrics. /metrics is always protected (decision
+  # DP-11): without this token only an admin X-API-Key opens it. Give the
+  # scraper this token (Prometheus: bearer_token_file), never the admin key.
   SILENE_METRICS_TOKEN: ""
 ---
 apiVersion: v1

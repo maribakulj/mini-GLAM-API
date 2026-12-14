@@ -72,6 +72,7 @@ def oai(client: TestClient) -> Any:
     cfg.oai.datestamp_field = "modified"
     cfg.oai.repository_identifier = "repo.example.org"
     cfg.oai.admin_email = "oai@example.org"
+    cfg.oai.direct_completeness_acknowledged = True
     cfg.publication.status = "public"
     container.policy.profile.page_size_max = PAGE
     return container.adapter
@@ -161,7 +162,11 @@ def test_r2_4_every_non_final_page_is_full_and_size_is_exact(client: TestClient,
 
 
 def test_r2_4_oai_requires_a_datestamp_field() -> None:
-    identity = {"repository_identifier": "repo.example.org", "admin_email": "oai@example.org"}
+    identity = {
+        "repository_identifier": "repo.example.org",
+        "admin_email": "oai@example.org",
+        "direct_completeness_acknowledged": True,
+    }
     with pytest.raises(ValidationError, match="datestamp"):
         AppConfig.model_validate({"oai": {"enabled": True, **identity}})
     ok = AppConfig.model_validate(
@@ -1036,6 +1041,7 @@ def test_r2_16_identifier_only_in_underscore_id_blocks_oai() -> None:
             "datestamp_field": "modified",
             "repository_identifier": "repo.example.org",
             "admin_email": "oai@example.org",
+            "direct_completeness_acknowledged": True,
         },
     )
     assert _problems(check_capabilities(cfg, adapter)) == {("id", "absent", True)}
@@ -1063,6 +1069,7 @@ def test_r2_16_absent_fields_are_reported_per_usage() -> None:
             "datestamp_field": "modified",
             "repository_identifier": "repo.example.org",
             "admin_email": "oai@example.org",
+            "direct_completeness_acknowledged": True,
         },
     )
     assert _problems(check_capabilities(cfg, adapter)) == {
@@ -1089,6 +1096,7 @@ def test_r2_16_oai_datestamp_must_be_a_date() -> None:
             "datestamp_field": "modified",
             "repository_identifier": "repo.example.org",
             "admin_email": "oai@example.org",
+            "direct_completeness_acknowledged": True,
         }
     )
     assert _problems(check_capabilities(cfg, adapter)) == {("modified", "not_date", True)}
@@ -1103,6 +1111,7 @@ def test_review_3_date_nanos_datestamp_is_refused_before_publication() -> None:
             "datestamp_field": "modified",
             "repository_identifier": "repo.example.org",
             "admin_email": "oai@example.org",
+            "direct_completeness_acknowledged": True,
         }
     )
     issues = [i for i in check_capabilities(cfg, adapter) if i.problem == "not_date"]

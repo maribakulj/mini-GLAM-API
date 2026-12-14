@@ -127,6 +127,7 @@ def test_ins05_oai_is_unpublished_too(client: TestClient) -> None:
                 "datestamp_field": "modified",
                 "repository_identifier": "repo.example.org",
                 "admin_email": "oai@example.org",
+                "direct_completeness_acknowledged": True,
             },
             "publication": {"anonymous_capabilities": ["search", "oai"]},
         }
@@ -215,6 +216,7 @@ def test_oai_is_a_capability(client: TestClient) -> None:
                 "datestamp_field": "modified",
                 "repository_identifier": "repo.example.org",
                 "admin_email": "oai@example.org",
+                "direct_completeness_acknowledged": True,
             }
         }
     )
@@ -640,6 +642,7 @@ def test_tst08_oai_tokens_die_with_the_revision(client: TestClient) -> None:
                 "datestamp_field": "modified",
                 "repository_identifier": "repo.example.org",
                 "admin_email": "oai@example.org",
+                "direct_completeness_acknowledged": True,
             }
         },
         anonymous_capabilities=["search", "oai"],

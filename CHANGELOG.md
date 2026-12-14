@@ -21,6 +21,44 @@ the old names are simply gone.
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
 
+### V1 conformity, lot L2: connector contracts
+
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L2; arbitrations in
+[docs/decisions-v1.md](./docs/decisions-v1.md). Tests:
+`tests/security/test_v1_l2_contracts.py`, `tests/security/test_v1_l2_0.py`,
+and typed contracts on real Elasticsearch and OpenSearch.
+
+- **Typed connector contracts (L2-a).** Adapters return `SearchPage`
+  (documents, total, whether the total is exact, facets), `HarvestPage`
+  through `begin`/`next` with opaque checkpoints, and `Capabilities`
+  measured on the source (`max_result_window` for ES/OpenSearch). No
+  module outside `app/adapters` reads `hits`, `_source` or
+  `aggregations` any more.
+- **Closed error taxonomy.** Every connector failure is a
+  `ConnectorError` of one of seven kinds; a kind fixes its public codes.
+  New codes: `backend_access_denied` (502, the source refused our
+  credentials), `backend_quota_exceeded` (503, the source answered 429;
+  previously reported as `backend_unavailable`) and
+  `security_undetermined` (503).
+- **Imports frozen (decision D-2).** Silene no longer writes to the engine
+  it reads: `bulk_index` leaves the adapters, `container.ingest` and the
+  `imports` configuration block are gone, running a source answers `409
+  imports_unavailable`, and the scheduler no longer starts.
+  `SILENE_SCHEDULER` and `SILENE_SCHEDULER_TICK_SECONDS` are no longer
+  read. Parsers keep their tests; they will feed Silene's own store.
+- **Update check opt-in (decision D-8).** `maintenance.release_check`
+  (default `false`), with a toggle in the dashboard's *Maintenance*
+  card. `SILENE_DISABLE_RELEASE_CHECK` is removed. When on, the request
+  carries `User-Agent: Silene` only and is cached for 24 hours; when off,
+  `update_available` is `null` (unknown).
+- **`/metrics` always protected (decision DP-11).** In every environment
+  it needs the admin key or the `SILENE_METRICS_TOKEN` bearer token.
+  Example scrape job: `ops/prometheus/prometheus.yml`.
+- **OAI-PMH in direct mode (decision DP-9).** Enabling the provider over
+  a directly-read engine requires `oai.direct_completeness_acknowledged:
+  true`: incremental harvests are complete only if the indexer stamps
+  records when they become searchable.
+
 ### V1 conformity, lot L1: publication policy
 
 One boundary between the public and the backend (spec V1 §8, plan

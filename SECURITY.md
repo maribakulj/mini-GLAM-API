@@ -74,8 +74,10 @@ of the README and in `docs/post-audit.md`. The December 2026 audit and
 its fixes (with one regression test per finding) are tracked in
 `docs/remediation-plan.md`.
 
-Defaults an operator should know: backend writes (`imports.enabled`) and
-the OAI-PMH provider (`oai.enabled`) are off; API keys are `public` unless
+Defaults an operator should know: Silene never writes to the engine it
+reads (imports are frozen, decision D-2); the OAI-PMH provider
+(`oai.enabled`) and the update check (`maintenance.release_check`) are
+off; `/metrics` always needs the admin key or `SILENE_METRICS_TOKEN`; API keys are `public` unless
 created with `role: admin`; only `admin` keys reach `/admin/*` and
 `/metrics`, and an admin key is refused on the public API. Known gaps being worked on are
 tracked under the `security` label in the issue tracker.

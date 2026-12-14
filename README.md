@@ -141,7 +141,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 | **Security headers** | `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` + CSP on `/admin`, HSTS in production, CORS off by default; `/docs` hidden in production |
 | **Admin UI** | Jinja2 autoescape, CSRF double-submit on every POST, rotate + revoke + sign-out-everywhere flows |
 | **Admin API** | Config CRUD, validation, test-query + `/admin/v1/debug/translate` (DSL preview), paginated `/admin/v1/usage`, `/admin/v1/storage/stats` |
-| **Observability** | Prometheus `/metrics` (auth-gated in prod), structured JSON logs with `request_id` / `key_id` / `trace_id` / `span_id` / `latency_ms`; opt-in OpenTelemetry via `SILENE_OTEL_ENDPOINT` |
+| **Observability** | Prometheus `/metrics` (always auth-gated: admin key or `SILENE_METRICS_TOKEN`), structured JSON logs with `request_id` / `key_id` / `trace_id` / `span_id` / `latency_ms`; opt-in OpenTelemetry via `SILENE_OTEL_ENDPOINT` |
 | **Storage** | SQLite state DB with hot-path indexes; versioned migrations (`silene migrate`); background retention purge |
 | **Backends** | Elasticsearch 7.17 and 8.15, OpenSearch 1.3 and 2.19 (the versions the CI matrix runs against; others are untested) via `backend.type`; `BackendAdapter` Protocol for adding new backends (see `docs/backends.md`). Solr is planned (`app/TODO.md`). |
 
@@ -194,7 +194,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 ## Requirements
 
 - **Python 3.10+** (3.12 recommended).
-- Read-only access to an Elasticsearch (**7.17** or **8.15**) or OpenSearch (**1.3** or **2.19**) cluster for real queries; these are the versions tested in CI, other versions are untested. Write access is only needed if you opt into imports (`imports.enabled: true`).
+- Read-only access to an Elasticsearch (**7.17** or **8.15**) or OpenSearch (**1.3** or **2.19**) cluster for real queries; these are the versions tested in CI, other versions are untested. Silene never writes to it (decision D-2).
 - POSIX filesystem for the SQLite state DB and the bootstrap admin key sidecar file (0600 perms).
 
 The test suite runs fully offline with an in-memory fake adapter and `httpx.MockTransport` — no backend is required to develop or CI.
@@ -217,7 +217,7 @@ silene run --reload
 Open:
 
 - **Liveness / readiness**: http://127.0.0.1:8000/v1/livez and http://127.0.0.1:8000/v1/readyz
-- **Metrics**: http://127.0.0.1:8000/metrics
+- **Metrics**: http://127.0.0.1:8000/metrics (admin key or `SILENE_METRICS_TOKEN` bearer)
 - **Admin UI**: http://127.0.0.1:8000/admin/login
 - **OpenAPI**: http://127.0.0.1:8000/v1/openapi.json
 
@@ -407,7 +407,9 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 - **Admin UI is autoescaped Jinja2.** `templates.env.autoescape = True` is asserted explicitly, and no route builds HTML via string concatenation.
 - **Key labels are regex-validated** (`^[a-zA-Z0-9_.-]{1,64}$`) at creation and on status-action routes.
 - **Key roles.** Every API key is `public` (default) or `admin`. Only `admin` keys reach `/admin/*`, the admin UI login and `/metrics`; a partner key can never administer the service, and an admin key is refused (`403`) on the public API: it is not a partner key.
-- **Read-only by default.** `imports.enabled: false` is the default: no import, scheduler tick or UI *Run now* can write to the backend until an operator turns it on. Every write goes through one guarded path (`container.ingest`).
+- **Read-only, always.** Silene never writes to the engine it reads (decision D-2): imports are frozen until its own local store exists, and *Run now* answers `409 imports_unavailable`.
+- **No outbound call by default.** The update check (GitHub release API) is off until an operator turns it on in the dashboard's *Maintenance* card (`maintenance.release_check`, decision D-8); it then sends `User-Agent: Silene` with no version or instance identifier, once a day.
+- **`/metrics` is always protected** (decision DP-11): the admin key, or the `SILENE_METRICS_TOKEN` bearer token for a scraper.
 - **Nothing is published by default.** A fresh install answers `503 unpublished` on every public route without calling the backend; publishing needs a declared visibility, and its predicate is compiled into every backend request (see *Publication*).
 - **OAI-PMH is opt-in** (`oai.enabled: false`) and, once on, needs the `oai` capability, serves the publication scope only and shares the public rate limit.
 - **Record ids cannot escape the index.** An id is always sent as one percent-encoded path segment of `/{index}/_doc/`, ids with control characters or over 512 characters are refused with `400`, and the public responses never name the backend, its version or its index.
@@ -503,6 +505,18 @@ All responses are JSON. Errors follow SPECS §19:
 > were issued for. Try
 > `GET /v1/oai?verb=Identify` or
 > `GET /v1/oai?verb=ListRecords&metadataPrefix=oai_dc`.
+
+> **OAI-PMH in direct mode (decision DP-9).** Over Elasticsearch or
+> OpenSearch read directly, an incremental harvest (`from=` the previous
+> `responseDate`) is complete only if **your indexer stamps each record at
+> the moment it becomes searchable** (or refreshes the index before
+> stamping). A record written with an older datestamp after a harvest
+> passed that date is never listed by the next incremental harvest, and
+> Silene cannot detect it. No safety margin is applied: a margin would
+> guarantee a gap for harvesters that resume at `responseDate`. Enabling
+> the provider therefore requires `oai.direct_completeness_acknowledged:
+> true`. The local mirror (a later version) will not need it: its
+> datestamps are Silene's own commit times.
 
 > **IIIF passthrough (Sprint 23)** — when the museum schema profile maps
 > `links.iiif_manifest` to a backend field, `GET /v1/manifest/{id}` returns
@@ -607,12 +621,13 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   non-date datestamp blocks publication with one message per field.
   An identifier stored only in `_id` and mapped fields missing from
   the index are reported as warnings.
-- `/admin/ui/imports` — **Data imports** (Sprint 22-26), **off by
-  default**: set `imports.enabled: true` to allow any backend write.
-  While disabled, *Run now* (UI and `POST /admin/v1/imports/{id}/run`)
-  answers `409 imports_disabled` and the scheduler is not started.
-  When enabled, the importers harvest
-  records into the active backend from the exchange formats commonly
+- `/admin/ui/imports` — **Data imports** (Sprint 22-26), **frozen**
+  (decision D-2): Silene no longer writes to the engine it reads, so
+  *Run now* (UI and `POST /admin/v1/imports/{id}/run`) answers `409
+  imports_unavailable` and no scheduler runs. Sources can still be
+  declared; they will run into Silene's own local store, which arrives
+  with a later version (lot L3). The parsers read
+  records from the exchange formats commonly
   produced by library, museum and archive software (Koha, PMB, AtoM,
   Axiell, MuseumPlus, TMS, Micromusée, Mobydoc, CollectionSpace,
   Orphée, Aleph, Symphony, Mnesys, Ligeo, ArchivesSpace, PLEADE, …).
@@ -647,13 +662,8 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     as the OAI variant.
 
   Every source can carry an optional **Run schedule** (``hourly`` /
-  ``every 6 hours`` / ``daily`` / ``weekly``; Sprint 27). A
-  background polling thread picks due sources automatically — set
-  the cadence once and Silene keeps the catalogue fresh without the
-  operator touching the button. The loop only starts when
-  ``imports.enabled`` is true and re-checks the flag every tick;
-  ``SILENE_SCHEDULER=off`` additionally disables it per deployment; ``SILENE_SCHEDULER_TICK_SECONDS`` tunes
-  how often it polls (default ``60``).
+  ``every 6 hours`` / ``daily`` / ``weekly``; Sprint 27), kept for the
+  local store; nothing runs it while imports are frozen.
 - `/admin/ui/help` — glossary of the technical terms used across the
   console, written for non-technical operators.
 - `/admin/ui/config` — editable configuration form.
@@ -687,7 +697,6 @@ Environment overrides:
 | `SILENE_BOOTSTRAP_KEY_PATH` | Absolute override for the sidecar key file |
 | `SILENE_BOOTSTRAP_ADMIN_KEY` | Explicit bootstrap key (highest priority). Changing it and restarting replaces the stored `admin` key; an unchanged value never undoes a rotation or revocation made through the admin API |
 | `SILENE_SECRET_ENV_ALLOWLIST` | Comma-separated extra variable names that `password_env`/`token_env` may reference (besides `SILENE_BACKEND_*`) |
-| `SILENE_SCHEDULER` | `off` disables the import scheduler even when `imports.enabled` is true |
 | `SILENE_OAI_TOKEN_KEY` | Hex HMAC key for OAI-PMH resumption tokens; set the same value on every node of a multi-node deployment |
 | `SILENE_ENV` | `development` (default) or `production` — toggles HSTS and stricter bootstrap rules |
 | `SILENE_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |

@@ -651,6 +651,7 @@ def test_p25_wizard_publish_keeps_settings_it_does_not_own():
     live.oai.datestamp_field = "modified"
     live.oai.repository_identifier = "repo.example.org"
     live.oai.admin_email = "oai@example.org"
+    live.oai.direct_completeness_acknowledged = True
     live.auth.bootstrap_admin_key = "kept-bootstrap-key-0123456789"
 
     draft = SetupDraft()
