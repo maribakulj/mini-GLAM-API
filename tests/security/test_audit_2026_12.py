@@ -529,3 +529,35 @@ def test_p23_coercion_unit_cases():
     dropped = []
     out = coerce_for_model(Record, {"title": {"nested": "object"}}, dropped)
     assert "title" not in out and dropped == ["title"]
+
+
+# ---------------------------------------------------------------------------
+# P2.4 — a setup OTP is redeemable exactly once, even under concurrency
+# ---------------------------------------------------------------------------
+
+
+def test_p24_setup_otp_single_use_under_concurrency(tmp_path):
+    import threading
+
+    from app.storage.sqlite_store import SQLiteStore
+
+    for _trial in range(10):
+        store = SQLiteStore(tmp_path / f"otp-{_trial}.sqlite3")
+        store.initialize()
+        token = store.create_setup_otp("admin")
+        barrier = threading.Barrier(16)
+        results: list[str | None] = []
+        lock = threading.Lock()
+
+        def redeem(store: SQLiteStore = store, token: str = token, barrier=barrier) -> None:
+            barrier.wait()
+            value = store.consume_setup_otp(token)
+            with lock:
+                results.append(value)
+
+        threads = [threading.Thread(target=redeem) for _ in range(16)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert results.count("admin") == 1, results

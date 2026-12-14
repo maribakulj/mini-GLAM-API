@@ -447,24 +447,23 @@ class SQLiteStore:
         now = datetime.now(timezone.utc)
         now_iso = now.isoformat()
         with self._connect() as conn:
-            row = conn.execute(
+            # Single conditional UPDATE: SQLite serializes writers, so exactly
+            # one concurrent caller sees rowcount == 1. The former
+            # SELECT-then-UPDATE let parallel requests all redeem the same
+            # token (audit 2026-12, P2.4).
+            cur = conn.execute(
                 """
-                SELECT key_id, expires_at, consumed_at
-                FROM setup_otps WHERE token_hash = ?
+                UPDATE setup_otps SET consumed_at = ?
+                WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > ?
                 """,
-                (digest,),
-            ).fetchone()
-            if row is None:
-                return None
-            if row["consumed_at"] is not None:
-                return None
-            if row["expires_at"] <= now_iso:
-                return None
-            conn.execute(
-                "UPDATE setup_otps SET consumed_at = ? WHERE token_hash = ?",
-                (now_iso, digest),
+                (now_iso, digest, now_iso),
             )
-        return str(row["key_id"])
+            if cur.rowcount != 1:
+                return None
+            row = conn.execute(
+                "SELECT key_id FROM setup_otps WHERE token_hash = ?", (digest,)
+            ).fetchone()
+        return str(row["key_id"]) if row is not None else None
 
     def purge_expired_setup_otps(self) -> int:
         now_iso = datetime.now(timezone.utc).isoformat()
