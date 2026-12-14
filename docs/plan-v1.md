@@ -269,3 +269,16 @@ Contenu :
 5. **L7** (serveur et OCI) en parallèle dès L2.
 6. **L5** et **L6**.
 7. **L8**.
+
+## Protocole de la boucle autonome (lots L2 et suivants)
+
+Mandat du mainteneur : avancer jusqu'à la réalisation complète du plan, hors ce qui exige des humains ; les arbitrages sont tranchés par un agent d'analyse distinct et consignés dans [decisions-v1.md](./decisions-v1.md).
+
+À chaque itération :
+1. Lire ce plan et `decisions-v1.md` ; prendre le premier lot ou sous-lot non coché et non bloqué, dans l'ordre : L2, L3, L4, L7 (serveur, OCI, mise à jour), L6, L5 (ce qui ne demande pas d'instance réelle), L8 (ce qui ne demande pas de ressource externe).
+2. Une branche `claude/v1-lN` par lot, partant du lot précédent ; une PR vers `main` par lot, jamais fusionnée.
+3. Pour chaque case : test de non-régression d'abord, puis le code ; ruff, format, mypy, pytest ; suite sur moteurs réels (ES 8.15 et OS 2.19) quand le lot touche un adaptateur ou une requête ; cocher la case avec le hash.
+4. Fin de lot : bilan et écarts dans ce plan, README / INSTALL / CHANGELOG / SPECS à jour, revue indépendante par un agent sans accès aux conclusions, corrections avec test, PR, CI GitHub vérifiée.
+5. Un arbitrage nouveau : un agent d'analyse (modèle Opus) tranche et l'ajoute à `decisions-v1.md`.
+6. Ce qui exige un humain (instances réelles fournies par des tiers, budget de signature, panel d'utilisateurs, audit externe) est marqué **BLOQUÉ (humain)** avec la raison, et la boucle passe au suivant.
+7. La boucle s'arrête quand toutes les cases sont cochées ou BLOQUÉ ; le bilan final est écrit ici.
