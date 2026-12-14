@@ -214,6 +214,7 @@ requires = [
   "jinja2>=3.1.0",
   "prometheus-client>=0.20.0",
   "structlog>=24.1.0",
+  "defusedxml>=0.7.1",
   "pywebview>=5.0"
 ]
 

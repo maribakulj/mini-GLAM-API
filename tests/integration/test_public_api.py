@@ -19,7 +19,7 @@ def test_facets(client) -> None:
     assert "type" in response.json()["facets"]
 
 
-def test_health(client) -> None:
-    response = client.get("/v1/health")
+def test_livez(client) -> None:
+    response = client.get("/v1/livez")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"

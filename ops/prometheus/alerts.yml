@@ -62,7 +62,7 @@ groups:
         annotations:
           summary: "p99 latency > 1s on {{ $labels.endpoint }}"
           description: |
-            Check backend health (`/v1/readyz` with admin key) and the
+            Check backend health (`/admin/v1/status` with the admin key) and the
             silene_backend_errors_total counter. See RUNBOOK §slow-backend.
 
   - name: silene.backend
@@ -110,22 +110,3 @@ groups:
             Identify the offending subject (`api_key_id` / `ip:*`) in the
             usage_events log and raise the per-key quota if the traffic is
             legitimate.
-
-  - name: silene.purge
-    interval: 1m
-    rules:
-      - alert: SileneRetentionStalled
-        # Background purge updates last_purge.last_run_at (unix timestamp)
-        # through /admin/v1/storage/stats; no direct Prom metric today, so
-        # this alert is a placeholder until the loop exports its own gauge.
-        # The rule is disabled (`expr: vector(0)`) until that plumbing lands.
-        expr: vector(0)
-        for: 1m
-        labels:
-          severity: warning
-          tracking: TODO
-        annotations:
-          summary: "Background purge stalled (rule needs a dedicated gauge)"
-          description: |
-            Placeholder until the purge loop emits
-            `silene_storage_last_purge_timestamp_seconds`. See RUNBOOK §purge.

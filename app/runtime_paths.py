@@ -7,7 +7,7 @@ import stat
 import sys
 from pathlib import Path
 
-from app.env import env, env_str
+from app.env import env, env_str, var_name
 
 DEFAULT_HOME_DIR = Path(".")
 DEFAULT_CONFIG_RELATIVE = Path("config/silene.yaml")
@@ -237,6 +237,19 @@ def resolve_bootstrap_admin_key(config_value: str) -> tuple[str, bool]:
     generated = secrets.token_urlsafe(32)
     _write_sidecar_key(sidecar_path, generated)
     return generated, True
+
+
+def describe_bootstrap_key_source(config_value: str) -> str:
+    """Where the bootstrap admin key lives, for messages that must not print it.
+
+    Mirrors the precedence of :func:`resolve_bootstrap_admin_key`.
+    """
+    if env_str("BOOTSTRAP_ADMIN_KEY", "").strip():
+        return f"the {var_name('BOOTSTRAP_ADMIN_KEY')} environment variable"
+    trimmed = (config_value or "").strip()
+    if trimmed and trimmed != LEGACY_INSECURE_BOOTSTRAP_KEY:
+        return "auth.bootstrap_admin_key in the configuration file"
+    return str(get_bootstrap_key_path())
 
 
 def get_bootstrap_admin_key(config_value: str) -> str:

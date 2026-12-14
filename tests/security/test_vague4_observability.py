@@ -234,7 +234,7 @@ def test_m5_parse_major_version_tolerates_garbage() -> None:
     assert _parse_major_version("9") == 9
 
 
-def test_m5_missing_version_does_not_crash() -> None:
+def test_m5_missing_version_is_refused() -> None:
     adapter = ElasticsearchAdapter(
         "http://es.local",
         "records",
@@ -242,6 +242,8 @@ def test_m5_missing_version_does_not_crash() -> None:
         max_retries=0,
         retry_backoff_seconds=0,
     )
-    # No version => accept (can't prove it's too old).
-    result = adapter.detect()
-    assert result["detected"] is True
+    # No version => not a search engine root (L0-bis): refused, no crash.
+    with pytest.raises(AppError) as excinfo:
+        adapter.detect()
+    assert excinfo.value.code == "unsupported_backend"
+    assert excinfo.value.status_code == 503

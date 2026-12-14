@@ -13,9 +13,11 @@ prefixed with ``_``.
 
 from __future__ import annotations
 
+import calendar
 import logging
+import re
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from string import Template
 from typing import Any
 from urllib.parse import urlparse
@@ -140,7 +142,7 @@ def _apply_nested_object(rule: dict[str, Any], doc: dict[str, Any]) -> Any:
 
 def _apply_date_parser(rule: dict[str, Any], doc: dict[str, Any]) -> Any:
     source = rule.get("source", "")
-    return _parse_iso_date(source_value(doc, source), source)
+    return _parse_date(source_value(doc, source), source)
 
 
 def _apply_boolean_cast(rule: dict[str, Any], doc: dict[str, Any]) -> Any:
@@ -178,6 +180,12 @@ class SchemaMapper:
         nested: dict[str, dict[str, Any]] = {}
         for public_field, rule in self.config.mapping.items():
             value = self._apply_mode(rule.mode, rule.model_dump(), doc)
+            if rule.mode == "date_parser":
+                value = _project_date(public_field, value)
+            if public_field.startswith("links.") and value is not None:
+                # Every link is checked, whatever the mapping mode: a
+                # ``direct`` rule must not publish ``javascript:`` (L0-bis).
+                value = _safe_public_url(value)
             if "." in public_field:
                 head, _, tail = public_field.partition(".")
                 nested.setdefault(head, {})[tail] = value
@@ -191,7 +199,10 @@ class SchemaMapper:
         for head, block in nested.items():
             filtered = {k: v for k, v in block.items() if v not in (None, "", [])}
             if filtered:
-                mapped[head] = filtered
+                # ``date`` and ``date.end`` may both be mapped: the dotted
+                # slot refines the object instead of replacing it.
+                base = mapped.get(head)
+                mapped[head] = {**base, **filtered} if isinstance(base, dict) else filtered
 
         # Coerce messy backend shapes (multi-valued text, integer ids, bare
         # strings for label objects) toward the public model (P2.3).
@@ -249,31 +260,99 @@ class SchemaMapper:
         return handler(rule, doc)
 
 
-def _parse_iso_date(value: Any, source_name: str | None = None) -> str | None:
-    """Parse an ISO date (or datetime) into YYYY-MM-DD; return None on failure."""
-    if value is None or value == "":
+_YEAR_RE = re.compile(r"^(\d{4})$")
+_YEAR_MONTH_RE = re.compile(r"^(\d{4})-(\d{2})$")
+
+
+def _parse_date(value: Any, source_name: str | None = None) -> dict[str, str | None] | None:
+    """Interpret a source date without losing it (spec V1 §7.2, L0-bis).
+
+    Returns ``{"display", "sort", "start", "end"}``. ``display`` is always
+    the source text; the bounds are filled only for a reading that is
+    certain: ``1850`` (the whole year), ``1850-03`` (the month), or an
+    ISO-8601 date / datetime (that day). ``ca. 1700``, ``1850?`` or
+    ``18..`` keep their text and get no bounds: guessing them would put
+    the record in date ranges it may not belong to.
+    """
+    if isinstance(value, list | tuple):
+        value = next((v for v in value if v not in (None, "")), None)
+    if value is None or isinstance(value, dict | bool):
         return None
-    try:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (TypeError, ValueError) as exc:
-        logger.warning("date_parser: invalid value in source=%s reason=%s", source_name, exc)
+    text = str(value).strip()
+    if not text:
         return None
-    return parsed.date().isoformat()
+    start = end = None
+    if match := _YEAR_RE.match(text):
+        year = int(match.group(1))
+        start, end = date(year, 1, 1), date(year, 12, 31)
+    elif match := _YEAR_MONTH_RE.match(text):
+        year, month = int(match.group(1)), int(match.group(2))
+        if 1 <= month <= 12:
+            start = date(year, month, 1)
+            end = date(year, month, calendar.monthrange(year, month)[1])
+    else:
+        try:
+            day = datetime.fromisoformat(text.replace("Z", "+00:00")).date()
+        except ValueError:
+            logger.info("date_parser: kept as text, no bounds source=%s", source_name)
+        else:
+            start = end = day
+    return {
+        "display": text,
+        "sort": start.isoformat() if start else None,
+        "start": start.isoformat() if start else None,
+        "end": end.isoformat() if end else None,
+    }
+
+
+def _project_date(public_field: str, parsed: dict[str, str | None] | None) -> Any:
+    """Fit a :func:`_parse_date` result to the field the rule targets.
+
+    ``date`` (a :class:`DateInfo`) takes the whole object; ``date.start``
+    / ``date.end`` / ``date.sort`` / ``date.display`` take their slot; any
+    other text field takes the day when the source names one exact day,
+    and the source text otherwise.
+    """
+    if parsed is None:
+        return None
+    slot = public_field.rpartition(".")[2]
+    if public_field == "date":
+        return parsed
+    if "." in public_field and slot in parsed:
+        return parsed[slot]
+    if parsed["start"] is not None and parsed["start"] == parsed["end"]:
+        return parsed["start"]
+    return parsed["display"]
 
 
 def _safe_public_url(value: Any) -> str | None:
-    """Return ``value`` only if it is a well-formed absolute http(s) URL."""
-    if not isinstance(value, str):
+    """Return ``value`` only if it is a clean absolute http(s) URL.
+
+    Refused (L0-bis, audit V1): other schemes (``javascript:``,
+    ``data:``, ``file:``), a missing host, credentials in the authority
+    (``https://user:pass@host`` leaks them, ``https://trusted@evil``
+    misleads readers), and whitespace or control characters that
+    browsers strip or that split headers.
+    """
+    if not isinstance(value, str) or not value:
+        return None
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
         return None
     try:
         parsed = urlparse(value)
+        parsed.port  # noqa: B018 - raises ValueError on a malformed port
     except ValueError:
         return None
-    if parsed.scheme not in {"http", "https"}:
+    if parsed.scheme.lower() not in {"http", "https"}:
         return None
-    if not parsed.netloc:
+    if not parsed.hostname or "@" in parsed.netloc:
         return None
     return value
+
+
+def is_safe_public_url(value: Any) -> bool:
+    """Whether ``value`` is a link Silene may publish or redirect to."""
+    return _safe_public_url(value) is not None
 
 
 class MappingHealthService:

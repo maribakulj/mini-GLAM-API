@@ -58,8 +58,8 @@ class BackendAdapter(Protocol):
     def health(self) -> dict[str, Any]:
         """Return the backend's cluster/readiness payload.
 
-        Exposed only through the admin-authenticated ``/v1/readyz`` and
-        the admin dashboard; never to anonymous callers.
+        Detail is shown only to administrators; the anonymous ``/v1/readyz``
+        reduces it to ready / not ready.
         """
 
     def list_sources(self) -> list[str]:

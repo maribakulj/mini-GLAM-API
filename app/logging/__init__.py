@@ -25,9 +25,41 @@ _CONFIGURED = False
 _URL_USERINFO_RE = re.compile(r"(?P<scheme>\b[A-Za-z][A-Za-z0-9+.-]*://)[^\s/@]+@")
 
 
+# One-time admin sign-in links (``/admin/setup-otp/<token>``): the token
+# is a live admin credential until used, so no log line carries it
+# (L0-bis, audit V1). uvicorn's access log is the usual culprit.
+_SETUP_OTP_RE = re.compile(r"(/admin/setup-otp/)[^\s?#\"']+")
+
+
 def redact_url(value: str) -> str:
-    """Strip the userinfo part of every URL found in ``value``."""
-    return _URL_USERINFO_RE.sub(r"\g<scheme>***@", value)
+    """Strip URL userinfo and one-time sign-in tokens from ``value``."""
+    value = _URL_USERINFO_RE.sub(r"\g<scheme>***@", value)
+    return _SETUP_OTP_RE.sub(r"\g<1>***", value)
+
+
+class RedactingFilter(logging.Filter):
+    """stdlib filter applying :func:`redact_url` to a record's message args.
+
+    Installed on loggers that do not go through structlog (uvicorn's
+    access log formats ``args`` itself, after propagation is off).
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = redact_url(record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(_redact(a) for a in record.args)
+        elif isinstance(record.args, dict):
+            record.args = {k: _redact(v) for k, v in record.args.items()}
+        return True
+
+
+def install_access_log_redaction() -> None:
+    """Attach :class:`RedactingFilter` to the access / server loggers. Idempotent."""
+    for name in ("uvicorn.access", "uvicorn.error", "uvicorn"):
+        logger = logging.getLogger(name)
+        if not any(isinstance(f, RedactingFilter) for f in logger.filters):
+            logger.addFilter(RedactingFilter())
 
 
 def _redact(value: Any) -> Any:
@@ -99,6 +131,7 @@ def configure(level: str | int | None = None) -> None:
     root.setLevel(log_level)
     for name in _NOISY_URL_LOGGERS:
         logging.getLogger(name).setLevel(max(log_level, logging.WARNING))
+    install_access_log_redaction()
 
     _CONFIGURED = True
 

@@ -10,10 +10,11 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 from starlette.convertors import Convertor, register_url_convertor
 
 from app.adapters.base import hit_document
-from app.auth.dependencies import enforce_public_auth, require_admin_key
+from app.auth.dependencies import enforce_public_auth
 from app.dependencies import container
 from app.errors import AppError
 from app.http_cache import cacheable_response, json_body
+from app.mappers.schema_mapper import is_safe_public_url
 from app.public_api.jsonld import JSONLD_MEDIA_TYPE, record_to_jsonld, search_to_jsonld
 from app.schemas.record import Record, SearchResponse
 
@@ -62,17 +63,26 @@ _CSV_COLUMNS: tuple[str, ...] = (
 )
 
 
+# A cell starting with one of these is evaluated as a formula by
+# spreadsheet software (CSV injection): such cells get a leading quote.
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
 def _csv_cell(record: Record, column: str) -> str:
     value: Any = getattr(record, column, "")
     if value is None:
         return ""
     if isinstance(value, list):
-        return "; ".join(str(v) for v in value if v)
-    if hasattr(value, "model_dump"):
+        text = "; ".join(str(v) for v in value if v)
+    elif hasattr(value, "model_dump"):
         dumped = value.model_dump()
         # Prefer a "label" if present (LabelRef), fall back to the raw id.
-        return str(dumped.get("label") or dumped.get("id") or "")
-    return str(value)
+        text = str(dumped.get("label") or dumped.get("id") or "")
+    else:
+        text = str(value)
+    if text.startswith(_CSV_FORMULA_PREFIXES):
+        return "'" + text
+    return text
 
 
 def _render_csv(results: list[Record]) -> str:
@@ -94,25 +104,29 @@ def livez() -> dict[str, str]:
     return {"status": "ok"}
 
 
+# Delay suggested to probes and clients while the service is not ready.
+
+
 @router.get("/readyz")
-def readyz(_: str = Depends(require_admin_key)) -> dict[str, object]:
-    """Readiness probe: can the service serve traffic?
+def readyz() -> dict[str, str]:
+    """Readiness probe: can the service answer search traffic now?
 
-    Admin-authenticated because it proxies the backend's internal cluster
-    health — an operator wants detail; an anonymous caller must not fingerprint
-    the upstream state (green/yellow/red, shard counts, cluster name).
+    Anonymous, for load balancers and orchestrators, so it tells nothing
+    about the backend beyond ready / not ready (spec V1, OPS-05): 503 when
+    the backend does not answer or reports a red cluster. Cluster detail
+    stays behind the admin API (``/admin/v1/status``).
     """
-    return {"status": "ok", "backend": container.adapter.health()}
-
-
-@router.get("/health", deprecated=True)
-def health() -> dict[str, str]:
-    """Deprecated — prefer ``/v1/livez`` (public) and ``/v1/readyz`` (admin).
-
-    Retained as a minimal alias for backwards compatibility. Returns only the
-    liveness payload; backend state is available via ``/v1/readyz``.
-    """
-    return {"status": "ok"}
+    try:
+        health = container.adapter.health()
+    except AppError:
+        health = {"status": "red"}
+    if str(health.get("status", "")).lower() == "red":
+        raise AppError(
+            "not_ready",
+            "Service not ready",
+            status_code=503,
+        )
+    return {"status": "ready"}
 
 
 @router.get("/search", response_model=SearchResponse, response_model_exclude_none=False)
@@ -349,6 +363,15 @@ def iiif_manifest_redirect(
             "not_found",
             "Record has no IIIF manifest link",
             {"record_id": record_id, "hint": "map links.iiif_manifest in your config"},
+            status_code=404,
+        )
+    # The mapper only lets clean http(s) links through; check again here
+    # so the redirect can never point anywhere else (L0-bis).
+    if not is_safe_public_url(target):
+        raise AppError(
+            "not_found",
+            "Record has no usable IIIF manifest link",
+            {"record_id": record_id},
             status_code=404,
         )
     return RedirectResponse(url=target, status_code=302)

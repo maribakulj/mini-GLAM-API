@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import re
 import time
 from pathlib import Path
@@ -217,6 +218,9 @@ async def security_headers_middleware(request: Request, call_next):
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     # Admin UI is same-origin only; block framing and cross-origin embedding.
     if request.url.path.startswith("/admin"):
+        # Admin pages and API answers carry configuration, keys and usage:
+        # never stored by a browser or a shared cache (spec V1, API-01).
+        response.headers["Cache-Control"] = "no-store"
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault(
             "Content-Security-Policy",
@@ -432,7 +436,7 @@ def metrics(request: Request) -> Response:
 
     if (
         expected_token
-        and bearer != expected_token
+        and not hmac.compare_digest(bearer.encode(), expected_token.encode())
         and not container.api_keys.validate_admin(x_api_key)
     ):
         raise AppError(

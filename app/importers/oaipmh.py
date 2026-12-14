@@ -159,7 +159,10 @@ def dc_record_to_doc(header: ET.Element, metadata: ET.Element | None) -> dict[st
 
     doc: dict[str, Any] = {}
     if metadata is not None:
-        dc_root = metadata.find("oai_dc:dc", _NS) or metadata.find("dc", _NS)
+        # ``Element.__bool__`` is "has children", not "was found".
+        dc_root = metadata.find("oai_dc:dc", _NS)
+        if dc_root is None:
+            dc_root = metadata.find("dc", _NS)
         if dc_root is None:
             # Payloads sometimes wrap Dublin Core under a different
             # prefix; take the first child with dc: children.

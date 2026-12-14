@@ -7,7 +7,7 @@ import pytest
 from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.config.models import AppConfig
 from app.dependencies import container
-from app.mappers.schema_mapper import SchemaMapper, _parse_iso_date, _safe_public_url
+from app.mappers.schema_mapper import SchemaMapper, _parse_date, _safe_public_url
 from app.schemas.query import NormalizedQuery
 
 # ---------------------------------------------------------------------------
@@ -112,16 +112,28 @@ def test_h7_status_action_rejects_invalid_path_param(client, admin_ui_session) -
 # ---------------------------------------------------------------------------
 
 
-def test_h8_date_parser_returns_none_for_garbage() -> None:
-    assert _parse_iso_date("not a date") is None
-    assert _parse_iso_date(None) is None
-    assert _parse_iso_date("") is None
-    assert _parse_iso_date(12345) is None
+def test_h8_date_parser_keeps_garbage_as_text_without_bounds() -> None:
+    # L0-bis: the source text is never dropped; no bounds are invented.
+    parsed = _parse_date("not a date")
+    assert parsed is not None
+    assert parsed["display"] == "not a date"
+    assert parsed["start"] is None and parsed["end"] is None
+    assert _parse_date(None) is None
+    assert _parse_date("") is None
+    numeric = _parse_date(12345)
+    assert numeric is not None and numeric["start"] is None
 
 
 def test_h8_date_parser_handles_z_suffix() -> None:
-    assert _parse_iso_date("2024-01-02T03:04:05Z") == "2024-01-02"
-    assert _parse_iso_date("2024-01-02") == "2024-01-02"
+    parsed = _parse_date("2024-01-02T03:04:05Z")
+    assert parsed is not None
+    assert parsed["start"] == parsed["end"] == "2024-01-02"
+    assert _parse_date("2024-01-02") == {
+        "display": "2024-01-02",
+        "sort": "2024-01-02",
+        "start": "2024-01-02",
+        "end": "2024-01-02",
+    }
 
 
 def test_h8_safe_public_url_rejects_non_http_schemes() -> None:
@@ -218,7 +230,7 @@ def test_m4_raw_fields_absent_when_profile_forbids() -> None:
 def test_m7_public_endpoints_have_openapi_descriptions(client) -> None:
     schema = client.get("/v1/openapi.json").json()
     paths = schema["paths"]
-    for path in ("/v1/search", "/v1/facets", "/v1/records/{record_id}", "/v1/health"):
+    for path in ("/v1/search", "/v1/facets", "/v1/records/{record_id}", "/v1/livez"):
         ops = paths[path]
         get_op = ops.get("get", {})
         assert get_op.get("description") or get_op.get("summary"), (
