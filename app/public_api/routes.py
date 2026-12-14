@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from app.auth.dependencies import enforce_public_auth, require_admin_key
 from app.dependencies import container
 from app.errors import AppError
-from app.http_cache import apply_cache_headers
+from app.http_cache import apply_cache_headers, build_etag, copy_cache_headers
 from app.public_api.jsonld import JSONLD_MEDIA_TYPE, record_to_jsonld, search_to_jsonld
 from app.schemas.record import Record, SearchResponse
 
@@ -126,7 +126,7 @@ def search(
     # ``index_epoch`` rotates whenever an ingest commits, so a cached 304
     # never outlives the backend state it was computed against. See
     # ``app.http_cache`` for the weak-ETag contract.
-    etag = f'W/"search:{fmt}:{container.policy.compute_cache_key(nq)}:v{container.index_epoch}"'
+    etag = build_etag("search", fmt, container.policy.compute_cache_key(nq))
     cached = apply_cache_headers(request, response, etag)
     if cached is not None:
         return cached
@@ -144,9 +144,7 @@ def search(
         # Propagate the cache metadata set by apply_cache_headers; the fresh
         # response object does not inherit headers from the search handler's
         # placeholder `response`.
-        for header in ("Cache-Control", "ETag"):
-            if header in response.headers:
-                csv_response.headers[header] = response.headers[header]
+        copy_cache_headers(response, csv_response)
         csv_response.headers["Content-Disposition"] = 'attachment; filename="search.csv"'
         return csv_response
 
@@ -176,9 +174,7 @@ def search(
             content=json.dumps(body_payload),
             media_type=JSONLD_MEDIA_TYPE,
         )
-        for header in ("Cache-Control", "ETag"):
-            if header in response.headers:
-                jsonld_response.headers[header] = response.headers[header]
+        copy_cache_headers(response, jsonld_response)
         return jsonld_response
     if nq.include_fields:
         # Sparse-fieldset mode: bypass SearchResponse so FastAPI's
@@ -195,9 +191,7 @@ def search(
             "next_cursor": next_cursor,
         }
         sparse_response = JSONResponse(content=envelope)
-        for header in ("Cache-Control", "ETag"):
-            if header in response.headers:
-                sparse_response.headers[header] = response.headers[header]
+        copy_cache_headers(response, sparse_response)
         return sparse_response
     return SearchResponse(
         total=total_value,
@@ -224,7 +218,8 @@ def get_record(
     component.
     """
     container.policy.validate_record_id(record_id)
-    etag = f'W/"record:{record_id}:v{container.index_epoch}"'
+    record_fmt = "jsonld" if JSONLD_MEDIA_TYPE in request.headers.get("accept", "") else "json"
+    etag = build_etag("record", record_fmt, record_id)
     cached = apply_cache_headers(request, response, etag)
     if cached is not None:
         return cached
@@ -235,15 +230,13 @@ def get_record(
     # is missing a usable id; that surfaces as the right status without this
     # extra guard.
     record = container.mapper.map_record(raw)
-    if JSONLD_MEDIA_TYPE in request.headers.get("accept", ""):
+    if record_fmt == "jsonld":
         body_payload = record_to_jsonld(record)
         jsonld_response = Response(
             content=json.dumps(body_payload),
             media_type=JSONLD_MEDIA_TYPE,
         )
-        for header in ("Cache-Control", "ETag"):
-            if header in response.headers:
-                jsonld_response.headers[header] = response.headers[header]
+        copy_cache_headers(response, jsonld_response)
         return jsonld_response
     return record
 
@@ -256,7 +249,7 @@ def facets(
 ):
     """Return facet counts only (no hits), useful for sidebar UIs."""
     nq = container.policy.parse(request)
-    etag = f'W/"facets:{container.policy.compute_cache_key(nq)}:v{container.index_epoch}"'
+    etag = build_etag("facets", container.policy.compute_cache_key(nq))
     cached = apply_cache_headers(request, response, etag)
     if cached is not None:
         return cached

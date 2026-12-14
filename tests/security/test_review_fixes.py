@@ -188,11 +188,12 @@ def test_r2_no_date_filter_when_bounds_absent(adapter: ElasticsearchAdapter) -> 
 def test_etag_folds_in_index_epoch(client: TestClient) -> None:
     response = client.get("/v1/search?q=x")
     etag = response.headers["ETag"]
-    # Weak ETag carries the ``:v{epoch}`` suffix so every call that the
-    # cache layer treats as equivalent is also scoped to the current
-    # backend-write epoch.
-    assert etag.startswith('W/"search:')
-    assert f":v{container.index_epoch}" in etag
+    # The weak ETag is a hash over the request shape and the current
+    # backend-write epoch (audit 2026-12, P3.3): bumping the epoch
+    # rotates it.
+    assert etag.startswith('W/"search-')
+    container.bump_index_epoch()
+    assert client.get("/v1/search?q=x").headers["ETag"] != etag
 
 
 def test_ingest_bumps_index_epoch_and_rotates_etag(
@@ -212,7 +213,6 @@ def test_ingest_bumps_index_epoch_and_rotates_etag(
     # re-fetches instead of reading a stale 304 from cache.
     after = client.get("/v1/search?q=x").headers["ETag"]
     assert before != after
-    assert f":v{container.index_epoch}" in after
 
 
 def test_failed_ingest_does_not_bump_epoch(imports_enabled: None, client: TestClient) -> None:

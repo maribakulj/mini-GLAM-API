@@ -159,9 +159,13 @@ class Container:
         self.require_imports_enabled()
         ingested, failed = self.adapter.bulk_index(docs)
         if ingested > 0:
-            with self._index_epoch_lock:
-                self._index_epoch += 1
+            self.bump_index_epoch()
         return ingested, failed
+
+    def bump_index_epoch(self) -> None:
+        """Invalidate every public ETag (after a write or a config reload)."""
+        with self._index_epoch_lock:
+            self._index_epoch += 1
 
     def imports_enabled(self) -> bool:
         return bool(self.config_manager.config.imports.enabled)
@@ -361,6 +365,9 @@ class Container:
             # ``new_state`` — nothing in between.
             self._state = new_state
             self._public_lockout = _build_public_lockout(config)
+            # Mapping, allowlists or backend may have changed: cached
+            # representations are no longer valid (audit 2026-12, P3.3).
+            self.bump_index_epoch()
 
             # Release the orphaned httpx client so we don't leak FDs.
             _close_adapter(previous.adapter)

@@ -933,3 +933,52 @@ def test_p32_suggest_still_requires_q(client: TestClient) -> None:
     resp = client.get("/v1/suggest")
     assert resp.status_code == 400
     assert resp.json()["error"]["code"] == "missing_parameter"
+
+
+# ---------------------------------------------------------------------------
+# P3.3 — HTTP cache correctness
+# ---------------------------------------------------------------------------
+
+
+def test_p33_if_none_match_star_never_yields_304_for_missing_record(client: TestClient) -> None:
+    resp = client.get("/v1/records/missing", headers={"If-None-Match": "*"})
+    assert resp.status_code == 404
+
+
+def test_p33_record_etag_depends_on_negotiated_format(client: TestClient) -> None:
+    plain = client.get("/v1/records/r1")
+    assert plain.status_code == 200
+    assert plain.headers["Vary"] == "Accept"
+    etag = plain.headers["ETag"]
+    # Same ETag, but asking for JSON-LD must not get a 304 for the JSON body.
+    ld = client.get(
+        "/v1/records/r1",
+        headers={"If-None-Match": etag, "Accept": "application/ld+json"},
+    )
+    assert ld.status_code == 200
+    assert ld.headers["ETag"] != etag
+    assert ld.headers["Vary"] == "Accept"
+    # And the matching representation still revalidates.
+    again = client.get("/v1/records/r1", headers={"If-None-Match": etag})
+    assert again.status_code == 304
+    assert again.headers["Vary"] == "Accept"
+
+
+def test_p33_unicode_record_id_does_not_break_etag(client: TestClient) -> None:
+    resp = client.get("/v1/records/caf%C3%A9-%E2%80%9Cx%E2%80%9D")
+    assert resp.status_code == 200
+    resp.headers["ETag"].encode("ascii")
+
+
+def test_p33_reload_invalidates_etags(client: TestClient) -> None:
+    first = client.get("/v1/search?q=x")
+    etag = first.headers["ETag"]
+    assert client.get("/v1/search?q=x", headers={"If-None-Match": etag}).status_code == 304
+    fake = container.adapter
+    before = container.index_epoch
+    container.reload(container.config_manager.config.model_copy(deep=True))
+    assert container.index_epoch == before + 1
+    container.adapter = fake  # reload builds a real adapter from config
+    after = client.get("/v1/search?q=x", headers={"If-None-Match": etag})
+    assert after.status_code == 200
+    assert after.headers["ETag"] != etag
