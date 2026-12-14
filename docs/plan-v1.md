@@ -107,7 +107,22 @@ Contenu :
 - l'accès en statut `private` passe par une capacité `preview` dédiée ;
 - la révision est gérée par le serveur : une valeur soumise est ignorée ;
 - la vérification de l'index n'a lieu que si la configuration sert des notices et qu'un élément pertinent a changé (publication, backend, mapping, `query_fields`, OAI) ;
-- la propagation des suppressions vers l'OAI (enregistrements `deleted`) relève de L3/L6 : en L1, la suspension rend l'OAI indisponible comme le reste.
+- la propagation des suppressions vers l'OAI (enregistrements `deleted`) relève de L3/L6 : en L1, la suspension rend l'OAI indisponible comme le reste ;
+- les sources d'un champ approuvé (toutes les `sources` d'un `first_non_empty`, les `allowed_fields` d'un `template`) comptent comme ce champ pour la recherche, même quand une seule est affichée ;
+- la page d'accueil `/` et les sondes (`readyz`) interrogent la disponibilité du moteur même sur une installation non publiée : elles ne lisent aucune notice ;
+- les types de périmètre empêchent l'erreur, pas la malveillance : un code Python qui importe `_ISSUER` ou appelle `dataclasses.replace` peut en forger un. La garantie repose sur la revue (aucun module hors `app/publication/` ne le fait) ;
+- les jetons de reprise OAI sont signés, pas chiffrés : ils portent la valeur de départage (l'identifiant) du dernier enregistrement, déjà publique.
+
+**Revue indépendante L1** (relecture du diff par un agent distinct, sans accès à mes conclusions) : 4 constats importants et 4 mineurs, corrigés dans `c19c9af` avec un test chacun, qui échoue sans le correctif :
+- un champ non affiché pouvait servir de facette, de filtre, de tri ou de recherche et fuiter par les compteurs : tout usage exige désormais l'affichage ;
+- une modification vérifiée contre l'index pendant une suspension d'urgence l'annulait en s'appliquant : la bascule est un compare-and-swap (`409 conflict`) ;
+- une réponse autorisée par la capacité d'une clé portait `Cache-Control: public` : toute requête avec clé est `private` ;
+- la première clé de l'assistant ne pouvait pas lire une publication privée : elle reçoit `preview`, et la page des clés modifie capacités et quota ;
+- le test live de l'assistant n'utilisait pas les champs de recherche ni le départage du candidat ;
+- `q=` sans champ de recherche approuvé donnait un 500 ;
+- `/v1/auth/whoami` et un `/v1/oai` désactivé échappaient à la porte de publication ;
+- un statut `suspended` sans `resume_status` ne pouvait pas reprendre ; `query_fields.fields.date` était refusé à tort.
+Retenus comme écarts assumés (ci-dessus) : sources des champs composés, jetons OAI, forge volontaire des types de périmètre, sonde de la page d'accueil.
 
 ## L2 — Contrats connecteurs
 

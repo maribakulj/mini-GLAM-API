@@ -1063,7 +1063,8 @@ moteur de politique de requête, sur toutes les surfaces publiques.
 - **Champs** : chaque champ public porte ses usages approuvés
   (`display`, `search`, `filter`, `facet`, `sort`, `suggest`). Les listes
   de tris, facettes, filtres, `include_fields`, les champs de recherche
-  et le champ de suggestion en dérivent. Un champ découvert dans l'index
+  et le champ de suggestion en dérivent. Tout usage autre que l'affichage
+  exige l'affichage. Un champ découvert dans l'index
   ne reçoit aucun usage. Un usage non approuvé est refusé et n'atteint
   jamais le backend.
 - **Révision** : `publication.revision` est gérée par le serveur et
@@ -1072,7 +1073,9 @@ moteur de politique de requête, sur toutes les surfaces publiques.
 - **Application unique** : API d'administration, import, formulaire et
   assistant passent par le même service ; une configuration qui sert des
   notices est vérifiée contre l'index (`_field_caps`) et refusée en cas
-  de problème bloquant (`400 capability_check_failed`).
+  de problème bloquant (`400 capability_check_failed`). La bascule est
+  un compare-and-swap : une modification préparée pendant qu'une autre
+  s'appliquait (une suspension d'urgence) est refusée (`409 conflict`).
 
 ---
 

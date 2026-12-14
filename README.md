@@ -133,10 +133,10 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 | **Pagination** | `page` + `page_size`, always bounded by `max_depth` (no cursor, no deep-pagination bypass). Exhaustive traversal is only offered to harvesters through OAI-PMH resumption tokens. |
 | **Query policy** | Unknown-param rejection, filters/facets/sorts/`include_fields` limited to the uses each field is approved for, hard caps on `q`/filter/`include_fields`, strict boolean parsing |
 | **Mapping** | 9 modes (`direct`, `constant`, `split_list`, `first_non_empty`, `template`, `nested_object`, `date_parser`, `boolean_cast`, `url_passthrough`) with dispatch-dict handlers |
-| **Caching** | `Cache-Control` + `Vary: Accept` + **weak** `ETag` (`W/"…"`), a digest of the exact representation sent (body + media type). Every request, conditional or not, queries the backend; `If-None-Match` → `304` only when the freshly rendered body is unchanged, so writes made outside Silene (another indexer, a reindex) are always seen on revalidation. The `304` saves bandwidth, not backend load (`docs/decisions-phase2.md`, DP-3). `*` is never honoured. The ETag also carries the publication revision, so a policy change invalidates every cached copy. `public` only while the publication is `public`, `private` otherwise. |
+| **Caching** | `Cache-Control` + `Vary: Accept` + **weak** `ETag` (`W/"…"`), a digest of the exact representation sent (body + media type). Every request, conditional or not, queries the backend; `If-None-Match` → `304` only when the freshly rendered body is unchanged, so writes made outside Silene (another indexer, a reindex) are always seen on revalidation. The `304` saves bandwidth, not backend load (`docs/decisions-phase2.md`, DP-3). `*` is never honoured. The ETag also carries the publication revision, so a policy change invalidates every cached copy. `public` only for an anonymous request while the publication is `public`; `private` for any request carrying a key (its capabilities may be what allowed the answer) and for `partners`/`private` publications. |
 | **Security profiles** | Ship with `prudent` and `standard`; add your own via config |
 | **Publication** | `unpublished` (fresh install: every public route answers `503 unpublished` without calling the backend) / `private` (keys with `preview`) / `partners` (any partner key) / `public` (anonymous callers get `anonymous_capabilities`) / `suspended` (emergency cut, one click) |
-| **Keys** | Admin keys never reach the public API; partner keys carry capabilities (`search`, `csv`, `oai`, `preview`) and an optional per-key quota; an invalid key is always a `401`; optional HMAC pepper for stored hashes (`SILENE_API_KEY_PEPPER`) |
+| **Keys** | Admin keys never reach the public API; partner keys carry capabilities (`search`, `csv`, `oai`, `preview`) and an optional per-key quota, both editable on the admin *API keys* page (the wizard's first key gets `preview` when it publishes privately); an invalid key is always a `401`, `/v1/auth/whoami` included; optional HMAC pepper for stored hashes (`SILENE_API_KEY_PEPPER`) |
 | **Rate limiting** | Per-subject limiter for public traffic (in-memory by default, Redis opt-in via `SILENE_RATE_LIMIT_REDIS_URL`); dedicated per-IP limiter on `/admin/login` |
 | **Security headers** | `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` + CSP on `/admin`, HSTS in production, CORS off by default; `/docs` hidden in production |
 | **Admin UI** | Jinja2 autoescape, CSRF double-submit on every POST, rotate + revoke + sign-out-everywhere flows |
@@ -304,9 +304,13 @@ publication:
 - **Fields.** A mapped field is used only for what it is approved for:
   `display` (records, JSON-LD, CSV, schema, suggestions), `search`,
   `filter`, `facet`, `sort` (`<field>_asc`/`_desc`) and `suggest` (one
-  field, also displayed). A field the wizard discovers starts with no use.
-  An unapproved use is refused (`400 forbidden`), and never reaches the
-  backend.
+  field). Every use but `display` requires `display`: a field that is not
+  published would otherwise leak through facet buckets, counts or order.
+  A field the wizard discovers starts with no use. An unapproved use —
+  including `q=` when no field is approved for search — is refused
+  (`400 forbidden`) and never reaches the backend. The sources of an
+  approved field (all `sources` of `first_non_empty`, the
+  `allowed_fields` of a `template`) count as that field.
 - **Revision.** Every change of the block bumps `publication.revision`
   (server-managed: a submitted value is ignored). ETags and OAI-PMH
   resumption tokens carry it, so a policy change invalidates them.
@@ -314,7 +318,9 @@ publication:
   form and the wizard all go through the same service: a configuration
   that serves records is first checked against the index (`_field_caps`),
   and a blocking problem refuses it (`400 capability_check_failed`, the
-  live configuration is unchanged).
+  live configuration is unchanged). The swap is a compare-and-swap: a
+  change prepared while another one landed (an emergency suspension,
+  say) is refused with `409 conflict` and must be redone.
 
 `query_fields` is how public names reach the backend. Map a text field to
 its keyword sub-field (`title: title.keyword`) to sort and facet on it with

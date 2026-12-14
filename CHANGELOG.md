@@ -49,7 +49,7 @@ Elasticsearch and OpenSearch in
   - `fields`: per public field, the approved uses `display`, `search`,
     `filter`, `facet`, `sort`, `suggest`. The sort, facet, filter and
     `include_fields` allowlists, the search fields and the suggest field
-    are derived from it; a suggest field must be displayed too.
+    are derived from it; every use but `display` requires `display`.
 - **The scope is compiled into every backend request** (D-4): search,
   facets, suggestions, record lookups (now a scoped search, not a
   `GET _doc`), OAI-PMH lists, `GetRecord` and `Identify`. Adapters only
@@ -87,6 +87,27 @@ Elasticsearch and OpenSearch in
   aggregatable: blocking).
 - Error codes `unpublished`, `publication_suspended`,
   `capability_check_failed`, `conflict`.
+- The admin *API keys* page edits a key's capabilities and quota.
+
+#### Independent review
+
+Fixed after the lot's independent review, each with a test in
+`tests/security/test_v1_l1_publication.py`:
+
+- every use of a field requires `display`: a hidden field could be
+  faceted, filtered, sorted or searched, leaking its values;
+- the apply path is a compare-and-swap: a change checked against the
+  index while an emergency suspension landed is refused
+  (`409 conflict`) instead of undoing the suspension;
+- `Cache-Control: private` for any request carrying a key, so a shared
+  cache never serves a capability-gated answer to others;
+- the wizard's first key gets `preview` for a private publication;
+- the wizard's live test builds the candidate's own adapter;
+- `q=` with no field approved for search is `400 forbidden`, not `500`;
+- `/v1/auth/whoami` and a disabled `/v1/oai` go through the publication
+  gate;
+- a `suspended` status needs `resume_status`; date sorts may name their
+  field in `query_fields`.
 
 ### V1 conformity, lot L0-bis
 
