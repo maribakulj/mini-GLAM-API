@@ -38,6 +38,27 @@ jobs:
       - name: mypy
         run: mypy
 
+  lockfile:
+    # requirements*.txt (hash-pinned, used by the Docker image) must match
+    # pyproject.toml: a dependency added without regenerating the lock
+    # shipped an image missing defusedxml once (audit 2026-12, D-4).
+    name: Lockfiles in sync
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python (lock header version)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install pip-tools
+        run: python -m pip install --upgrade pip pip-tools
+
+      - name: Check requirements*.txt against pyproject.toml
+        run: ./scripts/check-lockfiles.sh
+
   test:
     name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
