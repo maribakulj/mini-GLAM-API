@@ -139,11 +139,9 @@ def test_l3_empty_hits_returns_empty_results(client) -> None:
             return {"status": "green"}
 
         def search(self, _query):
-            return {"hits": {"total": {"value": 0}, "hits": []}}
+            from app.connectors.contracts import SearchPage
 
-        @staticmethod
-        def extract_facets(_payload):
-            return {}
+            return SearchPage(documents=(), total=0)
 
         def get_record(self, _record_id):
             return None

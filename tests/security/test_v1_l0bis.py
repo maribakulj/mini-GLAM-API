@@ -42,10 +42,10 @@ def _private_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class _FormulaAdapter(FakeAdapter):
-    def search(self, query: Any) -> dict[str, Any]:
-        payload = super().search(query)
-        payload["hits"]["hits"][0]["_source"]["title"] = '=HYPERLINK("http://evil","x")'
-        return payload
+    def search(self, query: Any) -> Any:
+        page = super().search(query)
+        page.documents[0]["title"] = '=HYPERLINK("http://evil","x")'
+        return page
 
 
 def test_csv_cells_starting_with_a_formula_are_quoted(client: TestClient) -> None:

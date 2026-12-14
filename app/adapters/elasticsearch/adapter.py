@@ -20,13 +20,24 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import structlog
 
-from app.adapters.base import hit_document
 from app.config.models import (
     AppConfig,
     QueryFieldsConfig,
     check_backend_url,
     check_index_name,
 )
+from app.connectors.contracts import (
+    Capabilities,
+    Checkpoint,
+    Document,
+    FacetCounts,
+    HarvestItem,
+    HarvestPage,
+    HarvestSession,
+    SearchPage,
+    SyncWindow,
+)
+from app.connectors.errors import ConnectorError
 from app.errors import AppError
 from app.logging import get_logger
 from app.mappers.schema_mapper import source_value
@@ -42,6 +53,37 @@ if TYPE_CHECKING:  # pragma: no cover
     from app.config.models import BackendAuthConfig
 
 logger = get_logger("silene.adapter.es")
+
+
+def hit_document(hit: dict[str, Any]) -> Document:
+    """The document a hit carries, with its ``_id`` (R2.15).
+
+    Only adapters read ``_source``: an index whose identifier exists only
+    in ``_id`` still maps (the mapper falls back to ``_id``).
+    """
+    source = hit.get("_source") if isinstance(hit, dict) else None
+    document = dict(source) if isinstance(source, dict) else {}
+    hit_id = hit.get("_id") if isinstance(hit, dict) else None
+    if hit_id is not None:
+        document.setdefault("_id", hit_id)
+    return document
+
+
+def _hits(payload: Any) -> list[dict[str, Any]]:
+    block = payload.get("hits") if isinstance(payload, dict) else None
+    hits = block.get("hits") if isinstance(block, dict) else None
+    return [h for h in hits or [] if isinstance(h, dict)]
+
+
+def _total(payload: Any, default: int) -> tuple[int, bool]:
+    """``(total, exact)`` of a search response."""
+    block = payload.get("hits") if isinstance(payload, dict) else None
+    raw = block.get("total") if isinstance(block, dict) else None
+    if isinstance(raw, dict):
+        return int(raw.get("value", default) or 0), raw.get("relation", "eq") == "eq"
+    if isinstance(raw, int):
+        return raw, True
+    return default, True
 
 
 def _default_search_fields() -> list[str]:
@@ -308,11 +350,8 @@ class ElasticsearchAdapter:
                     deadline is not None and time.monotonic() >= deadline
                 ):
                     _record_backend_error("backend_unavailable")
-                    raise AppError(
-                        "backend_unavailable",
-                        "Backend is unavailable",
-                        {"reason": str(exc)},
-                        503,
+                    raise ConnectorError(
+                        "unavailable", "Backend is unavailable", {"reason": str(exc)}
                     ) from exc
                 time.sleep(self._compute_sleep(attempt))
                 continue
@@ -335,11 +374,10 @@ class ElasticsearchAdapter:
             return response
 
         _record_backend_error("backend_unavailable")
-        raise AppError(
-            "backend_unavailable",
+        raise ConnectorError(
+            "unavailable",
             "Backend is unavailable",
             {"reason": str(last_exc) if last_exc else "exhausted"},
-            503,
         )
 
     _MIN_SUPPORTED_MAJOR_VERSION = 7
@@ -365,11 +403,20 @@ class ElasticsearchAdapter:
             message=message,
             body=response.text[:500],
         )
+        details: dict[str, object] = {"status_code": status}
+        if status in {401, 403}:
+            _record_backend_error("backend_access_denied")
+            raise ConnectorError("access_denied", message, details)
+        if status == 429:
+            _record_backend_error("backend_quota_exceeded")
+            raise ConnectorError("quota", message, details)
         if 400 <= status < 500 and not _is_transient(status):
             _record_backend_error("backend_rejected_request")
-            raise AppError("backend_rejected_request", message, {"status_code": status}, 502)
+            raise ConnectorError(
+                "invalid_configuration", message, details, code="backend_rejected_request"
+            )
         _record_backend_error("backend_unavailable")
-        raise AppError("backend_unavailable", message, {"status_code": status}, 503)
+        raise ConnectorError("unavailable", message, details)
 
     @staticmethod
     def _json(response: httpx.Response) -> Any:
@@ -377,9 +424,7 @@ class ElasticsearchAdapter:
             return response.json()
         except ValueError as exc:
             _record_backend_error("bad_gateway")
-            raise AppError(
-                "bad_gateway", "Backend returned a non-JSON response", status_code=502
-            ) from exc
+            raise ConnectorError("invalid_data", "Backend returned a non-JSON response") from exc
 
     # Product label used in messages and ``detect()`` output.
     _PRODUCT = "Elasticsearch"
@@ -407,29 +452,29 @@ class ElasticsearchAdapter:
         major = _parse_major_version(version_number)
         if not isinstance(version_info, dict) or major is None:
             _record_backend_error("unsupported_backend")
-            raise AppError(
-                "unsupported_backend",
+            raise ConnectorError(
+                "unsupported",
                 f"The URL did not answer like {self._PRODUCT}: no version number in its root document",
                 {"expected": self._PRODUCT.lower()},
-                503,
+                code="unsupported_backend",
             )
         if not self._is_expected_distribution(version_info):
             found = str(version_info.get("distribution") or "elasticsearch")
             _record_backend_error("unsupported_backend")
-            raise AppError(
-                "unsupported_backend",
+            raise ConnectorError(
+                "unsupported",
                 f"The URL answers as {found}, not {self._PRODUCT}: check the backend type",
                 {"expected": self._PRODUCT.lower(), "found": found},
-                503,
+                code="unsupported_backend",
             )
         if major < self._MIN_SUPPORTED_MAJOR_VERSION:
             _record_backend_error("unsupported_backend_version")
-            raise AppError(
-                "unsupported_backend_version",
+            raise ConnectorError(
+                "unsupported",
                 f"{self._PRODUCT} {version_number} is not supported; "
                 f"requires {self._MIN_SUPPORTED_MAJOR_VERSION}+",
                 {"version": version_number, "minimum_major": self._MIN_SUPPORTED_MAJOR_VERSION},
-                503,
+                code="unsupported_backend_version",
             )
         return {
             "detected": True,
@@ -530,7 +575,7 @@ class ElasticsearchAdapter:
             else:
                 # No declared source at all: refuse rather than let ES
                 # fall back to ``index.query.default_field`` (``*``).
-                raise AppError(
+                raise ConnectorError(
                     "invalid_configuration",
                     "No field is approved for search (publication.fields).",
                     status_code=500,
@@ -581,7 +626,7 @@ class ElasticsearchAdapter:
             }
         return body
 
-    def search(self, query: AuthorizedQuery) -> dict[str, Any]:
+    def search(self, query: AuthorizedQuery) -> SearchPage:
         payload = self.translate_query(query)
         response = self._request(
             "POST",
@@ -590,51 +635,60 @@ class ElasticsearchAdapter:
             headers=self._outgoing_headers(),
         )
         self._ensure_ok(response, "Backend search failed")
-        return self._json(response)
+        raw = self._json(response)
+        documents = tuple(hit_document(h) for h in _hits(raw))
+        total, exact = _total(raw, len(documents))
+        facets = self.extract_facets(raw) if query.query.facets else {}
+        return SearchPage(documents=documents, total=total, total_exact=exact, facets=facets)
 
-    def harvest_page(
-        self,
-        *,
-        datestamp_field: str,
-        from_inclusive: str | None,
-        until_exclusive: str,
-        search_after: list[Any] | None,
-        size: int,
-        scope: PublicationScope,
-    ) -> dict[str, Any]:
-        """One page of an OAI-PMH harvest. Internal: never reachable publicly.
+    def begin(
+        self, scope: PublicationScope, window: SyncWindow, *, datestamp_field: str, page_size: int
+    ) -> HarvestSession:
+        return HarvestSession(
+            scope=scope,
+            window=window,
+            datestamp_field=datestamp_field,
+            page_size=max(1, int(page_size)),
+        )
+
+    def next(self, session: HarvestSession, checkpoint: Checkpoint | None) -> HarvestPage:
+        """The page after ``checkpoint``. Internal: never reachable publicly.
 
         Records are ordered by ``(datestamp, tie-breaker)`` and filtered on
         the datestamp in the backend (phase 2, R2.3/R2.4): no page is
-        filtered in Python, so every non-final page is full and
-        ``hits.total`` is the exact list size. Records without a datestamp
-        are excluded (decision DP-2). ``search_after`` values only ever
-        come from a server-issued resumption token.
+        filtered in Python, so every non-final page is full and the total
+        is the exact window size. Records without a datestamp are excluded
+        (decision DP-2). A checkpoint only ever comes from a server-issued
+        resumption token.
         """
-        bounds: dict[str, Any] = {"lt": until_exclusive, "format": "strict_date_optional_time"}
-        if from_inclusive:
-            bounds["gte"] = from_inclusive
+        field_name = session.datestamp_field
+        bounds: dict[str, Any] = {
+            "lt": session.window.until_exclusive,
+            "format": "strict_date_optional_time",
+        }
+        if session.window.from_inclusive:
+            bounds["gte"] = session.window.from_inclusive
         body: dict[str, Any] = {
-            "size": size,
+            "size": session.page_size,
             "track_total_hits": True,
             "query": {
                 "bool": {
                     "filter": [
-                        {"exists": {"field": datestamp_field}},
+                        {"exists": {"field": field_name}},
                         # A record without a tie-breaker value sorts with a
                         # null key: ``search_after`` cannot page past it and
                         # later records were silently lost (review, finding
                         # 2). Such records are not harvestable (DP-4).
                         {"exists": {"field": self.tiebreaker}},
-                        {"range": {datestamp_field: bounds}},
-                        *compile_scope(scope),
+                        {"range": {field_name: bounds}},
+                        *compile_scope(session.scope),
                     ]
                 }
             },
-            "sort": [{datestamp_field: "asc"}, {self.tiebreaker: "asc"}],
+            "sort": [{field_name: "asc"}, {self.tiebreaker: "asc"}],
         }
-        if search_after:
-            body["search_after"] = search_after
+        if checkpoint:
+            body["search_after"] = list(checkpoint)
         response = self._request(
             "POST",
             f"{self.base_url}/{self.index}/_search",
@@ -642,7 +696,71 @@ class ElasticsearchAdapter:
             headers=self._outgoing_headers(),
         )
         self._ensure_ok(response, "Backend search failed")
-        return self._json(response)
+        raw = self._json(response)
+        items: list[HarvestItem] = []
+        for hit in _hits(raw):
+            sort_values = hit.get("sort")
+            if not isinstance(sort_values, list) or not sort_values:
+                raise ConnectorError("invalid_data", "Backend returned no sort values")
+            items.append(
+                HarvestItem(
+                    document=hit_document(hit),
+                    datestamp=sort_values[0],
+                    checkpoint=tuple(sort_values),
+                )
+            )
+        total, _exact = _total(raw, len(items))
+        return HarvestPage(items=tuple(items), total=total)
+
+    def capabilities(self) -> Capabilities:
+        """What the index can serve, measured on it (CON-06).
+
+        A search engine answers every read the contract names; what is
+        measured is the deepest offset (``index.max_result_window``, the
+        smallest over an alias's indices). Totals are exact because every
+        search asks ``track_total_hits``. Deletions are not reported: a
+        deleted document is simply gone.
+        """
+        response = self._request(
+            "GET",
+            f"{self.base_url}/{self.index}/_settings/index.max_result_window",
+            params={"include_defaults": "true"},
+            headers=self._outgoing_headers(),
+        )
+        self._ensure_ok(response, "Backend settings are unavailable")
+        windows: list[int] = []
+        for entry in (self._json(response) or {}).values():
+            if not isinstance(entry, dict):
+                continue
+            for block in ("settings", "defaults"):
+                value = ((entry.get(block) or {}).get("index") or {}).get("max_result_window")
+                if value is not None:
+                    try:
+                        windows.append(int(value))
+                    except (TypeError, ValueError) as exc:
+                        raise ConnectorError(
+                            "invalid_data", "Backend returned a malformed max_result_window"
+                        ) from exc
+                    break
+        max_depth = min(windows) if windows else None
+        return Capabilities(
+            text_search=True,
+            lookup=True,
+            filters=True,
+            facets=True,
+            sorts=True,
+            suggest=True,
+            date_range=True,
+            enumeration=True,
+            exact_totals=True,
+            deletions=False,
+            max_depth=max_depth,
+            visibility="predicate",
+            evidence=(
+                f"product={self._PRODUCT.lower()}",
+                f"max_result_window={max_depth if max_depth is not None else 'unknown'}",
+            ),
+        )
 
     def datestamp_stats(self, datestamp_field: str, scope: PublicationScope) -> dict[str, Any]:
         """Earliest datestamp (epoch ms) and count of records without one, in scope."""
@@ -710,7 +828,7 @@ class ElasticsearchAdapter:
             }
         return caps
 
-    def get_record(self, record_id: str, scope: PublicationScope) -> dict[str, Any] | None:
+    def get_record(self, record_id: str, scope: PublicationScope) -> Document | None:
         """The record published under ``record_id`` within ``scope``, or ``None``.
 
         Search results publish the id read from ``id_field``, which an
@@ -727,10 +845,8 @@ class ElasticsearchAdapter:
             hits = self._lookup([{"term": {self.id_field: record_id}}, *scope_filter], size=2)
             if len(hits) > 1:
                 _record_backend_error("bad_gateway")
-                raise AppError(
-                    "bad_gateway",
-                    "Several backend documents share this record id",
-                    status_code=502,
+                raise ConnectorError(
+                    "invalid_data", "Several backend documents share this record id"
                 )
             if hits:
                 return hit_document(self._with_source(hits[0]))
@@ -763,11 +879,7 @@ class ElasticsearchAdapter:
         """
         if not isinstance(hit.get("_source"), dict):
             _record_backend_error("bad_gateway")
-            raise AppError(
-                "bad_gateway",
-                "Backend found the record but returned no _source",
-                status_code=502,
-            )
+            raise ConnectorError("invalid_data", "Backend found the record but returned no _source")
         return hit
 
     def record_datestamp(self, document: dict[str, Any], datestamp_field: str) -> Any | None:
@@ -813,7 +925,7 @@ class ElasticsearchAdapter:
             result[facet] = {b["key"]: b["doc_count"] for b in buckets}
         return result
 
-    def suggest(self, suggestion: AuthorizedSuggestion) -> list[dict[str, Any]]:
+    def suggest(self, suggestion: AuthorizedSuggestion) -> list[Document]:
         """Documents whose ``suggestion.backend_field`` starts with the prefix, in scope.
 
         A ``match_phrase_prefix`` query (no dedicated ``completion``
@@ -844,10 +956,9 @@ class ElasticsearchAdapter:
             headers=self._outgoing_headers(),
         )
         self._ensure_ok(response, "Backend suggest failed")
-        hits = (self._json(response).get("hits", {}) or {}).get("hits", []) or []
-        return [hit_document(h) for h in hits if isinstance(h, dict)]
+        return [hit_document(h) for h in _hits(self._json(response))]
 
-    def get_facets(self, query: AuthorizedQuery) -> dict[str, dict[str, int]]:
+    def get_facets(self, query: AuthorizedQuery) -> FacetCounts:
         """Aggregations-only search (size=0) — use for the /v1/facets endpoint."""
         payload = self.translate_query(query, size_override=0)
         response = self._request(

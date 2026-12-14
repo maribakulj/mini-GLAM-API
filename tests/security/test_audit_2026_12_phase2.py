@@ -9,8 +9,10 @@ import json
 
 from fastapi.testclient import TestClient
 
+from app.connectors.contracts import SearchPage
 from app.dependencies import container
 from app.main import app
+from tests._fakes import harvest_page
 from tests._publication import approve, authorized, open_scope
 
 # ---------------------------------------------------------------------------
@@ -122,7 +124,8 @@ def test_r2_4_from_until_reach_the_backend_as_a_range() -> None:
     adapter = ElasticsearchAdapter(
         "http://es:9200", "idx", client=httpx.Client(transport=httpx.MockTransport(handler))
     )
-    adapter.harvest_page(
+    harvest_page(
+        adapter,
         datestamp_field="modified",
         from_inclusive="2024-01-01T00:00:00Z",
         until_exclusive="2024-02-01T00:00:00Z",
@@ -333,7 +336,7 @@ def test_r2_2_rotating_the_key_invalidates_tokens(
 # ---------------------------------------------------------------------------
 
 
-def _outage(**_: Any) -> Any:
+def _outage(*_: Any, **__: Any) -> Any:
     from app.errors import AppError
 
     raise AppError("backend_unavailable", "Backend is unavailable", status_code=503)
@@ -344,20 +347,20 @@ def test_r2_6_outage_during_resumption_is_503_and_token_survives(
 ) -> None:
     oai.oai_docs = _docs(2 * PAGE)
     token = _first_token(client)
-    real = oai.harvest_page
-    monkeypatch.setattr(oai, "harvest_page", _outage)
+    real = oai.next
+    monkeypatch.setattr(oai, "next", _outage)
     down = client.get("/v1/oai", params={"verb": "ListIdentifiers", "resumptionToken": token})
     assert down.status_code == 503
     assert down.headers["Retry-After"].isdigit()
     assert "badResumptionToken" not in down.text
-    monkeypatch.setattr(oai, "harvest_page", real)
+    monkeypatch.setattr(oai, "next", real)
     assert _resume_error(client, token) is None  # same token, once the backend is back
 
 
 def test_r2_6_outage_on_first_request_is_503(
     client: TestClient, oai: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(oai, "harvest_page", _outage)
+    monkeypatch.setattr(oai, "next", _outage)
     response = client.get("/v1/oai", params={"verb": "ListRecords", "metadataPrefix": "oai_dc"})
     assert response.status_code == 503 and "Retry-After" in response.headers
 
@@ -370,10 +373,10 @@ def test_r2_6_backend_rejection_of_a_resumed_query_is_bad_token(
     oai.oai_docs = _docs(2 * PAGE)
     token = _first_token(client)
 
-    def rejected(**_: Any) -> Any:
+    def rejected(*_: Any, **__: Any) -> Any:
         raise AppError("backend_rejected_request", "bad search_after", status_code=502)
 
-    monkeypatch.setattr(oai, "harvest_page", rejected)
+    monkeypatch.setattr(oai, "next", rejected)
     assert _resume_error(client, token) == "badResumptionToken"
 
 
@@ -497,10 +500,10 @@ class _MutableIndex:
         self.title = "Before"
         self.calls = 0
 
-    def search(self, query: Any) -> dict[str, Any]:
+    def search(self, query: Any) -> SearchPage:
         self.calls += 1
         doc = {"id": "r1", "type": "object", "title": self.title}
-        return {"hits": {"total": {"value": 1}, "hits": [{"_source": doc}]}}
+        return SearchPage(documents=(doc,), total=1)
 
     def get_record(self, record_id: str, scope: Any) -> dict[str, Any]:
         self.calls += 1
@@ -509,10 +512,6 @@ class _MutableIndex:
     def get_facets(self, query: Any) -> dict[str, dict[str, int]]:
         self.calls += 1
         return {"type": {self.title: 1}}
-
-    @staticmethod
-    def extract_facets(payload: dict[str, Any]) -> dict[str, dict[str, int]]:
-        return {}
 
 
 @pytest.mark.parametrize(
@@ -798,7 +797,7 @@ def test_r2_14_in_flight_request_survives_a_reload(
         assert container.adapter is not old
         worker.join(timeout=10)
         assert "error" not in outcome, outcome.get("error")
-        assert outcome["result"]["hits"]["total"]["value"] == 0
+        assert outcome["result"].total == 0
         deadline = time.monotonic() + 10
         while not old.client.is_closed and time.monotonic() < deadline:
             time.sleep(0.05)
@@ -824,11 +823,11 @@ def test_r2_15_search_maps_records_whose_id_is_only_in_underscore_id(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     hits = [{"_id": "ark:/12148/bpt6k1", "_source": {"type": "book", "title": "Atlas"}}]
-    monkeypatch.setattr(
-        container.adapter,
-        "search",
-        lambda _q: {"hits": {"total": {"value": 1}, "hits": hits}},
-    )
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"hits": {"total": {"value": 1}, "hits": hits}})
+
+    monkeypatch.setattr(container.adapter, "search", _id_only_adapter(handler).search)
     response = client.get("/v1/search", params={"q": "atlas"})
     assert response.status_code == 200, response.text
     assert [r["id"] for r in response.json()["results"]] == ["ark:/12148/bpt6k1"]
@@ -1375,11 +1374,11 @@ def test_review_4_lookup_field_follows_the_id_mapping() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Review finding 5 — an overloaded backend (429) is an outage
+# Review finding 5 — an overloaded backend (429) is a quota answer (503)
 # ---------------------------------------------------------------------------
 
 
-def test_review_5_backend_429_is_retried_then_reported_as_unavailable() -> None:
+def test_review_5_backend_429_is_retried_then_reported_as_quota_exceeded() -> None:
     from app.errors import AppError
 
     calls: list[int] = []
@@ -1396,7 +1395,8 @@ def test_review_5_backend_429_is_retried_then_reported_as_unavailable() -> None:
         retry_backoff_seconds=0,
     )
     with pytest.raises(AppError) as excinfo:
-        adapter.harvest_page(
+        harvest_page(
+            adapter,
             datestamp_field="modified",
             from_inclusive=None,
             until_exclusive="2030-01-01T00:00:00Z",
@@ -1404,7 +1404,7 @@ def test_review_5_backend_429_is_retried_then_reported_as_unavailable() -> None:
             size=2,
             scope=open_scope(),
         )
-    assert (excinfo.value.code, excinfo.value.status_code) == ("backend_unavailable", 503)
+    assert (excinfo.value.code, excinfo.value.status_code) == ("backend_quota_exceeded", 503)
     assert len(calls) == 2
 
 
@@ -1415,10 +1415,10 @@ def test_review_5_backend_429_on_resumption_keeps_the_token(
     token = _first_token(client)
     response = httpx.Response(429, request=httpx.Request("POST", "http://es/_search"))
 
-    def overloaded(**_: Any) -> Any:
+    def overloaded(*_: Any, **__: Any) -> Any:
         ElasticsearchAdapter._ensure_ok(response, "Backend harvest failed")
 
-    monkeypatch.setattr(oai, "harvest_page", overloaded)
+    monkeypatch.setattr(oai, "next", overloaded)
     down = client.get("/v1/oai", params={"verb": "ListIdentifiers", "resumptionToken": token})
     assert down.status_code == 503 and "badResumptionToken" not in down.text
 

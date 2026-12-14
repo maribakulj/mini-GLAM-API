@@ -11,7 +11,6 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from starlette.convertors import Convertor, register_url_convertor
 
-from app.adapters.base import hit_document
 from app.auth.dependencies import (
     authorize_public_caller,
     enforce_public_auth,
@@ -193,9 +192,8 @@ def search(
     # representation, so a revalidation sees writes made outside Silene too
     # (phase 2, R2.11, decision DP-3). The query carries the publication
     # scope, enforced by the backend (lot L1).
-    payload = container.adapter.search(container.publication.authorize(nq))
-    hits = payload.get("hits", {}).get("hits", [])
-    results = [container.mapper.map_record(hit_document(h)) for h in hits]
+    page = container.adapter.search(container.publication.authorize(nq))
+    results = [container.mapper.map_record(doc) for doc in page.documents]
 
     if fmt == "csv":
         return cacheable_response(
@@ -206,8 +204,8 @@ def search(
             headers={"Content-Disposition": 'attachment; filename="search.csv"'},
         )
 
-    facets = container.adapter.extract_facets(payload) if nq.facets else {}
-    total_value = payload.get("hits", {}).get("total", {}).get("value", len(results))
+    facets = {name: dict(counts) for name, counts in page.facets.items()} if nq.facets else {}
+    total_value = page.total
     if fmt == "jsonld":
         body_payload = search_to_jsonld(
             results,

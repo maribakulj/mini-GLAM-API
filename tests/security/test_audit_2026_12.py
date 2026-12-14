@@ -510,12 +510,10 @@ class _DocsAdapter:
     def __init__(self, docs: list[dict[str, Any]]) -> None:
         self.docs = docs
 
-    def search(self, query: Any) -> dict[str, Any]:
-        hits = [{"_source": d, "sort": [1, "a"]} for d in self.docs]
-        return {"hits": {"total": {"value": len(hits)}, "hits": hits}}
+    def search(self, query: Any) -> Any:
+        from app.connectors.contracts import SearchPage
 
-    def extract_facets(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return {}
+        return SearchPage(documents=tuple(self.docs), total=len(self.docs))
 
     def get_record(self, record_id: str, scope: Any) -> dict[str, Any] | None:
         return self.docs[0] if self.docs else None
@@ -1393,10 +1391,10 @@ def test_p38_forged_tokens_yield_bad_resumption_token(
         "badResumptionToken"
     )
 
-    def backend_rejects(**_: Any) -> Any:
+    def backend_rejects(*_: Any, **__: Any) -> Any:
         raise AppError("backend_rejected_request", "bad search_after", status_code=502)
 
-    monkeypatch.setattr(container.adapter, "harvest_page", backend_rejects)
+    monkeypatch.setattr(container.adapter, "next", backend_rejects)
     bound = {"b": "2024-01-01T00:00:00Z", "o": 0}
     plausible = b64({"c": [{"script": 1}], "m": "oai_dc", **bound})
     assert _oai_error(_oai(client, f"verb=ListRecords&resumptionToken={plausible}")) == (

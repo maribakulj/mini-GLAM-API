@@ -27,7 +27,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.adapters.base import BackendAdapter, hit_document
+from app.adapters.base import BackendAdapter
 from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.adapters.factory import build_adapter
 from app.adapters.opensearch.adapter import OpenSearchAdapter
@@ -554,20 +554,12 @@ def run_probe_search(adapter: BackendAdapter, config: AppConfig, query: str) -> 
         has_digital=None,
         has_iiif=None,
     )
-    raw = adapter.search(PublicationPolicy(config).authorize(nq))
-    hits = (raw.get("hits") or {}).get("hits") or []
-    total_raw = (raw.get("hits") or {}).get("total")
-    if isinstance(total_raw, dict):
-        total = int(total_raw.get("value") or 0)
-    elif isinstance(total_raw, int):
-        total = total_raw
-    else:
-        total = len(hits)
+    page = adapter.search(PublicationPolicy(config).authorize(nq))
+    total = page.total
     mapper = SchemaMapper(config)
     samples = []
-    for hit in hits[:3]:
-        src = hit_document(hit) if isinstance(hit, dict) else {}
-        record = mapper.map_record(src)
+    for document in page.documents[:3]:
+        record = mapper.map_record(document)
         samples.append({"id": record.id, "title": record.title})
     return {"query": query, "total": total, "samples": samples}
 

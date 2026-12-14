@@ -12,6 +12,15 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from app.connectors.contracts import (
+    Capabilities,
+    Checkpoint,
+    HarvestItem,
+    HarvestPage,
+    HarvestSession,
+    SearchPage,
+    SyncWindow,
+)
 from app.errors import AppError
 from app.publication.scope import (
     AuthorizedQuery,
@@ -43,7 +52,7 @@ class FakeAdapter:
             "title.keyword": "keyword",
             "modified": "date",
         }
-        # OAI-PMH harvest store, read by ``harvest_page``. Tests replace it.
+        # OAI-PMH harvest store, read by ``next``. Tests replace it.
         self.oai_docs: list[dict[str, Any]] = [
             {"id": "1", "type": "object", "title": "Test title", "modified": "2024-01-01T00:00:00Z"}
         ]
@@ -76,42 +85,45 @@ class FakeAdapter:
             "scope": compile_scope(authorized.scope),
         }
 
-    def search(self, authorized: AuthorizedQuery) -> dict[str, Any]:
+    def search(self, authorized: AuthorizedQuery) -> SearchPage:
         self.scopes.append(authorized.scope)
-        return {
-            "hits": {
-                "total": {"value": 1},
-                "hits": [
-                    {
-                        "_source": {
-                            "id": "1",
-                            "type": "object",
-                            "title": "Test title",
-                            "creator_csv": "A;B",
-                        }
-                    }
-                ],
-            },
-            "aggregations": {"type": {"buckets": [{"key": "object", "doc_count": 1}]}},
-        }
+        return SearchPage(
+            documents=({"id": "1", "type": "object", "title": "Test title", "creator_csv": "A;B"},),
+            total=1,
+            facets={"type": {"object": 1}} if authorized.query.facets else {},
+        )
 
-    def harvest_page(
-        self,
-        *,
-        datestamp_field: str,
-        from_inclusive: str | None,
-        until_exclusive: str,
-        search_after: list[Any] | None,
-        size: int,
-        scope: PublicationScope,
-    ) -> dict[str, Any]:
-        """In-memory version of the harvest contract (filter, order, look-ahead).
+    def capabilities(self) -> Capabilities:
+        return Capabilities(
+            text_search=True,
+            lookup=True,
+            filters=True,
+            facets=True,
+            sorts=True,
+            suggest=True,
+            date_range=True,
+            enumeration=True,
+            exact_totals=True,
+            deletions=False,
+            max_depth=10_000,
+            visibility="predicate",
+        )
+
+    def begin(
+        self, scope: PublicationScope, window: SyncWindow, *, datestamp_field: str, page_size: int
+    ) -> HarvestSession:
+        return HarvestSession(
+            scope=scope, window=window, datestamp_field=datestamp_field, page_size=page_size
+        )
+
+    def next(self, session: HarvestSession, checkpoint: Checkpoint | None) -> HarvestPage:
+        """In-memory version of the harvest contract (filter, order, checkpoint).
 
         Like Elasticsearch, datestamps are compared as instants and the date
         sort value is epoch milliseconds.
         """
         self.harvest_calls += 1
-        self.scopes.append(scope)
+        self.scopes.append(session.scope)
 
         def instant(raw: Any) -> datetime | None:
             if not isinstance(raw, str):
@@ -122,22 +134,25 @@ class FakeAdapter:
                 return None
             return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
-        low = instant(from_inclusive)
-        high = instant(until_exclusive)
+        low = instant(session.window.from_inclusive)
+        high = instant(session.window.until_exclusive)
         rows = []
         for doc in self.oai_docs:
-            stamp = instant(doc.get(datestamp_field))
+            stamp = instant(doc.get(session.datestamp_field))
             if stamp is None or (low and stamp < low) or (high and stamp >= high):
                 continue
             if doc.get("id") in (None, ""):  # no tie-breaker value: not harvestable
                 continue
-            rows.append(([int(stamp.timestamp() * 1000), str(doc.get("id"))], doc))
+            rows.append(((int(stamp.timestamp() * 1000), str(doc.get("id"))), doc))
         rows.sort(key=lambda row: row[0])
         total = len(rows)
-        if search_after:
-            rows = [row for row in rows if row[0] > list(search_after)]
-        hits = [{"_source": dict(doc), "sort": key} for key, doc in rows[:size]]
-        return {"hits": {"total": {"value": total}, "hits": hits}}
+        if checkpoint:
+            rows = [row for row in rows if row[0] > tuple(checkpoint)]
+        items = tuple(
+            HarvestItem(document=dict(doc), datestamp=key[0], checkpoint=key)
+            for key, doc in rows[: session.page_size]
+        )
+        return HarvestPage(items=items, total=total)
 
     def datestamp_stats(self, datestamp_field: str, scope: PublicationScope) -> dict[str, Any]:
         self.scopes.append(scope)
@@ -193,15 +208,6 @@ class FakeAdapter:
         self.stored.extend(dict(d) for d in docs)
         return len(docs), 0
 
-    @staticmethod
-    def extract_facets(payload: dict[str, Any]) -> dict[str, dict[str, int]]:
-        aggs = payload.get("aggregations", {}) or {}
-        result: dict[str, dict[str, int]] = {}
-        for facet, values in aggs.items():
-            buckets = values.get("buckets", []) if isinstance(values, dict) else []
-            result[facet] = {b["key"]: b["doc_count"] for b in buckets}
-        return result
-
 
 class PermissiveCapsAdapter(FakeAdapter):
     """Every field exists and can be searched, sorted and aggregated.
@@ -214,3 +220,23 @@ class PermissiveCapsAdapter(FakeAdapter):
             name: {"types": ["keyword"], "searchable": True, "aggregatable": True}
             for name in fields
         }
+
+
+def harvest_page(
+    adapter: Any,
+    *,
+    datestamp_field: str,
+    from_inclusive: str | None,
+    until_exclusive: str,
+    search_after: list[Any] | None,
+    size: int,
+    scope: PublicationScope,
+) -> HarvestPage:
+    """One harvest page through ``begin``/``next``, in one call."""
+    session = adapter.begin(
+        scope,
+        SyncWindow(until_exclusive=until_exclusive, from_inclusive=from_inclusive),
+        datestamp_field=datestamp_field,
+        page_size=size,
+    )
+    return adapter.next(session, tuple(search_after) if search_after else None)  # type: ignore[no-any-return]

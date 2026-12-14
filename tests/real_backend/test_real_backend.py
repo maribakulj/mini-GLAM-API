@@ -627,3 +627,56 @@ def test_get_record_announces_the_datestamp_the_lists_do(es_index: str) -> None:
                 params={"verb": "GetRecord", "metadataPrefix": "oai_dc", "identifier": identifier},
             )
             assert ET.fromstring(got.text).findtext(f".//{_OAI}datestamp") == datestamp
+
+
+# ---------------------------------------------------------------------------
+# Lot L2-a: typed contracts against the real engine
+# ---------------------------------------------------------------------------
+
+
+def test_capabilities_are_measured_on_the_real_index(es_index: str) -> None:
+    caps = build_adapter(_config(es_index)).capabilities()
+    assert caps.max_depth == 10_000  # the engine default, read from the index settings
+    assert caps.visibility == "predicate" and caps.exact_totals and not caps.deletions
+    httpx.put(
+        f"{BACKEND_URL}/{es_index}/_settings",
+        json={"index": {"max_result_window": 777}},
+        timeout=10,
+    ).raise_for_status()
+    try:
+        assert build_adapter(_config(es_index)).capabilities().max_depth == 777
+    finally:
+        httpx.put(
+            f"{BACKEND_URL}/{es_index}/_settings",
+            json={"index": {"max_result_window": None}},
+            timeout=10,
+        ).raise_for_status()
+
+
+def test_real_search_returns_a_typed_page(es_index: str) -> None:
+    from app.publication.policy import PublicationPolicy
+    from app.schemas.query import NormalizedQuery
+
+    cfg = _config(es_index)
+    page = build_adapter(cfg).search(
+        PublicationPolicy(cfg).authorize(NormalizedQuery(facets=["type"]))
+    )
+    assert page.total == len(page.documents) or page.total > len(page.documents)
+    assert page.total_exact
+    assert all("_id" in doc for doc in page.documents)
+    assert sum(page.facets["type"].values()) == page.total
+
+
+def test_a_missing_index_is_a_typed_connector_error(es_index: str) -> None:
+    from app.connectors.errors import ConnectorError
+    from app.publication.policy import PublicationPolicy
+    from app.schemas.query import NormalizedQuery
+
+    cfg = _config(es_index)
+    cfg.backend.index = f"{es_index}-absent"
+    with pytest.raises(ConnectorError) as excinfo:
+        build_adapter(cfg).search(PublicationPolicy(cfg).authorize(NormalizedQuery(q="x")))
+    assert (excinfo.value.kind, excinfo.value.code) == (
+        "invalid_configuration",
+        "backend_rejected_request",
+    )

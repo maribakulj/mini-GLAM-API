@@ -90,8 +90,10 @@ def test_s7_4_opensearch_rejects_zero_major() -> None:
     assert exc.value.code == "unsupported_backend_version"
 
 
-def test_s7_4_opensearch_search_returns_raw_payload() -> None:
-    payload: dict[str, Any] = {"hits": {"total": {"value": 0}, "hits": []}}
+def test_s7_4_opensearch_search_returns_a_search_page() -> None:
+    payload: dict[str, Any] = {
+        "hits": {"total": {"value": 2, "relation": "gte"}, "hits": [{"_id": "a", "_source": {}}]}
+    }
 
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=payload)
@@ -104,7 +106,9 @@ def test_s7_4_opensearch_search_returns_raw_payload() -> None:
         max_retries=0,
         retry_backoff_seconds=0,
     )
-    assert adapter.search(authorized(NormalizedQuery(q="x"))) == payload
+    page = adapter.search(authorized(NormalizedQuery(q="x")))
+    assert page.documents == ({"_id": "a"},)
+    assert (page.total, page.total_exact, page.facets) == (2, False, {})
 
 
 # ---------------------------------------------------------------------------
