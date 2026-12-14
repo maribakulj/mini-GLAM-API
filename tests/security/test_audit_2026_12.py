@@ -897,3 +897,39 @@ def test_p31_invalid_query_fields_rejected_at_load(query_fields: dict[str, Any])
 
     with pytest.raises(ValidationError):
         _p31_config(**query_fields)
+
+
+# ---------------------------------------------------------------------------
+# P3.2 — /v1/suggest goes through QueryPolicyEngine
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        "q=" + "a" * 101,
+        "q=ab&sort=title_asc",
+        "q=ab&q=cd",
+        "q=ab&limit=2&limit=3",
+        "q=ab%01",
+        "q=ab&limit=26",
+        "q=ab&limit=0",
+        "q=ab&limit=x",
+    ],
+)
+def test_p32_suggest_rejects_invalid_parameters(client: TestClient, params: str) -> None:
+    resp = client.get(f"/v1/suggest?{params}")
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["error"]["code"] == "invalid_parameter"
+
+
+def test_p32_suggest_limit_bounded_by_profile(client: TestClient) -> None:
+    container.policy.profile.page_size_max = 5
+    assert client.get("/v1/suggest?q=ab&limit=5").status_code == 200
+    assert client.get("/v1/suggest?q=ab&limit=6").status_code == 400
+
+
+def test_p32_suggest_still_requires_q(client: TestClient) -> None:
+    resp = client.get("/v1/suggest")
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "missing_parameter"

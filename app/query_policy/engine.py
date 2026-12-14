@@ -202,6 +202,51 @@ class QueryPolicyEngine:
             cursor=cursor,
         )
 
+    SUGGEST_PARAMS: ClassVar[frozenset[str]] = frozenset({"q", "limit"})
+    MAX_SUGGEST_Q_LENGTH: ClassVar[int] = 100
+    MAX_SUGGEST_LIMIT: ClassVar[int] = 25
+
+    def parse_suggest(self, request: Request) -> tuple[str, int]:
+        """Validate ``/v1/suggest`` parameters (audit 2026-12, P3.2).
+
+        Same gate as ``parse``: unknown or repeated parameters are refused,
+        ``q`` is bounded and free of control characters, ``limit`` is
+        capped by both the hard maximum and the profile's page size.
+        """
+        qp = request.query_params
+        unknown = set(qp.keys()) - self.SUGGEST_PARAMS
+        if unknown:
+            raise AppError(
+                "invalid_parameter", "Unknown query parameter(s)", {"unknown": sorted(unknown)}
+            )
+        repeated = sorted(name for name in self.SUGGEST_PARAMS if len(qp.getlist(name)) > 1)
+        if repeated:
+            raise AppError(
+                "invalid_parameter", "Repeated query parameter(s)", {"repeated": repeated}
+            )
+        prefix = (qp.get("q") or "").strip()
+        if not prefix:
+            raise AppError("missing_parameter", "q is required", {"parameter": "q"})
+        if len(prefix) > self.MAX_SUGGEST_Q_LENGTH:
+            raise AppError(
+                "invalid_parameter",
+                "q is too long",
+                {"max_length": self.MAX_SUGGEST_Q_LENGTH, "actual_length": len(prefix)},
+            )
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in prefix):
+            raise AppError("invalid_parameter", "q contains control characters")
+        max_limit = min(self.MAX_SUGGEST_LIMIT, self.profile.page_size_max)
+        raw_limit = qp.get("limit", "10")
+        try:
+            limit = int(raw_limit)
+        except ValueError as exc:
+            raise AppError("invalid_parameter", "limit must be an integer") from exc
+        if limit < 1 or limit > max_limit:
+            raise AppError(
+                "invalid_parameter", f"limit must be in [1, {max_limit}]", {"limit": limit}
+            )
+        return prefix, limit
+
     @classmethod
     def validate_record_id(cls, record_id: str) -> str:
         """Reject identifiers no backend document can carry.

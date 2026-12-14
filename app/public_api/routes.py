@@ -274,17 +274,7 @@ def suggest(
     facets, no ranking surfacing. Re-added in Sprint 8 after being cut
     in Sprint 5 for lacking backend plumbing.
     """
-    prefix = (request.query_params.get("q") or "").strip()
-    if not prefix:
-        raise AppError("missing_parameter", "q is required", {"parameter": "q"})
-    try:
-        limit = int(request.query_params.get("limit", "10"))
-    except ValueError as exc:
-        raise AppError(
-            "invalid_parameter", "limit must be an integer", {"reason": str(exc)}
-        ) from exc
-    if limit < 1 or limit > 25:
-        raise AppError("invalid_parameter", "limit must be in [1, 25]", {"limit": limit})
+    prefix, limit = container.policy.parse_suggest(request)
     suggestions = container.adapter.suggest(prefix, limit=limit)
     return {"q": prefix, "suggestions": suggestions}
 
