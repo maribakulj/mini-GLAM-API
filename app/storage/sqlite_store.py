@@ -200,18 +200,54 @@ class SQLiteStore:
         candidates.append((self._hash_key(key), _VARIANT_SHA256))
         return candidates
 
-    def ensure_admin_key(self, key: str, key_id: str = "admin") -> None:
+    def ensure_admin_key(self, key: str, key_id: str = "admin") -> bool:
+        """Install the bootstrap admin key; return True when the stored one changed.
+
+        The bootstrap value (env, config or sidecar file) is compared with
+        the one applied last time, not with the stored key (review,
+        finding 10):
+
+        - changed since the last start: it replaces the stored admin key
+          and re-activates it, so rotating ``EGG_BOOTSTRAP_ADMIN_KEY``
+          really retires the old value;
+        - unchanged: nothing happens, so a rotation or revocation made
+          through the admin API survives restarts.
+
+        On the first start after the upgrade nothing is known about earlier
+        values: the current one is recorded, and applied only if no admin
+        key exists yet.
+        """
         now = datetime.now(timezone.utc).isoformat()
         digest, variant = self._hash_with_variant(key)
         with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO api_keys(key_id, key_hash, prefix, status, created_at, hash_variant, role)
-                VALUES (?, ?, ?, 'active', ?, ?, 'admin')
-                """,
-                (key_id, digest, key[:8], now, variant),
-            )
+            row = conn.execute(
+                "SELECT bootstrap_digest FROM api_keys WHERE key_id = ?", (key_id,)
+            ).fetchone()
+            if row is None:
+                conn.execute(
+                    """
+                    INSERT INTO api_keys(key_id, key_hash, prefix, status, created_at,
+                                         hash_variant, role, bootstrap_digest)
+                    VALUES (?, ?, ?, 'active', ?, ?, 'admin', ?)
+                    """,
+                    (key_id, digest, key[:8], now, variant, digest),
+                )
+                return True
             conn.execute("UPDATE api_keys SET role = 'admin' WHERE key_id = ?", (key_id,))
+            previous = row["bootstrap_digest"]
+            if previous == digest:
+                return False
+            if previous is None:
+                conn.execute(
+                    "UPDATE api_keys SET bootstrap_digest = ? WHERE key_id = ?", (digest, key_id)
+                )
+                return False
+            conn.execute(
+                "UPDATE api_keys SET key_hash = ?, prefix = ?, hash_variant = ?, "
+                "status = 'active', bootstrap_digest = ? WHERE key_id = ?",
+                (digest, key[:8], variant, digest, key_id),
+            )
+            return True
 
     def create_api_key(self, key_id: str, role: str = "public") -> tuple[str, ApiKeyRecord]:
         if role not in KEY_ROLES:

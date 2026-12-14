@@ -294,6 +294,19 @@ def _m012_scrub_setup_draft_secrets(conn: sqlite3.Connection) -> None:
             )
 
 
+def _m013_api_keys_bootstrap_digest(conn: sqlite3.Connection) -> None:
+    """Review, finding 10: remember which bootstrap key was last applied.
+
+    Lets a changed ``EGG_BOOTSTRAP_ADMIN_KEY`` replace the stored admin key
+    while an unchanged one never undoes a rotation made through the API.
+    Existing rows start at ``NULL``: the first start records the current
+    value (see ``SQLiteStore.ensure_admin_key``).
+    """
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(api_keys)").fetchall()}
+    if "bootstrap_digest" not in cols:
+        conn.execute("ALTER TABLE api_keys ADD COLUMN bootstrap_digest TEXT")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline", _m001_baseline),
     Migration(2, "ui_sessions_expires_at", _m002_ui_sessions_expires_at),
@@ -311,6 +324,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(10, "import_sources_schedule", _m010_import_sources_schedule),
     Migration(11, "api_keys_role", _m011_api_keys_role),
     Migration(12, "scrub_setup_draft_secrets", _m012_scrub_setup_draft_secrets),
+    Migration(13, "api_keys_bootstrap_digest", _m013_api_keys_bootstrap_digest),
 )
 
 

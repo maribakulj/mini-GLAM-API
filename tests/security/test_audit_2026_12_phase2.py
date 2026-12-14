@@ -47,6 +47,7 @@ def test_r2_1_no_cursor_in_any_public_representation(client: TestClient) -> None
 
 import xml.etree.ElementTree as ET  # noqa: E402
 from datetime import datetime, timedelta, timezone  # noqa: E402
+from pathlib import Path  # noqa: E402
 from typing import Any  # noqa: E402
 
 import httpx  # noqa: E402
@@ -1490,3 +1491,72 @@ def test_review_14_wizard_never_stores_a_url_with_a_password(
     assert resp.status_code == 400 and "backend.auth" in resp.text
     stored = container.store.load_setup_draft("admin")
     assert "s3cr3t" not in json.dumps(stored)
+
+
+# ---------------------------------------------------------------------------
+# Review finding 10 — rotating the bootstrap admin key really retires it
+# ---------------------------------------------------------------------------
+
+
+def _bootstrap_store(tmp_path: Path) -> Any:
+    from app.storage.sqlite_store import SQLiteStore
+
+    store = SQLiteStore(tmp_path / "state.sqlite3", pepper=b"p" * 32)
+    store.initialize()
+    return store
+
+
+def _is_admin(store: Any, key: str) -> bool:
+    identity = store.validate_api_key(key)
+    return identity is not None and identity.role == "admin"
+
+
+def test_review_10_changed_bootstrap_key_replaces_the_old_one(tmp_path: Path) -> None:
+    store = _bootstrap_store(tmp_path)
+    store.ensure_admin_key("first-bootstrap-value")
+    assert store.ensure_admin_key("second-bootstrap-value") is True  # operator rotated the env
+    assert _is_admin(store, "second-bootstrap-value")
+    assert store.validate_api_key("first-bootstrap-value") is None
+
+
+def test_review_10_unchanged_bootstrap_key_keeps_an_api_rotation(tmp_path: Path) -> None:
+    store = _bootstrap_store(tmp_path)
+    store.ensure_admin_key("bootstrap-value")
+    rotated = store.rotate_api_key("admin")
+    assert store.ensure_admin_key("bootstrap-value") is False  # restart, same env
+    assert _is_admin(store, rotated)
+    assert store.validate_api_key("bootstrap-value") is None
+
+
+def test_review_10_unchanged_bootstrap_key_keeps_a_revocation(tmp_path: Path) -> None:
+    store = _bootstrap_store(tmp_path)
+    store.ensure_admin_key("bootstrap-value")
+    store.set_key_status_by_key_id("admin", "revoked")
+    store.ensure_admin_key("bootstrap-value")
+    assert store.validate_api_key("bootstrap-value") is None
+    store.ensure_admin_key("new-bootstrap-value")  # a new value is a deliberate re-key
+    assert _is_admin(store, "new-bootstrap-value")
+
+
+def test_review_10_first_start_after_upgrade_records_without_replacing(tmp_path: Path) -> None:
+    store = _bootstrap_store(tmp_path)
+    store.ensure_admin_key("old-value")
+    with store._connect() as conn:  # a database written before migration 13
+        conn.execute("UPDATE api_keys SET bootstrap_digest = NULL")
+    assert store.ensure_admin_key("other-value") is False
+    assert _is_admin(store, "old-value")  # never resurrects nor overrides blindly
+    assert store.ensure_admin_key("third-value") is True  # later changes apply
+
+
+def test_review_10_production_error_does_not_recommend_the_yaml_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from app.runtime_paths import resolve_bootstrap_admin_key
+
+    monkeypatch.delenv("EGG_BOOTSTRAP_ADMIN_KEY", raising=False)
+    monkeypatch.setenv("EGG_ENV", "production")
+    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    with pytest.raises(RuntimeError) as excinfo:
+        resolve_bootstrap_admin_key("")
+    message = str(excinfo.value)
+    assert "EGG_BOOTSTRAP_ADMIN_KEY" in message and "not a durable source" in message

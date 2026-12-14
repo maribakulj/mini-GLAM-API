@@ -225,7 +225,9 @@ def resolve_bootstrap_admin_key(config_value: str) -> tuple[str, bool]:
     if is_production():
         raise RuntimeError(
             "Refusing to start in production: no bootstrap admin key provided. "
-            "Set EGG_BOOTSTRAP_ADMIN_KEY or auth.bootstrap_admin_key in the config."
+            f"Set EGG_BOOTSTRAP_ADMIN_KEY or write the key to {sidecar_path} (mode 0600). "
+            "auth.bootstrap_admin_key in the YAML is not a durable source: it is "
+            "removed whenever the configuration is saved from the admin API or UI."
         )
 
     generated = secrets.token_urlsafe(32)

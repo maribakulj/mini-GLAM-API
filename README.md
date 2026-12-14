@@ -605,7 +605,7 @@ Environment overrides:
 | `EGG_CONFIG_PATH` | Absolute override for the config file |
 | `EGG_STATE_DB_PATH` | Absolute override for the SQLite state DB |
 | `EGG_BOOTSTRAP_KEY_PATH` | Absolute override for the sidecar key file |
-| `EGG_BOOTSTRAP_ADMIN_KEY` | Explicit bootstrap key (highest priority) |
+| `EGG_BOOTSTRAP_ADMIN_KEY` | Explicit bootstrap key (highest priority). Changing it and restarting replaces the stored `admin` key; an unchanged value never undoes a rotation or revocation made through the admin API |
 | `EGG_SECRET_ENV_ALLOWLIST` | Comma-separated extra variable names that `password_env`/`token_env` may reference (besides `EGG_BACKEND_*`) |
 | `EGG_SCHEDULER` | `off` disables the import scheduler even when `imports.enabled` is true |
 | `EGG_OAI_TOKEN_KEY` | Hex HMAC key for OAI-PMH resumption tokens; set the same value on every node of a multi-node deployment |

@@ -112,6 +112,12 @@ Every item below has a regression test in
   credentials, query or fragment. `https://user:pass@host` used to be
   exported by `GET /admin/v1/export-config` and stored in wizard drafts;
   credentials belong in `backend.auth`.
+- Changing `EGG_BOOTSTRAP_ADMIN_KEY` (or the sidecar file) and restarting
+  now replaces the stored `admin` key; the old value used to stay valid
+  forever. An unchanged value still never undoes a rotation or revocation
+  made through the API (state schema migration 13). The production start
+  error no longer recommends `auth.bootstrap_admin_key`, which saving the
+  configuration removes.
 
 #### Fixed
 
