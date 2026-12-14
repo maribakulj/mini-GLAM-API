@@ -458,3 +458,74 @@ def test_p22_admin_surfaces_keep_5xx_details(client, admin_headers):
     response = client.post("/admin/v1/setup/detect", headers=admin_headers)
     assert response.status_code == 503
     assert response.json()["error"]["details"] == {"status_code": 500}
+
+
+# ---------------------------------------------------------------------------
+# P2.3 — one messy document never turns a search into a 500
+# ---------------------------------------------------------------------------
+
+
+class _DocsAdapter:
+    def __init__(self, docs: list[dict[str, Any]]) -> None:
+        self.docs = docs
+
+    def search(self, query: Any) -> dict[str, Any]:
+        hits = [{"_source": d, "sort": [1, "a"]} for d in self.docs]
+        return {"hits": {"total": {"value": len(hits)}, "hits": hits}}
+
+    def extract_facets(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return {}
+
+    def get_record(self, record_id: str) -> dict[str, Any] | None:
+        return self.docs[0] if self.docs else None
+
+
+def test_p23_multivalued_and_numeric_values_are_coerced(client):
+    from app.config.models import FieldMapping
+
+    cfg = container.config_manager.config
+    cfg.auth.public_mode = "anonymous_allowed"
+    cfg.mapping["subjects"] = FieldMapping(source="subject", mode="direct")
+    cfg.mapping["collection"] = FieldMapping(source="fonds", mode="direct")
+    container.adapter = _DocsAdapter(
+        [
+            {"id": 42, "type": ["book", "print"], "title": ["Titre", "Title"]},
+            {"id": "b", "type": "map", "subject": "Cartes", "fonds": "Fonds Dupont"},
+        ]
+    )
+    response = client.get("/v1/search", params={"q": "x"})
+    assert response.status_code == 200, response.text
+    first, second = response.json()["results"]
+    assert first["id"] == "42" and first["type"] == "book"
+    assert first["title"] == "Titre; Title"
+    assert second["subjects"] == ["Cartes"]
+    assert second["collection"]["label"] == "Fonds Dupont"
+    assert client.get("/v1/records/42").status_code == 200
+
+
+def test_p23_unrecoverable_record_is_an_explicit_502(client):
+    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.adapter = _DocsAdapter([{"type": "book", "title": "no id"}])
+    response = client.get("/v1/search", params={"q": "x"})
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "bad_gateway"
+
+
+def test_p23_coercion_unit_cases():
+    from app.mappers.coercion import coerce_for_model
+    from app.schemas.record import Record
+
+    dropped: list[str] = []
+    out = coerce_for_model(
+        Record,
+        {"id": [7, 8], "creators": "Solo", "media": {"url": "x"}, "date": "vers 1880"},
+        dropped,
+    )
+    assert out["id"] == "7"
+    assert out["creators"] == ["Solo"]
+    assert out["media"] == [{"url": "x"}]
+    assert out["date"] == {"display": "vers 1880"}
+    assert dropped == []
+    dropped = []
+    out = coerce_for_model(Record, {"title": {"nested": "object"}}, dropped)
+    assert "title" not in out and dropped == ["title"]

@@ -20,8 +20,11 @@ from string import Template
 from typing import Any
 from urllib.parse import urlparse
 
+from pydantic import ValidationError
+
 from app.config.models import AppConfig
 from app.errors import AppError
+from app.mappers.coercion import coerce_for_model
 from app.schemas.record import Record
 
 logger = logging.getLogger(__name__)
@@ -167,15 +170,22 @@ class SchemaMapper:
             if filtered:
                 mapped[head] = filtered
 
+        # Coerce messy backend shapes (multi-valued text, integer ids, bare
+        # strings for label objects) toward the public model (P2.3).
+        dropped: list[str] = []
+        mapped = coerce_for_model(Record, mapped, dropped)
+
         # `setdefault` does NOT overwrite an explicit None that a mapping rule
         # produced when the configured source was absent. Guard both structural
         # fields explicitly: missing id/type from the backend is an upstream
         # data issue, not an EGG config bug -> raise 502 instead of a Pydantic
         # 500 later.
         if not mapped.get("id"):
-            mapped["id"] = str(doc.get("id") or doc.get("_id") or "")
+            fallback = coerce_for_model(Record, {"id": doc.get("id") or doc.get("_id")})
+            mapped["id"] = fallback.get("id") or ""
         if not mapped.get("type"):
-            mapped["type"] = str(doc.get("type") or "record")
+            fallback = coerce_for_model(Record, {"type": doc.get("type")})
+            mapped["type"] = fallback.get("type") or "record"
         if not mapped["id"]:
             raise AppError(
                 "bad_gateway",
@@ -185,7 +195,26 @@ class SchemaMapper:
             )
         if self.config.profiles[self.config.security_profile].allow_raw_fields:
             mapped["raw_fields"] = _filter_internal_fields(doc)
-        return Record.model_validate(mapped)
+        if dropped:
+            logger.warning(
+                "mapper: dropped unmappable values record_id=%s fields=%s",
+                mapped["id"],
+                sorted(dropped),
+            )
+        try:
+            return Record.model_validate(mapped)
+        except ValidationError as exc:
+            logger.warning(
+                "mapper: backend record does not fit the public schema record_id=%s errors=%s",
+                mapped["id"],
+                exc.errors(include_url=False, include_input=False),
+            )
+            raise AppError(
+                "bad_gateway",
+                "Backend record does not fit the public schema",
+                {"record_id": mapped["id"]},
+                status_code=502,
+            ) from exc
 
     @staticmethod
     def _apply_mode(mode: str, rule: dict[str, Any], doc: dict[str, Any]) -> Any:
