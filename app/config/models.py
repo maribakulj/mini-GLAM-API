@@ -711,6 +711,13 @@ class AppConfig(BaseModel):
         suggest = pub.uses("suggest")
         if suggest and self.suggest_source() is None:
             problems.append(f"{suggest[0]!r} is approved for suggest but is not a plain copy")
+        # Suggestions publish the field's values: they are read through the
+        # mapper exactly as displayed, so the field must be displayed.
+        problems += [
+            f"{name!r} is approved for suggest but not for display"
+            for name in suggest
+            if not pub.displays(name)
+        ]
         if problems:
             raise ValueError("publication.fields: " + "; ".join(problems))
         known = set(self._approved_params())

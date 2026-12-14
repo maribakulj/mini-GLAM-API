@@ -470,8 +470,8 @@ def public_schema(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
 def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=None)) -> Response:
     """OAI-PMH 2.0 provider at ``/v1/oai``.
 
-    Opt-in (``oai.enabled``) and subject to the public auth mode and rate
-    limit. The handler lives in :mod:`app.oai_provider`; this thin
+    Opt-in (``oai.enabled``) and subject to the publication gate (status,
+    the ``oai`` capability) and the rate limit. The handler lives in :mod:`app.oai_provider`; this thin
     wrapper reconstructs the request URL for the ``<request>`` element
     and returns the XML body with the canonical content type. A backend
     outage is answered with ``503`` + ``Retry-After`` (OAI-PMH §3.1.2.2
