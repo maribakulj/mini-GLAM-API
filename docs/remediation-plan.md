@@ -293,7 +293,7 @@ l'option recommandée et le note, l'utilisateur peut la renverser.
 
 ## A — Pagination et OAI-PMH
 
-- [ ] **R2.1 Curseur public supprimé.** `cursor` retiré de
+- [x] **R2.1 Curseur public supprimé.** ✅ `a1dabea` `cursor` retiré de
   `NormalizedQuery`, de `QueryPolicyEngine`, de `SearchResponse`, du
   JSON-LD, de la réponse « sparse », d'OpenAPI, de la doc et des tests.
   La pagination profonde interne passe par une méthode d'adaptateur
@@ -301,7 +301,7 @@ l'option recommandée et le note, l'utilisateur peut la renverser.
   *Accepté si* : `?cursor=…` → 400 `invalid_parameter` ; aucune réponse
   publique ni `/v1/openapi.json` ne contient `cursor` ; `max_depth`
   s'applique sans exception.
-- [ ] **R2.2 resumptionToken signé.** Jeton versionné (`v1`), signé
+- [x] **R2.2 resumptionToken signé.** ✅ `a39ce79` Jeton versionné (`v1`), signé
   HMAC-SHA256 avec une clé persistée 0600 sous `EGG_HOME`, avec date
   d'expiration (`expirationDate` publié), lié au dépôt (`repositoryIdentifier`),
   au verbe, à `metadataPrefix`, à `from`/`until`, au tri (champ de
@@ -309,49 +309,49 @@ l'option recommandée et le note, l'utilisateur peut la renverser.
   *Accepté si* : jeton altéré, expiré, d'un autre verbe, d'un autre
   dépôt ou d'un autre tri → `badResumptionToken` ; un jeton valide
   continue la liste.
-- [ ] **R2.3 Cohérence du moissonnage.** Comparaison PIT / stateless
+- [x] **R2.3 Cohérence du moissonnage.** ✅ `35d6389` Comparaison PIT / stateless
   dans `decisions-phase2.md` (DP-1). Option retenue : stateless, tri
   `(datestamp asc, tie-breaker asc)`, borne haute `until` gelée au
   premier appel. *Accepté si* : une notice modifiée pendant un
   moissonnage n'est ni dupliquée dans ce moissonnage, ni perdue pour le
   moissonnage incrémental suivant (`from` = début du précédent).
-- [ ] **R2.4 from/until côté backend.** Filtre `range` sur le champ de
+- [x] **R2.4 from/until côté backend.** ✅ `35d6389` Filtre `range` sur le champ de
   datestamp (dérivé de `mapping.timestamps.updated_at` ou
   `oai.datestamp_field`), plus aucun filtrage de pages en Python ;
   `completeListSize` exact, y compris avec `from`/`until`.
   *Accepté si* : chaque page non finale est pleine ; la requête backend
   porte le `range` ; config OAI activée sans champ de datestamp
   utilisable → erreur de configuration explicite.
-- [ ] **R2.5 Fins de liste exactes.** Détection « page suivante » sans
+- [x] **R2.5 Fins de liste exactes.** ✅ `35d6389` Détection « page suivante » sans
   page vide (taille + 1) ; jamais de `ListRecords`/`ListIdentifiers`
   vide ; `noRecordsMatch` seulement si la liste entière est vide.
   *Accepté si* : total multiple de la taille de page → dernière page
   avec jeton vide, aucune requête supplémentaire vide.
-- [ ] **R2.6 Indisponibilité ≠ jeton invalide.** Erreur backend
+- [x] **R2.6 Indisponibilité ≠ jeton invalide.** ✅ `f100178` Erreur backend
   transitoire (timeout, 5xx) pendant une reprise → HTTP 503 +
   `Retry-After`, le jeton reste utilisable ; seul un jeton
   structurellement invalide donne `badResumptionToken`.
 
 ## B — Datestamps et conformité OAI
 
-- [ ] **R2.7 Pas de datestamp inventé.** Plus de repli sur l'heure
+- [x] **R2.7 Pas de datestamp inventé.** ✅ `279f1cf` Plus de repli sur l'heure
   courante. Politique (DP-2) : une notice sans datestamp exploitable est
   exclue d'OAI (filtre `exists`), `GetRecord` répond `idDoesNotExist`,
   et le nombre de notices exclues est journalisé.
   `earliestDatestamp` = minimum réel de l'index.
-- [ ] **R2.8 Identify configurable.** `oai.repository_name`,
+- [x] **R2.8 Identify configurable.** ✅ `cdafae9` `oai.repository_name`,
   `oai.admin_email` (obligatoire si `oai.enabled`),
   `oai.repository_identifier` ; plus de `admin@localhost`.
-- [ ] **R2.9 Validation XSD.** Les réponses des six verbes (succès et
+- [x] **R2.9 Validation XSD.** ✅ `644c5fd` Les réponses des six verbes (succès et
   erreurs) sont validées contre les XSD officiels OAI-PMH 2.0, oai_dc
   et oai-identifier, copiés dans `tests/fixtures/xsd/`.
-- [ ] **R2.10 Moissonnage incrémental réel.** Sur un vrai
+- [x] **R2.10 Moissonnage incrémental réel.** ✅ `cb1c19f` Sur un vrai
   Elasticsearch : moissonnage complet, modification d'une notice,
   moissonnage `from=` → exactement la notice modifiée.
 
 ## C — Cache HTTP
 
-- [ ] **R2.11 ETag sûr pour les index externes.** ETag calculé sur la
+- [x] **R2.11 ETag sûr pour les index externes.** ✅ `73451b8` ETag calculé sur la
   représentation réellement renvoyée (DP-3) : une revalidation
   interroge toujours le backend, le 304 ne fait qu'économiser la bande
   passante. *Accepté si* : un test modifie l'index hors d'EGG et un
@@ -360,28 +360,28 @@ l'option recommandée et le note, l'utilisateur peut la renverser.
 
 ## D — Configuration et secrets
 
-- [ ] **R2.12 Sauvegarde transactionnelle config + secrets.** Secrets
+- [x] **R2.12 Sauvegarde transactionnelle config + secrets.** ✅ `0456944` Secrets
   et YAML préparés en fichiers temporaires, puis validés ensemble ; en
   cas d'échec, les anciens secrets sont restaurés.
   *Accepté si* : un échec d'écriture du YAML après préparation des
   secrets laisse YAML **et** secrets dans leur état antérieur.
-- [ ] **R2.13 Purge des secrets et brouillons obsolètes.** Un fichier
+- [x] **R2.13 Purge des secrets et brouillons obsolètes.** ✅ `ced267a` Un fichier
   secret qui n'est plus référencé est supprimé après une sauvegarde
   réussie ; la migration de schéma efface `first_key.key` des
   brouillons d'assistant créés avant P2.6 et purge les brouillons
   expirés.
-- [ ] **R2.14 Requêtes concurrentes au reload.** L'ancien adaptateur
+- [x] **R2.14 Requêtes concurrentes au reload.** ✅ `531c9cf` + `40e2c22` L'ancien adaptateur
   n'est fermé qu'après la fin des requêtes qui l'utilisent.
   *Accepté si* : une requête en vol pendant un reload aboutit ; le
   client est fermé ensuite.
 
 ## E — Capacités du backend
 
-- [ ] **R2.15 Identifiant dans `_id` seulement.** Les hits et
+- [x] **R2.15 Identifiant dans `_id` seulement.** ✅ `fafa9db` Les hits et
   `get_record` transmettent `_id` au mapper ; le tri public ne casse pas
   si le tie-breaker est absent de l'index ; OAI refuse explicitement un
   index sans tie-breaker triable (DP-4).
-- [ ] **R2.16 Vérification avant publication.** L'assistant interroge
+- [x] **R2.16 Vérification avant publication.** ✅ `dc00ccf` L'assistant interroge
   `_field_caps` et bloque la publication, avec un message par champ, si
   un tri, une facette ou le tie-breaker n'est pas agrégeable, si un
   champ de recherche n'existe pas, ou si le datestamp OAI n'est pas une
@@ -390,16 +390,16 @@ l'option recommandée et le note, l'utilisateur peut la renverser.
 
 ## F — Intégration et déploiement
 
-- [ ] **R2.17 Matrice de backends réels.** Suite d'intégration
+- [x] **R2.17 Matrice de backends réels.** ✅ `eee3c17` Suite d'intégration
   paramétrée par backend : Elasticsearch 7.17 et 8.x, OpenSearch 1.3 et
   2.x en CI ; la README n'annonce que les versions testées (DP-5).
-- [ ] **R2.18 Vrai processus Uvicorn.** Identifiants patrimoniaux
+- [x] **R2.18 Vrai processus Uvicorn.** ✅ `e6ef420` Identifiants patrimoniaux
   (ARK avec `/`, `%`, espaces, Unicode, `..`) testés par HTTP brut
   contre `uvicorn` lancé en sous-processus.
-- [ ] **R2.19 Parcours Docker complet.** Script CI : build, démarrage,
+- [x] **R2.19 Parcours Docker complet.** ✅ `86d0916` Script CI : build, démarrage,
   configuration, publication, recherche, redémarrage, migration d'une
   base d'état de la version précédente.
-- [ ] **R2.20 Corpus réaliste et volume.** Corpus patrimonial fixe
+- [x] **R2.20 Corpus réaliste et volume.** ✅ `233dc42` + `459f35f` Corpus patrimonial fixe
   (bibliothèque, musée, archives ; diacritiques, multivalués, dates
   partielles, champs manquants) et scénario volumineux (≥ 20 000
   notices : moissonnage OAI complet exact, limites de profondeur).
