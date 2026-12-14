@@ -118,6 +118,11 @@ Every item below has a regression test in
   made through the API (state schema migration 13). The production start
   error no longer recommends `auth.bootstrap_admin_key`, which saving the
   configuration removes.
+- Wizard and admin UI failures no longer log a traceback or show the raw
+  exception: a pydantic error repeated every submitted value, the backend
+  password included. Logs keep the error type, field paths and messages
+  and the raising line; `POST /admin/v1/config/validate` answers the same
+  value-free text.
 
 #### Fixed
 

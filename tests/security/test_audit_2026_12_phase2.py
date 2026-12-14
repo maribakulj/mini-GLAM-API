@@ -1560,3 +1560,43 @@ def test_review_10_production_error_does_not_recommend_the_yaml_key(
         resolve_bootstrap_admin_key("")
     message = str(excinfo.value)
     assert "EGG_BOOTSTRAP_ADMIN_KEY" in message and "not a durable source" in message
+
+
+# ---------------------------------------------------------------------------
+# Review finding 11 — a rejected wizard draft never logs its password
+# ---------------------------------------------------------------------------
+
+
+def test_review_11_publish_validation_error_never_logs_the_password(
+    client: TestClient, admin_ui_session: str
+) -> None:
+    from structlog.testing import capture_logs
+
+    from app.admin_ui.setup_service import SetupDraft, SetupDraftService
+
+    draft = SetupDraft()
+    draft.backend = {
+        "type": "elasticsearch",
+        "url": "http://es.internal:9200",
+        "auth": {"mode": "basic", "password": "Pa55-very-secret"},
+    }
+    draft.source = {"index": "records"}
+    SetupDraftService(container.store).save("admin", draft, "done")
+    with capture_logs() as logs:
+        resp = client.post("/admin/ui/setup/publish", data={"csrf_token": admin_ui_session})
+    assert resp.status_code == 400
+    events = [e for e in logs if e["event"] == "setup_publish_build_config_failed"]
+    assert events and events[0]["error_type"] == "ValidationError"
+    assert "requires a username" in events[0]["error"]
+    assert "Pa55-very-secret" not in repr(logs) + resp.text
+
+
+def test_review_11_config_validation_never_echoes_submitted_values(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    payload = container.config_manager.config.model_dump(mode="json")
+    payload["backend"]["auth"] = {"mode": "basic", "password": "Pa55-very-secret"}
+    resp = client.post("/admin/v1/config/validate", headers=admin_headers, json=payload)
+    assert resp.json()["valid"] is False
+    assert "backend.auth: Value error" in resp.json()["error"]
+    assert "Pa55-very-secret" not in resp.text

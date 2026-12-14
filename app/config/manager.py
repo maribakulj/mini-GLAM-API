@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from app.config.file_transaction import FileTransaction
 from app.config.models import AppConfig
 from app.runtime_paths import get_config_path
+from app.user_errors import safe_error_text
 
 
 class ConfigManager:
@@ -172,4 +173,5 @@ class ConfigManager:
             AppConfig.model_validate(data)
             return True, None
         except ValidationError as exc:
-            return False, str(exc)
+            # Never echo submitted values, secrets included (review, finding 11).
+            return False, safe_error_text(exc)

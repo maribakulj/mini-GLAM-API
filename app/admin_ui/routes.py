@@ -9,8 +9,10 @@ by default. Do not build HTML via f-strings in this module.
 from __future__ import annotations
 
 import contextlib
+import os
+import traceback
 from pathlib import Path
-from typing import TypedDict
+from typing import Any, TypedDict
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Request
@@ -48,8 +50,27 @@ from app.config.models import AppConfig, check_backend_url, check_index_name
 from app.dependencies import container
 from app.errors import AppError
 from app.logging import get_logger
+from app.user_errors import safe_error_text
 
 logger = get_logger("egg.admin_ui")
+
+
+def _log_failure(event: str, exc: BaseException, **fields: Any) -> None:
+    """Log an unexpected failure without the values it carries.
+
+    A traceback repeats ``str(exc)`` for the whole cause chain, and a
+    pydantic ``ValidationError`` puts every rejected input there, a backend
+    password included (review, finding 11). Only the type, a value-free
+    description and the raising frame are logged.
+    """
+    frames = traceback.extract_tb(exc.__traceback__)
+    ours = [f for f in frames if f"{os.sep}app{os.sep}" in f.filename] or frames
+    where = f"{ours[-1].filename}:{ours[-1].lineno}" if ours else None
+    logger.error(
+        event, error_type=type(exc).__name__, error=safe_error_text(exc), where=where, **fields
+    )
+
+
 router = APIRouter(prefix="/admin", tags=["admin-ui"])
 
 _TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -382,11 +403,11 @@ async def config_update(request: Request):
         # Explicit, operator-facing policy errors (e.g. C4 credential
         # binding) are safe to show verbatim.
         return _render_config(request, error=exc.message, status_code=exc.status_code)
-    except Exception:
+    except Exception as exc:
         # Detail goes to the structured log; the form stays generic so we
         # don't leak internal state (Pydantic traces, paths, DB errors) to
         # whatever browser happens to load the page.
-        logger.exception("admin_config_update_failed")
+        _log_failure("admin_config_update_failed", exc)
         return _render_config(
             request,
             error="Unable to save configuration. Check the server logs for details.",
@@ -1075,9 +1096,9 @@ async def setup_backend_submit(request: Request):
                 error=f"Could not reach the backend: {exc.message}",
                 status_code=400,
             )
-        except Exception:
+        except Exception as exc:
             svc.save(key_id, draft, "backend")
-            logger.exception("setup_backend_probe_failed", key_id=key_id)
+            _log_failure("setup_backend_probe_failed", exc, key_id=key_id)
             return _render_wizard(
                 request,
                 "setup/backend.html",
@@ -1163,9 +1184,9 @@ async def setup_source_submit(request: Request):
                 error=f"Could not scan the backend: {exc.message}",
                 status_code=exc.status_code,
             )
-        except Exception:
+        except Exception as exc:
             svc.save(key_id, draft, "source")
-            logger.exception("setup_scan_failed", key_id=key_id)
+            _log_failure("setup_scan_failed", exc, key_id=key_id)
             return _render_wizard(
                 request,
                 "setup/source.html",
@@ -1591,8 +1612,8 @@ async def setup_test_submit(request: Request):
                 error=f"Test failed: {exc.message}",
                 status_code=exc.status_code,
             )
-        except Exception:
-            logger.exception("setup_test_failed", key_id=key_id)
+        except Exception as exc:
+            _log_failure("setup_test_failed", exc, key_id=key_id)
             return _render_wizard(
                 request,
                 "setup/test.html",
@@ -1650,13 +1671,13 @@ async def setup_publish(request: Request):
     try:
         new_config = draft_to_config(draft, preserve=container.config_manager.config)
     except Exception as exc:
-        logger.exception("setup_publish_build_config_failed", key_id=key_id)
+        _log_failure("setup_publish_build_config_failed", exc, key_id=key_id)
         return _render_wizard(
             request,
             "setup/done.html",
             draft=draft,
             current_step="done",
-            error=f"Could not assemble a valid configuration: {exc}",
+            error=f"Could not assemble a valid configuration: {safe_error_text(exc)}",
             status_code=400,
         )
 
@@ -1692,13 +1713,15 @@ async def setup_publish(request: Request):
     try:
         container.reload(new_config)
     except Exception as exc:
-        logger.exception("setup_publish_reload_failed", key_id=key_id)
+        _log_failure("setup_publish_reload_failed", exc, key_id=key_id)
         return _render_wizard(
             request,
             "setup/done.html",
             draft=draft,
             current_step="done",
-            error=f"Configuration saved but the service failed to swap to it: {exc}",
+            error=(
+                f"Configuration saved but the service failed to swap to it: {safe_error_text(exc)}"
+            ),
             status_code=500,
         )
 
