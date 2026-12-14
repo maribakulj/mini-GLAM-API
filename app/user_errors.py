@@ -67,7 +67,7 @@ _HINTS: dict[tuple[str, str | None], tuple[str, str]] = {
     ),
     ("invalid_api_key", None): (
         "The admin key you provided is not valid.",
-        "Copy the key printed by `silene start` (or stored in data/bootstrap_admin.key).",
+        "Use the bootstrap admin key: `silene start` says where it is stored (by default data/bootstrap_admin.key).",
     ),
 }
 

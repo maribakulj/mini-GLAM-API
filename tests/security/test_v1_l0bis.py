@@ -429,3 +429,19 @@ def test_desktop_launcher_keeps_the_one_time_link_out_of_launcher_log(
     assert "OTP-SECRET-XYZ" not in captured.out + captured.err
     # ...but the operator still gets it on screen through the native dialog.
     assert any("OTP-SECRET-XYZ" in body for body in dialogs)
+
+
+# ---------------------------------------------------------------------------
+# 13. No alert is wired to a constant
+# ---------------------------------------------------------------------------
+
+
+def test_alert_rules_never_evaluate_a_constant() -> None:
+    import yaml
+
+    root = Path(__file__).resolve().parents[2]
+    rules = yaml.safe_load((root / "ops" / "prometheus" / "alerts.yml").read_text("utf-8"))
+    exprs = [r["expr"] for g in rules["groups"] for r in g["rules"] if "alert" in r]
+    assert exprs
+    # ``vector(0)`` made SileneRetentionStalled a rule that can never fire.
+    assert not [e for e in exprs if "vector(" in str(e)]

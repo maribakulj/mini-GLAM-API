@@ -7,10 +7,13 @@ try to respond quickly.
 
 ## Supported versions
 
+Silene has not been released yet. Security fixes land on the `main`
+branch; once a first release is tagged, this table will list the
+release lines that receive them.
+
 | Version | Security fixes |
 | --- | --- |
-| `1.0.x` | Yes |
-| `< 1.0` | No — please upgrade |
+| `main` | Yes |
 
 ## Reporting a vulnerability
 
@@ -73,6 +76,6 @@ its fixes (with one regression test per finding) are tracked in
 
 Defaults an operator should know: backend writes (`imports.enabled`) and
 the OAI-PMH provider (`oai.enabled`) are off; API keys are `public` unless
-created with `role: admin`; only `admin` keys reach `/admin/*`,
-`/metrics` and `/v1/readyz`. Known gaps being worked on are
+created with `role: admin`; only `admin` keys reach `/admin/*` and
+`/metrics`, and an admin key is refused on the public API. Known gaps being worked on are
 tracked under the `security` label in the issue tracker.

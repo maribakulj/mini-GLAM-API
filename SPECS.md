@@ -531,33 +531,21 @@ Même base que `/v1/search` avec :
 - Le nombre de buckets par facette est borné par profil et configuration.
 - Les facettes doivent être calculées sur le jeu filtré.
 
-### 11.4 `GET /v1/health`
+### 11.4 `GET /v1/livez` et `GET /v1/readyz`
 
 #### But
 
-Retourner un état synthétique du service.
+Sondes d'exploitation, anonymes et minimales.
 
-#### Réponse
+#### Réponses
 
-```json
-{
-  "status": "ok|degraded|error",
-  "service": "silene",
-  "version": "1.0.0",
-  "backend": {
-    "engine": "elasticsearch",
-    "status": "ok",
-    "latency_ms": 12
-  },
-  "timestamp": "2026-03-11T10:00:00Z"
-}
-```
+- `GET /v1/livez` : `{"status": "ok"}` tant que le processus répond ; aucun appel au backend.
+- `GET /v1/readyz` : `{"status": "ready"}` quand le backend répond et que le cluster n'est pas rouge ; sinon `503` (`not_ready`) avec `Retry-After`.
 
 #### Règles métier
 
-- Cet endpoint ne doit pas exposer de secrets.
-- L’état backend doit être synthétique.
-- Un mode public restreint peut retourner seulement `{status, version}`.
+- Ces endpoints n'exposent ni secret, ni nom de cluster, ni version, ni index : le détail est sur `GET /admin/v1/status`.
+- Les sondes Kubernetes utilisent `livez` (liveness) et `readyz` (readiness) ; le healthcheck Docker utilise `livez` pour qu'une panne du backend ne fasse pas redémarrer le conteneur.
 
 ### 11.5 `GET /v1/openapi.json`
 
@@ -1600,7 +1588,7 @@ Pour produire un premier logiciel utilisable, l’ordre d’implémentation doit
 - adapter Elasticsearch
 - `/v1/search`
 - `/v1/records/{id}`
-- `/v1/health`
+- `/v1/livez`, `/v1/readyz`
 - `/v1/openapi.json`
 
 ### Phase 2

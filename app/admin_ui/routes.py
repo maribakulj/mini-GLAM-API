@@ -208,8 +208,8 @@ def setup_otp_exchange(token: str, request: Request) -> Response:
             request,
             error=(
                 "This one-time link has expired or was already used. "
-                "Sign in with the bootstrap admin key printed by "
-                "`silene start`, or mint a new link."
+                "Sign in with the bootstrap admin key (`silene start` "
+                "says where it is stored), or mint a new link."
             ),
             status_code=401,
         )
