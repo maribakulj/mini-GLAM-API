@@ -230,15 +230,25 @@ async def security_headers_middleware(request: Request, call_next):
     return response
 
 
-def _route_template(request: Request, fallback: str) -> str:
+_UNMATCHED_ENDPOINT = "unmatched"
+_KNOWN_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
+
+
+def _route_template(request: Request) -> str:
     """Return the path template of the matched route (e.g. ``/v1/records/{id}``).
 
     Using ``request.url.path`` as a Prometheus label value would explode the
-    time-series cardinality whenever a path parameter is present.
+    time-series cardinality whenever a path parameter is present, and any
+    scanner probing random URLs would mint one series per probe: requests
+    that match no route share the ``unmatched`` label (audit 2026-12, P3.5).
     """
     route = request.scope.get("route")
     path = getattr(route, "path", None) if route is not None else None
-    return path or fallback
+    return path or _UNMATCHED_ENDPOINT
+
+
+def _method_label(method: str) -> str:
+    return method if method in _KNOWN_METHODS else "OTHER"
 
 
 @app.middleware("http")
@@ -318,15 +328,16 @@ async def usage_audit_middleware(request: Request, call_next):
         duration_s = time.monotonic() - started
         latency_ms = int(duration_s * 1000)
         raw_path = request.url.path
-        endpoint = _route_template(request, fallback=raw_path)
+        endpoint = _route_template(request)
+        method_label = _method_label(request.method)
         status_label = str(status_code)
 
         # Prometheus counters & histogram — labels use the route template to
         # keep cardinality bounded.
-        request_count.labels(endpoint=endpoint, method=request.method, status=status_label).inc()
-        request_duration.labels(endpoint=endpoint, method=request.method).observe(duration_s)
+        request_count.labels(endpoint=endpoint, method=method_label, status=status_label).inc()
+        request_duration.labels(endpoint=endpoint, method=method_label).observe(duration_s)
         if status_code == 429:
-            scope = "public" if endpoint.startswith("/v1") else "admin"
+            scope = "public" if raw_path.startswith("/v1/") else "admin"
             rate_limit_hits.labels(scope=scope).inc()
 
         logger.info(

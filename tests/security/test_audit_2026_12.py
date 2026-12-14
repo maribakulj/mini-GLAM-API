@@ -1013,3 +1013,64 @@ def test_p34_collections_uses_configured_label_not_index(client: TestClient) -> 
     body = client.get("/v1/collections").json()
     assert body == {"collections": [{"id": "fonds", "label": "Fonds X"}]}
     assert container.config_manager.config.backend.index not in str(body)
+
+
+# ---------------------------------------------------------------------------
+# P3.5 — bounded metrics labels, evicting limiters, counters survive reload
+# ---------------------------------------------------------------------------
+
+
+def test_p35_unmatched_routes_share_one_metrics_label(client: TestClient) -> None:
+    from app.metrics import request_count
+
+    for i in range(3):
+        client.get(f"/does-not-exist/{i}")
+    client.request("PROPFIND", "/v1/search")
+    samples = [
+        s.labels
+        for metric in request_count.collect()
+        for s in metric.samples
+        if s.name.endswith("_total")
+    ]
+    endpoints = {labels["endpoint"] for labels in samples}
+    assert not any(e.startswith("/does-not-exist") for e in endpoints)
+    assert "unmatched" in endpoints
+    assert "PROPFIND" not in {labels["method"] for labels in samples}
+
+
+def test_p35_rate_limiter_evicts_stale_subjects(monkeypatch: pytest.MonkeyPatch) -> None:
+    import app.rate_limit.limiter as limiter_mod
+
+    clock = [1000.0]
+    monkeypatch.setattr(limiter_mod.time, "monotonic", lambda: clock[0])
+    limiter = limiter_mod.InMemoryRateLimiter(max_requests=5, window_seconds=10)
+    for i in range(1000):
+        limiter.allow(f"ip:{i}")
+    assert len(limiter.buckets) == 1000
+    clock[0] += 11
+    limiter.allow("ip:new")
+    assert list(limiter.buckets) == ["ip:new"]
+
+
+def test_p35_lockout_evicts_stale_subjects(monkeypatch: pytest.MonkeyPatch) -> None:
+    import app.rate_limit.lockout as lockout_mod
+
+    clock = [1000.0]
+    monkeypatch.setattr(lockout_mod.time, "monotonic", lambda: clock[0])
+    lockout = lockout_mod.PublicAuthLockout(threshold=3, window_seconds=10)
+    for i in range(500):
+        lockout.record_failure(f"10.0.{i // 256}.{i % 256}")
+    clock[0] += 11
+    lockout.record_failure("203.0.113.9")
+    assert list(lockout._events) == ["203.0.113.9"]
+
+
+def test_p35_reload_keeps_rate_limit_and_lockout_counters() -> None:
+    container.rate_limiter.allow("ip:198.51.100.7")
+    container.login_rate_limiter.allow("ip:198.51.100.7")
+    for _ in range(3):
+        container.public_lockout.record_failure("198.51.100.7")
+    container.reload(container.config_manager.config.model_copy(deep=True))
+    assert "ip:198.51.100.7" in container.rate_limiter.buckets  # type: ignore[attr-defined]
+    assert "ip:198.51.100.7" in container.login_rate_limiter.buckets  # type: ignore[attr-defined]
+    assert len(container.public_lockout._events["198.51.100.7"]) == 3

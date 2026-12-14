@@ -65,6 +65,12 @@ class ContainerState:
     )
 
 
+def _inherit_limiter(new: object, old: object) -> None:
+    inherit = getattr(new, "inherit", None)
+    if callable(inherit):
+        inherit(old)
+
+
 def _build_state(
     config_manager: ConfigManager,
     *,
@@ -83,20 +89,27 @@ def _build_state(
             "[EGG-API] Generated a bootstrap admin key (saved to the sidecar file). "
             "Set EGG_BOOTSTRAP_ADMIN_KEY to pin it across restarts.\n"
         )
+    rate_limiter = build_rate_limiter(
+        max_requests=config.rate_limit.public_max_requests,
+        window_seconds=config.rate_limit.public_window_seconds,
+        scope="public",
+    )
+    login_rate_limiter = build_rate_limiter(
+        max_requests=config.rate_limit.admin_login_max_requests,
+        window_seconds=config.rate_limit.admin_login_window_seconds,
+        scope="admin_login",
+    )
+    if previous is not None:
+        # A reload must not hand every client (or a login brute-forcer)
+        # a fresh quota (audit 2026-12, P3.5).
+        _inherit_limiter(rate_limiter, previous.rate_limiter)
+        _inherit_limiter(login_rate_limiter, previous.login_rate_limiter)
     return ContainerState(
         config_manager=config_manager,
         store=store,
         api_keys=ApiKeyManager(store, bootstrap_key),
-        rate_limiter=build_rate_limiter(
-            max_requests=config.rate_limit.public_max_requests,
-            window_seconds=config.rate_limit.public_window_seconds,
-            scope="public",
-        ),
-        login_rate_limiter=build_rate_limiter(
-            max_requests=config.rate_limit.admin_login_max_requests,
-            window_seconds=config.rate_limit.admin_login_window_seconds,
-            scope="admin_login",
-        ),
+        rate_limiter=rate_limiter,
+        login_rate_limiter=login_rate_limiter,
         mapper=SchemaMapper(config),
         mapping_health=MappingHealthService(),
         policy=QueryPolicyEngine(config),
@@ -364,7 +377,9 @@ class Container:
             # Single assignment: readers see either ``previous`` or
             # ``new_state`` — nothing in between.
             self._state = new_state
-            self._public_lockout = _build_public_lockout(config)
+            new_lockout = _build_public_lockout(config)
+            new_lockout.inherit(self._public_lockout)
+            self._public_lockout = new_lockout
             # Mapping, allowlists or backend may have changed: cached
             # representations are no longer valid (audit 2026-12, P3.3).
             self.bump_index_epoch()
