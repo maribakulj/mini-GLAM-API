@@ -10,7 +10,6 @@ chosen to stress escaping (XML-illegal characters, Unicode, markup).
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -18,24 +17,15 @@ import xmlschema
 from fastapi.testclient import TestClient
 
 from app.dependencies import container
+from tests._xsd import oai_schema, xsd_errors
 
-_XSD = Path(__file__).resolve().parents[1] / "fixtures" / "xsd"
 _OAI = "{http://www.openarchives.org/OAI/2.0/}"
 PAGE = 3
 
 
 @pytest.fixture(scope="module")
 def schema() -> xmlschema.XMLSchema:
-    return xmlschema.XMLSchema(
-        str(_XSD / "OAI-PMH.xsd"),
-        locations={
-            "http://www.openarchives.org/OAI/2.0/oai_dc/": str(_XSD / "oai_dc.xsd"),
-            "http://www.openarchives.org/OAI/2.0/oai-identifier": str(_XSD / "oai-identifier.xsd"),
-            "http://purl.org/dc/elements/1.1/": str(_XSD / "simpledc20021212.xsd"),
-            "http://www.w3.org/XML/1998/namespace": str(_XSD / "xml.xsd"),
-        },
-        allow="sandbox",
-    )
+    return oai_schema()
 
 
 @pytest.fixture
@@ -71,10 +61,7 @@ def oai(client: TestClient) -> Any:
 def _valid(schema: xmlschema.XMLSchema, client: TestClient, **params: str) -> ET.Element:
     response = client.get("/v1/oai", params=params)
     assert response.status_code == 200, response.text
-    errors = [
-        str(e.reason or e)
-        for e in schema.iter_errors(xmlschema.XMLResource(response.text), use_location_hints=False)
-    ]
+    errors = xsd_errors(response.text)
     assert errors == [], f"{params}: {errors[:3]}\n{response.text[:800]}"
     return ET.fromstring(response.text)
 

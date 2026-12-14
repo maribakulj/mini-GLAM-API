@@ -28,6 +28,7 @@ from app.config.models import AppConfig, FieldMapping
 from app.dependencies import container
 from app.mappers.schema_mapper import SchemaMapper
 from app.query_policy.engine import QueryPolicyEngine
+from tests._xsd import xsd_errors
 
 ES_URL = os.getenv("EGG_IT_ES_URL", "").rstrip("/")
 
@@ -112,7 +113,12 @@ def _config(index: str) -> AppConfig:
             "allowed_facets": ["type", "subject"],
             "allowed_sorts": ["relevance", "title_asc", "date_desc", "date_asc"],
             "query_fields": {"fields": {"title": "title.keyword"}},
-            "oai": {"enabled": True},
+            "oai": {
+                "enabled": True,
+                "datestamp_field": "modified",
+                "repository_identifier": "it.example.org",
+                "admin_email": "it@example.org",
+            },
         }
     )
     cfg.mapping["subjects"] = FieldMapping(source="subject", mode="direct")
@@ -195,6 +201,7 @@ def test_oai_list_identifiers_follows_resumption_tokens(live: TestClient) -> Non
     for _ in range(10):
         resp = live.get("/v1/oai", params=params)
         assert resp.status_code == 200, resp.text
+        assert xsd_errors(resp.text) == []
         root = ET.fromstring(resp.text)
         assert root.find(f"{_OAI}error") is None, resp.text
         seen += [e.text or "" for e in root.iter(f"{_OAI}identifier")]
@@ -202,16 +209,78 @@ def test_oai_list_identifiers_follows_resumption_tokens(live: TestClient) -> Non
         if token is None or not (token.text or ""):
             break
         params = {"verb": "ListIdentifiers", "resumptionToken": token.text or ""}
-    assert len(seen) == len(_docs())
+    # The tricky-id documents carry no datestamp: not harvested (DP-2).
+    assert len(seen) == len([d for d in _docs() if "modified" in d])
     assert len(set(seen)) == len(seen)
 
 
 def test_oai_get_record_datestamp_is_utc(live: TestClient) -> None:
     resp = live.get(
         "/v1/oai",
-        params={"verb": "GetRecord", "metadataPrefix": "oai_dc", "identifier": "rec-001"},
+        params={
+            "verb": "GetRecord",
+            "metadataPrefix": "oai_dc",
+            "identifier": "oai:it.example.org:rec-001",
+        },
     )
     root = ET.fromstring(resp.text)
     stamp = root.find(f"{_OAI}GetRecord/{_OAI}record/{_OAI}header/{_OAI}datestamp")
     assert stamp is not None
     assert stamp.text == "2024-02-11T08:00:00Z"
+
+
+def _harvest_ids(live: TestClient, **params: str) -> list[str]:
+    query = {"verb": "ListIdentifiers", "metadataPrefix": "oai_dc", **params}
+    seen: list[str] = []
+    while True:
+        resp = live.get("/v1/oai", params=query)
+        assert resp.status_code == 200, resp.text
+        assert xsd_errors(resp.text) == []
+        root = ET.fromstring(resp.text)
+        error = root.find(f"{_OAI}error")
+        if error is not None:
+            assert error.get("code") == "noRecordsMatch", resp.text
+            return seen
+        seen += [(e.text or "").rsplit(":", 1)[-1] for e in root.iter(f"{_OAI}identifier")]
+        token = root.find(f"{_OAI}ListIdentifiers/{_OAI}resumptionToken")
+        if token is None or not token.text:
+            return seen
+        query = {"verb": "ListIdentifiers", "resumptionToken": token.text}
+
+
+def test_oai_incremental_harvest_returns_exactly_the_modified_record(
+    live: TestClient, es_index: str
+) -> None:
+    """Phase 2, R2.10: full harvest, one modification, ``from=`` harvest."""
+    import time
+    from datetime import datetime, timezone
+
+    full = _harvest_ids(live)
+    assert len(full) == 30
+    start = datetime.now(timezone.utc).replace(microsecond=0)
+    original = next(d for d in _docs() if d["id"] == "rec-029")["modified"]
+    with httpx.Client(base_url=ES_URL, timeout=30) as es:
+        try:
+            es.post(
+                f"/{es_index}/_update/rec-029?refresh=true",
+                json={"doc": {"modified": start.isoformat()}},
+            ).raise_for_status()
+            time.sleep(1.1)  # the frozen upper bound is the start of the current second
+            since = start.strftime("%Y-%m-%dT%H:%M:%SZ")
+            assert _harvest_ids(live, **{"from": since}) == ["rec-029"]
+            day = start.strftime("%Y-%m-%d")
+            assert _harvest_ids(live, **{"from": day}) == ["rec-029"]
+            assert sorted(_harvest_ids(live, until="2024-12-31")) == sorted(
+                i for i in full if i != "rec-029"
+            )
+        finally:
+            es.post(
+                f"/{es_index}/_update/rec-029?refresh=true", json={"doc": {"modified": original}}
+            ).raise_for_status()
+
+
+def test_oai_identify_reports_the_real_earliest_datestamp(live: TestClient) -> None:
+    resp = live.get("/v1/oai", params={"verb": "Identify"})
+    assert xsd_errors(resp.text) == []
+    earliest = ET.fromstring(resp.text).find(f".//{_OAI}earliestDatestamp")
+    assert earliest is not None and earliest.text == "2024-01-10T08:00:00Z"
