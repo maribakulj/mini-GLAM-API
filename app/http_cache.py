@@ -15,10 +15,10 @@ write counter, so a client revalidating with ``If-None-Match`` could get
 ``304`` forever after an external write. Freshness without revalidation
 is bounded by ``max-age``.
 
-The ``Cache-Control`` directive follows the auth mode:
+The ``Cache-Control`` directive follows the publication status:
 
-- ``anonymous_allowed`` → ``public, max-age=N`` (safe for shared caches).
-- ``api_key_optional``/``api_key_required`` → ``private, max-age=N``. The
+- ``public`` → ``public, max-age=N`` (safe for shared caches).
+- ``partners``/``private`` → ``private, max-age=N``. The
   response is keyed to a caller holding a specific API key; shared caches
   MUST NOT store it. Dropping the old ``Vary: x-api-key`` in favor of
   ``private`` is both more correct (intermediaries ignore ``Vary`` on secret

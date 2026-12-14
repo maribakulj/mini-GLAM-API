@@ -326,10 +326,10 @@ class FieldMapping(BaseModel):
 class OaiConfig(BaseModel):
     """Outbound OAI-PMH provider (``/v1/oai``).
 
-    Off by default (audit 2026-12, C3): when enabled the endpoint obeys
-    the same public auth mode and rate limit as ``/v1/search``, so an
-    ``api_key_required`` deployment does not leak its whole collection
-    through an anonymous harvest.
+    Off by default (audit 2026-12, C3): when enabled the endpoint needs
+    the ``oai`` capability (a harvester key, or ``oai`` in
+    ``publication.anonymous_capabilities``), serves the publication scope
+    only and shares the public rate limit (lot L1).
     """
 
     model_config = _StrictModel

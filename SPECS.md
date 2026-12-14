@@ -789,6 +789,10 @@ Le produit doit persister une configuration déclarative.
 
 ### 15.1 Exemple YAML
 
+Exemple d'intention, antérieur à la mise en œuvre. Le format effectif est
+celui de `examples/config.yaml` ; en particulier, l'accès public et
+l'exposition des champs relèvent du bloc `publication` (§19.3).
+
 ```yaml
 project:
   name: silene-public-api

@@ -1,7 +1,7 @@
 """Per-IP lockout after repeated 401s on the public API (Sprint 18).
 
 The request-rate limiter caps total traffic per subject. Credential
-stuffing against ``/v1/*`` (with ``api_key_required``) looks like
+stuffing against ``/v1/*`` (a ``partners`` or ``private`` publication) looks like
 *valid* traffic from the limiter's point of view but triggers 401s
 each time. This counter tracks 401 responses per client IP within a
 sliding window; once the threshold is crossed the middleware shortcuts
