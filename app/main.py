@@ -117,9 +117,8 @@ async def _lifespan(_: FastAPI):
 
         scheduler = Scheduler(
             store=container.store,
-            # Go through ``container.ingest`` instead of the raw adapter
-            # call so a successful scheduled run bumps the ETag epoch and
-            # clients see fresh data at the next /v1/search.
+            # Go through ``container.ingest``, the single guarded write
+            # path (imports.enabled is re-checked on every batch).
             bulk_index=container.ingest,
             is_enabled=container.imports_enabled,
             tick_seconds=float(os.getenv("EGG_SCHEDULER_TICK_SECONDS", "60") or 60),

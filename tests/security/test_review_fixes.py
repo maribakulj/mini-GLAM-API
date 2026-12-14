@@ -164,46 +164,14 @@ def test_r2_no_date_filter_when_bounds_absent(adapter: ElasticsearchAdapter) -> 
 
 
 # ---------------------------------------------------------------------------
-# R-new — ETag index epoch rotates cached 304s after a successful ingest
+# R-new — a successful ingest rotates the ETag (now: because the body changes)
 # ---------------------------------------------------------------------------
 
 
-def test_etag_folds_in_index_epoch(client: TestClient) -> None:
-    response = client.get("/v1/search?q=x")
-    etag = response.headers["ETag"]
-    # The weak ETag is a hash over the request shape and the current
-    # backend-write epoch (audit 2026-12, P3.3): bumping the epoch
-    # rotates it.
+def test_etag_is_a_weak_digest_of_the_body(client: TestClient) -> None:
+    etag = client.get("/v1/search?q=x").headers["ETag"]
     assert etag.startswith('W/"search-')
-    container.bump_index_epoch()
-    assert client.get("/v1/search?q=x").headers["ETag"] != etag
-
-
-def test_ingest_bumps_index_epoch_and_rotates_etag(
-    imports_enabled: None, client: TestClient
-) -> None:
-    # 1. Capture the ETag for a given query.
-    before = client.get("/v1/search?q=x").headers["ETag"]
-    epoch_before = container.index_epoch
-
-    # 2. Simulate a successful backend write via the ingestion helper.
-    ingested, _ = container.ingest([{"id": "probe-1", "type": "record", "title": "Probe"}])
-    assert ingested >= 1, "FakeAdapter must report at least one ingested doc"
-    assert container.index_epoch == epoch_before + 1
-
-    # 3. The same query now serves a different ETag — the client's old
-    # ``If-None-Match`` header will no longer match, so the browser
-    # re-fetches instead of reading a stale 304 from cache.
-    after = client.get("/v1/search?q=x").headers["ETag"]
-    assert before != after
-
-
-def test_failed_ingest_does_not_bump_epoch(imports_enabled: None, client: TestClient) -> None:
-    # An empty batch commits nothing — the epoch must stay put so
-    # bench-marking / retry loops don't uselessly rotate caches.
-    epoch_before = container.index_epoch
-    container.ingest([])
-    assert container.index_epoch == epoch_before
+    assert client.get("/v1/search?q=x").headers["ETag"] == etag
 
 
 # ---------------------------------------------------------------------------

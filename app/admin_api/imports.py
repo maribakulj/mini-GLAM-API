@@ -203,9 +203,8 @@ def run_source(source_id: int) -> RunResult:
     container.require_imports_enabled()
     run_id = container.store.start_import_run(source_id)
     try:
-        # ``container.ingest`` wraps ``adapter.bulk_index`` and bumps the
-        # ETag epoch on success, so public /v1/search results stop being
-        # served from a stale 304 after a manual ``Run now``.
+        # ``container.ingest`` is the single guarded write path
+        # (imports.enabled is enforced there).
         result = run_import(src, bulk_index=container.ingest)
     except ValueError as exc:
         container.store.finish_import_run(

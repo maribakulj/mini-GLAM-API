@@ -732,7 +732,7 @@ def test_p26_expired_setup_drafts_are_purged() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_p27_ui_run_now_uses_threadpool_and_bumps_etag_epoch(
+def test_p27_ui_run_now_uses_threadpool_and_container_ingest(
     imports_enabled: None,
     client: TestClient,
     admin_ui_session: str,
@@ -757,11 +757,10 @@ def test_p27_ui_run_now_uses_threadpool_and_bumps_etag_epoch(
     src = container.store.add_import_source(
         label="p27", kind="oaipmh", url="https://oai.example.org/oai"
     )
-    before = container.index_epoch
     resp = client.post(f"/admin/ui/imports/{src.id}/run", data={"csrf_token": admin_ui_session})
     assert resp.status_code == 200, resp.text
     assert seen["on_loop"] is False
-    assert container.index_epoch == before + 1
+    assert [d["id"] for d in container.adapter.stored] == ["p27"]
 
 
 # ---------------------------------------------------------------------------
@@ -998,15 +997,17 @@ def test_p33_unicode_record_id_does_not_break_etag(client: TestClient) -> None:
     resp.headers["ETag"].encode("ascii")
 
 
-def test_p33_reload_invalidates_etags(client: TestClient) -> None:
-    first = client.get("/v1/search?q=x")
-    etag = first.headers["ETag"]
+def test_p33_mapping_change_invalidates_etags(client: TestClient) -> None:
+    # Superseded by R2.11: the ETag hashes the rendered body, so any change
+    # that alters the representation (here, the mapping) rotates it.
+    from app.config.models import FieldMapping
+    from app.mappers.schema_mapper import SchemaMapper
+
+    etag = client.get("/v1/search?q=x").headers["ETag"]
     assert client.get("/v1/search?q=x", headers={"If-None-Match": etag}).status_code == 304
-    fake = container.adapter
-    before = container.index_epoch
-    container.reload(container.config_manager.config.model_copy(deep=True))
-    assert container.index_epoch == before + 1
-    container.adapter = fake  # reload builds a real adapter from config
+    cfg = container.config_manager.config
+    cfg.mapping["title"] = FieldMapping(constant="Renamed", mode="constant")
+    container.mapper = SchemaMapper(cfg)
     after = client.get("/v1/search?q=x", headers={"If-None-Match": etag})
     assert after.status_code == 200
     assert after.headers["ETag"] != etag

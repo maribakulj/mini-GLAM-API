@@ -719,8 +719,8 @@ async def imports_run(request: Request, source_id: int):
     run_id = container.store.start_import_run(source_id)
     try:
         # Harvesting is blocking network + bulk I/O: run it off the event
-        # loop, and through ``container.ingest`` so the ETag epoch is
-        # bumped like on every other write path (audit 2026-12, P2.7).
+        # loop, and through ``container.ingest``, the single guarded write
+        # path (audit 2026-12, P2.7).
         result = await run_in_threadpool(run_import, src, bulk_index=container.ingest)
     except ValueError as exc:
         container.store.finish_import_run(

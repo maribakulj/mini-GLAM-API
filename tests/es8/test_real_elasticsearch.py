@@ -284,3 +284,29 @@ def test_oai_identify_reports_the_real_earliest_datestamp(live: TestClient) -> N
     assert xsd_errors(resp.text) == []
     earliest = ET.fromstring(resp.text).find(f".//{_OAI}earliestDatestamp")
     assert earliest is not None and earliest.text == "2024-01-10T08:00:00Z"
+
+
+def test_external_write_is_visible_to_a_revalidating_client(
+    live: TestClient, es_index: str
+) -> None:
+    """Phase 2, R2.11: an ES write made outside EGG defeats the old 304."""
+    path = "/v1/records/rec-007"
+    first = live.get(path)
+    etag = first.headers["ETag"]
+    assert live.get(path, headers={"If-None-Match": etag}).status_code == 304
+    original = first.json()["title"]
+    with httpx.Client(base_url=ES_URL, timeout=30) as es:
+        try:
+            es.post(
+                f"/{es_index}/_update/rec-007?refresh=true",
+                json={"doc": {"title": "Changed outside EGG"}},
+            ).raise_for_status()
+            after = live.get(path, headers={"If-None-Match": etag})
+            assert after.status_code == 200
+            assert after.json()["title"] == "Changed outside EGG"
+            search = live.get("/v1/search", params={"q": "Changed"})
+            assert [r["id"] for r in search.json()["results"]] == ["rec-007"]
+        finally:
+            es.post(
+                f"/{es_index}/_update/rec-007?refresh=true", json={"doc": {"title": original}}
+            ).raise_for_status()

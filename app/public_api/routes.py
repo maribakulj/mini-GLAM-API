@@ -6,13 +6,13 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Request, Response
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse
 from starlette.convertors import Convertor, register_url_convertor
 
 from app.auth.dependencies import enforce_public_auth, require_admin_key
 from app.dependencies import container
 from app.errors import AppError
-from app.http_cache import apply_cache_headers, build_etag, copy_cache_headers
+from app.http_cache import cacheable_response, json_body
 from app.public_api.jsonld import JSONLD_MEDIA_TYPE, record_to_jsonld, search_to_jsonld
 from app.schemas.record import Record, SearchResponse
 
@@ -149,30 +149,21 @@ def search(
         )
 
     nq = container.policy.parse(request)
-    # ``index_epoch`` rotates whenever an ingest commits, so a cached 304
-    # never outlives the backend state it was computed against. See
-    # ``app.http_cache`` for the weak-ETag contract.
-    etag = build_etag("search", fmt, container.policy.compute_cache_key(nq))
-    cached = apply_cache_headers(request, response, etag)
-    if cached is not None:
-        return cached
-
+    # The backend is always queried: the ETag is a digest of the rendered
+    # representation, so a revalidation sees writes made outside EGG too
+    # (phase 2, R2.11, decision DP-3).
     payload = container.adapter.search(nq)
     hits = payload.get("hits", {}).get("hits", [])
     results = [container.mapper.map_record(h.get("_source", {})) for h in hits]
 
     if fmt == "csv":
-        body = _render_csv(results)
-        csv_response = PlainTextResponse(
-            content=body,
+        return cacheable_response(
+            request,
+            kind="search",
+            body=_render_csv(results).encode("utf-8"),
             media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="search.csv"'},
         )
-        # Propagate the cache metadata set by apply_cache_headers; the fresh
-        # response object does not inherit headers from the search handler's
-        # placeholder `response`.
-        copy_cache_headers(response, csv_response)
-        csv_response.headers["Content-Disposition"] = 'attachment; filename="search.csv"'
-        return csv_response
 
     facets = container.adapter.extract_facets(payload) if nq.facets else {}
     total_value = payload.get("hits", {}).get("total", {}).get("value", len(results))
@@ -184,34 +175,33 @@ def search(
             page_size=nq.page_size,
             facets=facets,
         )
-        jsonld_response = Response(
-            content=json.dumps(body_payload),
+        return cacheable_response(
+            request,
+            kind="search",
+            body=json.dumps(body_payload).encode("utf-8"),
             media_type=JSONLD_MEDIA_TYPE,
         )
-        copy_cache_headers(response, jsonld_response)
-        return jsonld_response
     if nq.include_fields:
-        # Sparse-fieldset mode: bypass SearchResponse so FastAPI's
-        # response_model doesn't backfill the pruned Record defaults.
-        # ``id`` + ``type`` are structural and always kept.
+        # Sparse-fieldset mode: bypass SearchResponse so the pruned Record
+        # defaults are not backfilled. ``id`` + ``type`` are structural.
         allowed_keys = set(nq.include_fields) | {"id", "type"}
-        pruned_results = [r.model_dump(include=allowed_keys, mode="json") for r in results]
-        envelope = {
+        envelope: dict[str, Any] = {
             "total": total_value,
             "page": nq.page,
             "page_size": nq.page_size,
-            "results": pruned_results,
+            "results": [r.model_dump(include=allowed_keys, mode="json") for r in results],
             "facets": facets,
         }
-        sparse_response = JSONResponse(content=envelope)
-        copy_cache_headers(response, sparse_response)
-        return sparse_response
-    return SearchResponse(
-        total=total_value,
-        page=nq.page,
-        page_size=nq.page_size,
-        results=results,
-        facets=facets,
+    else:
+        envelope = SearchResponse(
+            total=total_value,
+            page=nq.page,
+            page_size=nq.page_size,
+            results=results,
+            facets=facets,
+        ).model_dump(mode="json")
+    return cacheable_response(
+        request, kind="search", body=json_body(envelope), media_type="application/json"
     )
 
 
@@ -231,26 +221,25 @@ def get_record(
     """
     container.policy.validate_record_id(record_id)
     record_fmt = "jsonld" if JSONLD_MEDIA_TYPE in request.headers.get("accept", "") else "json"
-    etag = build_etag("record", record_fmt, record_id)
-    cached = apply_cache_headers(request, response, etag)
-    if cached is not None:
-        return cached
     raw = container.adapter.get_record(record_id)
     if raw is None:
         raise AppError("not_found", "Record not found", status_code=404)
     # map_record raises AppError("bad_gateway", 502) if the backend record
-    # is missing a usable id; that surfaces as the right status without this
-    # extra guard.
+    # is missing a usable id.
     record = container.mapper.map_record(raw)
     if record_fmt == "jsonld":
-        body_payload = record_to_jsonld(record)
-        jsonld_response = Response(
-            content=json.dumps(body_payload),
+        return cacheable_response(
+            request,
+            kind="record",
+            body=json.dumps(record_to_jsonld(record)).encode("utf-8"),
             media_type=JSONLD_MEDIA_TYPE,
         )
-        copy_cache_headers(response, jsonld_response)
-        return jsonld_response
-    return record
+    return cacheable_response(
+        request,
+        kind="record",
+        body=json_body(record.model_dump(mode="json")),
+        media_type="application/json",
+    )
 
 
 @router.get("/facets")
@@ -261,11 +250,8 @@ def facets(
 ):
     """Return facet counts only (no hits), useful for sidebar UIs."""
     nq = container.policy.parse(request)
-    etag = build_etag("facets", container.policy.compute_cache_key(nq))
-    cached = apply_cache_headers(request, response, etag)
-    if cached is not None:
-        return cached
-    return {"facets": container.adapter.get_facets(nq)}
+    body = json_body({"facets": container.adapter.get_facets(nq)})
+    return cacheable_response(request, kind="facets", body=body, media_type="application/json")
 
 
 @router.get("/suggest")

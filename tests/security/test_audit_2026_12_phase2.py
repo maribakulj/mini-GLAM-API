@@ -478,3 +478,74 @@ def test_r2_8_local_identifiers_are_encoded_and_round_trip(
     )
     assert ET.fromstring(other.text).find(f"{_OAI}error").get("code") == "idDoesNotExist"
     assert asked == [rid]
+
+
+# ---------------------------------------------------------------------------
+# R2.11 — ETag safe for indices written outside EGG
+# ---------------------------------------------------------------------------
+
+
+class _MutableIndex:
+    """Stand-in for an index that another process writes to."""
+
+    def __init__(self) -> None:
+        self.title = "Before"
+        self.calls = 0
+
+    def search(self, query: Any) -> dict[str, Any]:
+        self.calls += 1
+        doc = {"id": "r1", "type": "object", "title": self.title}
+        return {"hits": {"total": {"value": 1}, "hits": [{"_source": doc}]}}
+
+    def get_record(self, record_id: str) -> dict[str, Any]:
+        self.calls += 1
+        return {"id": record_id, "type": "object", "title": self.title}
+
+    def get_facets(self, query: Any) -> dict[str, dict[str, int]]:
+        self.calls += 1
+        return {"type": {self.title: 1}}
+
+    @staticmethod
+    def extract_facets(payload: dict[str, Any]) -> dict[str, dict[str, int]]:
+        return {}
+
+
+@pytest.mark.parametrize(
+    ("path", "headers"),
+    [
+        ("/v1/search?q=x", {}),
+        ("/v1/search?q=x&format=csv", {}),
+        ("/v1/search?q=x", {"accept": "application/ld+json"}),
+        ("/v1/search?q=x&include_fields=title", {}),
+        ("/v1/records/r1", {}),
+        ("/v1/records/r1", {"accept": "application/ld+json"}),
+        ("/v1/facets?q=x&facet=type", {}),
+    ],
+)
+def test_r2_11_external_write_is_visible_through_if_none_match(
+    client: TestClient, path: str, headers: dict[str, str]
+) -> None:
+    index = _MutableIndex()
+    container.adapter = index  # type: ignore[assignment]
+    first = client.get(path, headers=headers)
+    assert first.status_code == 200, first.text
+    etag = first.headers["ETag"]
+    # Unchanged index: the revalidation queries the backend and answers 304.
+    calls = index.calls
+    unchanged = client.get(path, headers={**headers, "If-None-Match": etag})
+    assert unchanged.status_code == 304
+    assert index.calls == calls + 1
+    # Another process updates the index; EGG knows nothing about it.
+    index.title = "After"
+    changed = client.get(path, headers={**headers, "If-None-Match": etag})
+    assert changed.status_code == 200
+    assert "After" in changed.text
+    assert changed.headers["ETag"] != etag
+
+
+def test_r2_11_representations_have_distinct_etags(client: TestClient) -> None:
+    container.adapter = _MutableIndex()  # type: ignore[assignment]
+    plain = client.get("/v1/records/r1").headers["ETag"]
+    linked = client.get("/v1/records/r1", headers={"accept": "application/ld+json"})
+    assert linked.headers["ETag"] != plain
+    assert client.get("/v1/records/r1", headers={"If-None-Match": "*"}).status_code == 200

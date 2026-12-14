@@ -144,41 +144,17 @@ class Container:
         config_manager = ConfigManager(require_existing=False)
         self._state: ContainerState = _build_state(config_manager)
         self._public_lockout = _build_public_lockout(config_manager.config)
-        # Monotonic counter bumped whenever a backend write commits. Public
-        # ETags fold it into their value, so a successful import automatically
-        # rotates every cached 304 without the caller having to track
-        # per-query freshness. Kept outside ``ContainerState`` because it
-        # must survive config reloads — the index did not suddenly become
-        # stale just because the operator saved a new YAML.
-        self._index_epoch = 0
-        self._index_epoch_lock = threading.Lock()
-
-    @property
-    def index_epoch(self) -> int:
-        """Current backend-write epoch; folded into public weak ETags."""
-        return self._index_epoch
 
     def ingest(self, docs: list[dict[str, Any]]) -> tuple[int, int]:
-        """Index ``docs`` via the adapter and bump the ETag epoch on success.
+        """Index ``docs`` via the adapter: the single backend write path.
 
-        Every backend write path (scheduler, manual ``Run now``, future
-        UI upload) should go through this helper rather than calling
-        ``adapter.bulk_index`` directly — that is how ``/v1/search``
-        responses served from the cache layer stay fresh after an
-        import cycle. The epoch bump is conditional on at least one
-        successfully ingested document to avoid rotating ETags when a
-        whole batch failed (no state actually changed).
+        Every write (scheduler, manual ``Run now``) goes through this
+        helper so the ``imports.enabled`` guard cannot be bypassed. Cached
+        HTTP representations need no invalidation: ETags are digests of
+        the rendered body (phase 2, R2.11).
         """
         self.require_imports_enabled()
-        ingested, failed = self.adapter.bulk_index(docs)
-        if ingested > 0:
-            self.bump_index_epoch()
-        return ingested, failed
-
-    def bump_index_epoch(self) -> None:
-        """Invalidate every public ETag (after a write or a config reload)."""
-        with self._index_epoch_lock:
-            self._index_epoch += 1
+        return self.adapter.bulk_index(docs)
 
     def imports_enabled(self) -> bool:
         return bool(self.config_manager.config.imports.enabled)
@@ -380,10 +356,6 @@ class Container:
             new_lockout = _build_public_lockout(config)
             new_lockout.inherit(self._public_lockout)
             self._public_lockout = new_lockout
-            # Mapping, allowlists or backend may have changed: cached
-            # representations are no longer valid (audit 2026-12, P3.3).
-            self.bump_index_epoch()
-
             # Release the orphaned httpx client so we don't leak FDs.
             _close_adapter(previous.adapter)
 

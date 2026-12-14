@@ -53,8 +53,11 @@ Every item below has a regression test in
   characters and `limit` over 25.
 - **`/v1/collections`** returns the configured `collection.id`/`label`, no
   longer the raw index name.
-- **ETags** are now `W/"<kind>-<hash>"` and depend on the negotiated
-  format; `If-None-Match: *` never yields `304`.
+- **ETags** are now `W/"<kind>-<hash>"`, a digest of the representation
+  actually sent: every revalidation queries the backend, so writes made
+  outside EGG are visible (the former write counter only saw EGG's own
+  imports and could answer `304` forever). `If-None-Match: *` never
+  yields `304`.
 - **REST imports**: `metadata_prefix` defaults per importer kind and is
   validated; runs where documents failed report `partial` or `failed`.
 
