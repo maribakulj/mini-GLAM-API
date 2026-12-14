@@ -167,6 +167,12 @@ Every item below has a regression test in
   blocking) when the backend field of an optional parameter is missing or
   unfit: the `type`/`collection`/`language`/`institution`/`subject` and
   flag filters, `date_from`/`date_to`, and `/v1/suggest`.
+- `/v1/search`: an explicit `format=json` is no longer overridden by an
+  `Accept: application/ld+json` header; a repeated single-valued parameter
+  (`q`, `page`, `sort`, `format`, …) is a `400` instead of last-wins
+  (facets and filters still take several values).
+- A record found in an index whose `_source` is disabled is an explicit
+  `502` instead of a `404`.
 
 #### Tooling
 

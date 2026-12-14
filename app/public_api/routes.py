@@ -136,11 +136,12 @@ def search(
     keys. CSV exports use their own fixed column set; JSON-LD keeps the
     full shape so the ``@context`` mapping stays consistent.
     """
-    fmt = (request.query_params.get("format") or "json").lower()
-    # Accept-header negotiation overrides only when ``format`` was left at
-    # the default — a caller with an explicit ``format=json`` still wins
-    # over their Accept header (principle of least surprise).
-    if fmt == "json" and JSONLD_MEDIA_TYPE in request.headers.get("accept", ""):
+    explicit = request.query_params.get("format")
+    fmt = (explicit or "json").lower()
+    # Accept-header negotiation applies only when ``format`` is absent: an
+    # explicit ``format=json`` wins over the Accept header (it used to be
+    # overridden; review, finding 16).
+    if explicit is None and JSONLD_MEDIA_TYPE in request.headers.get("accept", ""):
         fmt = "jsonld"
     if fmt not in {"json", "csv", "jsonld"}:
         raise AppError(

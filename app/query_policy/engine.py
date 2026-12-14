@@ -78,6 +78,18 @@ class QueryPolicyEngine:
             )
 
         qp = request.query_params
+        # Only facets and filters take several values. Any other repeated
+        # parameter was resolved last-wins, so a proxy or cache keying on the
+        # first occurrence saw another query than the backend (review,
+        # finding 16).
+        multi_valued = {"facet"} | self.filter_params
+        repeated = sorted(
+            name for name in set(qp.keys()) - multi_valued if len(qp.getlist(name)) > 1
+        )
+        if repeated:
+            raise AppError(
+                "invalid_parameter", "Repeated query parameter(s)", {"repeated": repeated}
+            )
         q = qp.get("q")
         if not q and not self.profile.allow_empty_query:
             raise AppError(

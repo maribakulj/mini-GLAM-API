@@ -1675,3 +1675,56 @@ def test_review_13_optional_parameters_get_warnings_not_blocks() -> None:
         ("language", "optional_unfit"),
     }
     assert not any(i.blocking for i in check_capabilities(cfg, adapter))
+
+
+# ---------------------------------------------------------------------------
+# Review finding 16 — explicit format, single-valued parameters, _source
+# ---------------------------------------------------------------------------
+
+
+def test_review_16_explicit_format_json_wins_over_accept(client: TestClient) -> None:
+    from app.public_api.jsonld import JSONLD_MEDIA_TYPE
+
+    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    headers = {"Accept": JSONLD_MEDIA_TYPE}
+    explicit = client.get("/v1/search", params={"q": "x", "format": "json"}, headers=headers)
+    assert explicit.headers["content-type"].startswith("application/json")
+    negotiated = client.get("/v1/search", params={"q": "x"}, headers=headers)
+    assert negotiated.headers["content-type"].startswith(JSONLD_MEDIA_TYPE)
+
+
+@pytest.mark.parametrize("name", ["q", "page", "sort", "format", "date_from"])
+def test_review_16_single_valued_parameters_cannot_repeat(client: TestClient, name: str) -> None:
+    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    values = {"q": "a", "page": "1", "sort": "relevance", "format": "json", "date_from": "1900"}
+    params = [("q", "x"), (name, values[name]), (name, values[name])]
+    response = client.get("/v1/search", params=params)
+    assert response.status_code == 400
+    assert response.json()["error"]["details"]["repeated"] == [name]
+
+
+def test_review_16_facets_and_filters_still_take_several_values(client: TestClient) -> None:
+    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    params = [("q", "x"), ("type", "a"), ("type", "b"), ("facet", "type")]
+    assert client.get("/v1/search", params=params).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"_id": "a", "found": True},
+        {"hits": {"hits": [{"_id": "a"}]}},
+    ],
+    ids=["get-doc", "term-search"],
+)
+def test_review_16_disabled_source_is_an_explicit_502(answer: dict[str, Any]) -> None:
+    from app.errors import AppError
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/_search"):
+            return httpx.Response(200, json=answer if "hits" in answer else {"hits": {"hits": []}})
+        return httpx.Response(200, json=answer)
+
+    with pytest.raises(AppError) as excinfo:
+        _id_only_adapter(handler).get_record("a")
+    assert excinfo.value.status_code == 502

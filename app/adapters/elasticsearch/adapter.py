@@ -679,8 +679,8 @@ class ElasticsearchAdapter:
                     "Several backend documents share this record id",
                     status_code=502,
                 )
-            if hits and isinstance(hits[0].get("_source"), dict):
-                return hit_document(hits[0])
+            if hits:
+                return hit_document(self._with_source(hits[0]))
         response = self._request(
             "GET",
             f"{self.base_url}/{self.index}/_doc/{encode_path_segment(record_id)}",
@@ -690,12 +690,29 @@ class ElasticsearchAdapter:
             return None
         self._ensure_ok(response, "Backend record lookup failed")
         body = self._json(response)
-        if not isinstance(body, dict) or not isinstance(body.get("_source"), dict):
+        if not isinstance(body, dict) or body.get("found") is False:
             return None
-        document = hit_document(body)
+        document = hit_document(self._with_source(body))
         if self.id_field and source_value(document, self.id_field, None) not in (None, ""):
             return None  # published under its own id, which did not match
         return document
+
+    @staticmethod
+    def _with_source(hit: dict[str, Any]) -> dict[str, Any]:
+        """``hit`` if it carries its ``_source``, else an explicit 502.
+
+        An index with ``_source`` disabled finds the record but cannot
+        return it: that is a backend configuration problem, not a missing
+        record (review, finding 16).
+        """
+        if not isinstance(hit.get("_source"), dict):
+            _record_backend_error("bad_gateway")
+            raise AppError(
+                "bad_gateway",
+                "Backend found the record but returned no _source",
+                status_code=502,
+            )
+        return hit
 
     def record_datestamp(self, document: dict[str, Any], datestamp_field: str) -> Any | None:
         """Sort value of the datestamp, read by the backend (review, finding 8).
