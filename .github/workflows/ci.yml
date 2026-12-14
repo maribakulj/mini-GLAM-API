@@ -160,3 +160,19 @@ jobs:
           EGG_IT_BACKEND_TYPE: ${{ matrix.type }}
           EGG_IT_EXPECT_VERSION: ${{ matrix.version }}
         run: pytest -m integration --no-cov tests/real_backend
+
+  docker-e2e:
+    # Build → start → configure → publish → search → restart, and migrate a
+    # state volume created by the previous release (main) in place
+    # (phase 2, R2.19). See scripts/docker-e2e.sh.
+    name: Docker end-to-end
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Run the Docker journey
+        env:
+          PREVIOUS_REF: origin/main
+        run: ./scripts/docker-e2e.sh

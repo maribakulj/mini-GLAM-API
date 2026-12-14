@@ -120,6 +120,9 @@ Every item below has a regression test in
   be the announced version. `EGG_IT_ES_URL` becomes `EGG_IT_BACKEND_URL`
   (old name still read) plus `EGG_IT_BACKEND_TYPE`. Only these versions
   are announced as supported (DP-5).
+- `scripts/docker-e2e.sh` and the CI `docker-e2e` job: build, start,
+  configure, publish, search, restart, and in-place migration of a state
+  volume created by the previous release.
 - CI tests Python 3.13; installs from the lockfile.
 
 

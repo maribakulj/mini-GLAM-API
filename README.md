@@ -642,6 +642,12 @@ version — Elasticsearch 7.17.29 and 8.15.3, OpenSearch 1.3.20 and
 2.19.8 — and `EGG_IT_EXPECT_VERSION` fails the job if the container is
 not that version.
 
+`scripts/docker-e2e.sh` runs the whole Docker journey: build the image,
+start it, configure and publish through the Admin API, search with a
+public key, restart, and — with `PREVIOUS_REF=origin/main` — first start
+the previous release on the same state volume so the new image migrates
+it in place. CI runs it in the `docker-e2e` job.
+
 The suite ships **~840 tests** (count grows with each sprint; run
 ``pytest`` locally for the current figure), organized as follows:
 

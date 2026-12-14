@@ -1,0 +1,204 @@
+#!/usr/bin/env bash
+# End-to-end Docker journey (phase 2, R2.19).
+#
+#   build → start → configure → publish → search → restart → migrate
+#
+# 1. Starts (or reuses) an Elasticsearch and seeds a small heritage index.
+# 2. With PREVIOUS_REF set (e.g. origin/main): builds that version, starts it
+#    on a fresh state volume and creates a public API key, then stops it.
+# 3. Builds the current tree and starts it on the SAME volume: the state
+#    database is migrated in place.
+# 4. Configures and publishes through the Admin API, searches and fetches
+#    a record with the public key (created by the previous version when
+#    PREVIOUS_REF is set), checks that key is not an admin key.
+# 5. Restarts the container and checks configuration, key and search
+#    survive.
+#
+# Every container uses the host network. Variables:
+#   BACKEND_URL    Elasticsearch to use (default http://127.0.0.1:9200);
+#                  started from ES_IMAGE when nothing answers there.
+#   ES_IMAGE       default docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+#   PREVIOUS_REF   git ref of the previous release; empty skips migration.
+#   API_PORT       default 8000.
+#   E2E_BUILD_CA   PEM file trusted during image builds (TLS-intercepting
+#                  proxies); the shipped Dockerfile is not modified.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BACKEND_URL="${BACKEND_URL:-http://127.0.0.1:9200}"
+ES_IMAGE="${ES_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:8.15.3}"
+PREVIOUS_REF="${PREVIOUS_REF:-}"
+API_PORT="${API_PORT:-8000}"
+API="http://127.0.0.1:${API_PORT}"
+ADMIN_KEY="e2e-admin-key-0123456789abcdefghij"
+INDEX="egg-e2e-records"
+RUN_ID="egg-e2e-$$"
+VOLUME="${RUN_ID}-home"
+WORK="$(mktemp -d)"
+STARTED_ES=""
+
+log() { printf '\n== %s\n' "$*"; }
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+cleanup() {
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    for c in "${RUN_ID}-api" "${RUN_ID}-prev"; do
+      docker logs "$c" 2>&1 | tail -60 || true
+    done
+  fi
+  docker rm -f "${RUN_ID}-api" "${RUN_ID}-prev" >/dev/null 2>&1 || true
+  [ -n "$STARTED_ES" ] && docker rm -f "$STARTED_ES" >/dev/null 2>&1 || true
+  docker volume rm -f "$VOLUME" >/dev/null 2>&1 || true
+  if [ -d "$WORK/previous" ]; then
+    git -C "$ROOT" worktree remove --force "$WORK/previous" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$WORK"
+  exit "$status"
+}
+trap cleanup EXIT
+
+wait_for() {  # url, seconds
+  for _ in $(seq 1 "$2"); do
+    curl -fs -o /dev/null "$1" && return 0
+    sleep 1
+  done
+  fail "$1 did not answer within $2 s"
+}
+
+build() {  # context dir, tag
+  local context="$1" tag="$2" dockerfile="$1/Dockerfile" extra=()
+  if [ -n "${E2E_BUILD_CA:-}" ]; then
+    dockerfile="$WORK/Dockerfile.$(basename "$tag" | tr ':' '-')"
+    awk '{print} /^FROM /{print "COPY --from=e2eca ca.pem /usr/local/share/ca-certificates/e2e.crt"; print "ENV PIP_CERT=/usr/local/share/ca-certificates/e2e.crt SSL_CERT_FILE=/usr/local/share/ca-certificates/e2e.crt"}' \
+      "$context/Dockerfile" > "$dockerfile"
+    mkdir -p "$WORK/ca" && cp "$E2E_BUILD_CA" "$WORK/ca/ca.pem"
+    extra=(--build-context "e2eca=$WORK/ca" --network host)
+    for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
+      [ -n "${!var:-}" ] && extra+=(--build-arg "$var=${!var}")
+    done
+  fi
+  docker build -q -f "$dockerfile" "${extra[@]}" -t "$tag" "$context" >/dev/null
+}
+
+start_api() {  # name, image
+  docker run -d --name "$1" --network host \
+    -v "$VOLUME:/var/lib/egg" \
+    -e EGG_BOOTSTRAP_ADMIN_KEY="$ADMIN_KEY" \
+    -e EGG_ENV=development \
+    "$2" uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" >/dev/null
+  wait_for "$API/v1/livez" 60
+}
+
+admin() {  # method, path, [json body]
+  if [ $# -ge 3 ]; then
+    curl -sS --fail-with-body -X "$1" -H "x-api-key: $ADMIN_KEY" -H 'content-type: application/json' \
+      --data "$3" "$API$2"
+  else
+    curl -sS --fail-with-body -X "$1" -H "x-api-key: $ADMIN_KEY" "$API$2"
+  fi
+}
+
+json() {  # python expression on `d` (parsed stdin)
+  python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"
+}
+
+# --- 1. backend and heritage corpus --------------------------------------
+log "backend"
+if ! curl -fs -o /dev/null "$BACKEND_URL"; then
+  STARTED_ES="${RUN_ID}-es"
+  docker run -d --name "$STARTED_ES" --network host \
+    -e discovery.type=single-node -e xpack.security.enabled=false \
+    -e "ES_JAVA_OPTS=-Xms512m -Xmx512m" "$ES_IMAGE" >/dev/null
+  wait_for "$BACKEND_URL/_cluster/health?wait_for_status=yellow" 180
+fi
+curl -fsS -X DELETE "$BACKEND_URL/$INDEX" -o /dev/null 2>/dev/null || true
+curl -fsS -X PUT "$BACKEND_URL/$INDEX" -H 'content-type: application/json' -d '{
+  "mappings": {"properties": {
+    "id": {"type": "keyword"}, "type": {"type": "keyword"},
+    "title": {"type": "text", "fields": {"keyword": {"type": "keyword"}}},
+    "description": {"type": "text"}, "creator_csv": {"type": "text"}}}}' -o /dev/null
+python3 - "$BACKEND_URL" "$INDEX" <<'PY'
+import json, sys, urllib.request
+url, index = sys.argv[1], sys.argv[2]
+docs = [
+    {"id": "ark:/12148/btv1b8490076p", "type": "map", "title": "Carte de Cassini, feuille 1",
+     "description": "Gravure aquarellée", "creator_csv": "Cassini"},
+    {"id": "FRAD075_3Fi_12", "type": "photograph", "title": "Pont Neuf, crue de 1910",
+     "description": "Tirage argentique", "creator_csv": "Anonyme"},
+    {"id": "inv. 1987.4.12", "type": "object", "title": "Carte postale : Bécon-les-Bruyères",
+     "description": "Éditeur inconnu", "creator_csv": "Éditions Lévy"},
+]
+lines = []
+for doc in docs:
+    lines += [json.dumps({"index": {"_index": index, "_id": doc["id"]}}), json.dumps(doc)]
+req = urllib.request.Request(f"{url}/_bulk?refresh=true", data=("\n".join(lines) + "\n").encode(),
+                             headers={"content-type": "application/x-ndjson"}, method="POST")
+body = json.load(urllib.request.urlopen(req))
+assert not body["errors"], body
+PY
+docker volume create "$VOLUME" >/dev/null
+
+# --- 2. previous version: create state + a public key -------------------
+PUBLIC_KEY=""
+if [ -n "$PREVIOUS_REF" ]; then
+  log "previous version ($PREVIOUS_REF)"
+  git -C "$ROOT" worktree add --detach "$WORK/previous" "$PREVIOUS_REF" >/dev/null 2>&1
+  build "$WORK/previous" egg-api:e2e-previous
+  start_api "${RUN_ID}-prev" egg-api:e2e-previous
+  PUBLIC_KEY="$(admin POST /admin/v1/keys '{"key_id": "partner"}' | json 'd["key"]')"
+  docker rm -f "${RUN_ID}-prev" >/dev/null
+fi
+
+# --- 3. current version on the same volume ------------------------------
+log "build and start current version"
+build "$ROOT" egg-api:e2e
+start_api "${RUN_ID}-api" egg-api:e2e
+
+# --- 4. configure, publish, search --------------------------------------
+log "configure and publish"
+if [ -z "$PUBLIC_KEY" ]; then
+  PUBLIC_KEY="$(admin POST /admin/v1/keys '{"key_id": "partner"}' | json 'd["key"]')"
+fi
+CONFIG="$(admin GET /admin/v1/config | python3 -c "
+import json, sys
+cfg = json.load(sys.stdin)
+cfg['backend'].update(url='$BACKEND_URL', index='$INDEX')
+cfg['auth'].pop('bootstrap_admin_key', None)  # masked; the env var provides it
+cfg['auth']['public_mode'] = 'api_key_required'
+cfg['allowed_sorts'] = ['relevance', 'title_asc']
+cfg['allowed_facets'] = ['type']
+cfg['query_fields']['fields'] = {'title': 'title.keyword'}
+print(json.dumps(cfg))
+")"
+admin PUT /admin/v1/config "$CONFIG" || fail "config rejected"
+
+check_public() {
+  local search record status
+  search="$(curl -fsS -H "x-api-key: $PUBLIC_KEY" "$API/v1/search?q=carte&sort=title_asc&facet=type")"
+  [ "$(echo "$search" | json 'd["total"]')" = "2" ] || fail "search total: $search"
+  echo "$search" | json '[r["id"] for r in d["results"]]'
+  record="$(curl -fsS -H "x-api-key: $PUBLIC_KEY" "$API/v1/records/ark:%2F12148%2Fbtv1b8490076p")"
+  [ "$(echo "$record" | json 'd["id"]')" = "ark:/12148/btv1b8490076p" ] || fail "record: $record"
+  status="$(curl -s -o /dev/null -w '%{http_code}' "$API/v1/search?q=carte")"
+  [ "$status" = "401" ] || fail "anonymous search should be 401, got $status"
+  status="$(curl -s -o /dev/null -w '%{http_code}' -H "x-api-key: $PUBLIC_KEY" "$API/admin/v1/config")"
+  [ "$status" = "403" ] || [ "$status" = "401" ] || fail "public key reached admin: $status"
+}
+log "search"
+check_public
+
+# --- 5. restart ---------------------------------------------------------
+log "restart"
+docker restart "${RUN_ID}-api" >/dev/null
+wait_for "$API/v1/livez" 60
+[ "$(admin GET /admin/v1/config | json 'd["backend"]["index"]')" = "$INDEX" ] || fail "config lost"
+check_public
+
+SCHEMA="$(docker exec "${RUN_ID}-api" python -c "
+import sqlite3; c = sqlite3.connect('/var/lib/egg/data/egg_state.sqlite3')
+print(c.execute('SELECT MAX(version) FROM schema_version').fetchone()[0])")"
+EXPECTED="$(docker exec "${RUN_ID}-api" python -c "
+from app.storage.migrations import MIGRATIONS; print(max(m.version for m in MIGRATIONS))")"
+[ "$SCHEMA" = "$EXPECTED" ] || fail "state schema at $SCHEMA, expected $EXPECTED"
+log "OK (state schema version $SCHEMA${PREVIOUS_REF:+, migrated from $PREVIOUS_REF})"
