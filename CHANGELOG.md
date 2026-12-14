@@ -25,7 +25,10 @@ Every item below has a regression test in
   without a datestamp are no longer listed (they used to receive the
   current time). Resumption tokens are now `v1.<payload>.<hmac>`, expire
   after 24 h and are bound to verb, list and sort: tokens issued before
-  the upgrade are rejected with `badResumptionToken`.
+  the upgrade are rejected with `badResumptionToken`. Enabling OAI also
+  requires `oai.repository_identifier` and `oai.admin_email` (Identify no
+  longer publishes `egg-api` / `admin@localhost`), and local identifiers
+  are %-encoded per the oai-identifier scheme.
 
 - **Backend writes are off by default.** New `imports.enabled: false`.
   While off, `POST /admin/v1/imports/{id}/run` and the UI *Run now*

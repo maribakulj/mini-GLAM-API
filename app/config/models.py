@@ -284,6 +284,43 @@ class OaiConfig(BaseModel):
     # element alike (phase 2, R2.4). ``None`` → the direct source of the
     # ``timestamps.updated_at`` mapping rule.
     datestamp_field: str | None = None
+    # Identify (phase 2, R2.8). ``repository_identifier`` is the domain-like
+    # name used in ``oai:<repository_identifier>:<local id>`` identifiers
+    # (oai-identifier scheme); ``admin_email`` is mandatory in OAI-PMH.
+    # Both are required once ``enabled`` is true (decision DP-8).
+    repository_name: str | None = Field(default=None, max_length=200)
+    repository_identifier: str | None = None
+    admin_email: str | None = None
+
+    @field_validator("repository_identifier")
+    @classmethod
+    def _check_repository_identifier(cls, value: str | None) -> str | None:
+        pattern = r"^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z][A-Za-z0-9-]*)+$"
+        if value is not None and (len(value) > 253 or not re.match(pattern, value)):
+            raise ValueError(
+                "oai.repository_identifier must be a domain-like name such as "
+                "'collections.example.org' (OAI identifier scheme)"
+            )
+        return value
+
+    @field_validator("admin_email")
+    @classmethod
+    def _check_admin_email(cls, value: str | None) -> str | None:
+        if value is not None and not re.match(
+            r"^[^@\s<>]{1,64}@[^@\s<>]{1,190}\.[^@\s<>]+$", value
+        ):
+            raise ValueError("oai.admin_email is not a valid e-mail address")
+        return value
+
+    @model_validator(mode="after")
+    def _require_identity_when_enabled(self) -> OaiConfig:
+        if self.enabled:
+            missing = [
+                name for name in ("repository_identifier", "admin_email") if not getattr(self, name)
+            ]
+            if missing:
+                raise ValueError(f"oai.enabled requires oai.{' and oai.'.join(missing)}")
+        return self
 
     @field_validator("datestamp_field")
     @classmethod

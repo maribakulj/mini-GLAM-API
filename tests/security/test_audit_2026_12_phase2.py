@@ -65,6 +65,8 @@ def oai(client: TestClient) -> Any:
     cfg = container.config_manager.config
     cfg.oai.enabled = True
     cfg.oai.datestamp_field = "modified"
+    cfg.oai.repository_identifier = "repo.example.org"
+    cfg.oai.admin_email = "oai@example.org"
     cfg.auth.public_mode = "anonymous_allowed"
     container.policy.profile.page_size_max = PAGE
     return container.adapter
@@ -151,11 +153,12 @@ def test_r2_4_every_non_final_page_is_full_and_size_is_exact(client: TestClient,
 
 
 def test_r2_4_oai_requires_a_datestamp_field() -> None:
+    identity = {"repository_identifier": "repo.example.org", "admin_email": "oai@example.org"}
     with pytest.raises(ValidationError, match="datestamp"):
-        AppConfig.model_validate({"oai": {"enabled": True}})
+        AppConfig.model_validate({"oai": {"enabled": True, **identity}})
     ok = AppConfig.model_validate(
         {
-            "oai": {"enabled": True},
+            "oai": {"enabled": True, **identity},
             "mapping": {
                 **AppConfig().model_dump()["mapping"],
                 "timestamps.updated_at": {"source": "modified"},
@@ -389,7 +392,11 @@ def test_r2_7_get_record_without_datestamp_is_id_does_not_exist(
     monkeypatch.setattr(oai, "get_record", lambda rid: {"id": rid, "type": "object"})
     response = client.get(
         "/v1/oai",
-        params={"verb": "GetRecord", "metadataPrefix": "oai_dc", "identifier": "oai:x:undated"},
+        params={
+            "verb": "GetRecord",
+            "metadataPrefix": "oai_dc",
+            "identifier": "oai:repo.example.org:undated",
+        },
     )
     assert ET.fromstring(response.text).find(f"{_OAI}error").get("code") == "idDoesNotExist"
     # Twice in a row: nothing time-dependent leaks into the answer.
@@ -418,3 +425,56 @@ def test_r2_7_earliest_datestamp_is_the_real_minimum(
     earliest = ET.fromstring(response.text).find(f".//{_OAI}earliestDatestamp").text
     assert earliest == "2019-03-04T00:00:00Z"
     assert "missing=1" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# R2.8 — Identify is configured, never a placeholder
+# ---------------------------------------------------------------------------
+
+
+def test_r2_8_oai_requires_identity_when_enabled() -> None:
+    mapping = {**AppConfig().model_dump()["mapping"], "timestamps.updated_at": {"source": "m"}}
+    with pytest.raises(ValidationError, match=r"repository_identifier and oai\.admin_email"):
+        AppConfig.model_validate({"oai": {"enabled": True}, "mapping": mapping})
+    for bad in ({"repository_identifier": "egg-api"}, {"admin_email": "admin@localhost"}):
+        with pytest.raises(ValidationError):
+            AppConfig.model_validate({"oai": bad})
+
+
+def test_r2_8_identify_publishes_configured_identity(client: TestClient, oai: Any) -> None:
+    container.config_manager.config.oai.repository_name = "Bibliothèque & Archives"
+    root = ET.fromstring(client.get("/v1/oai", params={"verb": "Identify"}).text)
+    assert root.find(f".//{_OAI}repositoryName").text == "Bibliothèque & Archives"
+    assert root.find(f".//{_OAI}adminEmail").text == "oai@example.org"
+    ns = "{http://www.openarchives.org/OAI/2.0/oai-identifier}"
+    assert root.find(f".//{ns}repositoryIdentifier").text == "repo.example.org"
+    assert "localhost" not in ET.tostring(root, encoding="unicode")
+
+
+def test_r2_8_local_identifiers_are_encoded_and_round_trip(
+    client: TestClient, oai: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rid = "ark:/12148/bt v1 é#%"
+    oai.oai_docs = [{"id": rid, "type": "object", "modified": "2024-01-01T00:00:00Z"}]
+    root = _list(client, metadataPrefix="oai_dc")
+    identifier = root.find(f".//{_OAI}identifier").text
+    assert identifier == "oai:repo.example.org:ark:/12148/bt%20v1%20%C3%A9%23%25"
+    asked: list[str] = []
+
+    def get_record(record_id: str) -> dict[str, Any]:
+        asked.append(record_id)
+        return {"id": record_id, "type": "object", "modified": "2024-01-01T00:00:00Z"}
+
+    monkeypatch.setattr(oai, "get_record", get_record)
+    response = client.get(
+        "/v1/oai",
+        params={"verb": "GetRecord", "metadataPrefix": "oai_dc", "identifier": identifier},
+    )
+    assert ET.fromstring(response.text).find(f"{_OAI}error") is None
+    assert asked == [rid]
+    other = client.get(
+        "/v1/oai",
+        params={"verb": "GetRecord", "metadataPrefix": "oai_dc", "identifier": "oai:other.org:x"},
+    )
+    assert ET.fromstring(other.text).find(f"{_OAI}error").get("code") == "idDoesNotExist"
+    assert asked == [rid]

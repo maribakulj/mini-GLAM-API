@@ -45,7 +45,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 from xml.sax.saxutils import escape as xml_escape
 
 from app.adapters.elasticsearch.adapter import _dotted_get
@@ -279,17 +279,22 @@ class _Token:
         return token
 
 
-def _normalize_identifier(identifier: str) -> str:
-    """Strip the ``oai:<host>:`` prefix EGG emits on the wire."""
+# Characters the oai-identifier scheme allows verbatim in a local
+# identifier; anything else (spaces, Unicode, '#', '%'…) is %-encoded.
+_LOCAL_ID_SAFE = "-_.!~*'();/?:@&=+$,"
 
-    if identifier.startswith("oai:") and ":" in identifier[4:]:
-        return identifier.split(":", 2)[-1]
-    return identifier
+
+def _local_id_from(identifier: str, *, base_id: str) -> str | None:
+    """Record id from an ``oai:<repository>:<local>`` identifier we issued."""
+    prefix = f"oai:{base_id}:"
+    if not identifier.startswith(prefix) or len(identifier) == len(prefix):
+        return None
+    return unquote(identifier[len(prefix) :])
 
 
 def _identifier_for(record_id: str, *, base_id: str) -> str:
-    # OAI-PMH §2.4 identifier syntax: "oai:<repository-id>:<local>".
-    return f"oai:{base_id}:{record_id}"
+    # OAI-PMH §2.4 + oai-identifier scheme: "oai:<repository-id>:<local>".
+    return f"oai:{base_id}:{quote(record_id, safe=_LOCAL_ID_SAFE)}"
 
 
 def _dublin_core_block(record: dict[str, Any]) -> str:
@@ -396,25 +401,15 @@ def _error(*, request_url: str, verb: str, params: dict[str, str], code: str, me
 
 
 def _repository_identity() -> tuple[str, str]:
-    """Return ``(base_id, repository_name)`` from the active config.
+    """Return ``(repository_identifier, repository_name)`` from the config.
 
-    ``base_id`` keys the OAI identifier syntax (``oai:<base_id>:<local>``).
-    The public hostname is not always available at import time, so we
-    fall back to the config's ``public_base_url`` / ``repository_id``
-    fields when set, otherwise to the literal ``"egg-api"``.
+    Both come from ``oai.*`` (phase 2, R2.8). The fallbacks only serve a
+    config mutated in memory: the validator requires the identifier once
+    OAI is enabled.
     """
-
     cfg = container.config_manager.config
-    repo_name = getattr(cfg, "repository_name", None) or "EGG-API repository"
-    base_id = (
-        getattr(cfg, "repository_id", None)
-        or (getattr(cfg, "public_base_url", "") or "")
-        .replace("https://", "")
-        .replace("http://", "")
-        .split("/")[0]
-        or "egg-api"
-    )
-    return base_id, repo_name
+    name = cfg.oai.repository_name or cfg.collection.label
+    return cfg.oai.repository_identifier or "egg-api.invalid", name
 
 
 def _harvest_fields() -> tuple[str, str]:
@@ -566,7 +561,7 @@ def _verb_identify(request_url: str, params: dict[str, str]) -> str:
         f"<repositoryName>{_esc(repo_name)}</repositoryName>"
         f"<baseURL>{_esc(request_url.split('?', 1)[0])}</baseURL>"
         "<protocolVersion>2.0</protocolVersion>"
-        "<adminEmail>admin@localhost</adminEmail>"
+        f"<adminEmail>{_esc(container.config_manager.config.oai.admin_email or '')}</adminEmail>"
         f"<earliestDatestamp>{_esc(earliest)}</earliestDatestamp>"
         "<deletedRecord>no</deletedRecord>"
         "<granularity>YYYY-MM-DDThh:mm:ssZ</granularity>"
@@ -769,13 +764,16 @@ def _verb_get_record(request_url: str, params: dict[str, str]) -> str:
             code="cannotDisseminateFormat",
             message=f"metadataPrefix {metadata_prefix!r} is not supported.",
         )
-    record_id = _normalize_identifier(identifier)
-    try:
-        container.policy.validate_record_id(record_id)
-    except AppError:
-        raw = None
-    else:
-        raw = container.adapter.get_record(record_id)
+    base_id, _ = _repository_identity()
+    record_id = _local_id_from(identifier, base_id=base_id)
+    raw: dict[str, Any] | None = None
+    if record_id is not None:
+        try:
+            container.policy.validate_record_id(record_id)
+        except AppError:
+            raw = None
+        else:
+            raw = container.adapter.get_record(record_id)
     if raw is None:
         return _error(
             request_url=request_url,
@@ -796,7 +794,6 @@ def _verb_get_record(request_url: str, params: dict[str, str]) -> str:
             code="idDoesNotExist",
             message=f"No record with identifier {identifier!r}.",
         )
-    base_id, _ = _repository_identity()
     body = (
         "<GetRecord>"
         + _record_block(

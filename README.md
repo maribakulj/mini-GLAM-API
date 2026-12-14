@@ -422,7 +422,10 @@ All responses are JSON. Errors follow SPECS §19:
 > first request, so a record modified mid-harvest is never listed twice
 > and is picked up by the next incremental harvest
 > (`docs/decisions-phase2.md`, DP-1). Records without that date are not
-> harvested (DP-2). Resumption tokens are HMAC-signed, expire after
+> harvested (DP-2). Enabling it also requires `oai.repository_identifier`
+> (a domain-like name, used in `oai:<repository_identifier>:<id>`
+> identifiers) and `oai.admin_email`; `oai.repository_name` defaults to
+> `collection.label`. Resumption tokens are HMAC-signed, expire after
 > 24 h (`expirationDate`) and only resume the list, verb and sort they
 > were issued for. Try
 > `GET /v1/oai?verb=Identify` or

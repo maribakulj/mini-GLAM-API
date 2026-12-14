@@ -204,7 +204,7 @@ def test_c2_oai_getrecord_cannot_reach_another_index(client):
         params={
             "verb": "GetRecord",
             "metadataPrefix": "oai_dc",
-            "identifier": "../../hr_private/_doc/1",
+            "identifier": "oai:egg-api.invalid:../../hr_private/_doc/1",
         },
     )
     assert "idDoesNotExist" in response.text
@@ -633,6 +633,8 @@ def test_p25_wizard_publish_keeps_settings_it_does_not_own():
     live.storage.usage_events_retention_days = 7
     live.oai.enabled = True
     live.oai.datestamp_field = "modified"
+    live.oai.repository_identifier = "repo.example.org"
+    live.oai.admin_email = "oai@example.org"
     live.auth.bootstrap_admin_key = "kept-bootstrap-key-0123456789"
 
     draft = SetupDraft()
@@ -1236,6 +1238,7 @@ _OAI = "{http://www.openarchives.org/OAI/2.0/}"
 def oai_on() -> None:
     container.config_manager.config.oai.enabled = True
     container.config_manager.config.oai.datestamp_field = "modified"
+    container.config_manager.config.oai.repository_identifier = "repo.example.org"
 
 
 def _oai(client: TestClient, query: str) -> Any:
@@ -1270,7 +1273,7 @@ def test_p38_illegal_xml_characters_are_stripped(
             "modified": "2024-01-01T00:00:00Z",
         },
     )
-    root = _oai(client, "verb=GetRecord&metadataPrefix=oai_dc&identifier=x1")
+    root = _oai(client, "verb=GetRecord&metadataPrefix=oai_dc&identifier=oai:repo.example.org:x1")
     titles = [t.text for t in root.iter("{http://purl.org/dc/elements/1.1/}title")]
     assert titles == ["badtitle"]
 
