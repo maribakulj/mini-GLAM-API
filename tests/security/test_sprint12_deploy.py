@@ -61,8 +61,8 @@ def test_backend_auth_none_returns_empty() -> None:
 
 
 def test_backend_auth_resolves_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("EGG_TEST_BACKEND_TOKEN", "from-env")
-    cfg = BackendAuthConfig(mode="bearer", token_env="EGG_TEST_BACKEND_TOKEN")
+    monkeypatch.setenv("EGG_BACKEND_TEST_TOKEN", "from-env")
+    cfg = BackendAuthConfig(mode="bearer", token_env="EGG_BACKEND_TEST_TOKEN")
     assert cfg.resolve_token() == "from-env"
     headers, _ = _build_auth_headers_and_basic(cfg)
     assert headers == {"Authorization": "Bearer from-env"}

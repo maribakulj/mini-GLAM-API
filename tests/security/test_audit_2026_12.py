@@ -295,7 +295,7 @@ def test_c4_api_rejects_new_origin_with_carried_over_credentials(client, admin_h
 
 
 def test_c4_env_reference_cannot_be_redirected(client, admin_headers):
-    _with_basic_auth(password=None, password_env="AWS_SECRET_ACCESS_KEY")
+    _with_basic_auth(password=None, password_env="EGG_BACKEND_PASSWORD")
     payload = _config_payload(url="https://attacker.example")
     response = client.put("/admin/v1/config", json=payload, headers=admin_headers)
     assert response.status_code == 400
@@ -629,10 +629,10 @@ def test_p25_wizard_without_backend_answer_keeps_live_credentials():
     from app.config.models import AppConfig, BackendAuthConfig
 
     live = AppConfig()
-    live.backend.auth = BackendAuthConfig(mode="basic", username="u", password_env="ES_PW")
+    live.backend.auth = BackendAuthConfig(mode="basic", username="u", password_env="EGG_BACKEND_PW")
     published = draft_to_config(SetupDraft(), preserve=live)
     assert published.backend.auth.mode == "basic"
-    assert published.backend.auth.password_env == "ES_PW"
+    assert published.backend.auth.password_env == "EGG_BACKEND_PW"
 
 
 # ---------------------------------------------------------------------------
@@ -1715,3 +1715,41 @@ def test_d5_secret_file_must_be_a_bare_name(name: str) -> None:
 
     with pytest.raises(ValidationError):
         BackendAuthConfig(mode="basic", username="u", password_file=name)
+
+
+# ---------------------------------------------------------------------------
+# D-3 — *_env may only name backend-credential variables
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name", ["AWS_SECRET_ACCESS_KEY", "EGG_CSRF_SIGNING_KEY", "PATH", "egg_backend_x", "A-B"]
+)
+def test_d3_arbitrary_env_names_are_refused(name: str) -> None:
+    from pydantic import ValidationError
+
+    from app.config.models import BackendAuthConfig
+
+    with pytest.raises(ValidationError):
+        BackendAuthConfig(mode="basic", username="u", password_env=name)
+    with pytest.raises(ValidationError):
+        BackendAuthConfig(mode="bearer", token_env=name)
+
+
+def test_d3_prefix_and_startup_allowlist_are_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config.models import BackendAuthConfig
+
+    assert BackendAuthConfig(mode="bearer", token_env="EGG_BACKEND_TOKEN").token_env
+    monkeypatch.setenv("EGG_SECRET_ENV_ALLOWLIST", "ES_PASSWORD, OTHER")
+    cfg = BackendAuthConfig(mode="basic", username="u", password_env="ES_PASSWORD")
+    assert cfg.password_env == "ES_PASSWORD"
+
+
+def test_d3_admin_api_rejects_foreign_env_name(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    payload = container.config_manager.config.model_dump(mode="json")
+    payload["backend"]["auth"] = {"mode": "bearer", "token_env": "AWS_SECRET_ACCESS_KEY"}
+    resp = client.put("/admin/v1/config", headers=admin_headers, json=payload)
+    assert resp.status_code in {400, 422}
+    assert container.config_manager.config.backend.auth.token_env is None

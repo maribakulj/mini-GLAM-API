@@ -13,6 +13,9 @@ backend:
   # Inline ``password`` / ``token`` are accepted in memory (e.g. via
   # PUT /admin/v1/config) but are stripped from the YAML on save — use
   # ``password_env`` / ``token_env`` to keep the secret off disk.
+  # Env names must start with EGG_BACKEND_ (or be listed at startup in
+  # EGG_SECRET_ENV_ALLOWLIST). Inline secrets entered in the admin UI are
+  # stored in EGG_HOME/secrets (0600) and referenced via *_file.
   auth:
     mode: none
     # username: elastic

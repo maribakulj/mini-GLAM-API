@@ -56,6 +56,29 @@ class SecurityProfile(BaseModel):
     max_depth: int = 2000
 
 
+# Audit 2026-12 (D-3): ``password_env`` / ``token_env`` may only name
+# variables meant for backend credentials — otherwise an admin could make
+# the service send any process secret (cloud keys, EGG's own signing key)
+# to the backend as its password. Allowed: ``EGG_BACKEND_*`` plus names
+# listed at startup in ``EGG_SECRET_ENV_ALLOWLIST`` (comma-separated).
+SECRET_ENV_PREFIX = "EGG_BACKEND_"  # noqa: S105 - name prefix
+_ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,127}$")
+
+
+def _check_secret_env_name(name: str | None) -> str | None:
+    if name is None or name == "":
+        return None
+    if not _ENV_NAME_RE.match(name):
+        raise ValueError(f"invalid environment variable name {name!r}")
+    extra = {n.strip() for n in os.getenv("EGG_SECRET_ENV_ALLOWLIST", "").split(",") if n.strip()}
+    if not name.startswith(SECRET_ENV_PREFIX) and name not in extra:
+        raise ValueError(
+            f"{name!r} is not allowed as a backend secret variable: use a name starting "
+            f"with {SECRET_ENV_PREFIX} or list it in EGG_SECRET_ENV_ALLOWLIST"
+        )
+    return name
+
+
 _SECRET_FILE_PATTERN = r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$"  # noqa: S105 - regex
 
 
@@ -100,6 +123,11 @@ class BackendAuthConfig(BaseModel):
     # an admin cannot point the backend credentials at an arbitrary file.
     password_file: str | None = Field(default=None, pattern=_SECRET_FILE_PATTERN)
     token_file: str | None = Field(default=None, pattern=_SECRET_FILE_PATTERN)
+
+    @field_validator("password_env", "token_env")
+    @classmethod
+    def _restrict_env_names(cls, value: str | None) -> str | None:
+        return _check_secret_env_name(value)
 
     @model_validator(mode="after")
     def _validate_mode(self) -> BackendAuthConfig:
