@@ -406,13 +406,64 @@ l'option recommandée et le note, l'utilisateur peut la renverser.
 
 ## G — Revue indépendante et livraison
 
-- [ ] **R2.21 Revue des invariants** par un agent indépendant de
+- [x] **R2.21 Revue des invariants** par un agent indépendant de
   l'implémentation (sécurité, cohérence, conformité), sans s'appuyer
   sur le nombre de tests ni la couverture. Chaque constat est corrigé
-  ou consigné.
+  ou consigné. ✅ 17 constats, dont 6 graves, tous reproduits. Corrigés,
+  un commit et un test de non-régression chacun :
+  1 `412bc6e`, 2 `b4ee2ad`, 3 `2d08cac`, 4 `6a2a9dc` (couvre aussi 9),
+  5 `5d9a290`, 6 `9db77d6`, 8 `f807a7f`, 10 `c3ad435`, 11 `a4ce3b6`,
+  12 `091b12e`, 13 `44f3b3b`, 14 `e92c9f0`, 16 `1be1013` + `8f3d77b`,
+  et `Retry-After` sur tous les 429 `64f4bd1`. Consignés : 7 → DP-9,
+  9 (résiduel) → DP-10, 15 → DP-11, 17 → DP-12 (`f7ec5ee`).
 - [ ] **R2.22 PR vers `main`**, résultats réels de GitHub Actions
   vérifiés et corrigés ; pas de fusion automatique.
 
 ## Bilan phase 2
 
-(à compléter)
+**Livré** : R2.1 à R2.21 sont cochées avec leur commit ; R2.22 est la PR
+[#35](https://github.com/maribakulj/mini-GLAM-API/pull/35), non fusionnée.
+
+- **Contrat public** : plus de curseur. La pagination profonde n'existe
+  que dans OAI, par `search_after` stateless : jetons HMAC `v1` liés au
+  verbe, à la liste, au tri et à la configuration, valables 24 h.
+  `from`/`until` sont des filtres backend, la borne haute est gelée, une
+  panne donne 503 + `Retry-After`, jamais `badResumptionToken`.
+- **Conformité OAI** : les six verbes et chaque code d'erreur sont validés
+  contre les XSD officiels, hors ligne. Aucun datestamp n'est inventé.
+  Identify est configurable, `baseURL` compris. GetRecord et les listes
+  annoncent le même datestamp.
+- **Cache** : l'ETag est l'empreinte de la représentation et le backend
+  est toujours interrogé. Une écriture externe devient visible pour un
+  client `If-None-Match` (testé sur un vrai backend).
+- **Configuration et secrets** : écriture transactionnelle de la
+  configuration et des secrets, retrait des adaptateurs sans couper les
+  requêtes en vol, purge des brouillons et secrets obsolètes (migration
+  12). Rotation réelle de la clé d'amorçage (migration 13). Aucune
+  valeur saisie n'apparaît dans les journaux ou les erreurs.
+- **Capacités backend** : `_field_caps` est vérifié avant publication.
+  Identifiant seulement dans `_id`, champ `text` sans `keyword`, champs
+  absents, `date_nanos`, paramètres facultatifs : chacun donne un
+  blocage ou un avertissement explicite. La notice est retrouvée sous
+  l'identifiant que la recherche publie.
+- **Intégration** : la même suite de 44 tests passe sur Elasticsearch
+  7.17 et 8.15 et sur OpenSearch 1.3 et 2.19 (matrice CI). Elle couvre
+  un corpus patrimonial, 20 000 notices, les identifiants patrimoniaux à
+  travers un vrai processus uvicorn, et un parcours Docker complet avec
+  migration depuis `main`.
+
+**Ouvert, à arbitrer** (`decisions-phase2.md`) :
+
+- DP-9 : marge de visibilité NRT pour le moissonnage incrémental ;
+- DP-10 : alias multi-index sans champ identifiant ;
+- DP-11 : `/metrics` hors production ;
+- DP-12 : instantané d'état par requête.
+
+DP-6 (suppressions non signalées) reste une limite documentée.
+
+**Vérification** : la suite unitaire passe avec ruff et mypy stricts
+(986 tests, 44 sautés faute de backend). La suite réelle passe sur les
+quatre backends en local et dans la CI. Une seule fois, en local, un
+test (`test_publish_swaps_container_and_clears_draft`) a échoué sans
+pouvoir être reproduit : 7 exécutions suivantes vertes. Il est à
+surveiller.
