@@ -14,8 +14,11 @@ Keep README.md, INSTALL.md and CHANGELOG.md in step with every change.
 - `docs/specs/silene-v1.md` is the V1 product specification, a proposal
   under the maintainer's review: it does not replace `SPECS.md` or the
   rules below until the maintainer validates it explicitly.
+- `docs/audit/conformite-v1.md` audits the repository against it, and
+  `docs/plan-v1.md` turns the audit into lots L0-bis to L8.
 - Architecture decisions waiting for the maintainer are in
-  `docs/decisions-phase2.md`; do not apply an option that is not decided.
+  `docs/decisions-phase2.md` and in the plan; do not apply an option
+  that is not decided.
 
 ## Product goal
 Expose a safe, normalized, backend-agnostic public API on top of an existing GLAM search backend.
