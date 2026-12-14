@@ -483,10 +483,12 @@ class ElasticsearchAdapter:
             must.append({"simple_query_string": sqs})
         for field, values in query.filters.items():
             filter_clauses.append({"terms": {self._field(field): values}})
+        # Like every other public name, the flags go through query_fields
+        # (review, finding 13): they used to reach the backend verbatim.
         if query.has_digital is not None:
-            filter_clauses.append({"term": {"has_digital": query.has_digital}})
+            filter_clauses.append({"term": {self._field("has_digital"): query.has_digital}})
         if query.has_iiif is not None:
-            filter_clauses.append({"term": {"has_iiif": query.has_iiif}})
+            filter_clauses.append({"term": {self._field("has_iiif"): query.has_iiif}})
         # Interval-overlap semantics on ``date.start`` / ``date.end``:
         # a record whose own [start, end] window intersects the caller's
         # [date_from, date_to] is a match. Patrimonial records carry

@@ -18,6 +18,10 @@ Blocking issues stop the publication. Two issues are warnings only:
 - a mapping rule none of whose sources exists: the public field is always
   empty. (Full-text search derived from the mapping simply skips it; only
   explicitly configured ``query_fields.search_fields`` must exist.)
+- an optional public parameter whose backend field is missing or unfit
+  (the ``type``/``subject``/… and ``has_digital``/``has_iiif`` filters,
+  the ``date_from``/``date_to`` bounds, ``/v1/suggest``): the parameter
+  matches nothing, every other request works (review, finding 13).
 """
 
 from __future__ import annotations
@@ -28,7 +32,7 @@ from typing import Any
 
 from app.adapters.base import BackendAdapter
 from app.adapters.factory import build_adapter
-from app.config.models import AppConfig
+from app.config.models import PUBLIC_FILTER_FIELDS, AppConfig
 
 _BOOST_RE = re.compile(r"\^[0-9.]+$")
 # ``date_nanos`` is refused: its sort values are nanoseconds, which the
@@ -41,6 +45,9 @@ _PROBLEMS = {
     "not_searchable": "is not searchable",
     "not_date": "is not a date field (date_nanos is not supported)",
     "mapping_absent": "does not exist in the index: this public field will always be empty",
+    "optional_absent": "does not exist in the index: this parameter will match nothing",
+    "optional_unfit": "cannot serve it (needs a keyword, boolean, numeric or date field)",
+    "suggest_unfit": "is not searchable text: suggestions will be empty",
     "tiebreaker_absent": (
         "is absent: search works but the order of equal results is not guaranteed; "
         "index a keyword copy of the identifier to fix it"
@@ -71,7 +78,8 @@ def _search_field_name(raw: str) -> str | None:
 def required_fields(config: AppConfig) -> list[tuple[str, str, str]]:
     """``(backend field, usage label, need)`` for every field the config uses.
 
-    ``need`` is ``search``, ``sort``, ``tiebreaker`` or ``date``.
+    ``need`` is ``search``, ``sort``, ``tiebreaker``, ``date``, or the
+    non-blocking ``filter`` and ``suggest``.
     """
     qf = config.query_fields
     needs: list[tuple[str, str, str]] = []
@@ -86,6 +94,11 @@ def required_fields(config: AppConfig) -> list[tuple[str, str, str]]:
     for facet in config.allowed_facets:
         needs.append((qf.backend_field(facet), f"Facet '{facet}'", "sort"))
     needs.append((config.effective_tiebreaker(), "Result order tie-breaker", "tiebreaker"))
+    for name in sorted(PUBLIC_FILTER_FIELDS | {"has_digital", "has_iiif"}):
+        needs.append((qf.backend_field(name), f"Filter '{name}'", "filter"))
+    needs.append((qf.date_start, "Filter 'date_to'", "filter"))
+    needs.append((qf.date_end, "Filter 'date_from'", "filter"))
+    needs.append((qf.suggest_field, "Suggestions (/v1/suggest)", "suggest"))
     if config.oai.enabled:
         datestamp = config.effective_oai_datestamp_field()
         if datestamp:
@@ -125,6 +138,14 @@ def check_capabilities(config: AppConfig, adapter: BackendAdapter) -> list[Capab
             issues.append(CapabilityIssue(", ".join(names), label, "mapping_absent", False))
     for field, usage, need in needs:
         cap: dict[str, Any] | None = caps.get(field)
+        if need in {"filter", "suggest"}:
+            if cap is None:
+                issues.append(CapabilityIssue(field, usage, "optional_absent", blocking=False))
+            elif need == "filter" and not cap["aggregatable"]:
+                issues.append(CapabilityIssue(field, usage, "optional_unfit", blocking=False))
+            elif need == "suggest" and not cap["searchable"]:
+                issues.append(CapabilityIssue(field, usage, "suggest_unfit", blocking=False))
+            continue
         if cap is None:
             if need == "tiebreaker" and not config.oai.enabled:
                 issues.append(CapabilityIssue(field, usage, "tiebreaker_absent", blocking=False))

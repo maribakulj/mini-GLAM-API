@@ -162,6 +162,11 @@ Every item below has a regression test in
   from the backend's sort value instead of `_source`, which disagreed for
   `epoch_second` and other non-ISO date formats (a 1970 date, or
   `idDoesNotExist` for a listed record).
+- `has_digital` / `has_iiif` filters go through `query_fields.fields`
+  like every other public name. The pre-publish check also warns (without
+  blocking) when the backend field of an optional parameter is missing or
+  unfit: the `type`/`collection`/`language`/`institution`/`subject` and
+  flag filters, `date_from`/`date_to`, and `/v1/suggest`.
 
 #### Tooling
 

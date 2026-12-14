@@ -55,7 +55,7 @@ import pytest  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 
 from app.adapters.elasticsearch.adapter import ElasticsearchAdapter  # noqa: E402
-from app.config.models import AppConfig  # noqa: E402
+from app.config.models import AppConfig, QueryFieldsConfig  # noqa: E402
 
 _OAI = "{http://www.openarchives.org/OAI/2.0/}"
 PAGE = 5
@@ -951,8 +951,9 @@ def _wizard_config(**overrides: Any) -> AppConfig:
 
 
 def _problems(issues: list[Any]) -> set[tuple[str, str, bool]]:
-    """Field issues; mapping warnings have their own test."""
-    return {(i.field, i.problem, i.blocking) for i in issues if i.problem != "mapping_absent"}
+    """Field issues; mapping and optional-parameter warnings have their own tests."""
+    own_tests = {"mapping_absent", "optional_absent", "optional_unfit", "suggest_unfit"}
+    return {(i.field, i.problem, i.blocking) for i in issues if i.problem not in own_tests}
 
 
 _MAPPED = {"type": _kw(), "creator_csv": _kw("text")}
@@ -967,6 +968,10 @@ def test_r2_16_compatible_index_has_no_issue() -> None:
             "description": _kw("text"),
             "subject": _kw(),
             **_MAPPED,
+            # Optional public parameters (review, finding 13).
+            **{name: _kw() for name in ("collection", "language", "institution")},
+            **{name: _kw("boolean") for name in ("has_digital", "has_iiif")},
+            **{name: _kw("date") for name in ("date.start", "date.end")},
         }
     )
     cfg = _wizard_config(query_fields={"fields": {"title": "title.keyword"}})
@@ -1622,3 +1627,51 @@ def test_review_8_record_datestamp_is_read_from_the_backend_sort_value() -> None
     assert bodies[0]["sort"] == [{"modified": {"order": "asc"}}]
     assert adapter.record_datestamp({"modified": 1}, "modified") is None  # no _id: never guessed
     assert len(bodies) == 1
+
+
+# ---------------------------------------------------------------------------
+# Review finding 13 — every public parameter's field is translated and checked
+# ---------------------------------------------------------------------------
+
+
+def test_review_13_flag_filters_go_through_query_fields() -> None:
+    from app.schemas.query import NormalizedQuery
+
+    adapter = ElasticsearchAdapter(
+        "http://es:9200",
+        "idx",
+        query_fields=QueryFieldsConfig(fields={"has_iiif": "iiif.present"}),
+    )
+    body = adapter.translate_query(NormalizedQuery(has_iiif=True, has_digital=False))
+    filters = body["query"]["bool"]["filter"]
+    assert {"term": {"iiif.present": True}} in filters
+    assert {"term": {"has_digital": False}} in filters
+
+
+def test_review_13_optional_parameters_get_warnings_not_blocks() -> None:
+    adapter = _caps_adapter(
+        {
+            "id": _kw(),
+            "title": _kw("text"),
+            "description": _kw("text"),
+            "subject": _kw(),
+            "type": _kw(),
+            "language": _kw("text"),
+            "has_iiif": _kw("boolean"),
+            "date.start": _kw("date"),
+            "date.end": _kw("date"),
+        }
+    )
+    cfg = _wizard_config(allowed_sorts=["relevance"])
+    optional = {
+        (i.field, i.problem)
+        for i in check_capabilities(cfg, adapter)
+        if i.problem in {"optional_absent", "optional_unfit", "suggest_unfit"}
+    }
+    assert optional == {
+        ("collection", "optional_absent"),
+        ("institution", "optional_absent"),
+        ("has_digital", "optional_absent"),
+        ("language", "optional_unfit"),
+    }
+    assert not any(i.blocking for i in check_capabilities(cfg, adapter))
