@@ -6,7 +6,10 @@ import tempfile
 # Pin env vars before any app modules load so the container doesn't
 # generate a sidecar file under the repo working tree.
 os.environ.setdefault("SILENE_BOOTSTRAP_ADMIN_KEY", "test-admin-key-abcdefghijklmnop")
-os.environ.setdefault("SILENE_HOME", tempfile.mkdtemp(prefix="silene-test-home-"))
+# One home per process: xdist workers inherit the controller's environment,
+# and a shared home made workers race on the same config file.
+if os.environ.get("PYTEST_XDIST_WORKER") or "SILENE_HOME" not in os.environ:
+    os.environ["SILENE_HOME"] = tempfile.mkdtemp(prefix="silene-test-home-")
 
 import pytest
 from fastapi.testclient import TestClient
@@ -41,6 +44,10 @@ def reset_container(tmp_path, monkeypatch) -> None:
     # contaminate the container rebuild performed by the next test.
     for var in _LEAKY_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
+    # Any configuration a test builds from scratch resolves its state
+    # database to this test's own file: a reload must never reach a store
+    # shared with other tests or xdist workers.
+    monkeypatch.setenv("SILENE_STATE_DB_PATH", str(tmp_path / "state.sqlite3"))
 
     # Reset the tracing singleton. Pre-Sprint-10 this was only possible
     # via ``sys.modules.pop("app.tracing")``, which re-ran every module

@@ -608,7 +608,9 @@ def test_p24_setup_otp_single_use_under_concurrency(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_p25_failed_reload_changes_nothing(tmp_path):
+def test_p25_failed_reload_changes_nothing(tmp_path, monkeypatch):
+    # The candidate's own storage path must be used (no test override).
+    monkeypatch.delenv("SILENE_STATE_DB_PATH", raising=False)
     manager = container.config_manager
     manager.save(manager.config)  # materialize the YAML in the private path
     yaml_before = manager.path.read_text()
