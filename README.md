@@ -344,6 +344,14 @@ EGG-API was hardened against a full audit; the highlights that matter most in pr
 - **CORS off by default** (`cors.mode: off`); enable via `allowlist` (explicit origins) or `wide_open` (`*`, credentials disabled).
 - **Admin UI is autoescaped Jinja2.** `templates.env.autoescape = True` is asserted explicitly, and no route builds HTML via string concatenation.
 - **Key labels are regex-validated** (`^[a-zA-Z0-9_.-]{1,64}$`) at creation and on status-action routes.
+- **Key roles.** Every API key is `public` (default) or `admin`. Only `admin` keys reach `/admin/*`, the admin UI login, `/metrics` and `/v1/readyz`; a partner key can never administer the service.
+- **Read-only by default.** `imports.enabled: false` is the default: no import, scheduler tick or UI *Run now* can write to the backend until an operator turns it on. Every write goes through one guarded path (`container.ingest`).
+- **OAI-PMH is opt-in** (`oai.enabled: false`) and, once on, obeys the public auth mode and rate limit like `/v1/search`.
+- **Record ids cannot escape the index.** An id is always sent as one percent-encoded path segment of `/{index}/_doc/`, ids with control characters or over 512 characters are refused with `400`, and the public responses never name the backend, its version or its index.
+- **Backend credentials stay bound to their origin.** Changing `backend.url` to a new host drops stored credentials instead of sending them there. `password_env`/`token_env` may only name variables starting with `EGG_BACKEND_` (or listed in `EGG_SECRET_ENV_ALLOWLIST` at startup). Secrets typed in the wizard are written to `EGG_HOME/secrets/` with mode `0600` and referenced by `password_file`/`token_file`, never stored in the YAML.
+- **State files are private.** The SQLite DB (with its `-wal`/`-shm` journals) and key sidecars are created `0600` under `EGG_HOME`.
+- **Logs carry no secrets.** URL userinfo (backend, Redis) and secret-looking fields are scrubbed from every log line; httpx/httpcore are kept at `WARNING`.
+- **One request id per request.** It is generated (or validated from `X-Request-ID`) once, returned in the `X-Request-ID` header, and is the same in error bodies, logs and the usage log. Unhandled errors return a JSON `500 internal_error` with that id and no stack trace.
 
 ---
 
@@ -402,9 +410,12 @@ All responses are JSON. Errors follow SPECS §19:
 
 > **OAI-PMH provider (Sprint 27)** — EGG now re-exposes its own indexed
 > content as an OAI-PMH endpoint so aggregators (Europeana, Gallica,
-> Isidore, BASE, OpenAIRE, CollEx) can harvest from it. Unauthenticated
-> by protocol contract, Dublin Core (`oai_dc`) metadataPrefix, supports
-> the six verbs + resumption tokens for paging. Try
+> Isidore, BASE, OpenAIRE, CollEx) can harvest from it. **Off by
+> default**: set `oai.enabled: true`. It then follows the public auth mode
+> (`api_key_required` means harvesters need a key) and the public rate
+> limit. Dublin Core (`oai_dc`) metadataPrefix, the six verbs, `from`/`until`
+> (UTC, `YYYY-MM-DD` or `YYYY-MM-DDThh:mm:ssZ`) and resumption tokens for
+> paging; sets are not supported (`noSetHierarchy`). Try
 > `GET /v1/oai?verb=Identify` or
 > `GET /v1/oai?verb=ListRecords&metadataPrefix=oai_dc`.
 
@@ -565,6 +576,7 @@ Defaults (relative to `EGG_HOME`, which defaults to the process CWD):
 | Config file | `config/egg.yaml` |
 | State DB | `data/egg_state.sqlite3` |
 | Bootstrap admin key sidecar | `data/bootstrap_admin.key` |
+| Backend secret files | `secrets/backend_password`, `secrets/backend_token` |
 
 Environment overrides:
 
@@ -575,6 +587,8 @@ Environment overrides:
 | `EGG_STATE_DB_PATH` | Absolute override for the SQLite state DB |
 | `EGG_BOOTSTRAP_KEY_PATH` | Absolute override for the sidecar key file |
 | `EGG_BOOTSTRAP_ADMIN_KEY` | Explicit bootstrap key (highest priority) |
+| `EGG_SECRET_ENV_ALLOWLIST` | Comma-separated extra variable names that `password_env`/`token_env` may reference (besides `EGG_BACKEND_*`) |
+| `EGG_SCHEDULER` | `off` disables the import scheduler even when `imports.enabled` is true |
 | `EGG_ENV` | `development` (default) or `production` — toggles HSTS and stricter bootstrap rules |
 | `EGG_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
 
@@ -604,7 +618,7 @@ The `tests/es8` suite is skipped unless `EGG_IT_ES_URL` is set. It creates
 and drops its own `egg-it-*` index; CI runs it against an
 `elasticsearch:8.15.3` service container.
 
-The suite ships **~680 tests** (count grows with each sprint; run
+The suite ships **~840 tests** (count grows with each sprint; run
 ``pytest`` locally for the current figure), organized as follows:
 
 ```

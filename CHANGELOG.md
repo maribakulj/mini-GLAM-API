@@ -7,6 +7,89 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Audit 2026-12 remediation
+
+Every item below has a regression test in
+`tests/security/test_audit_2026_12.py`; the full list with commits is in
+[docs/remediation-plan.md](./docs/remediation-plan.md).
+
+#### Breaking changes — read before upgrading
+
+- **Backend writes are off by default.** New `imports.enabled: false`.
+  While off, `POST /admin/v1/imports/{id}/run` and the UI *Run now*
+  answer `409 imports_disabled` and the scheduler does not start. Set it
+  to `true` to keep using importers.
+- **OAI-PMH provider is opt-in.** New `oai.enabled: false`; once enabled it
+  follows `auth.public_mode` (harvesters need a key in
+  `api_key_required` mode) and the public rate limit.
+- **API keys have a role.** `public` (default) or `admin`. Existing keys
+  other than the bootstrap `admin` key become `public` and lose access to
+  `/admin/*`, the admin UI, `/metrics` and `/v1/readyz`.
+- **`password_env` / `token_env`** must name a variable starting with
+  `EGG_BACKEND_`, or one listed in `EGG_SECRET_ENV_ALLOWLIST`.
+- **Sorts end with a keyword tiebreaker, not `_id`** (Elasticsearch 8
+  rejects `_id` sorts, so every search failed with 502). It defaults to
+  the backend field mapped to `id`; set `query_fields.tiebreaker` if that
+  field is not a `keyword`. Discard cursors issued before the upgrade.
+- **Query names go through `query_fields`.** Filters, facets, sorts and
+  dates use the configured backend fields, `q` searches an explicit
+  `search_fields` list (never `*`), and date sorts use `date.start`.
+- **`/v1/suggest`** rejects unknown or repeated parameters, `q` over 100
+  characters and `limit` over 25.
+- **`/v1/collections`** returns the configured `collection.id`/`label`, no
+  longer the raw index name.
+- **ETags** are now `W/"<kind>-<hash>"` and depend on the negotiated
+  format; `If-None-Match: *` never yields `304`.
+- **REST imports**: `metadata_prefix` defaults per importer kind and is
+  validated; runs where documents failed report `partial` or `failed`.
+
+#### Security
+
+- Record ids are sent as one encoded path segment of `/{index}/_doc/`
+  (no path traversal to other indices or endpoints); ids with `/` route
+  correctly, control characters and ids over 512 characters get `400`.
+- Stored backend credentials are dropped when `backend.url` moves to a new
+  origin; the `***` mask round-trip no longer saves `***` as a password.
+- Wizard-entered backend secrets survive a restart through `0600` files in
+  `EGG_HOME/secrets/` (`password_file` / `token_file`).
+- The wizard's first API key secret is shown once and never stored in the
+  draft; drafts expire after 24 h; wizard steps cannot be skipped.
+- Setup OTPs are redeemed atomically; reload and wizard publish are
+  transactional.
+- `X-Forwarded-For` is applied before the lockout middleware.
+- Public errors no longer describe the backend; the landing page no longer
+  shows its flavour or version.
+- URL credentials and secret-looking fields are scrubbed from all logs.
+- State DB, journals and key files are created `0600` under `EGG_HOME`.
+- Unknown routes share the `unmatched` metrics label; idle rate-limit and
+  lockout buckets are evicted, and survive a config reload.
+- One request id per request, in the `X-Request-ID` header, error bodies,
+  logs and the usage log; unhandled errors return a JSON `500`.
+
+#### Fixed
+
+- OAI-PMH provider: escaped attributes, XML-illegal characters stripped,
+  `from`/`until`/`set` validated, unknown or repeated arguments refused,
+  empty final resumption token, forged tokens → `badResumptionToken`,
+  UTC datestamps.
+- OAI-PMH harvester: response size cap, repeated-token detection, 6 h
+  deadline, `noRecordsMatch` is an empty harvest.
+- CSV importer keeps multi-line cells and decodes with an explicit
+  encoding.
+- Bulk indexing never sends documents without an id.
+- Messy backend values are coerced instead of failing with `500`.
+- The UI *Run now* import no longer blocks the event loop.
+- Wizard: unticking every facet or sort is kept as an empty list.
+
+#### Tooling
+
+- `scripts/check-lockfiles.sh` and a CI `lockfile` job fail when
+  `requirements*.txt` drift from `pyproject.toml`.
+- New `tests/es8` suite against a real Elasticsearch 8 (marker
+  `integration`), run in CI by an `integration` job.
+- CI tests Python 3.13; installs from the lockfile.
+
+
 ### Architecture
 
 - **ADR 002 — Separation between EGG-API runtime and document
