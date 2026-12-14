@@ -489,6 +489,19 @@ class AppConfig(BaseModel):
             return rule.source
         return "id"
 
+    def effective_id_field(self) -> str | None:
+        """Backend field holding the published record id, if one can be named.
+
+        ``None`` when the ``id`` rule is not a plain field copy (template,
+        literal...) or reads ``_id``: records are then looked up by ``_id``.
+        """
+        rule = self.mapping.get("id")
+        if rule is None:
+            return "id"
+        if rule.mode == "direct" and rule.source and not rule.source.startswith("_"):
+            return rule.source
+        return None
+
     def effective_oai_datestamp_field(self) -> str | None:
         if self.oai.datestamp_field:
             return self.oai.datestamp_field

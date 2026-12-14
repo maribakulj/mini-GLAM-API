@@ -1266,3 +1266,72 @@ def test_review_1_wizard_never_sends_server_secrets_to_a_typed_origin(
         ]
     finally:
         server.shutdown()
+
+
+# ---------------------------------------------------------------------------
+# Review finding 4 — records are looked up under the id search publishes
+# ---------------------------------------------------------------------------
+
+
+def _lookup_adapter(
+    search_hits: list[dict[str, Any]], doc: dict[str, Any] | None, **kwargs: Any
+) -> tuple[ElasticsearchAdapter, list[str]]:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(f"{request.method} {request.url.raw_path.decode()}")
+        if request.url.path.endswith("/_search"):
+            return httpx.Response(200, json={"hits": {"hits": search_hits}})
+        if doc is None:
+            return httpx.Response(404, json={"found": False})
+        return httpx.Response(200, json=doc)
+
+    adapter = ElasticsearchAdapter(
+        "http://es:9200",
+        "idx",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        **kwargs,
+    )
+    return adapter, calls
+
+
+def test_review_4_record_with_a_generated_underscore_id_is_found_by_its_id() -> None:
+    hit = {"_id": "Xy12auto", "_source": {"id": "rec-1", "title": "Atlas"}}
+    adapter, calls = _lookup_adapter([hit], None)
+    assert adapter.get_record("rec-1") == {"id": "rec-1", "title": "Atlas", "_id": "Xy12auto"}
+    assert calls == ["POST /idx/_search"]
+
+
+def test_review_4_underscore_id_never_answers_for_a_record_with_its_own_id() -> None:
+    doc = {"_id": "Xy12auto", "found": True, "_source": {"id": "rec-1"}}
+    adapter, calls = _lookup_adapter([], doc)
+    assert adapter.get_record("Xy12auto") is None
+    assert calls == ["POST /idx/_search", "GET /idx/_doc/Xy12auto"]
+
+
+def test_review_4_record_whose_id_is_only_in_underscore_id_is_still_found() -> None:
+    doc = {"_id": "ark:/1/a", "found": True, "_source": {"title": "Atlas"}}
+    adapter, _ = _lookup_adapter([], doc)
+    assert adapter.get_record("ark:/1/a") == {"title": "Atlas", "_id": "ark:/1/a"}
+
+
+def test_review_4_duplicate_ids_are_an_explicit_backend_error() -> None:
+    from app.errors import AppError
+
+    hits = [{"_id": n, "_source": {"id": "rec-1"}} for n in ("a", "b")]
+    adapter, _ = _lookup_adapter(hits, None)
+    with pytest.raises(AppError) as excinfo:
+        adapter.get_record("rec-1")
+    assert excinfo.value.status_code == 502
+
+
+def test_review_4_lookup_field_follows_the_id_mapping() -> None:
+    def config(rule: dict[str, Any]) -> AppConfig:
+        return AppConfig.model_validate({"mapping": {"id": rule}, "allowed_include_fields": ["id"]})
+
+    assert config({"source": "ark", "mode": "direct"}).effective_id_field() == "ark"
+    assert config({"source": "_id", "mode": "direct"}).effective_id_field() is None
+    assert config({"mode": "template", "template": "x-${n}"}).effective_id_field() is None
+    adapter, calls = _lookup_adapter([], {"_id": "a", "_source": {}}, id_field=None)
+    adapter.get_record("a")
+    assert calls == ["GET /idx/_doc/a"]

@@ -25,6 +25,7 @@ from app.adapters.base import hit_document
 from app.config.models import AppConfig, QueryFieldsConfig
 from app.errors import AppError
 from app.logging import get_logger
+from app.mappers.schema_mapper import source_value
 from app.metrics import backend_errors
 from app.schemas.query import NormalizedQuery
 
@@ -163,6 +164,7 @@ class ElasticsearchAdapter:
         auth_config: BackendAuthConfig | None = None,
         query_fields: QueryFieldsConfig | None = None,
         search_fields: list[str] | None = None,
+        id_field: str | None = "id",
     ) -> None:
         self.base_url = base_url.rstrip("/")
         # Audit 2026-12 (P3.1): every backend field name comes from config.
@@ -170,6 +172,9 @@ class ElasticsearchAdapter:
         # Without an explicit list, fall back to the default mapping's
         # sources (never ``*``); the factory passes the live config's.
         self.tiebreaker = self.query_fields.tiebreaker or "id"
+        # Field holding the published record id (review, finding 4); None
+        # when the id is computed or read from ``_id``.
+        self.id_field = id_field
         self.search_fields = list(
             search_fields or self.query_fields.search_fields or _default_search_fields()
         )
@@ -625,6 +630,34 @@ class ElasticsearchAdapter:
         return caps
 
     def get_record(self, record_id: str) -> dict[str, Any] | None:
+        """The record published under ``record_id``, or ``None``.
+
+        Search results publish the id read from ``id_field``, which an
+        external indexer need not copy into ``_id`` (review, finding 4).
+        The record is therefore searched on that field first; ``_id`` is
+        only consulted for records that have no value there, so one record
+        never answers under two identifiers. A term query also works on an
+        alias over several indices, where ``GET _doc`` is refused.
+        """
+        if self.id_field:
+            response = self._request(
+                "POST",
+                f"{self.base_url}/{self.index}/_search",
+                json={"size": 2, "query": {"term": {self.id_field: record_id}}},
+                headers=self._outgoing_headers(),
+            )
+            self._ensure_ok(response, "Backend record lookup failed")
+            payload = self._json(response)
+            hits = (payload.get("hits", {}) or {}).get("hits", []) or []
+            if len(hits) > 1:
+                _record_backend_error("bad_gateway")
+                raise AppError(
+                    "bad_gateway",
+                    "Several backend documents share this record id",
+                    status_code=502,
+                )
+            if hits and isinstance(hits[0].get("_source"), dict):
+                return hit_document(hits[0])
         response = self._request(
             "GET",
             f"{self.base_url}/{self.index}/_doc/{encode_path_segment(record_id)}",
@@ -636,7 +669,10 @@ class ElasticsearchAdapter:
         body = self._json(response)
         if not isinstance(body, dict) or not isinstance(body.get("_source"), dict):
             return None
-        return hit_document(body)
+        document = hit_document(body)
+        if self.id_field and source_value(document, self.id_field, None) not in (None, ""):
+            return None  # published under its own id, which did not match
+        return document
 
     @staticmethod
     def extract_facets(payload: dict[str, Any]) -> dict[str, dict[str, int]]:

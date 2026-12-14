@@ -505,3 +505,25 @@ def test_date_nanos_datestamp_is_refused_instead_of_listing_nothing(es_index: st
         )
         assert response.status_code == 500
         assert response.json()["error"]["code"] == "invalid_configuration"
+
+
+def test_record_with_a_generated_underscore_id_is_found_by_its_published_id(
+    es_index: str,
+) -> None:
+    """Review finding 4: an external indexer let the backend pick ``_id``."""
+    record = {"id": "rec-1", "type": "book", "title": "Atlas", "modified": "2024-01-01T00:00:00Z"}
+    with _live_index(es_index, "auto", _MAPPING, {"Xy12generated": record}) as client:
+        search = client.get("/v1/search", params={"q": "Atlas", "page_size": 1}).json()
+        assert [r["id"] for r in search["results"]] == ["rec-1"]
+        assert client.get("/v1/records/rec-1").json()["id"] == "rec-1"
+        assert client.get("/v1/records/Xy12generated").status_code == 404
+        listed = client.get(
+            "/v1/oai", params={"verb": "ListIdentifiers", "metadataPrefix": "oai_dc"}
+        ).text
+        identifier = ET.fromstring(listed).find(".//{*}header/{*}identifier")
+        assert identifier is not None and identifier.text
+        got = client.get(
+            "/v1/oai",
+            params={"verb": "GetRecord", "metadataPrefix": "oai_dc", "identifier": identifier.text},
+        )
+        assert got.status_code == 200 and "idDoesNotExist" not in got.text

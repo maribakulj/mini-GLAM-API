@@ -40,6 +40,7 @@ def build_adapter(config: AppConfig) -> BackendAdapter:
                 update={"tiebreaker": config.effective_tiebreaker()}
             ),
             search_fields=config.effective_search_fields(),
+            id_field=config.effective_id_field(),
         )
     if backend.type == "opensearch":
         return OpenSearchAdapter(
@@ -56,6 +57,7 @@ def build_adapter(config: AppConfig) -> BackendAdapter:
                 update={"tiebreaker": config.effective_tiebreaker()}
             ),
             search_fields=config.effective_search_fields(),
+            id_field=config.effective_id_field(),
         )
     # BackendType is a Literal, so this branch is unreachable at runtime;
     # keeping the raise makes the factory robust to future additions to

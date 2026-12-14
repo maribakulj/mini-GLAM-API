@@ -143,7 +143,13 @@ def test_c1_migration_demotes_existing_non_bootstrap_keys(tmp_path):
 
 def _recording_adapter(seen: list[str]) -> ElasticsearchAdapter:
     def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request.url.raw_path.decode())
+        path = request.url.raw_path.decode()
+        if path.endswith("/_search"):
+            # Review finding 4: the id is looked up first in the query body,
+            # never in the path.
+            assert path == "/public_idx/_search"
+            return httpx.Response(200, json={"hits": {"hits": []}})
+        seen.append(path)
         return httpx.Response(404, json={"found": False})
 
     return mock_es_adapter(handler, base_url="http://es:9200", index="public_idx")
