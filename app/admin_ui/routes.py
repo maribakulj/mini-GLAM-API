@@ -16,6 +16,7 @@ from urllib.parse import parse_qs
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 
 from app.admin_ui.auth import (
     CSRF_FORM_FIELD,
@@ -710,7 +711,10 @@ async def imports_run(request: Request, source_id: int):
 
     run_id = container.store.start_import_run(source_id)
     try:
-        result = run_import(src, bulk_index=container.adapter.bulk_index)
+        # Harvesting is blocking network + bulk I/O: run it off the event
+        # loop, and through ``container.ingest`` so the ETag epoch is
+        # bumped like on every other write path (audit 2026-12, P2.7).
+        result = await run_in_threadpool(run_import, src, bulk_index=container.ingest)
     except ValueError as exc:
         container.store.finish_import_run(
             run_id,

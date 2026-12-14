@@ -697,3 +697,37 @@ def test_p26_expired_setup_drafts_are_purged() -> None:
     container.store.save_setup_draft("admin", {"source": {"index": "fresh"}}, "backend")
     assert container.store.purge_expired_setup_drafts() == 0
     assert container.store.load_setup_draft("admin") is not None
+
+
+# ---------------------------------------------------------------------------
+# P2.7 — UI "Run now" runs off the event loop and goes through container.ingest
+# ---------------------------------------------------------------------------
+
+
+def test_p27_ui_run_now_uses_threadpool_and_bumps_etag_epoch(
+    client: TestClient, admin_ui_session: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    import app.importers as importers
+
+    seen: dict[str, Any] = {}
+
+    def fake_run_import(source: Any, *, bulk_index: Any) -> Any:
+        try:
+            asyncio.get_running_loop()
+            seen["on_loop"] = True
+        except RuntimeError:
+            seen["on_loop"] = False
+        bulk_index([{"id": "p27", "type": "object", "title": "x"}])
+        return importers.ImportDispatchResult(1, 0, None)
+
+    monkeypatch.setattr(importers, "run_import", fake_run_import)
+    src = container.store.add_import_source(
+        label="p27", kind="oaipmh", url="https://oai.example.org/oai"
+    )
+    before = container.index_epoch
+    resp = client.post(f"/admin/ui/imports/{src.id}/run", data={"csrf_token": admin_ui_session})
+    assert resp.status_code == 200, resp.text
+    assert seen["on_loop"] is False
+    assert container.index_epoch == before + 1
