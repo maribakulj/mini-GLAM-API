@@ -1383,3 +1383,59 @@ def test_review_5_backend_429_on_resumption_keeps_the_token(
     monkeypatch.setattr(oai, "harvest_page", overloaded)
     down = client.get("/v1/oai", params={"verb": "ListIdentifiers", "resumptionToken": token})
     assert down.status_code == 503 and "badResumptionToken" not in down.text
+
+
+# ---------------------------------------------------------------------------
+# Review finding 6 — the index name cannot leave its URL path segment
+# ---------------------------------------------------------------------------
+
+_HOSTILE_INDICES = [
+    "records/_doc/pwned?refresh=true&routing=",
+    "../_all",
+    "records#x",
+    "records%2F_bulk",
+    "Records",
+    "re cords",
+    "_internal",
+    "-records",
+    "",
+    "a,",
+]
+
+
+@pytest.mark.parametrize("index", _HOSTILE_INDICES)
+def test_review_6_config_refuses_an_index_that_could_leave_its_segment(index: str) -> None:
+    from pydantic import ValidationError
+
+    from app.errors import AppError
+
+    with pytest.raises(ValidationError):
+        AppConfig.model_validate({"backend": {"index": index}})
+    with pytest.raises(AppError) as excinfo:
+        ElasticsearchAdapter("http://es:9200", index)
+    assert excinfo.value.status_code == 400
+
+
+@pytest.mark.parametrize("index", ["records", "heritage-2024.v2", "museum_*", "books,maps", "a+b"])
+def test_review_6_aliases_patterns_and_lists_stay_accepted(index: str) -> None:
+    assert AppConfig.model_validate({"backend": {"index": index}}).backend.index == index
+
+
+def test_review_6_wizard_refuses_a_hostile_index(client: TestClient, admin_ui_session: str) -> None:
+    client.post("/admin/ui/setup/start", data={"csrf_token": admin_ui_session})
+    client.post(
+        "/admin/ui/setup/backend",
+        data={
+            "csrf_token": admin_ui_session,
+            "backend_type": "elasticsearch",
+            "backend_url": "http://es.example.org:9200",
+            "auth_mode": "none",
+            "action": "next",
+        },
+    )
+    resp = client.post(
+        "/admin/ui/setup/source",
+        data={"csrf_token": admin_ui_session, "index": _HOSTILE_INDICES[0], "action": "next"},
+    )
+    assert resp.status_code == 400
+    assert "lowercase index" in resp.text

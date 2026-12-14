@@ -103,6 +103,11 @@ Every item below has a regression test in
   logs and the usage log; unhandled errors return a JSON `500`.
 - Wizard connection probes and the pre-publish capability check never send
   server-held backend secrets to an origin typed in the wizard.
+- `backend.index` is validated (config, wizard and adapter): lowercase
+  index, alias or pattern names (`a-z 0-9 . _ - + *`) separated by commas.
+  A name holding `/`, `?`, `#`, `%` or whitespace used to be interpolated
+  into backend URLs and could reach write endpoints such as `_doc`.
+  Cross-cluster names (`cluster:index`) are refused.
 
 #### Fixed
 

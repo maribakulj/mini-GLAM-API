@@ -157,6 +157,27 @@ class BackendAuthConfig(BaseModel):
         return self.token or _read_secret_file(self.token_file)
 
 
+# One index, alias or wildcard pattern per comma-separated part, in the
+# characters Elasticsearch accepts and none that could leave the
+# ``/{index}/`` path segment (``/``, ``?``, ``#``, ``%``, ``..``,
+# whitespace): the name is interpolated into every backend URL (review,
+# finding 6).
+_INDEX_PART = re.compile(r"[a-z0-9*][a-z0-9._+*-]*")
+
+
+def check_index_name(value: str) -> str:
+    """Return ``value`` if it is a safe index expression, else ``ValueError``."""
+    if not value or len(value.encode()) > 255:
+        raise ValueError("backend.index must be 1 to 255 bytes long")
+    for part in value.split(","):
+        if not _INDEX_PART.fullmatch(part):
+            raise ValueError(
+                "backend.index must be lowercase index, alias or pattern names "
+                "(a-z, 0-9, '.', '_', '-', '+', '*'), separated by commas"
+            )
+    return value
+
+
 class BackendConfig(BaseModel):
     model_config = _StrictModel
 
@@ -169,6 +190,11 @@ class BackendConfig(BaseModel):
     retry_backoff_cap_seconds: float = 5.0
     retry_deadline_seconds: float = 30.0
     auth: BackendAuthConfig = Field(default_factory=BackendAuthConfig)
+
+    @field_validator("index")
+    @classmethod
+    def _safe_index(cls, value: str) -> str:
+        return check_index_name(value)
 
 
 class CacheConfig(BaseModel):

@@ -22,7 +22,7 @@ import httpx
 import structlog
 
 from app.adapters.base import hit_document
-from app.config.models import AppConfig, QueryFieldsConfig
+from app.config.models import AppConfig, QueryFieldsConfig, check_index_name
 from app.errors import AppError
 from app.logging import get_logger
 from app.mappers.schema_mapper import source_value
@@ -183,7 +183,13 @@ class ElasticsearchAdapter:
         self.search_fields = list(
             search_fields or self.query_fields.search_fields or _default_search_fields()
         )
-        self.index = index
+        try:
+            self.index = check_index_name(index)
+        except ValueError as exc:
+            # Wizard probes build adapters from a draft, not a validated config.
+            raise AppError(
+                "invalid_parameter", str(exc), {"field": "backend.index"}, status_code=400
+            ) from exc
         self.max_retries = max(0, int(max_retries))
         self.retry_backoff_seconds = max(0.0, float(retry_backoff_seconds))
         self.retry_backoff_cap_seconds = max(0.0, float(retry_backoff_cap_seconds))

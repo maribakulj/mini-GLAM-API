@@ -44,7 +44,7 @@ from app.admin_ui.setup_service import (
 )
 from app.auth.key_service import ApiKeyService
 from app.config.credential_binding import backend_origin, bind_backend_credentials
-from app.config.models import AppConfig
+from app.config.models import AppConfig, check_index_name
 from app.dependencies import container
 from app.errors import AppError
 from app.logging import get_logger
@@ -1188,6 +1188,17 @@ async def setup_source_submit(request: Request):
             draft=draft,
             current_step="source",
             error="Please enter or pick an index before continuing.",
+            status_code=400,
+        )
+    try:
+        check_index_name(draft.source["index"])
+    except ValueError as exc:
+        return _render_wizard(
+            request,
+            "setup/source.html",
+            draft=draft,
+            current_step="source",
+            error=str(exc),
             status_code=400,
         )
     # Pre-fill a mapping proposal once we land on step 3 — only when the
