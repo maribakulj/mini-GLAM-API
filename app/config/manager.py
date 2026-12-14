@@ -3,13 +3,13 @@ from __future__ import annotations
 import contextlib
 import os
 import stat
-import tempfile
 from pathlib import Path
 from typing import ClassVar
 
 import yaml
 from pydantic import ValidationError
 
+from app.config.file_transaction import FileTransaction
 from app.config.models import AppConfig
 from app.runtime_paths import get_config_path
 
@@ -90,59 +90,63 @@ class ConfigManager:
         return data
 
     def save(self, config: AppConfig) -> None:
-        """Persist ``config`` atomically, then make it the live config.
+        """Persist ``config`` and its secret sidecars atomically, then go live.
 
-        Written to a sibling temp file created 0600 and ``os.replace``d over
-        the target, so a crash or full disk never leaves a truncated YAML,
-        and the in-memory config only changes once the file is in place.
-        The file may hold sensitive values (backend URL with embedded
-        credentials, CORS allowlists revealing partner origins).
+        The YAML and the backend secret files it references are written as
+        one :class:`FileTransaction` (phase 2, R2.12): staged as 0600 temp
+        files, then swapped in; if any step fails, every file is restored
+        and the in-memory config is unchanged. The YAML itself never holds
+        a secret, but may hold sensitive values (backend URL, partner
+        origins), hence 0600 too.
         """
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        config = self._externalize_backend_secrets(config)
+        config, secret_files = self._plan_backend_secrets(config)
         data = self.redact(config.model_dump(mode="python"), mask=False)
         body = yaml.safe_dump(data, sort_keys=False)
-        fd, tmp_name = tempfile.mkstemp(prefix=f".{self.path.name}.", dir=self.path.parent)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                handle.write(body)
-            with contextlib.suppress(OSError):
-                os.chmod(tmp_name, stat.S_IRUSR | stat.S_IWUSR)
-            os.replace(tmp_name, self.path)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp_name)
-            raise
+        with FileTransaction() as tx:
+            for path, content in secret_files.items():
+                tx.write(path, content)
+            tx.write(self.path, body)
+            tx.commit()
+        self._secure_secrets_dir()
         self._config = config
 
     # Sidecar names for inline backend secrets (under EGG_HOME/secrets).
     BACKEND_PASSWORD_FILE: ClassVar[str] = "backend_password"  # noqa: S105 - file name
     BACKEND_TOKEN_FILE: ClassVar[str] = "backend_token"  # noqa: S105 - file name
 
-    def _externalize_backend_secrets(self, config: AppConfig) -> AppConfig:
+    def _plan_backend_secrets(self, config: AppConfig) -> tuple[AppConfig, dict[Path, str]]:
         """Move inline backend secrets to 0600 sidecars (audit 2026-12, D-5).
 
-        The YAML never holds secrets, so a basic/bearer config entered in
-        the wizard used to be unloadable after a restart. The secret now
-        lives in ``EGG_HOME/secrets/<name>`` and the YAML references it.
+        Returns the config to persist (inline secrets replaced by
+        ``*_file`` references) and the sidecar files to write with it.
+        Nothing touches the disk here: :meth:`save` commits both together.
         """
         auth = config.backend.auth
         if not (auth.password or auth.token):
-            return config
-        from app.runtime_paths import get_secrets_dir, write_private_file
+            return config, {}
+        from app.runtime_paths import get_secrets_dir
 
         updated = config.model_copy(deep=True)
         new_auth = updated.backend.auth
         secrets_dir = get_secrets_dir()
+        files: dict[Path, str] = {}
         if auth.password and auth.password != self.MASK_SENTINEL:
-            write_private_file(secrets_dir / self.BACKEND_PASSWORD_FILE, auth.password)
+            files[secrets_dir / self.BACKEND_PASSWORD_FILE] = auth.password
             new_auth.password_file = self.BACKEND_PASSWORD_FILE
         if auth.token and auth.token != self.MASK_SENTINEL:
-            write_private_file(secrets_dir / self.BACKEND_TOKEN_FILE, auth.token)
+            files[secrets_dir / self.BACKEND_TOKEN_FILE] = auth.token
             new_auth.token_file = self.BACKEND_TOKEN_FILE
-        with contextlib.suppress(OSError):
-            os.chmod(secrets_dir, stat.S_IRWXU)
-        return updated
+        return updated, files
+
+    @staticmethod
+    def _secure_secrets_dir() -> None:
+        from app.runtime_paths import get_secrets_dir
+
+        secrets_dir = get_secrets_dir()
+        if secrets_dir.is_dir():
+            with contextlib.suppress(OSError):
+                os.chmod(secrets_dir, stat.S_IRWXU)
 
     def validate_data(self, data: dict[str, object]) -> tuple[bool, str | None]:
         try:

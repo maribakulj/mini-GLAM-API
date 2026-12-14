@@ -549,3 +549,94 @@ def test_r2_11_representations_have_distinct_etags(client: TestClient) -> None:
     linked = client.get("/v1/records/r1", headers={"accept": "application/ld+json"})
     assert linked.headers["ETag"] != plain
     assert client.get("/v1/records/r1", headers={"If-None-Match": "*"}).status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# R2.12 — config and secret files are saved together or not at all
+# ---------------------------------------------------------------------------
+
+
+def _basic_auth_config(password: str) -> AppConfig:
+    cfg = AppConfig()
+    cfg.backend.auth.mode = "basic"
+    cfg.backend.auth.username = "egg"
+    cfg.backend.auth.password = password
+    return cfg
+
+
+def _snapshot(directory: Any) -> dict[str, bytes]:
+    return {
+        str(p.relative_to(directory)): p.read_bytes()
+        for p in sorted(directory.rglob("*"))
+        if p.is_file()
+    }
+
+
+def test_r2_12_yaml_failure_after_staging_secrets_changes_nothing(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    from app.config import file_transaction
+    from app.config.manager import ConfigManager
+
+    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    manager = ConfigManager(tmp_path / "config" / "egg.yaml", require_existing=False)
+    manager.save(_basic_auth_config("old-password"))
+    before = _snapshot(tmp_path)
+    assert before["secrets/backend_password"] == b"old-password"
+
+    real_replace = os.replace
+
+    def failing_replace(src: Any, dst: Any) -> None:
+        # The new secret is already staged (and even swapped in) when the
+        # YAML replacement fails: everything must be rolled back.
+        if str(dst).endswith("egg.yaml") and str(src).endswith(".tmp"):
+            raise OSError(28, "No space left on device")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(file_transaction.os, "replace", failing_replace)
+    with pytest.raises(OSError):
+        manager.save(_basic_auth_config("new-password"))
+    monkeypatch.setattr(file_transaction.os, "replace", real_replace)
+
+    assert _snapshot(tmp_path) == before  # same files, same contents, no temp left
+    assert manager.config.backend.auth.password == "old-password"
+    reloaded = ConfigManager(tmp_path / "config" / "egg.yaml")
+    assert reloaded.config.backend.auth.resolve_password() == "old-password"
+
+
+def test_r2_12_secret_failure_leaves_the_yaml_untouched(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config import file_transaction
+    from app.config.manager import ConfigManager
+
+    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    manager = ConfigManager(tmp_path / "config" / "egg.yaml", require_existing=False)
+    manager.save(_basic_auth_config("old-password"))
+    before = _snapshot(tmp_path)
+
+    real_open = file_transaction.os.open
+
+    def failing_open(path: Any, *args: Any) -> int:
+        if "backend_password" in str(path):
+            raise PermissionError(13, "read-only secrets dir")
+        return real_open(path, *args)
+
+    monkeypatch.setattr(file_transaction.os, "open", failing_open)
+    with pytest.raises(PermissionError):
+        manager.save(_basic_auth_config("new-password"))
+    assert _snapshot(tmp_path) == before
+
+
+def test_r2_12_saved_files_are_private(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    import stat
+
+    from app.config.manager import ConfigManager
+
+    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    manager = ConfigManager(tmp_path / "config" / "egg.yaml", require_existing=False)
+    manager.save(_basic_auth_config("pw"))
+    for path in (tmp_path / "config" / "egg.yaml", tmp_path / "secrets" / "backend_password"):
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
