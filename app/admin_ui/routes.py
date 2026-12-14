@@ -228,12 +228,15 @@ async def login_submit(request: Request):
     """
     client_ip = request.client.host if request.client else "anonymous"
     if not container.login_rate_limiter.allow(f"admin_login:{client_ip}"):
-        return _render(
+        limited = _render(
             "login.html",
             request,
             error="Too many attempts. Please try again later.",
             status_code=429,
         )
+        window = container.config_manager.config.rate_limit.admin_login_window_seconds
+        limited.headers["Retry-After"] = str(max(1, int(window)))
+        return limited
 
     data = await _form(request)
     try:

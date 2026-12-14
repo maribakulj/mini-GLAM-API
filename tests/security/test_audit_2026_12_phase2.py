@@ -1728,3 +1728,42 @@ def test_review_16_disabled_source_is_an_explicit_502(answer: dict[str, Any]) ->
     with pytest.raises(AppError) as excinfo:
         _id_only_adapter(handler).get_record("a")
     assert excinfo.value.status_code == 502
+
+
+# ---------------------------------------------------------------------------
+# Review follow-up — every 429 tells the client when to come back
+# ---------------------------------------------------------------------------
+
+
+def test_review_429_public_quota_has_retry_after(client: TestClient) -> None:
+    from app.rate_limit.limiter import InMemoryRateLimiter
+
+    container.config_manager.config.auth.public_mode = "anonymous_allowed"
+    container.config_manager.config.rate_limit.public_window_seconds = 45
+    container.rate_limiter = InMemoryRateLimiter(max_requests=1, window_seconds=45)
+    assert client.get("/v1/search", params={"q": "x"}).status_code == 200
+    limited = client.get("/v1/search", params={"q": "x"})
+    assert limited.status_code == 429 and limited.headers["Retry-After"] == "45"
+
+
+def test_review_429_public_lockout_has_retry_after(client: TestClient) -> None:
+    from app.rate_limit.lockout import PublicAuthLockout
+
+    container.public_lockout = PublicAuthLockout(threshold=1, window_seconds=90)
+    container.public_lockout.record_failure("testclient")
+    try:
+        limited = client.get("/v1/search", params={"q": "x"})
+        assert limited.status_code == 429 and limited.headers["Retry-After"] == "90"
+    finally:
+        container.public_lockout.reset("testclient")
+
+
+def test_review_429_admin_login_has_retry_after(client: TestClient) -> None:
+    from app.rate_limit.limiter import InMemoryRateLimiter
+
+    container.login_rate_limiter = InMemoryRateLimiter(max_requests=1, window_seconds=300)
+    client.post("/admin/login", data={"api_key": "bad"}, follow_redirects=False)
+    limited = client.post("/admin/login", data={"api_key": "bad"}, follow_redirects=False)
+    assert limited.status_code == 429
+    expected = container.config_manager.config.rate_limit.admin_login_window_seconds
+    assert limited.headers["Retry-After"] == str(expected)

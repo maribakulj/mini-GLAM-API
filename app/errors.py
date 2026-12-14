@@ -25,12 +25,16 @@ class AppError(Exception):
         message: str,
         details: dict[str, object] | None = None,
         status_code: int = 400,
+        *,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.details = details or {}
         self.status_code = status_code
+        # Response headers the error implies (``Retry-After`` on a 429).
+        self.headers = dict(headers or {})
 
 
 def public_details(request: Request, exc: AppError) -> dict[str, object]:
@@ -58,6 +62,7 @@ def to_error_response(request: Request, exc: AppError) -> JSONResponse:
         )
     return JSONResponse(
         status_code=exc.status_code,
+        headers=exc.headers or None,
         content={
             "error": {
                 "code": exc.code,

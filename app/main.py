@@ -274,6 +274,7 @@ async def public_auth_lockout_middleware(request: Request, call_next):
         rate_limit_hits.labels(scope="public_auth_lockout").inc()
         return JSONResponse(
             status_code=429,
+            headers={"Retry-After": str(lockout.window_seconds)},
             content={
                 "error": {
                     "code": "rate_limited",

@@ -173,6 +173,8 @@ Every item below has a regression test in
   (facets and filters still take several values).
 - A record found in an index whose `_source` is disabled is an explicit
   `502` instead of a `404`.
+- Every `429` carries `Retry-After`: the public quota and the 401 lockout
+  (their window length) and the admin login limiter.
 
 #### Tooling
 
