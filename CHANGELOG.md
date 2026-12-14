@@ -108,6 +108,10 @@ Every item below has a regression test in
   A name holding `/`, `?`, `#`, `%` or whitespace used to be interpolated
   into backend URLs and could reach write endpoints such as `_doc`.
   Cross-cluster names (`cluster:index`) are refused.
+- `backend.url` must be an `http(s)://` URL with a host and no
+  credentials, query or fragment. `https://user:pass@host` used to be
+  exported by `GET /admin/v1/export-config` and stored in wizard drafts;
+  credentials belong in `backend.auth`.
 
 #### Fixed
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -178,6 +179,30 @@ def check_index_name(value: str) -> str:
     return value
 
 
+def check_backend_url(value: str) -> str:
+    """Return ``value`` if it is a credential-free http(s) URL, else ``ValueError``.
+
+    Credentials in the URL (``https://user:pass@host``) would be exported
+    with the configuration and shown in the admin UI (review, finding 14):
+    they belong in ``backend.auth``, which is masked and stored apart.
+    """
+    try:
+        parts = urlsplit(value)
+        port_ok = parts.port is None or parts.port > 0
+    except ValueError as exc:
+        raise ValueError(f"backend.url is not a valid URL: {exc}") from None
+    if parts.scheme not in {"http", "https"} or not parts.hostname or not port_ok:
+        raise ValueError("backend.url must be an http:// or https:// URL with a host")
+    if parts.username is not None or parts.password is not None:
+        raise ValueError(
+            "backend.url must not hold credentials: set them in backend.auth "
+            "(basic or bearer), which is masked and stored apart"
+        )
+    if parts.query or parts.fragment:
+        raise ValueError("backend.url must not have a query string or fragment")
+    return value
+
+
 class BackendConfig(BaseModel):
     model_config = _StrictModel
 
@@ -195,6 +220,11 @@ class BackendConfig(BaseModel):
     @classmethod
     def _safe_index(cls, value: str) -> str:
         return check_index_name(value)
+
+    @field_validator("url")
+    @classmethod
+    def _safe_url(cls, value: str) -> str:
+        return check_backend_url(value)
 
 
 class CacheConfig(BaseModel):

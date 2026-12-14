@@ -1439,3 +1439,54 @@ def test_review_6_wizard_refuses_a_hostile_index(client: TestClient, admin_ui_se
     )
     assert resp.status_code == 400
     assert "lowercase index" in resp.text
+
+
+# ---------------------------------------------------------------------------
+# Review finding 14 — no credentials inside backend.url
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://elastic:s3cr3t@es.example.org:9200",
+        "https://token@es.example.org",
+        "ftp://es.example.org",
+        "es.example.org:9200",
+        "http://es.example.org:9200/?pretty",
+        "http://es.example.org:99999",
+    ],
+)
+def test_review_14_backend_url_must_be_plain_http_without_credentials(url: str) -> None:
+    from pydantic import ValidationError
+
+    from app.errors import AppError
+
+    with pytest.raises(ValidationError):
+        AppConfig.model_validate({"backend": {"url": url}})
+    with pytest.raises(AppError):
+        ElasticsearchAdapter(url, "records")
+
+
+def test_review_14_reverse_proxy_path_prefix_stays_accepted() -> None:
+    url = "https://gateway.example.org/search-backend"
+    assert AppConfig.model_validate({"backend": {"url": url}}).backend.url == url
+
+
+def test_review_14_wizard_never_stores_a_url_with_a_password(
+    client: TestClient, admin_ui_session: str
+) -> None:
+    client.post("/admin/ui/setup/start", data={"csrf_token": admin_ui_session})
+    resp = client.post(
+        "/admin/ui/setup/backend",
+        data={
+            "csrf_token": admin_ui_session,
+            "backend_type": "elasticsearch",
+            "backend_url": "https://elastic:s3cr3t@es.example.org:9200",
+            "auth_mode": "none",
+            "action": "test",
+        },
+    )
+    assert resp.status_code == 400 and "backend.auth" in resp.text
+    stored = container.store.load_setup_draft("admin")
+    assert "s3cr3t" not in json.dumps(stored)

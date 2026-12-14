@@ -44,7 +44,7 @@ from app.admin_ui.setup_service import (
 )
 from app.auth.key_service import ApiKeyService
 from app.config.credential_binding import backend_origin, bind_backend_credentials
-from app.config.models import AppConfig, check_index_name
+from app.config.models import AppConfig, check_backend_url, check_index_name
 from app.dependencies import container
 from app.errors import AppError
 from app.logging import get_logger
@@ -933,10 +933,18 @@ def _draft_from_backend_form(data: dict[str, str], previous: SetupDraft) -> Setu
     if mode in {"bearer", "api_key"}:
         auth["token_env"] = (data.get("auth_token_env") or "").strip() or None
         auth["token"] = submitted_token or previous_auth.get("token") or None
+    url = (data.get("backend_url") or "").strip()
+    if url:
+        try:
+            check_backend_url(url)
+        except ValueError as exc:
+            # Refused before the draft is saved: a URL with a password in
+            # it must never be stored (review, finding 14).
+            raise AppError("invalid_parameter", str(exc), {"field": "backend.url"}, 400) from exc
     draft = SetupDraft(
         backend={
             "type": (data.get("backend_type") or "elasticsearch").strip(),
-            "url": (data.get("backend_url") or "").strip(),
+            "url": url,
             "auth": auth,
         },
         source=dict(previous.source),
