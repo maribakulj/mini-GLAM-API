@@ -821,3 +821,79 @@ def test_p28_lifespan_does_not_start_scheduler_when_disabled(
     with TestClient(fastapi_app):
         pass
     assert started == [True]
+
+
+# ---------------------------------------------------------------------------
+# P3.1 — public query names are translated through config; q never hits `*`
+# ---------------------------------------------------------------------------
+
+
+def _p31_config(**query_fields: Any) -> Any:
+    from app.config.models import AppConfig
+
+    return AppConfig.model_validate({"query_fields": query_fields})
+
+
+def test_p31_translation_uses_query_fields() -> None:
+    from app.adapters.factory import build_adapter
+    from app.schemas.query import NormalizedQuery
+
+    cfg = _p31_config(
+        fields={"type": "doc_type.keyword", "title": "title.keyword", "subject": "subj"},
+        date_start="period.from",
+        date_end="period.to",
+        date_sort="period.from",
+        search_fields=["title^3", "body"],
+    )
+    adapter = build_adapter(cfg)
+    assert isinstance(adapter, ElasticsearchAdapter)
+    body = adapter.translate_query(
+        NormalizedQuery(
+            q="chat",
+            filters={"type": ["map"]},
+            facets=["subject"],
+            sort="title_asc",
+            date_from="1900",
+            date_to="1950",
+        )
+    )
+    sqs = body["query"]["bool"]["must"][0]["simple_query_string"]
+    assert sqs["fields"] == ["title^3", "body"]
+    filters = body["query"]["bool"]["filter"]
+    assert {"terms": {"doc_type.keyword": ["map"]}} in filters
+    assert {"range": {"period.from": {"lte": "1950"}}} in filters
+    assert {"range": {"period.to": {"gte": "1900"}}} in filters
+    assert body["aggs"] == {"subject": {"terms": {"field": "subj", "size": 20}}}
+    assert body["sort"][0] == {"title.keyword": "asc"}
+    date_body = adapter.translate_query(NormalizedQuery(sort="date_desc"))
+    assert date_body["sort"][0] == {"period.from": "desc"}
+
+
+def test_p31_default_search_fields_come_from_mapping_never_star() -> None:
+    from app.adapters.factory import build_adapter
+    from app.config.models import AppConfig
+    from app.schemas.query import NormalizedQuery
+
+    adapter = build_adapter(AppConfig())
+    assert isinstance(adapter, ElasticsearchAdapter)
+    sqs = adapter.translate_query(NormalizedQuery(q="x"))["query"]["bool"]["must"][0][
+        "simple_query_string"
+    ]
+    assert sqs["fields"] == ["id", "type", "title", "description", "creator_csv"]
+    assert "*" not in sqs["fields"]
+
+
+@pytest.mark.parametrize(
+    "query_fields",
+    [
+        {"fields": {"not_a_public_field": "x"}},
+        {"fields": {"type": "bad field"}},
+        {"search_fields": ["*"]},
+        {"date_sort": "_script"},
+    ],
+)
+def test_p31_invalid_query_fields_rejected_at_load(query_fields: dict[str, Any]) -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        _p31_config(**query_fields)

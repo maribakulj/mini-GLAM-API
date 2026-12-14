@@ -91,15 +91,17 @@ def adapter() -> ElasticsearchAdapter:
     [
         (None, [{"_score": "desc"}, {"_id": "asc"}]),
         ("relevance", [{"_score": "desc"}, {"_id": "asc"}]),
-        ("date_desc", [{"date": "desc"}, {"_id": "asc"}]),
-        ("date_asc", [{"date": "asc"}, {"_id": "asc"}]),
+        # Date sorts use the same normalized field as the date filters
+        # (audit 2026-12, P3.1: query_fields.date_sort).
+        ("date_desc", [{"date.start": "desc"}, {"_id": "asc"}]),
+        ("date_asc", [{"date.start": "asc"}, {"_id": "asc"}]),
         ("title_asc", [{"title": "asc"}, {"_id": "asc"}]),
     ],
 )
 def test_r2_parse_sort_translates_symbolic_names(
     sort: str | None, expected: list[dict[str, str]]
 ) -> None:
-    assert ElasticsearchAdapter._parse_sort(sort) == expected
+    assert ElasticsearchAdapter("http://es.local", "records")._parse_sort(sort) == expected
 
 
 # ---------------------------------------------------------------------------
@@ -131,7 +133,7 @@ def test_r1_translate_query_sort_survives_cursor_transition(
     body = adapter.translate_query(
         NormalizedQuery(q="x", page=1, page_size=10, sort="date_desc", cursor=cursor)
     )
-    assert body["sort"] == [{"date": "desc"}, {"_id": "asc"}]
+    assert body["sort"] == [{"date.start": "desc"}, {"_id": "asc"}]
     assert body["search_after"] == ["2024-01-01", "doc-1"]
     assert "from" not in body
 

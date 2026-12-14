@@ -86,6 +86,20 @@ oai:
 imports:
   enabled: false
 
+# How public query names reach the backend. Identity by default; map a
+# text field to its keyword sub-field to sort/facet on it with ES 8.
+# `q` searches `search_fields` (default: the sources used in `mapping`,
+# never `*`). Date filters use interval overlap on date_start/date_end.
+query_fields:
+  fields: {}
+    # title: title.keyword
+    # type: type.keyword
+  date_start: date.start
+  date_end: date.end
+  date_sort: date.start
+  search_fields: []
+  suggest_field: title
+
 cache:
   enabled: true
   public_max_age_seconds: 60

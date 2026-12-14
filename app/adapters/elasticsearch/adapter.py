@@ -21,6 +21,7 @@ from urllib.parse import quote
 import httpx
 import structlog
 
+from app.config.models import AppConfig, QueryFieldsConfig
 from app.errors import AppError
 from app.logging import get_logger
 from app.metrics import backend_errors
@@ -69,6 +70,19 @@ def encode_path_segment(value: str) -> str:
     dots too, so no client normalizes the segment as ``.`` / ``..``.
     """
     return quote(value, safe="").replace(".", "%2E")
+
+
+def _default_search_fields() -> list[str]:
+    return AppConfig().effective_search_fields()
+
+
+def _dotted_get(source: Any, path: str) -> Any:
+    current = source
+    for part in path.split("."):
+        if not isinstance(current, dict):
+            return None
+        current = current.get(part)
+    return current
 
 
 def _current_request_id() -> str | None:
@@ -173,8 +187,17 @@ class ElasticsearchAdapter:
         retry_deadline_seconds: float = _DEFAULT_RETRY_DEADLINE_SECONDS,
         max_buckets_per_facet: int = 20,
         auth_config: BackendAuthConfig | None = None,
+        query_fields: QueryFieldsConfig | None = None,
+        search_fields: list[str] | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
+        # Audit 2026-12 (P3.1): every backend field name comes from config.
+        self.query_fields = query_fields or QueryFieldsConfig()
+        # Without an explicit list, fall back to the default mapping's
+        # sources (never ``*``); the factory passes the live config's.
+        self.search_fields = list(
+            search_fields or self.query_fields.search_fields or _default_search_fields()
+        )
         self.index = index
         self.max_retries = max(0, int(max_retries))
         self.retry_backoff_seconds = max(0.0, float(retry_backoff_seconds))
@@ -356,32 +379,36 @@ class ElasticsearchAdapter:
     def validate_mapping(self) -> dict[str, Any]:
         return {"status": "ok"}
 
-    @staticmethod
-    def _parse_sort(sort_name: str | None) -> list[dict[str, str]]:
+    def _field(self, public_name: str) -> str:
+        """Backend field for a public filter / facet / sort name."""
+        return self.query_fields.fields.get(public_name, public_name)
+
+    def _parse_sort(self, sort_name: str | None) -> list[dict[str, str]]:
         """Translate a symbolic sort name into an ES sort clause.
 
         Accepts the ``<field>_asc`` / ``<field>_desc`` convention used in
         ``config.allowed_sorts`` (e.g. ``date_desc``, ``title_asc``), plus
         the reserved ``relevance`` alias → ``_score desc``. ``None`` falls
-        back to relevance so anonymous text queries keep their current
-        ranking behavior.
+        back to relevance. The public field is translated through
+        ``query_fields`` (``date`` → ``query_fields.date_sort``).
 
         An ``_id asc`` tie-breaker is ALWAYS appended: ``search_after``
-        cursor pagination needs a deterministic trailing key, so the very
-        first page already carries a usable ``hit.sort`` tail for the
-        next call — callers don't have to opt in.
+        cursor pagination needs a deterministic trailing key.
         """
-        primary: list[dict[str, str]]
         if not sort_name or sort_name == "relevance":
-            primary = [{"_score": "desc"}]
-        elif sort_name.endswith("_desc"):
-            primary = [{sort_name[:-5]: "desc"}]
+            return [{"_score": "desc"}, {"_id": "asc"}]
+        if sort_name.endswith("_desc"):
+            name, order = sort_name[:-5], "desc"
         elif sort_name.endswith("_asc"):
-            primary = [{sort_name[:-4]: "asc"}]
+            name, order = sort_name[:-4], "asc"
         else:
             # Allowlist-validated opaque name — treat as a bare field, asc.
-            primary = [{sort_name: "asc"}]
-        return [*primary, {"_id": "asc"}]
+            name, order = sort_name, "asc"
+        if name == "date" and name not in self.query_fields.fields:
+            backend = self.query_fields.date_sort
+        else:
+            backend = self._field(name)
+        return [{backend: order}, {"_id": "asc"}]
 
     def translate_query(
         self,
@@ -397,9 +424,20 @@ class ElasticsearchAdapter:
         must: list[dict[str, Any]] = []
         filter_clauses: list[dict[str, Any]] = []
         if query.q:
-            must.append({"simple_query_string": {"query": query.q}})
+            sqs: dict[str, Any] = {"query": query.q, "lenient": True}
+            if self.search_fields:
+                sqs["fields"] = list(self.search_fields)
+            else:
+                # No declared source at all: refuse rather than let ES
+                # fall back to ``index.query.default_field`` (``*``).
+                raise AppError(
+                    "invalid_configuration",
+                    "No search field configured (query_fields.search_fields / mapping).",
+                    status_code=500,
+                )
+            must.append({"simple_query_string": sqs})
         for field, values in query.filters.items():
-            filter_clauses.append({"terms": {field: values}})
+            filter_clauses.append({"terms": {self._field(field): values}})
         if query.has_digital is not None:
             filter_clauses.append({"term": {"has_digital": query.has_digital}})
         if query.has_iiif is not None:
@@ -416,9 +454,9 @@ class ElasticsearchAdapter:
         # existing field) to participate. Two clauses let ES optimize
         # each range independently.
         if query.date_to:
-            filter_clauses.append({"range": {"date.start": {"lte": query.date_to}}})
+            filter_clauses.append({"range": {self.query_fields.date_start: {"lte": query.date_to}}})
         if query.date_from:
-            filter_clauses.append({"range": {"date.end": {"gte": query.date_from}}})
+            filter_clauses.append({"range": {self.query_fields.date_end: {"gte": query.date_from}}})
 
         size = size_override if size_override is not None else query.page_size
         bucket_size = max(1, int(bucket_size_default))
@@ -437,7 +475,8 @@ class ElasticsearchAdapter:
             body["from"] = (query.page - 1) * query.page_size
         if include_aggs and query.facets:
             body["aggs"] = {
-                facet: {"terms": {"field": facet, "size": bucket_size}} for facet in query.facets
+                facet: {"terms": {"field": self._field(facet), "size": bucket_size}}
+                for facet in query.facets
             }
         return body
 
@@ -485,10 +524,11 @@ class ElasticsearchAdapter:
         if not prefix:
             return []
         size = max(1, min(int(limit), 50))
+        field = self.query_fields.suggest_field
         body = {
             "size": size,
-            "_source": ["title"],
-            "query": {"match_phrase_prefix": {"title": prefix}},
+            "_source": [field],
+            "query": {"match_phrase_prefix": {field: prefix}},
         }
         response = self._request(
             "POST",
@@ -501,7 +541,7 @@ class ElasticsearchAdapter:
         seen: set[str] = set()
         out: list[str] = []
         for hit in hits:
-            title = hit.get("_source", {}).get("title")
+            title = _dotted_get(hit.get("_source", {}), field)
             if isinstance(title, str) and title not in seen:
                 seen.add(title)
                 out.append(title)

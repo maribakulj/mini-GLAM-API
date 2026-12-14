@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -227,6 +228,68 @@ class OaiConfig(BaseModel):
     enabled: bool = False
 
 
+# Public filter parameters accepted by ``QueryPolicyEngine``.
+PUBLIC_FILTER_FIELDS: frozenset[str] = frozenset(
+    {"type", "collection", "language", "institution", "subject"}
+)
+
+_BACKEND_FIELD_RE = re.compile(r"^[A-Za-z0-9@][A-Za-z0-9_.@-]{0,127}$")
+_SEARCH_FIELD_RE = re.compile(
+    r"^[A-Za-z0-9_@][A-Za-z0-9_.@-]{0,127}(\^[0-9]{1,3}(\.[0-9]{1,2})?)?$"
+)
+
+
+class QueryFieldsConfig(BaseModel):
+    """How public query parameters translate into backend field names.
+
+    Audit 2026-12 (P3.1): public names (``type``, ``subject``,
+    ``title_asc`` …) used to reach Elasticsearch verbatim, so a filter or
+    sort only worked when the index used exactly the public schema, and
+    ``simple_query_string`` searched ``*`` (every field, including
+    internal ones). Every backend field name is now declared here.
+    """
+
+    model_config = _StrictModel
+
+    # Public filter / facet / sort field → backend field. Identity when
+    # absent (e.g. map ``title`` → ``title.keyword`` for sorting on ES 8).
+    fields: dict[str, str] = Field(default_factory=dict)
+    # Interval-overlap date filtering targets these two fields; the
+    # ``date_asc`` / ``date_desc`` sorts use ``date_sort``.
+    date_start: str = "date.start"
+    date_end: str = "date.end"
+    date_sort: str = "date.start"
+    # Full-text targets for ``q``. Empty → the backend sources declared
+    # in ``mapping`` (never ``*``).
+    search_fields: list[str] = Field(default_factory=list)
+    # Field read by ``/v1/suggest``.
+    suggest_field: str = "title"
+
+    @model_validator(mode="after")
+    def _validate_names(self) -> QueryFieldsConfig:
+        single = [self.date_start, self.date_end, self.date_sort, self.suggest_field]
+        single += list(self.fields.values())
+        bad = [name for name in single if not _BACKEND_FIELD_RE.match(name)]
+        bad += [name for name in self.search_fields if not _SEARCH_FIELD_RE.match(name)]
+        if bad:
+            raise ValueError(f"query_fields: invalid backend field name(s): {bad}")
+        return self
+
+
+def search_fields_from_mapping(mapping: dict[str, FieldMapping]) -> list[str]:
+    """Backend sources referenced by ``mapping`` — the default ``q`` targets."""
+    out: list[str] = []
+    for rule in mapping.values():
+        names = [rule.source] if rule.source else []
+        names += list(rule.sources)
+        if rule.mode == "template":
+            names += list(rule.allowed_fields)
+        for name in names:
+            if name and name not in out and _BACKEND_FIELD_RE.match(name):
+                out.append(name)
+    return out
+
+
 class ImportsConfig(BaseModel):
     """Backend writes (harvest imports + scheduler).
 
@@ -272,6 +335,11 @@ class AppConfig(BaseModel):
     rate_limit: RateLimitConfig = Field(default_factory=RateLimitConfig)
     oai: OaiConfig = Field(default_factory=OaiConfig)
     imports: ImportsConfig = Field(default_factory=ImportsConfig)
+    query_fields: QueryFieldsConfig = Field(default_factory=QueryFieldsConfig)
+
+    def effective_search_fields(self) -> list[str]:
+        return list(self.query_fields.search_fields) or search_fields_from_mapping(self.mapping)
+
     allowed_sorts: list[str] = Field(
         default_factory=lambda: ["relevance", "date_desc", "date_asc", "title_asc"]
     )
@@ -324,6 +392,19 @@ class AppConfig(BaseModel):
         if unmapped:
             raise ValueError(
                 f"allowed_include_fields references fields absent from mapping: {unmapped}"
+            )
+        # query_fields may only translate public names the API accepts.
+        sort_fields = {
+            name.rsplit("_", 1)[0] if name.endswith(("_asc", "_desc")) else name
+            for name in self.allowed_sorts
+            if name != "relevance"
+        }
+        known = PUBLIC_FILTER_FIELDS | set(self.allowed_facets) | sort_fields
+        unknown = sorted(set(self.query_fields.fields) - known)
+        if unknown:
+            raise ValueError(
+                f"query_fields.fields translates unknown public field(s): {unknown} "
+                f"(known: {sorted(known)})"
             )
         # Required/recommended mapping rules must declare a source (or sources
         # for first_non_empty, or a constant/template) — otherwise they can

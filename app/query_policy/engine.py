@@ -19,7 +19,7 @@ from typing import ClassVar
 
 from fastapi import Request
 
-from app.config.models import AppConfig, SecurityProfile
+from app.config.models import PUBLIC_FILTER_FIELDS, AppConfig, SecurityProfile
 from app.errors import AppError
 from app.schemas.query import NormalizedQuery
 
@@ -54,7 +54,7 @@ class QueryPolicyEngine:
         "has_iiif",
     }
 
-    filter_params: ClassVar[set[str]] = {"type", "collection", "language", "institution", "subject"}
+    filter_params: ClassVar[set[str]] = set(PUBLIC_FILTER_FIELDS)
 
     # Hard caps protecting the backend from oversized inputs, independent of
     # the per-profile policy knobs.
