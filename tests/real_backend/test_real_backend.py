@@ -164,6 +164,17 @@ def test_backend_is_the_announced_distribution_and_version(es_index: str) -> Non
         assert str(version["number"]).startswith(EXPECTED_VERSION + "."), version
 
 
+def test_the_other_backend_type_is_refused(es_index: str) -> None:
+    """L0-bis: an OpenSearch is not accepted as an Elasticsearch, nor the reverse."""
+    from app.errors import AppError
+
+    cfg = _config(es_index)
+    cfg.backend.type = "opensearch" if BACKEND_TYPE == "elasticsearch" else "elasticsearch"
+    with pytest.raises(AppError) as excinfo:
+        build_adapter(cfg).detect()
+    assert excinfo.value.code == "unsupported_backend"
+
+
 def test_search_full_text_and_facets(live: TestClient) -> None:
     resp = live.get("/v1/search", params=[("q", "atlas"), ("facet", "type"), ("facet", "subject")])
     assert resp.status_code == 200, resp.text
