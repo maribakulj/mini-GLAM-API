@@ -1559,3 +1559,62 @@ def test_p311_bulk_never_sends_documents_without_id() -> None:
 
     assert adapter.bulk_index([{"t": 4}]) == (0, 1)
     assert len(sent) == 1
+
+
+# ---------------------------------------------------------------------------
+# P3.12 — state files under EGG_HOME, private from creation
+# ---------------------------------------------------------------------------
+
+
+def test_p312_relative_sqlite_path_is_anchored_at_egg_home(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.runtime_paths import get_state_db_path
+
+    monkeypatch.delenv("EGG_STATE_DB_PATH", raising=False)
+    monkeypatch.setenv("EGG_HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(tmp_path)
+    assert get_state_db_path("data/x.sqlite3") == tmp_path / "home" / "data" / "x.sqlite3"
+    assert get_state_db_path(str(tmp_path / "abs.sqlite3")) == tmp_path / "abs.sqlite3"
+
+
+def test_p312_state_db_and_journals_are_0600(tmp_path: Any) -> None:
+    import os
+    import stat
+
+    from app.storage.sqlite_store import SQLiteStore
+
+    old_umask = os.umask(0o022)
+    try:
+        store = SQLiteStore(tmp_path / "state" / "egg.sqlite3")
+        store.initialize()
+        store.save_setup_draft("admin", {"a": 1}, "backend")
+    finally:
+        os.umask(old_umask)
+    files = [p for p in (tmp_path / "state").iterdir() if p.name.startswith("egg.sqlite3")]
+    assert any(p.name.endswith("-wal") for p in files)
+    for p in files:
+        assert stat.S_IMODE(p.stat().st_mode) == 0o600, p.name
+
+
+def test_p312_key_sidecars_are_created_0600(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+    import stat
+
+    from app import runtime_paths
+
+    seen_modes: list[int] = []
+    real_open = os.open
+
+    def spy_open(path: Any, flags: int, mode: int = 0o777, *a: Any, **k: Any) -> int:
+        seen_modes.append(mode)
+        return real_open(path, flags, mode, *a, **k)
+
+    monkeypatch.setattr(runtime_paths.os, "open", spy_open)
+    monkeypatch.delenv("EGG_CSRF_SIGNING_KEY", raising=False)
+    monkeypatch.setenv("EGG_CSRF_KEY_PATH", str(tmp_path / "csrf.key"))
+    runtime_paths.resolve_csrf_signing_key()
+    runtime_paths._write_sidecar_key(tmp_path / "boot.key", "secret")
+    assert seen_modes == [0o600, 0o600]
+    for name in ("csrf.key", "boot.key"):
+        assert stat.S_IMODE((tmp_path / name).stat().st_mode) == 0o600

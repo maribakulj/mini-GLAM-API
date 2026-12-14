@@ -69,8 +69,29 @@ def get_state_db_path(config_db_path: str | None = None) -> Path:
     if override:
         return Path(override).expanduser()
     if config_db_path:
-        return Path(config_db_path).expanduser()
+        # A relative ``storage.sqlite_path`` is anchored at EGG_HOME, not at
+        # the process CWD (audit 2026-12, P3.12): the same config used to
+        # open a different database depending on where the service started.
+        path = Path(config_db_path).expanduser()
+        return path if path.is_absolute() else get_home_dir() / path
     return get_home_dir() / DEFAULT_STATE_DB_RELATIVE
+
+
+def write_private_file(path: Path, text: str) -> None:
+    """Create/replace ``path`` with mode 0600 from the first byte.
+
+    ``write_text`` + ``chmod`` left a window where a secret was readable
+    with the umask's permissions (audit 2026-12, P3.12).
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    try:
+        with contextlib.suppress(OSError, AttributeError):
+            os.fchmod(fd, stat.S_IRUSR | stat.S_IWUSR)
+        os.write(fd, text.encode("utf-8"))
+    finally:
+        os.close(fd)
 
 
 def get_bootstrap_key_path() -> Path:
@@ -121,10 +142,7 @@ def resolve_csrf_signing_key() -> bytes:
             raw = ""
 
     generated = secrets.token_bytes(32)
-    sidecar.parent.mkdir(parents=True, exist_ok=True)
-    sidecar.write_text(generated.hex())
-    with contextlib.suppress(OSError):
-        sidecar.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    write_private_file(sidecar, generated.hex())
     return generated
 
 
@@ -137,11 +155,7 @@ def _read_sidecar_key(path: Path) -> str | None:
 
 
 def _write_sidecar_key(path: Path, key: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(key)
-    # Best-effort on platforms that don't support chmod semantics.
-    with contextlib.suppress(OSError):
-        path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    write_private_file(path, key)
 
 
 def resolve_bootstrap_admin_key(config_value: str) -> tuple[str, bool]:

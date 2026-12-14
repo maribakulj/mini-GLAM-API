@@ -78,6 +78,31 @@ class ImportRun:
     error_message: str | None
 
 
+def _ensure_private_db(db_path: Path) -> None:
+    """Create the state DB (and tighten its journals) as 0600.
+
+    The DB holds key hashes, admin sessions and setup drafts. SQLite
+    creates ``-wal`` / ``-shm`` with the main file's mode, so creating the
+    main file 0600 before the first connect covers them too; existing
+    files are tightened best-effort (audit 2026-12, P3.12).
+    """
+    if str(db_path) == ":memory:":
+        return
+    try:
+        fd = os.open(db_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        pass
+    except OSError:
+        return
+    else:
+        os.close(fd)
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        candidate = Path(f"{db_path}{suffix}")
+        if candidate.exists():
+            with contextlib.suppress(OSError):
+                os.chmod(candidate, 0o600)
+
+
 class SQLiteStore:
     """Thread-local SQLite store.
 
@@ -98,6 +123,7 @@ class SQLiteStore:
     def __init__(self, db_path: Path, *, pepper: bytes | None = None) -> None:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        _ensure_private_db(self.db_path)
         self._local = threading.local()
         if pepper is None:
             env = os.getenv("EGG_API_KEY_PEPPER", "").strip()
