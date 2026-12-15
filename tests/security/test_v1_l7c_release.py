@@ -393,20 +393,23 @@ def test_release_tools_are_pinned_with_checksums() -> None:
 
 def test_actions_and_pip_tools_are_pinned() -> None:
     text = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
-    for owner_repo, ref in re.findall(r"uses: ([\w.-]+/[\w./-]+)@([\w.-]+)", text):
-        if owner_repo.startswith("actions/") and not owner_repo.startswith("actions/attest"):
-            assert re.fullmatch(r"v\d+", ref), owner_repo  # first party: major
-        else:
-            assert re.fullmatch(r"[0-9a-f]{40}", ref), owner_repo  # third party: commit
+    # Every action, first party included, by commit (review of L7): a
+    # moved tag of actions/checkout or *-artifact must not reach the jobs
+    # that hold the signing secrets or publish.
+    uses = re.findall(r"uses: ([\w.-]+/[\w./-]+)@([\w.-]+)( # v[\d.]+)?", text)
+    assert uses
+    for owner_repo, ref, comment in uses:
+        assert re.fullmatch(r"[0-9a-f]{40}", ref), owner_repo
+        assert comment, owner_repo  # the version the commit is, for the reader
     for package in re.findall(r"pip install ([^\n]+)", text):
         for requirement in package.split():
-            if requirement.startswith("-") or requirement in {"pip"}:
+            if requirement.startswith("-") or requirement in {"pip", "\\"}:
                 continue
             assert "==" in requirement, requirement
     assert "@main" not in text and "@master" not in text and ":latest" not in text
     assert "curl" not in text or "| sh" not in text
-    for workflow in ("release.yml", "desktop-package.yml"):
-        assert "briefcase==0.4.8" in (WORKFLOWS / workflow).read_text(encoding="utf-8")
+    pinned = (ROOT / "scripts" / "desktop" / "briefcase-requirements.txt").read_text()
+    assert "briefcase==0.4.8 \\\n    --hash=sha256:" in pinned
 
 
 # ---------------------------------------------------------------------------

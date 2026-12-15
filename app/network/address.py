@@ -29,9 +29,11 @@ from urllib.parse import urlsplit
 # Silene from the machine itself, without a relay.
 LOOPBACK_HOSTS: tuple[str, ...] = ("localhost", "127.0.0.1", "::1")
 # A request carrying any of these came through a relay (a reverse proxy
-# passing the client's ``Host`` on), whoever the TCP peer is.
+# passing the client's ``Host`` on), whoever the TCP peer is. ``Via``
+# (RFC 9110 §7.6.3) is what Apache httpd's mod_proxy and Varnish add.
 RELAY_HEADERS: tuple[str, ...] = (
     "forwarded",
+    "via",
     "x-forwarded-for",
     "x-forwarded-host",
     "x-forwarded-proto",

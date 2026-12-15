@@ -145,14 +145,14 @@ Options of the installed executable (`Silene.exe`,
 | `--selfcheck` | `silene selfcheck --json` (SQLite, FTS5, paths, instance lock) with the bundle's interpreter; exit 1 on failure |
 | `--headless`, or `SILENE_DESKTOP_HEADLESS=1` | serve on `127.0.0.1` without window, dialog or one-time link; sign in at `/admin/login` with the admin key (`data/bootstrap_admin.key`) |
 | `--port N` | this loopback port (refused if busy) instead of the first free one from 8765 |
-| `--webview-check` | open the real window on the one-time link, check through the web view that the setup wizard's form shows, print one JSON line (never the link: also in `launcher.log`), stop; exit 0, or 1 when the wizard did not show or no window could open. The installers' CI gate (decision I-28); refused with `--headless` |
+| `--webview-check` | open the real window on the one-time link, check through the web view that the setup wizard's form shows, print one JSON line (never the link: also in `launcher.log`), stop; exit 0, or 1 when the wizard did not show or no window could open. The line also carries, for diagnosis, the last error of each web-view call (`errors`, redacted), the window's events (`events`), and what the in-process server served (`server`: one-time link, wizard, stylesheet, with status and whether the session cookie came back; `server_round_trip`). The form seen in the window alone decides. The installers' CI gate (decision I-28); refused with `--headless` |
 
 Exit codes of the launcher:
 
 | Code | Meaning |
 |---|---|
 | `0` | stopped normally (window closed, `--selfcheck` or `--webview-check` passed) |
-| `1` | start refused: a migration failed (backup restored) or was refused, the server did not start, or `--selfcheck` / `--webview-check` failed |
+| `1` | start refused: a migration failed (backup restored) or was refused, the server did not start (with `--headless` too: uvicorn's own exit code 3 never reaches the caller), or `--selfcheck` / `--webview-check` failed |
 | `2` | the `--port` asked for is busy |
 | `3` | windowed launch with neither a window nor a dialog: the server stopped, port and instance lock are free; the reason is on the terminal's stderr and in `launcher.log`, with `--headless` as the way to serve without a window (decision I-29) |
 
@@ -170,9 +170,12 @@ terminal when running the launcher from a shell.
 If the embedded `pywebview` window fails to open (missing WebView2 on
 Windows 10 < 1803, missing WebKitGTK on a minimal Linux) the launcher
 falls back to a native message box with the URL to paste into any
-browser; once the box is shown (on macOS, as soon as `osascript` runs:
-a box nobody clicked within 10 s stays on screen and still counts), the
-server keeps serving. When no message box can be shown either (no
+browser; once the box is shown, the server keeps serving. On macOS the
+box is `osascript` reading its script on stdin (the link never appears
+in a process list): still running after 3 s means shown (a box nobody
+clicked stays on screen), exit 0 means clicked; an `osascript` that
+fails at once (no GUI session, a syntax error) means not shown, and the
+next paragraph applies. When no message box can be shown either (no
 display, no tkinter), nothing serves invisibly: the launcher stops the
 server, writes on the terminal's stderr that nothing is served, names
 `silene-desktop --headless` and where the admin key is (never the
@@ -565,11 +568,19 @@ or migrated the data, that copy put back:
 sudo /opt/silene/current/install.sh --rollback
 ```
 
-The plan says which copy comes back. Data written since the upgrade is
-lost with an `update apply` backup, or kept aside in
-`/var/lib/silene/backups/rolled-back-*` with a pre-upgrade copy. Restoring an `update apply` backup this way leaves the publication
-suspended at the next start (decision I-19): resume it from the console
-once you have checked what came back.
+The plan says which copy comes back: the one of the most recent upgrade
+between the two versions, the `update apply` report or the pre-upgrade
+copy, whichever is newer. A newer report without a backup (that upgrade
+migrated nothing) puts nothing back: an older copy would predate the
+data in service. Data written since the upgrade is lost with an `update
+apply` backup, or kept aside in `/var/lib/silene/backups/rolled-back-*`
+with a pre-upgrade copy. Either way the publication is left suspended at
+the next start (decision I-19): `silene update restore` records it for a
+backup, `silene update mark-restored` of the previous version (as
+`silene`, once the copy is back) for a pre-upgrade copy; when that record
+cannot be written, the rollback stops before switching, service stopped.
+Resume the publication from the console once you have checked what came
+back. A previous version too old to record it is named in the plan.
 
 ### Uninstall
 
@@ -638,6 +649,7 @@ Sigstore bundle format) to check them.
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
   --certificate-identity-regexp '^https://github.com/maribakulj/mini-GLAM-API/.github/workflows/release.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-trigger push \
   SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing     # only the files you downloaded
 ```
@@ -647,23 +659,32 @@ A server archive also carries its own bundle
 same options). To pin one release rather than any tag, replace the
 regular expression by `--certificate-identity
 https://github.com/maribakulj/mini-GLAM-API/.github/workflows/release.yml@refs/tags/v<version>`.
+`--certificate-github-workflow-trigger push` is part of the check: a
+release is only ever published by a tag push (decision I-20), and a
+manual run of the workflow on a tag carries the same identity, so the
+trigger is what tells them apart.
 
-**Image.** `ghcr.io/maribakulj/silene:<version>` (and `latest` for a
-final release) is one index for `linux/amd64` and `linux/arm64`. The
+**Image.** `ghcr.io/maribakulj/silene:<version>` (and `latest` for the
+highest final version published: a fix for an older line, `v1.4.3`
+after `v2.0.0`, leaves `latest` on `v2.0.0`; the GitHub release follows
+the same rule) is one index for `linux/amd64` and `linux/arm64`. The
 signature covers the index and each platform:
 
 ```bash
 cosign verify ghcr.io/maribakulj/silene:<version> \
   --certificate-identity-regexp '^https://github.com/maribakulj/mini-GLAM-API/.github/workflows/release.yml@refs/tags/v' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-trigger push
 # The SBOM of one platform, as a signed attestation:
 cosign verify-attestation --type cyclonedx ghcr.io/maribakulj/silene:<version> \
   --certificate-identity-regexp '^https://github.com/maribakulj/mini-GLAM-API/.github/workflows/release.yml@refs/tags/v' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-trigger push > /dev/null
 ```
 
 Deploy by digest (`ghcr.io/maribakulj/silene@sha256:...`, given in the
-release notes) rather than by tag.
+release notes) rather than by tag; `deploy/k8s/silene.yaml` names the
+version of its release, never `latest`.
 
 **Provenance.** A SLSA build provenance attestation (GitHub artifact
 attestations) covers the image index and every file of `SHA256SUMS`:
@@ -795,7 +816,7 @@ network:            # called `proxy` before decision I-16: a `proxy:` key no lon
   logged). A loopback name (`localhost`, `127.0.0.1`, `::1`) is answered
   besides only when the TCP peer, read before any `X-Forwarded-For`
   rewrite, is the loopback (`::ffff:127.0.0.1` included) and the request
-  carries none of `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`,
+  carries none of `Forwarded`, `Via`, `X-Forwarded-For`, `X-Forwarded-Host`,
   `X-Forwarded-Proto`, `X-Real-IP` (decision I-17): the health check of
   `update apply`, the container's `HEALTHCHECK` and an SSH tunnel pass; a
   proxy on the same server relaying an outside `Host: localhost` does
@@ -818,8 +839,9 @@ network:            # called `proxy` before decision I-16: a `proxy:` key no lon
   `public_base_url`, never on the request's `Host`; `oai.base_url` no
   longer exists (decision I-16) and is refused at load. With nothing
   declared they use a checked `Host` or the listening socket.
-- **Forwarded headers.** `X-Forwarded-For` (read right to left: the
-  right-most address that is not a trusted proxy is the client) and
+- **Forwarded headers.** `X-Forwarded-For` (every header line, in order,
+  read right to left: the right-most address that is not a trusted proxy
+  is the client) and
   `X-Forwarded-Proto` are applied only when the TCP peer is in
   `trusted_proxies`; from anyone else they are ignored. `Forwarded`
   (RFC 7239) and `X-Forwarded-Host` are never read. `silene run` starts
@@ -1037,23 +1059,36 @@ migration fails.
   ```bash
   silene update migrate [--label from-1.0] [--json]   # backup, migrate, restore on failure
   silene update restore --backup <path> [--json]      # put a backup back
+  silene update mark-restored --archive <name> [--json]  # suspend the publication at the next start
   silene update capabilities [--json]                 # the update contract (read by install.sh)
   ```
+
+  None of them validates the whole configuration: they read
+  `storage.sqlite_path` from the raw YAML (the default otherwise), so a
+  configuration the installed version refuses (a block renamed since)
+  does not stop a migration or a restore. A file that is not YAML, or not
+  a mapping, is refused as JSON (`update_config_unreadable`, exit 4).
+  With `--json`, `migrate` prints `{"status": "backup_taken", "backup":
+  ...}` once its backup exists and before the first migration, then its
+  outcome.
 
   `restore` checks every member's SHA-256 and refuses a newer format; it
   replaces the databases, sets aside (never deletes) one the backup did
   not hold as `<name>.rolled-back-<time>`, and rewrites the configuration
   only if it changed since the backup (an unchanged file keeps any
-  secret written in it by hand). Exit codes: 0 done, 1 migration failed
-  and data restored, 3 restore failed too (restore by hand before
-  starting any version), 4 refused, nothing changed.
+  secret written in it by hand). A file that cannot be put back (disk
+  full, permissions) is reported as `update_restore_failed` with its
+  cause, never a traceback. Exit codes: 0 done, 1 migration failed and
+  data restored, 3 restore failed too (restore by hand before starting
+  any version), 4 refused, nothing changed (a publication marker that
+  cannot be written included: nothing is restored without it).
 - **Publication after a restore** (decision I-19). A restore you run
   leaves the publication suspended, whatever the mode and the age of the
   backup: the configuration it brings back may predate an emergency
   unpublication, and its mirror may hold records a later synchronisation
   had withdrawn. `silene update restore` writes
   `SILENE_HOME/data/restore_pending.json` (0600: archive, date of the
-  backup, date of the restore) and reports `"publication":
+  backup, date of the restore) before it touches any file, and reports `"publication":
   "suspended_at_next_start"`; at the next start, before the scheduler and
   before any request, a serving publication is suspended with the reason
   `restored_from_backup: <archive>` and the marker deleted. If that
@@ -1062,9 +1097,10 @@ migration fails.
   (`409 visibility_stale`) while a harvested source's visibility check is
   expired: run a full synchronisation first. `--rollback` (passed by
   `update apply` when it restores the backup it took minutes earlier,
-  service stopped) writes no marker and reports `"unchanged"`. The same
-  holds for `install.sh --rollback`, which restores an `update apply`
-  backup without `--rollback`: suspended at the next start.
+  service stopped) writes no marker and reports `"unchanged"`.
+  `install.sh --rollback` restores an `update apply` backup without
+  `--rollback`, and marks a pre-upgrade copy with `silene update
+  mark-restored`: suspended at the next start either way.
 
 ### Server archive: `install.sh --upgrade`
 
@@ -1076,26 +1112,49 @@ the others and hands over, as root, to the new version's:
 ```bash
 /opt/silene/<new>/bin/silene update apply --install-root /opt/silene --new <new> \
     --home /var/lib/silene --service silene.service --user silene --group silene \
-    --health-url http://127.0.0.1:8000/v1/livez [--health-timeout 60]
+    --health-url http://127.0.0.1:8000/v1/livez [--health-timeout 60] \
+    --unit-file /opt/silene/<new>/systemd/silene.service \
+    --unit-path /etc/systemd/system/silene.service
 ```
 
 1. `systemctl stop silene.service`;
-2. as `silene`, `silene update migrate` (backup, migrations, restore on
-   failure); on failure, the service is started again, still on the
-   previous version (exit 1);
-3. `current` is switched to the new version with one atomic rename,
-   the service started, and `/v1/livez` polled for `--health-timeout`
-   seconds;
-4. no answer: stop, `silene update restore --rollback` of that backup as
-   `silene` (the publication is left as it was, decision I-19), `current`
-   switched back, service started and checked (exit 2).
+2. as `silene`, `silene update migrate --json` (backup, migrations,
+   restore on failure). Its outcome is read strictly: only an error that
+   guarantees the data is as before (`update_migration_failed`, which
+   restored its backup, or a refusal before any change) restarts the
+   previous version (exit 1). Anything else (killed by a signal or the
+   OOM killer, a traceback, no JSON, an unknown code) restores the backup
+   `migrate` announced before migrating, then restarts the previous
+   version (exit 1); without an announced backup, the service stays
+   stopped (exit 3);
+3. the new unit replaces the old one in `--unit-path` (atomic rename,
+   `daemon-reload`) only now that the data suits the new version;
+   `current` is switched with one atomic rename, the service started,
+   and `/v1/livez` polled for `--health-timeout` seconds;
+4. it does not start or does not answer: stop, `silene update restore
+   --rollback` of that backup as `silene` (the publication is left as it
+   was, decision I-19), the old unit put back, `current` switched back,
+   service started and checked (exit 2).
+
+**Health check.** A service listening on a wildcard address is probed
+over the loopback (`0.0.0.0` → `127.0.0.1`, `::` → `[::1]`), an IPv6
+literal in brackets; the loopback exception (decision I-17) admits it.
+On another address, the probe names the declared public host in `Host`
+(`network.public_base_url`, or the first name of
+`network.allowed_hosts`), read from the raw configuration, so that the
+`Host` check admits it once an address is declared.
 
 It prints one JSON line (`status`, `previous`, `new`, `serving`, `backup`,
 `detail`). Exit codes: 0 updated, 1 migration failed (data restored,
-previous version serving), 2 rolled back (new version unhealthy,
-previous version serving), 3 the automatic rollback failed or the
-previous version does not answer (manual intervention), 4 refused,
-nothing changed. To go back later by hand: stop the service, run
+previous version serving), 2 rolled back (new version did not start or
+did not answer, previous version serving), 3 the automatic rollback
+failed, the migration's outcome is unknown, or the previous version does
+not answer (manual intervention), 4 refused, nothing changed.
+`install.sh` reads the exit code together with the report's `status`
+(`updated`, `migration_failed`, `rolled_back`, `rollback_failed`,
+`failed`): any other pair (a Python that died with exit 1 and no report,
+137 when killed, an argparse error's 2) is reported as an unknown state
+to check by hand, never as "data restored". To go back later by hand: stop the service, run
 `sudo -u silene /opt/silene/current/bin/silene update restore --backup
 <path from the report>`, point `current` back, start the service, then
 resume the publication from the console (it was suspended at start,
@@ -1104,5 +1163,7 @@ decision I-19).
 `install.sh` hands over only to a version that says it speaks this
 contract: it runs `<new>/bin/silene update capabilities --json` (as root,
 offline, reading no data) and checks for contract `silene-update`
-version 1 with an `apply` command. Any other answer (an archive older
+version 2 (`--unit-file`/`--unit-path`, `mark-restored`) with an `apply`
+command. It checks the archive against its `MANIFEST.sha256` before
+that probe runs anything from it. Any other answer (an archive older
 than L7-b exits with a usage error) takes the offline path.

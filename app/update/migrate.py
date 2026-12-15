@@ -138,8 +138,14 @@ def migrate_with_backup(
     steps: list[Step] | None = None,
     label: str | None = None,
     free: Callable[[Path], int] | None = None,
+    on_backup: Callable[[Path], None] | None = None,
 ) -> Outcome:
-    """Bring every schema up to date, behind a backup (I-12)."""
+    """Bring every schema up to date, behind a backup (I-12).
+
+    ``on_backup`` is told the backup's path once it exists, before the
+    first migration step: ``update apply`` can then restore it even when
+    this process dies without a word (a signal, a crash).
+    """
     from app.store.environment import LOCK_FILE, InstanceLock, StoreUnavailable
 
     steps = steps if steps is not None else default_steps(layout)
@@ -164,6 +170,8 @@ def migrate_with_backup(
             free=free or backup._free_bytes,
             extra={"reason": "pre-update", "target_version": __version__},
         )
+        if on_backup is not None:
+            on_backup(archive)
         done: list[str] = []
         for step in pending:
             try:

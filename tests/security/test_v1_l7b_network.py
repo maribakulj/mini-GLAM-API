@@ -247,6 +247,25 @@ def test_forwarded_headers_from_a_trusted_proxy_are_applied() -> None:
     assert body == {"client": "10.0.0.2", "scheme": "http"}
 
 
+def test_every_x_forwarded_for_line_is_read_right_to_left() -> None:
+    """A client's forged line first, the proxy's appended line second (review of L7).
+
+    Reading the first line alone would take the forged address for the client.
+    """
+    network = NetworkConfig(trusted_proxies=["10.0.0.0/8"])
+    client = TestClient(_echo_app(network), client=("10.0.0.2", 1234))
+    body = client.get(
+        "/echo",
+        headers=[("x-forwarded-for", "6.6.6.6"), ("x-forwarded-for", "203.0.113.9")],
+    ).json()
+    assert body["client"] == "203.0.113.9"
+    body = client.get(
+        "/echo",
+        headers=[("x-forwarded-for", "6.6.6.6, 7.7.7.7"), ("x-forwarded-for", "10.0.0.9")],
+    ).json()
+    assert body["client"] == "7.7.7.7"
+
+
 def test_no_trusted_proxy_means_no_rewrite_even_from_loopback() -> None:
     client = TestClient(_echo_app(NetworkConfig()), client=("127.0.0.1", 1234))
     body = client.get(
@@ -313,6 +332,8 @@ def test_loopback_name_from_any_other_peer_is_refused(peer: str) -> None:
         {"x-forwarded-host": "localhost"},
         {"forwarded": "for=203.0.113.9"},
         {"x-real-ip": "203.0.113.9"},
+        # Apache httpd (mod_proxy) and Varnish add Via (RFC 9110 §7.6.3).
+        {"via": "1.1 proxy.example.org"},
     ],
 )
 def test_loopback_name_relayed_by_a_local_proxy_is_refused(relay: dict[str, str]) -> None:

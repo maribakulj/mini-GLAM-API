@@ -64,8 +64,16 @@ class Layout:
 
     @classmethod
     def current(cls) -> Layout:
-        from app.config.manager import ConfigManager
-        from app.config.models import AppConfig
+        """The paths of this installation, without validating its configuration.
+
+        ``update migrate`` and ``update restore`` must work on a
+        configuration the current model refuses (a block renamed since, a
+        value a newer version tightened): only ``storage.sqlite_path`` is
+        read from the raw YAML, and the default stands when it is absent
+        or not a string. A file that is not YAML, or not a mapping, is an
+        :class:`AppError` (``update_config_unreadable``), never a
+        traceback.
+        """
         from app.runtime_paths import (
             get_config_path,
             get_home_dir,
@@ -74,8 +82,7 @@ class Layout:
         )
 
         config = get_config_path()
-        cfg = ConfigManager(config, require_existing=True).config if config.exists() else None
-        sqlite_path = (cfg or AppConfig()).storage.sqlite_path
+        sqlite_path = _raw_sqlite_path(config) if config.exists() else None
         return cls(
             home=get_home_dir(),
             config=config,
@@ -89,6 +96,33 @@ class Layout:
 
     def databases(self) -> list[tuple[str, Path]]:
         return [(STATE_MEMBER, self.state_db), (MIRROR_MEMBER, self.mirror_db)]
+
+
+def _raw_sqlite_path(config: Path) -> str | None:
+    """``storage.sqlite_path`` as written in ``config``, or ``None`` (the default)."""
+    try:
+        data = yaml.safe_load(config.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise AppError(
+            "update_config_unreadable",
+            f"{config} cannot be read as YAML ({type(exc).__name__}): fix or restore it, "
+            "then run the command again. Nothing was changed.",
+            {"config": str(config)},
+            status_code=409,
+        ) from None
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise AppError(
+            "update_config_unreadable",
+            f"{config} is not a YAML mapping: fix or restore it, then run the command "
+            "again. Nothing was changed.",
+            {"config": str(config)},
+            status_code=409,
+        )
+    storage = data.get("storage")
+    value = storage.get("sqlite_path") if isinstance(storage, dict) else None
+    return value if isinstance(value, str) and value.strip() else None
 
 
 def _sha256_file(path: Path) -> str:

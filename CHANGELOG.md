@@ -482,6 +482,66 @@ Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13, I-19, I
     shown once started, and stays on screen past 10 s; Windows: a
     `MessageBoxW` that returns 0 is a failure. Exit codes 1, 2 and 3 in
     INSTALL and first-launch.
+- **L7 review fixes.** The independent review of lot L7, item by item.
+  Tests: `tests/security/test_v1_l7_review_update.py`,
+  `test_v1_l7_review_install_sh.py` (install.sh sourced and run with its
+  privileged steps stubbed), `test_v1_l7_review_release.py`, additions
+  to the L7-b network, L7-d and L7-e desktop tests;
+  `scripts/server-archive/test-systemd.sh` now runs a pending migration,
+  a new version that cannot start and both rollbacks under systemd.
+  - *Assisted update.* `update apply` reads `update migrate` strictly:
+    only the codes that guarantee unchanged data restart the previous
+    version; a migrate killed or crashing after announcing its backup
+    (`{"status": "backup_taken"}`, printed before the first step) is
+    restored by `apply`, without one the service stays stopped (exit
+    3). The new systemd unit is installed by `apply` once the migration
+    succeeded (`--unit-file`, `--unit-path`; atomic rename,
+    `daemon-reload`), the old one put back before the previous version
+    restarts; a new version whose start fails (Type=exec) is rolled back
+    like an unhealthy one (`start_failed`). The health check brackets
+    IPv6 literals, probes a wildcard listener over the loopback, names
+    the declared public host in `Host` off the loopback, and never
+    raises. Contract `silene-update` version 2.
+  - *Restore.* `update migrate` and `update restore` read only
+    `storage.sqlite_path` from the raw YAML (a leftover `proxy:` block no
+    longer crashes them); an unreadable file is a JSON
+    `update_config_unreadable`. `update restore` writes the publication
+    marker before any file (a marker it cannot write restores nothing,
+    exit 4) and reports a placement error as `update_restore_failed`.
+    New `update mark-restored`.
+  - *install.sh.* `--rollback` takes the most recent upgrade between the
+    two versions, report or copy: a newer report without a backup puts
+    nothing back, never an older copy; a pre-upgrade copy put back is
+    marked with the previous version's `update mark-restored` (I-19),
+    and the rollback stops when the mark fails. The exit code of `update
+    apply` is read with its report's `status`: any other pair is an
+    unknown state, never "data restored". The archive is checked against
+    its manifest before its CLI runs as root; old copies are pruned as
+    `silene`; the functions can be sourced (tests).
+  - *Network.* `Via` is a relay header (the loopback exception no longer
+    admits a request relayed by Apache or Varnish); every
+    `X-Forwarded-For` line is read, in order, right to left.
+  - *Desktop.* The headless launcher maps a server that did not start to
+    exit 1 (uvicorn's own 3 collided with "no display"). The macOS
+    dialog reads its script on stdin (the link never in `ps`), with
+    AppleScript quoting; an `osascript` that fails at once is not shown
+    (I-29 applies). `--webview-check` bounds each web-view call, reports
+    the last error of `evaluate_js` and the window's events, falls back
+    to `run_js` (same DOM check, no bridge), and adds what the
+    in-process server served (one-time link, wizard with the session
+    cookie, stylesheet, loopback) as evidence, not as a verdict.
+  - *Release chain.* `latest` (image and GitHub release) follows the
+    highest published final version (`github-release.sh latest`), not the
+    last one published. Every `cosign verify`/`verify-blob` (workflow,
+    scripts, INSTALL) pins `--certificate-github-workflow-trigger push`.
+    Every action of `release.yml` is pinned by commit; Briefcase and its
+    dependencies are installed by hash
+    (`scripts/desktop/briefcase-requirements.txt`), the proxy-tools sdist
+    built by hash without build isolation. `docs/signing.md`: the tag
+    ruleset and the protection of `main` the maintainer must set.
+  - *Kubernetes.* `deploy/k8s/silene.yaml` runs
+    `ghcr.io/maribakulj/silene:<this version>`, not
+    `mini-GLAM-API:latest`.
 
 ### V1 conformity, lot L2-S: Solr
 

@@ -80,6 +80,22 @@ to fix, when it does not exist, has no required reviewer, or does not
 restrict its deployments. Nothing is built further and nothing is
 published; once the environment is fixed, **Re-run all jobs** on that run.
 
+**Who can create a `v*` tag decides who can publish.** The
+environment's deployment rule admits any `v*` tag, and its reviewers
+approve a run, not the tag's author: anyone with write access who can
+push a `v*` tag starts a publishing run, and the approval is then the
+only barrier. Two repository settings close that (BLOQUÉ (humain), V1
+plan; nothing in the workflow can set them):
+
+1. **Tag ruleset** (Settings → Rules → Rulesets → New tag ruleset):
+   target `refs/tags/v*`, enforcement *Active*, rules *Restrict
+   creations*, *Restrict updates* and *Restrict deletions*, bypass list
+   the maintainer alone. A published tag is then never moved nor
+   deleted (I-20), and only the maintainer starts a release.
+2. **Branch protection of `main`** (a branch ruleset or a classic rule):
+   pull request required, the CI checks required, no force push, no
+   deletion. A release tag is cut from a reviewed `main`.
+
 **Approvals.** After every gate passed, the run shows *Waiting for
 review*: the signing jobs (when enabled) wait together, one approval for
 both; then `publish` waits, a second approval. Without platform signing
@@ -88,7 +104,11 @@ there is a single approval. The run summary of `plan` announces them.
 The Sigstore certificates name the workflow and the tag
 (`…/release.yml@refs/tags/v<version>`), not the environment: the
 verification in INSTALL.md does not change (to confirm on the first
-release).
+release). They also carry the event that started the run: every
+verification (the workflow's own, `github-release.sh verify`, TST-19's
+`previous-archive.sh` and `docker-e2e.sh`, INSTALL.md) pins
+`--certificate-github-workflow-trigger push`, since a manual run
+(`workflow_dispatch`) on a tag ref would carry the same identity.
 
 ## Keyless signing (image and archives)
 
@@ -100,9 +120,10 @@ identity
 (issuer `https://token.actions.githubusercontent.com`) and records each
 signature in the public Rekor log. The job verifies what it signed with
 the same `cosign verify` / `cosign verify-blob` commands as INSTALL.md,
-pinned on this tag. Provenance comes from `actions/attest-build-provenance`
-(GitHub artifact attestations, pushed to the registry for the image); the
-SBOMs from syft 1.57.2 (CycloneDX JSON).
+pinned on this tag and on the `push` trigger. Provenance comes from
+`actions/attest-build-provenance` (GitHub artifact attestations, pushed
+to the registry for the image); the SBOMs from syft 1.57.2 (CycloneDX
+JSON).
 
 **Sequence of `publish`** (decisions I-20, I-21, I-22):
 
@@ -122,7 +143,10 @@ SBOMs from syft 1.57.2 (CycloneDX JSON).
    and bytes as the bundle, every Sigstore bundle verified, `sha256sum
    --strict -c SHA256SUMS`;
 7. the draft is published: pre-release per the version, marked *latest*
-   for a final version only.
+   only for the highest final version published (`github-release.sh
+   latest`, the same rule as the image's `latest` tag in step 3): a fix
+   for an older line, `v1.4.3` after `v2.0.0`, leaves *latest* on
+   `v2.0.0`.
 
 A failure before the last step leaves at most a draft: nothing public on
 the release side. **Releases immutable** (Settings → General → Releases)
@@ -144,6 +168,18 @@ read in a job's `if:`, a secret cannot). `plan` reads the variables once
 and freezes the choice for the whole run (`sign_windows`, `sign_macos`);
 it fails when the SignPath variables are set in part, or `MACOS_SIGNING`
 holds anything but `developer-id`.
+
+**What the signing jobs run.** Every action of `release.yml` is pinned
+by commit (with its version in a comment), first-party ones included.
+Briefcase and every dependency are installed with `pip install
+--require-hashes --only-binary=:all: -r
+scripts/desktop/briefcase-requirements.txt`, and the one sdist the app
+needs (proxy-tools) is built from `scripts/desktop/sdist-requirements.txt`
+with `--require-hashes --no-build-isolation` (`build-wheels.sh`): a
+re-uploaded or compromised package fails the install instead of running
+next to the signing secrets. To move Briefcase, change
+`briefcase-requirements.in` and regenerate the `.txt` (the command is in
+its header).
 
 | Variable | Enables | Secrets (environment `release`) |
 |---|---|---|

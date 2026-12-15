@@ -332,7 +332,9 @@ def test_headless_sets_the_flag_before_serving(
 ) -> None:
     seen: list[str | None] = []
     monkeypatch.setattr(
-        desktop, "_run_server", lambda host, port: seen.append(container.desktop_loopback_bind)
+        desktop,
+        "_run_server",
+        lambda host, port: seen.append(container.desktop_loopback_bind) or True,
     )
     port = desktop.find_free_port(start=31765, count=32)
     with caplog.at_level("INFO", logger="silene.desktop"):
@@ -474,20 +476,81 @@ def test_a_dialog_shown_keeps_serving(home: Path, monkeypatch: pytest.MonkeyPatc
     assert joined == [True]
 
 
-def test_osascript_timeout_counts_as_shown(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(desktop.sys, "platform", "darwin")
-    killed: list[bool] = []
+class _Osascript:
+    """A fake ``osascript`` process: the script arrives on its stdin."""
 
-    class Dialog:
-        def wait(self, timeout: float | None = None) -> int:
+    def __init__(self, waits: list[Any], argv: list[str], kwargs: dict[str, Any]) -> None:
+        self.waits = waits
+        self.argv = argv
+        self.kwargs = kwargs
+        self.written = ""
+        self.closed = False
+        self.killed = False
+        self.stdin = self
+        self.stderr = types.SimpleNamespace(read=lambda: "execution error: -1728")
+
+    def write(self, text: str) -> int:
+        self.written += text
+        return len(text)
+
+    def close(self) -> None:
+        self.closed = True
+
+    def wait(self, timeout: float | None = None) -> int:
+        answer = self.waits.pop(0)
+        if answer == "timeout":
             raise subprocess.TimeoutExpired("osascript", timeout or 0)
+        return int(answer)
 
-        def kill(self) -> None:
-            killed.append(True)
+    def kill(self) -> None:
+        self.killed = True
 
-    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: Dialog())
+
+def _osascript(monkeypatch: pytest.MonkeyPatch, waits: list[Any]) -> list[_Osascript]:
+    monkeypatch.setattr(desktop.sys, "platform", "darwin")
+    started: list[_Osascript] = []
+
+    def popen(argv: list[str], **kwargs: Any) -> _Osascript:
+        started.append(_Osascript(waits, list(argv), kwargs))
+        return started[-1]
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    return started
+
+
+def test_osascript_timeout_counts_as_shown(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = _osascript(monkeypatch, ["timeout", "timeout"])
     assert desktop.show_native_dialog("Silene", "body") is True
-    assert not killed  # the dialog stays on screen
+    assert not started[0].killed  # the dialog stays on screen
+
+
+def test_osascript_that_fails_at_once_is_not_shown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No window server, a script error: osascript exits non-zero at once (I-29)."""
+    _osascript(monkeypatch, [1])
+    assert desktop.show_native_dialog("Silene", "body") is False
+
+
+def test_osascript_clicked_is_shown(monkeypatch: pytest.MonkeyPatch) -> None:
+    _osascript(monkeypatch, [0])
+    assert desktop.show_native_dialog("Silene", "body") is True
+
+
+def test_osascript_gets_the_script_on_stdin_never_in_argv(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The body may hold the one-time link: ``ps`` must never show it."""
+    started = _osascript(monkeypatch, ["timeout", "timeout"])
+    link = f"{LOCAL}/admin/setup-otp/{OTP}"
+    body = f'Open "this" URL\\now:\n{link}'
+    assert desktop.show_native_dialog('Silene "title"', body) is True
+    (dialog,) = started
+    assert dialog.argv == ["osascript", "-"]
+    assert OTP not in " ".join(dialog.argv)
+    assert dialog.kwargs["stdin"] == subprocess.PIPE and dialog.closed
+    assert OTP in dialog.written
+    # AppleScript string literals: double quotes, backslashes and quotes escaped.
+    assert desktop.applescript_string(body) in dialog.written
+    assert desktop.applescript_string('a "b" \\ c') == '"a \\"b\\" \\\\ c"'
 
 
 def test_osascript_that_cannot_start_is_not_shown(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -720,7 +783,8 @@ def test_webview_check_through_launch_for_real_server(
         lambda **_: ("k", container.store.create_setup_otp("admin", ttl_seconds=300)),
     )
     monkeypatch.setattr(desktop, "WEBVIEW_CHECK_TIMEOUT", 20.0)
-    monkeypatch.setattr(sys, "__stdout__", _StdErr())
+    stdout = _StdErr()
+    monkeypatch.setattr(sys, "__stdout__", stdout)
     port = desktop.find_free_port(start=34765, count=64)
     module = types.ModuleType("webview")
 
@@ -731,6 +795,8 @@ def test_webview_check_through_launch_for_real_server(
         def evaluate_js(self, script: str) -> str:
             with httpx.Client(timeout=10, follow_redirects=True) as client:
                 page = client.get(self.url)
+                # A browser then loads the page's stylesheet.
+                client.get(f"http://127.0.0.1:{port}/admin-static/admin.css")
             form = 'action="/admin/ui/setup/start"' in page.text
             return json.dumps({"path": page.url.path, "ready": "complete", "form": form})
 
@@ -751,6 +817,10 @@ def test_webview_check_through_launch_for_real_server(
     monkeypatch.setitem(sys.modules, "webview", module)
     assert desktop.launch(port=port, webview_check=True) == 0
     assert desktop.port_is_free(port)
+    # The server's own trail: link consumed, wizard with the session, its CSS.
+    report = json.loads(stdout.text.strip().splitlines()[-1])
+    assert report["server_round_trip"] is True, report
+    assert [e["status"] for e in report["server"][:3]] == [303, 200, 200]
     assert re.match(rf"http://127\.0\.0\.1:{port}/admin/setup-otp/", windows[0].url)
 
 
@@ -868,3 +938,157 @@ def test_the_webview_check_is_a_gate_on_pinned_runners(workflow: str, job: str) 
     for step in tests:
         assert "continue-on-error" not in step
         assert step["if"] in {"matrix.platform == 'windows'", "matrix.platform == 'macOS'"}
+
+
+# ---------------------------------------------------------------------------
+# Review of L7: headless exit code, --webview-check diagnostics and evidence
+# ---------------------------------------------------------------------------
+
+
+def test_headless_start_failure_is_1_never_uvicorns_3(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """uvicorn.run exits 3 when the start fails: EXIT_NO_DISPLAY's code."""
+
+    class NotStarted:
+        def __init__(self, config: Any) -> None:
+            self.config = config
+            self.started = False
+
+        def run(self) -> None:
+            return None  # what uvicorn does when the lifespan refuses
+
+    monkeypatch.setattr(desktop.uvicorn, "Server", NotStarted)
+    monkeypatch.setattr(desktop.uvicorn, "run", lambda *a, **k: pytest.fail("uvicorn.run"))
+    port = desktop.find_free_port(start=37765, count=32)
+    assert desktop.main(["--headless", "--port", str(port)]) == desktop.EXIT_START_REFUSED
+    assert "did not start" in capsys.readouterr().err
+
+
+def test_headless_refused_lifespan_for_real_exits_1(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A real uvicorn.Server whose app refuses its lifespan."""
+
+    async def refusing(scope: Any, receive: Any, send: Any) -> None:
+        assert scope["type"] == "lifespan"
+        await receive()
+        await send({"type": "lifespan.startup.failed", "message": "refused"})
+
+    real = desktop._server_config
+    monkeypatch.setattr(desktop, "_server_config", lambda h, p, app=None: real(h, p, refusing))
+    port = desktop.find_free_port(start=38765, count=32)
+    assert desktop.main(["--headless", "--port", str(port)]) == desktop.EXIT_START_REFUSED
+    assert desktop.port_is_free(port)
+
+
+class _StuckWindow(_Window):
+    """evaluate_js as on the macOS runner: pywebview's bridge never ready."""
+
+    def __init__(self, run_js_states: list[dict[str, Any]] | None = None) -> None:
+        super().__init__([{}])
+        self.run_js_states = run_js_states
+        ready = threading.Event()
+        loaded = threading.Event()
+        loaded.set()
+        self.events = types.SimpleNamespace(
+            shown=loaded, before_load=loaded, loaded=loaded, _pywebviewready=ready
+        )
+
+    def evaluate_js(self, script: str) -> str:
+        self.scripts.append(script)
+        raise RuntimeError(f"Main window failed to start ({OTP})")
+
+    def __getattr__(self, name: str) -> Any:
+        if name == "run_js" and self.run_js_states is not None:
+            states = self.run_js_states
+
+            def run_js(script: str) -> str:
+                return json.dumps(states.pop(0) if len(states) > 1 else states[0])
+
+            return run_js
+        raise AttributeError(name)
+
+
+def test_webview_check_reports_the_last_evaluate_js_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(desktop, "WEBVIEW_CHECK_TIMEOUT", 1.0)
+    window = _StuckWindow()
+    code, report, line, server = _check(monkeypatch, _fake_webview(window, []))  # type: ignore[arg-type]
+    assert code == 1 and server.stopped and window.destroyed
+    assert "within 1 s" in report["reason"]
+    assert "RuntimeError: Main window failed to start" in report["reason"]
+    assert report["errors"]["evaluate_js"].startswith("evaluate_js: RuntimeError")
+    assert report["events"] == {
+        "shown": True,
+        "before_load": True,
+        "loaded": True,
+        "pywebview_ready": False,
+    }
+    assert OTP not in line
+
+
+def test_webview_check_reads_the_page_without_the_bridge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """evaluate_js fails, run_js (the engine's own evaluation) reads the same page."""
+    window = _StuckWindow([{"path": "/admin/ui/setup", "ready": "complete", "form": True}])
+    code, report, _line, _server = _check(monkeypatch, _fake_webview(window, []))  # type: ignore[arg-type]
+    assert code == 0 and report["ok"] is True and report["form"] is True
+    assert "evaluate_js" in report["errors"]
+
+
+def test_webview_check_reports_a_call_that_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(desktop, "WEBVIEW_CHECK_TIMEOUT", 5.0)
+    monkeypatch.setattr(desktop, "WEBVIEW_EVALUATE_TIMEOUT", 0.2)
+    release = threading.Event()
+
+    class Blocked(_Window):
+        def evaluate_js(self, script: str) -> str:
+            release.wait(10)
+            return "{}"
+
+    window = Blocked([{}])
+    started = time.monotonic()
+    try:
+        code, report, _line, _ = _check(monkeypatch, _fake_webview(window, []))
+    finally:
+        release.set()
+    assert code == 1 and time.monotonic() - started < 4  # no point waiting further
+    assert "evaluate_js did not return within 0 s" in report["reason"]
+
+
+def test_request_trail_proves_the_cookie_round_trip() -> None:
+    import asyncio
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        status = 303 if scope["path"].startswith("/admin/setup-otp/") else 200
+        await send({"type": "http.response.start", "status": status, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    trail = desktop.RequestTrail(app)
+
+    async def get(path: str, cookie: bool, peer: str = "127.0.0.1") -> None:
+        headers = [(b"cookie", b"silene_admin_session=t")] if cookie else []
+        scope = {"type": "http", "path": path, "headers": headers, "client": (peer, 1)}
+
+        async def receive() -> dict[str, Any]:
+            return {"type": "http.request"}
+
+        async def send(_message: Any) -> None:
+            return None
+
+        await trail(scope, receive, send)
+
+    asyncio.run(get("/v1/livez", False))
+    asyncio.run(get(f"/admin/setup-otp/{OTP}", False))
+    assert not trail.round_trip()
+    asyncio.run(get("/admin/ui/setup", False))  # no session: proves nothing
+    asyncio.run(get("/admin-static/admin.css", False))
+    assert not trail.round_trip()
+    asyncio.run(get("/admin/ui/setup", True))
+    asyncio.run(get("/admin-static/admin.css", True))
+    assert trail.round_trip()
+    assert all(e["path"] != "/v1/livez" for e in trail.entries)  # only the watched paths
+    assert OTP not in json.dumps(trail.entries)

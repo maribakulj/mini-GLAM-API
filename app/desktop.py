@@ -101,6 +101,15 @@ WEBVIEW_CHECK_SCRIPT = (
     "JSON.stringify({path: window.location.pathname, ready: document.readyState, "
     "form: document.querySelector('form[action=\"/admin/ui/setup/start\"]') !== null})"
 )
+# Each page reading by evaluate_js/run_js is bounded by this, and the
+# window events reported when the check fails.
+WEBVIEW_EVALUATE_TIMEOUT = 15.0
+WEBVIEW_EVENTS = (
+    ("shown", "shown"),
+    ("before_load", "before_load"),
+    ("loaded", "loaded"),
+    ("_pywebviewready", "pywebview_ready"),
+)
 WIZARD_PATH = "/admin/ui/setup"
 LOGIN_PATH = "/admin/login"
 OTP_PATH_PREFIX = "/admin/setup-otp/"
@@ -258,22 +267,35 @@ def prepare_state_and_mint_otp(*, ttl_seconds: int = 300) -> tuple[str, str]:
     return bootstrap_key, otp
 
 
-def _run_server(host: str, port: int) -> None:
-    """``--headless``: uvicorn on ``app.main:app`` in this (main) thread.
+def _server_config(host: str, port: int, app: Any = "app.main:app") -> uvicorn.Config:
+    """The launcher's uvicorn: ``app.main:app`` with its lifespan, loopback.
 
-    No reload, loopback only, lifespan on: the lifespan applies a pending
-    restore marker (I-19) before the first request. ``proxy_headers=False``
-    as in ``silene run``: only ``network.trusted_proxies`` decides whose
-    ``X-Forwarded-*`` counts. Stopped by SIGINT/SIGTERM.
+    No reload, lifespan on (it applies a pending restore marker, I-19,
+    before the first request), ``proxy_headers=False`` as in ``silene
+    run``: only ``network.trusted_proxies`` decides whose
+    ``X-Forwarded-*`` counts.
     """
-    uvicorn.run(
-        "app.main:app",
+    return uvicorn.Config(
+        app,
         host=host,
         port=port,
         reload=False,
         proxy_headers=False,
         log_level="info",
     )
+
+
+def _run_server(host: str, port: int) -> bool:
+    """``--headless``: uvicorn in this (main) thread; ``True`` if it started.
+
+    ``uvicorn.Server.run`` rather than ``uvicorn.run``: the latter exits
+    the process with status 3 when the start fails (a refused lifespan, a
+    port taken meanwhile), which is :data:`EXIT_NO_DISPLAY` here. Stopped
+    by SIGINT/SIGTERM.
+    """
+    server = uvicorn.Server(_server_config(host, port))
+    server.run()
+    return bool(server.started)
 
 
 class BackgroundServer:
@@ -284,17 +306,9 @@ class BackgroundServer:
     shutdown and closes the listening socket.
     """
 
-    def __init__(self, host: str, port: int) -> None:
+    def __init__(self, host: str, port: int, app: Any = "app.main:app") -> None:
         # The same server as _run_server's, in a thread.
-        config = uvicorn.Config(
-            "app.main:app",
-            host=host,
-            port=port,
-            reload=False,
-            proxy_headers=False,
-            log_level="info",
-        )
-        self.server = uvicorn.Server(config)
+        self.server = uvicorn.Server(_server_config(host, port, app))
         self.thread = threading.Thread(target=self.server.run, daemon=True, name="silene-uvicorn")
 
     def start(self) -> None:
@@ -314,8 +328,8 @@ class BackgroundServer:
         return not self.thread.is_alive()
 
 
-def _start_server(host: str, port: int) -> BackgroundServer:
-    server = BackgroundServer(host, port)
+def _start_server(host: str, port: int, app: Any = "app.main:app") -> BackgroundServer:
+    server = BackgroundServer(host, port, app)
     server.start()
     return server
 
@@ -352,6 +366,67 @@ def _stop_server(server: BackgroundServer) -> None:
     container.release_store()
 
 
+# How long a dialog's osascript may take to fail before it counts as shown
+# (I-29): a compile or launch error comes back at once; a dialog on screen
+# keeps osascript running until the user clicks.
+OSASCRIPT_FAIL_WINDOW = 3.0
+OSASCRIPT_WAIT = 10.0
+
+
+def applescript_string(text: str) -> str:
+    """``text`` as an AppleScript string literal (double quotes, escaped)."""
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def _show_macos_dialog(title: str, body: str) -> bool:
+    """``display dialog`` through ``osascript``, the script on its stdin.
+
+    Never on the command line: the body may hold the one-time link, and
+    ``ps`` shows every process's arguments to every local user. Shown once
+    osascript runs without failing (I-29): an osascript that exits with an
+    error within :data:`OSASCRIPT_FAIL_WINDOW` (no window server, a script
+    error) showed nothing, so the caller stops; one still running after it
+    (the dialog waits for a click) or that ended well counts as shown, and
+    the dialog stays on screen.
+    """
+    import subprocess
+
+    script = (
+        f"display dialog {applescript_string(body)} with title {applescript_string(title)} "
+        'buttons {"OK"} default button "OK"'
+    )
+    try:
+        dialog = subprocess.Popen(  # fixed argv; the script goes on stdin
+            ["osascript", "-"],  # noqa: S607
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        assert dialog.stdin is not None
+        dialog.stdin.write(script)
+        dialog.stdin.close()
+    except Exception:
+        logger.exception("native_dialog_failed_macos")
+        return False
+    try:
+        code = dialog.wait(timeout=OSASCRIPT_FAIL_WINDOW)
+    except subprocess.TimeoutExpired:
+        # On screen, waiting for a click: shown. Give the user a moment,
+        # never kill it.
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            dialog.wait(timeout=OSASCRIPT_WAIT - OSASCRIPT_FAIL_WINDOW)
+        return True
+    if code != 0:
+        error = ""
+        with contextlib.suppress(Exception):
+            error = (dialog.stderr.read() if dialog.stderr else "")[-300:]
+        logger.error("native_dialog_failed_macos osascript exited %s: %s", code, error.strip())
+        return False
+    return True
+
+
 def show_native_dialog(title: str, body: str) -> bool:
     """Best-effort native message box with ``title`` + ``body``.
 
@@ -380,23 +455,7 @@ def show_native_dialog(title: str, body: str) -> bool:
             return False
         return True
     if sys.platform == "darwin":
-        import shlex
-        import subprocess
-
-        script = (
-            f"display dialog {shlex.quote(body)} with title {shlex.quote(title)} "
-            'buttons {"OK"} default button "OK"'
-        )
-        try:
-            dialog = subprocess.Popen(["osascript", "-e", script])  # noqa: S603, S607
-        except Exception:
-            logger.exception("native_dialog_failed_macos")
-            return False
-        # Shown once osascript started (I-29): a user who has not clicked
-        # within 10 s is no failure, and the dialog stays on screen.
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            dialog.wait(timeout=10)
-        return True
+        return _show_macos_dialog(title, body)
     # Linux / others — best effort via tkinter. Many Briefcase Linux
     # bundles ship tkinter already (std library). If it's missing,
     # the caller still has the log file + stdout fallback.
@@ -419,7 +478,8 @@ def _serve_headless(host: str, port: int) -> int:
 
     For automation (the installers' CI test) and operators who open the
     admin UI themselves. Stops on SIGINT/SIGTERM like ``silene run``; a
-    refused lifespan exits non-zero (uvicorn's own exit code).
+    server that did not start (refused lifespan, port taken) returns
+    :data:`EXIT_START_REFUSED`, never uvicorn's own 3 (:data:`EXIT_NO_DISPLAY`).
     """
     config = ConfigManager(get_config_path(), require_existing=True).config
     key_source = describe_bootstrap_key_source(config.auth.bootstrap_admin_key)
@@ -428,7 +488,10 @@ def _serve_headless(host: str, port: int) -> int:
         f"admin key from {key_source}",
         flush=True,
     )
-    _run_server(host, port)
+    if not _run_server(host, port):
+        logger.error("desktop_server_not_started host=%s port=%s", host, port)
+        print("Silene cannot start: the server did not start (see the log).", file=sys.stderr)
+        return EXIT_START_REFUSED
     return 0
 
 
@@ -539,15 +602,93 @@ def _redact(text: str, otp: str) -> str:
     return text.replace(otp, "<redacted>") if otp else text
 
 
+def _short_error(exc: BaseException) -> str:
+    """``Type: message``, on one line and bounded, for the check's report."""
+    message = " ".join(str(exc).split())
+    return f"{type(exc).__name__}: {message[:200]}" if message else type(exc).__name__
+
+
+def _events_state(window: Any) -> dict[str, bool]:
+    """Which of pywebview's window events fired (diagnostics of the check).
+
+    ``loaded`` and ``_pywebviewready`` are set once pywebview injected its
+    bridge into the page; ``evaluate_js`` waits for the latter.
+    """
+    events = getattr(window, "events", None)
+    state: dict[str, bool] = {}
+    for name, key in WEBVIEW_EVENTS:
+        is_set = getattr(getattr(events, name, None), "is_set", None)
+        if callable(is_set):
+            with contextlib.suppress(Exception):
+                state[key] = bool(is_set())
+    return state
+
+
+def _evaluate(window: Any, method: str) -> tuple[dict[str, Any] | None, str | None]:
+    """Run :data:`WEBVIEW_CHECK_SCRIPT` by ``window.<method>``, bounded.
+
+    In a worker thread joined for :data:`WEBVIEW_EVALUATE_TIMEOUT`: a call
+    that blocks (a GUI loop that never serves it) is reported as such
+    instead of hiding behind the overall timeout. Returns the page state,
+    or ``None`` and why.
+    """
+    outcome: dict[str, Any] = {}
+
+    def call() -> None:
+        try:
+            outcome["value"] = getattr(window, method)(WEBVIEW_CHECK_SCRIPT)
+        except BaseException as exc:  # reported, never raised in the GUI's thread
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=call, daemon=True, name=f"silene-webview-{method}")
+    worker.start()
+    worker.join(WEBVIEW_EVALUATE_TIMEOUT)
+    if worker.is_alive():
+        return None, f"{method} did not return within {WEBVIEW_EVALUATE_TIMEOUT:.0f} s"
+    if "error" in outcome:
+        return None, f"{method}: {_short_error(outcome['error'])}"
+    value = outcome.get("value")
+    try:
+        state = json.loads(value) if isinstance(value, (str, bytes)) else value
+    except ValueError as exc:
+        return None, f"{method}: unreadable result ({_short_error(exc)})"
+    if not isinstance(state, dict):
+        return None, f"{method} returned {type(value).__name__}, not the page state"
+    return state, None
+
+
 def _drive_webview_check(window: Any, report: dict[str, Any], otp: str) -> None:
-    """In pywebview's worker thread: wait for the wizard, then close."""
+    """In pywebview's worker thread: wait for the wizard, then close.
+
+    The page state is read by ``evaluate_js`` (pywebview's bridge), and by
+    ``run_js`` (the engine's own evaluation, without the bridge) when the
+    former fails: same script, same check. Each failure is kept in the
+    report (``errors``), with the window events that fired, so a failed
+    check says why rather than only that time ran out.
+    """
     deadline = time.monotonic() + WEBVIEW_CHECK_TIMEOUT
+    errors: dict[str, str] = {}
+    blocked: set[str] = set()
     try:
         while time.monotonic() < deadline:
-            try:
-                state = json.loads(window.evaluate_js(WEBVIEW_CHECK_SCRIPT))
-            except Exception as exc:
-                report["reason"] = f"evaluate_js failed: {type(exc).__name__}"
+            state = None
+            for method in ("evaluate_js", "run_js"):
+                if method in blocked or not callable(getattr(window, method, None)):
+                    continue
+                state, error = _evaluate(window, method)
+                if state is not None:
+                    break
+                errors[method] = _redact(str(error), otp)
+                if error and "did not return" in error:
+                    blocked.add(method)
+            report["errors"] = dict(errors)
+            report["events"] = _events_state(window)
+            if state is None:
+                if not any(
+                    callable(getattr(window, m, None)) and m not in blocked
+                    for m in ("evaluate_js", "run_js")
+                ):
+                    break  # every way of reading the page is stuck
                 time.sleep(0.5)
                 continue
             report["path"] = _redact(str(state.get("path", "")), otp)
@@ -561,18 +702,95 @@ def _drive_webview_check(window: Any, report: dict[str, Any], otp: str) -> None:
                 report["reason"] = "the window landed on the sign-in page"
                 return
             time.sleep(0.5)
-        report["reason"] = f"no setup wizard within {WEBVIEW_CHECK_TIMEOUT:.0f} s"
+        last = "; ".join(errors.values())
+        report["reason"] = f"no setup wizard within {WEBVIEW_CHECK_TIMEOUT:.0f} s" + (
+            f" (last errors: {last})" if last else ""
+        )
     finally:
         with contextlib.suppress(Exception):
             window.destroy()
 
 
-def _webview_check(server: BackgroundServer, magic_url: str, otp: str) -> int:
+class RequestTrail:
+    """The in-process server's view of ``--webview-check`` (I-28 evidence).
+
+    A transparent ASGI wrapper around ``app.main:app`` that notes, for the
+    one-time link, the wizard and its stylesheet only: the status, whether
+    the peer was the loopback and whether the request carried the admin
+    session cookie. The link itself is never kept. It tells, beside the
+    window's own reading, whether the cookie round trip happened.
+    """
+
+    WATCHED = (WIZARD_PATH, "/admin-static/admin.css")
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+        self.entries: list[dict[str, Any]] = []
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        path = str(scope.get("path", "")) if scope.get("type") == "http" else ""
+        if not (path in self.WATCHED or path.startswith(OTP_PATH_PREFIX)):
+            await self.app(scope, receive, send)
+            return
+        seen: dict[str, int] = {}
+
+        async def noting_send(message: Any) -> None:
+            if message.get("type") == "http.response.start":
+                seen["status"] = int(message.get("status", 0))
+            await send(message)
+
+        try:
+            await self.app(scope, receive, noting_send)
+        finally:
+            from app.admin_ui.auth import SESSION_COOKIE
+            from app.network.address import is_loopback_peer
+
+            cookie = b""
+            for name, value in scope.get("headers") or []:
+                if name == b"cookie":
+                    cookie += value + b";"
+            client = scope.get("client")
+            self.entries.append(
+                {
+                    "path": OTP_PATH_PREFIX + "<redacted>"
+                    if path.startswith(OTP_PATH_PREFIX)
+                    else path,
+                    "status": seen.get("status"),
+                    "loopback": is_loopback_peer(str(client[0]) if client else None),
+                    "session": f"{SESSION_COOKIE}=".encode() in cookie,
+                }
+            )
+
+    def round_trip(self) -> bool:
+        """The link consumed (303), then the wizard (200) with the session, then its CSS."""
+        stage = 0
+        for entry in self.entries:
+            if not entry["loopback"]:
+                continue
+            if stage == 0 and entry["path"].startswith(OTP_PATH_PREFIX) and entry["status"] == 303:
+                stage = 1
+            elif (
+                stage == 1
+                and entry["path"] == WIZARD_PATH
+                and entry["status"] == 200
+                and entry["session"]
+            ):
+                stage = 2
+            elif stage == 2 and entry["path"] != WIZARD_PATH and entry["status"] == 200:
+                return True
+        return False
+
+
+def _webview_check(
+    server: BackgroundServer, magic_url: str, otp: str, trail: RequestTrail | None = None
+) -> int:
     """``--webview-check``: the one-time link in the real window (I-28).
 
     Prints one JSON line (to the original stdout, and to the log) that
     never holds the link; 0 when the wizard's form showed, 1 otherwise,
-    including when no window can open: never a silent skip.
+    including when no window can open: never a silent skip. The server's
+    trail (``server``, ``server_round_trip``) is reported beside it as
+    evidence; the window's reading alone decides.
     """
     report: dict[str, Any] = {
         "check": "webview",
@@ -593,6 +811,9 @@ def _webview_check(server: BackgroundServer, magic_url: str, otp: str) -> int:
         except Exception as exc:
             report.update(ok=False, reason=f"the window did not open: {type(exc).__name__}")
     _stop_server(server)
+    if trail is not None:
+        report["server"] = trail.entries[-10:]
+        report["server_round_trip"] = trail.round_trip()
     line = _redact(json.dumps(report, sort_keys=True), otp)
     logger.info("desktop_webview_check %s", line)
     stream = sys.__stdout__
@@ -655,7 +876,17 @@ def launch(
             f"from {describe_bootstrap_key_source('')}"
         )
 
-    server = _start_server(host, selected_port)
+    # --webview-check: the server's own trail of the round trip, as evidence.
+    trail = None
+    if webview_check:
+        from app.main import app as asgi_app
+
+        trail = RequestTrail(asgi_app)
+    server = (
+        _start_server(host, selected_port)
+        if trail is None
+        else _start_server(host, selected_port, trail)
+    )
     if not _wait_for_server(host, selected_port, server):
         # Never a window on a dead address: the lifespan refused the
         # start (e.g. a restore marker it could not apply, I-19) or the
@@ -673,7 +904,7 @@ def launch(
         return EXIT_START_REFUSED
 
     if webview_check:
-        return _webview_check(server, magic_url, otp)
+        return _webview_check(server, magic_url, otp, trail)
     return _show_window(server, home, magic_url)
 
 

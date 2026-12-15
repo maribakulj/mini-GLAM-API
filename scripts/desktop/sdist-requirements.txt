@@ -1,0 +1,7 @@
+# The desktop dependencies PyPI publishes as sdists only, pinned by
+# SHA-256 (review of L7). build-wheels.sh builds them with
+# --require-hashes and --no-build-isolation: the build backend is the
+# setuptools pinned in briefcase-requirements.txt, never one fetched at
+# build time.
+proxy-tools==0.1.0 \
+    --hash=sha256:ccb3751f529c047e2d8a58440d86b205303cf0fe8146f784d1cbcd94f0a28010

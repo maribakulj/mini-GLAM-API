@@ -178,7 +178,7 @@ if [ -n "$PREVIOUS_IMAGE" ]; then
     [ -n "$digest" ] || fail "$PREVIOUS_IMAGE has no registry digest: pull it from its registry"
     log "verify the signature of $digest ($PREVIOUS_IDENTITY)"
     cosign verify "$digest" --certificate-identity "$PREVIOUS_IDENTITY" \
-      --certificate-oidc-issuer "$OIDC_ISSUER" >/dev/null \
+      --certificate-oidc-issuer "$OIDC_ISSUER" --certificate-github-workflow-trigger push >/dev/null \
       || fail "the signature of $digest does not verify for $PREVIOUS_IDENTITY"
     PREVIOUS_IMAGE="$digest"  # run exactly what was verified
   fi

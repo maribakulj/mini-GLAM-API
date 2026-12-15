@@ -78,7 +78,9 @@ class EdgeMiddleware:
             proto = headers.get("x-forwarded-proto", "").strip().lower()
             if proto in {"http", "https"}:
                 scope["scheme"] = proto if scope["type"] == "http" else proto.replace("http", "ws")
-            forwarded_for = headers.get("x-forwarded-for")
+            # Every line, in order: a proxy may append its own line after the
+            # one the client sent, and the walk is right to left.
+            forwarded_for = ",".join(headers.getlist("x-forwarded-for"))
             if forwarded_for:
                 real = forwarded_client(forwarded_for, trusted)
                 if real:

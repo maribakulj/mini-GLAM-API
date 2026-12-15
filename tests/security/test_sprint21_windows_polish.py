@@ -155,8 +155,21 @@ def test_show_native_dialog_uses_osascript_on_darwin(
     monkeypatch.setattr(desktop.sys, "platform", "darwin")
 
     executed: list[list[str]] = []
+    scripts: list[str] = []
 
     class _FakeDialog:
+        stderr = None
+
+        def __init__(self) -> None:
+            self.stdin = self
+
+        def write(self, text: str) -> int:
+            scripts.append(text)
+            return len(text)
+
+        def close(self) -> None:
+            return None
+
         def wait(self, timeout=None):  # type: ignore[no-untyped-def]
             return 0
 
@@ -168,15 +181,16 @@ def test_show_native_dialog_uses_osascript_on_darwin(
     import types
 
     fake_subprocess = types.SimpleNamespace(
-        Popen=_fake_popen, TimeoutExpired=real_subprocess.TimeoutExpired
+        Popen=_fake_popen,
+        TimeoutExpired=real_subprocess.TimeoutExpired,
+        PIPE=real_subprocess.PIPE,
+        DEVNULL=real_subprocess.DEVNULL,
     )
     monkeypatch.setitem(sys.modules, "subprocess", fake_subprocess)  # type: ignore[arg-type]
     assert desktop.show_native_dialog("Hi", "There") is True
-    assert executed and executed[0][0] == "osascript"
-    assert executed[0][1] == "-e"
-    # The AppleScript payload must carry both strings.
-    assert "Hi" in executed[0][2]
-    assert "There" in executed[0][2]
+    # The AppleScript goes on stdin (review of L7): never in the argv.
+    assert executed == [["osascript", "-"]]
+    assert "Hi" in scripts[0] and "There" in scripts[0]
 
 
 # ---------------------------------------------------------------------------

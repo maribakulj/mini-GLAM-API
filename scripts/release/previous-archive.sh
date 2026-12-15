@@ -58,7 +58,8 @@ done
 
 cosign verify-blob --bundle "$dir/SHA256SUMS.sigstore.json" \
   --certificate-identity "https://github.com/$repository/$WORKFLOW_PATH@refs/tags/$tag" \
-  --certificate-oidc-issuer "$ISSUER" "$dir/SHA256SUMS" >&2 \
+  --certificate-oidc-issuer "$ISSUER" --certificate-github-workflow-trigger push \
+  "$dir/SHA256SUMS" >&2 \
   || die "the signature of SHA256SUMS of $tag does not verify"
 line=$(awk -v n="$archive" '$2 == n' "$dir/SHA256SUMS")
 [ -n "$line" ] || die "SHA256SUMS of $tag does not list $archive"

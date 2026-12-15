@@ -127,7 +127,7 @@ Exit codes, for scripts and support:
 
 | Code | Meaning |
 |---|---|
-| `1` | start refused: a data migration failed (the backup was restored) or was refused, or the server did not start; the reason is in `launcher.log` |
+| `1` | start refused: a data migration failed (the backup was restored) or was refused, or the server did not start (with `--headless` too); the reason is in `launcher.log` |
 | `2` | the port given with `--port` is already in use |
 | `3` | no window and no message box could be shown: nothing is served; use `--headless` |
 

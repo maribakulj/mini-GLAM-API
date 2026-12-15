@@ -6,6 +6,7 @@
 #   scripts/release/github-release.sh draft TAG DIR NOTES PRERELEASE   # prints the id
 #   scripts/release/github-release.sh verify ID TAG DIR
 #   scripts/release/github-release.sh publish ID PRERELEASE
+#   scripts/release/github-release.sh latest TAG                       # prints true|false
 #
 # preflight  fails when a published release exists for TAG: a version is
 #            never rewritten (I-20). Run before anything is pushed.
@@ -16,10 +17,14 @@
 #            empty directory; requires the same file list as DIR (none
 #            missing, none extra) and identical bytes; checks every
 #            Sigstore bundle with `cosign verify-blob`, the identity pinned
-#            on this workflow at refs/tags/TAG, and `sha256sum --strict -c
-#            SHA256SUMS`.
+#            on this workflow at refs/tags/TAG and on a `push` trigger, and
+#            `sha256sum --strict -c SHA256SUMS`.
 # publish    publishes release ID (draft=false), pre-release per the plan,
-#            marked latest for a final version only.
+#            marked latest only when `latest` says so for its tag.
+# latest     true when TAG is a final version (vX.Y.Z) and no published
+#            final release has a higher one: a fix for an older line
+#            (v1.4.3 after v2.0.0) never takes `latest` from the newer
+#            line, on the image or on GitHub.
 #
 # Everything goes through `gh api` (GH_TOKEN; `contents: write`) on
 # $GITHUB_REPOSITORY. A failure before `publish` leaves a draft and nothing
@@ -71,6 +76,32 @@ refuse_published() {  # TAG, releases
   if awk -F'\t' '$2 == "false"' <<<"$2" | grep -q .; then
     die "a release is already published for $1: a published version is never rewritten (I-20); publish a new version"
   fi
+}
+
+is_latest() {  # TAG -> true|false
+  local version pages other
+  if ! [[ "$1" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+    echo false
+    return
+  fi
+  version=${BASH_REMATCH[1]}
+  pages=$(gh api --paginate "repos/$repository/releases?per_page=100") \
+    || die "cannot list the releases of $repository"
+  while IFS=$'\t' read -r other _ _; do
+    [[ "$other" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || continue
+    other=${BASH_REMATCH[1]}
+    if [ "$other" != "$version" ] \
+      && [ "$(printf '%s\n%s\n' "$other" "$version" | sort -V | tail -n 1)" = "$other" ]; then
+      echo false
+      return
+    fi
+  done < <(pages_tsv tag_name,draft,prerelease <<<"$pages" | awk -F'\t' '$2 == "false" && $3 == "false"')
+  echo true
+}
+
+latest() {
+  [ $# = 1 ] || die "usage: latest TAG"
+  is_latest "$1"
 }
 
 check_flag() {
@@ -151,7 +182,8 @@ verify() {
       [ -e "$bundle" ] || die "no Sigstore bundle in the draft"
       cosign verify-blob --bundle "$bundle" \
         --certificate-identity "https://github.com/$repository/$WORKFLOW_PATH@refs/tags/$tag" \
-        --certificate-oidc-issuer "$ISSUER" "${bundle%.sigstore.json}" >&2 \
+        --certificate-oidc-issuer "$ISSUER" --certificate-github-workflow-trigger push \
+        "${bundle%.sigstore.json}" >&2 \
         || die "the signature of ${bundle%.sigstore.json} does not verify"
     done
     [ -f SHA256SUMS.sigstore.json ] || die "SHA256SUMS is not signed in the draft"
@@ -162,10 +194,13 @@ verify() {
 
 publish() {
   [ $# = 2 ] || die "usage: publish ID PRERELEASE"
-  local id=$1 prerelease=$2 latest=true draft_state
+  local id=$1 prerelease=$2 latest=false draft_state tag
   [[ "$id" =~ ^[0-9]+$ ]] || die "unexpected release id: $id"
   check_flag "$prerelease"
-  if [ "$prerelease" = true ]; then latest=false; fi
+  tag=$(gh api "repos/$repository/releases/$id" \
+    | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["tag_name"])') \
+    || die "cannot read the release $id"
+  if [ "$prerelease" = false ]; then latest=$(is_latest "$tag"); fi
   gh api -X PATCH "repos/$repository/releases/$id" -F draft=false \
     -F prerelease="$prerelease" -f make_latest="$latest" >/dev/null \
     || die "cannot publish the release $id"
@@ -175,10 +210,10 @@ publish() {
   printf 'release %s published (prerelease: %s, latest: %s)\n' "$id" "$prerelease" "$latest" >&2
 }
 
-[ $# -ge 1 ] || die "usage: github-release.sh preflight|draft|verify|publish ..."
+[ $# -ge 1 ] || die "usage: github-release.sh preflight|draft|verify|publish|latest ..."
 command=$1
 shift
 case "$command" in
-  preflight | draft | verify | publish) "$command" "$@" ;;
+  preflight | draft | verify | publish | latest) "$command" "$@" ;;
   *) die "unknown command: $command" ;;
 esac

@@ -418,7 +418,8 @@ def test_cli_restore_reports_a_marker_it_could_not_write(
     code = cli.cmd_update_restore(
         argparse.Namespace(backup=str(archive), json=True, rollback=False)
     )
-    assert code == cli.EXIT_UPDATE_RESTORE_FAILED
+    # The marker comes first (review of L7): without it, nothing is restored.
+    assert code == cli.EXIT_UPDATE_REFUSED
     assert json.loads(capsys.readouterr().out)["code"] == "update_restore_marker_failed"
 
 
@@ -426,7 +427,9 @@ def test_cli_migrate_failure_exit_codes(home: Path) -> None:
     _make_home(home, broken_mirror=True)
     failed = _silene(home, "update", "migrate", "--json")
     assert failed.returncode == 1
-    assert json.loads(failed.stdout)["code"] == "update_migration_failed"
+    announced, last = (json.loads(line) for line in failed.stdout.splitlines())
+    assert announced["status"] == "backup_taken"  # before any migration step
+    assert last["code"] == "update_migration_failed"
     bad = _silene(home, "update", "restore", "--backup", str(home / "nope.silene-backup"))
     assert bad.returncode == 4
     assert "backup_invalid" in bad.stderr
@@ -655,6 +658,8 @@ def test_cli_apply_reports_json_and_exit_code(
         group="",
         health_url="http://127.0.0.1:8000/v1/livez",
         health_timeout=1.0,
+        unit_file=None,
+        unit_path=str(tmp_path / "silene.service"),
     )
     assert cli.cmd_update_apply(args) == install.EXIT_ROLLED_BACK
     assert json.loads(capsys.readouterr().out)["status"] == "rolled_back"

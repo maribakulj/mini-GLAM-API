@@ -34,7 +34,9 @@
 #    `silene selfcheck` and `silene migrate` as the silene user; on
 #    failure, put the copy back and switch back.
 # `--rollback` points `current` back at `previous` and puts back the
-# data of before the upgrade (the backup of `update apply`, or the copy).
+# data of before the most recent upgrade between them (the backup of
+# `update apply`, or the copy), and leaves the publication suspended at
+# the next start (decision I-19).
 set -euo pipefail
 shopt -s inherit_errexit nullglob dotglob
 umask 022
@@ -223,8 +225,10 @@ latest() {  # glob words -> the last match in sort order, or empty
 prune_backups() {
   local copies=("$BACKUP_DIR"/pre-upgrade-*) i
   # Globs expand in C sort order and the names start with a UTC timestamp.
+  # As the service user, who owns them: a root `rm -rf` in a directory
+  # that user can write would follow whatever it put there.
   for ((i = 0; i < ${#copies[@]} - KEEP_BACKUPS; i++)); do
-    rm -rf -- "${copies[$i]}"
+    as_silene rm -rf -- "${copies[$i]}"
   done
 }
 
@@ -232,13 +236,13 @@ prune_backups() {
 
 # The `update apply` contract this installer speaks: `silene update
 # capabilities --json` must announce it (contract "silene-update",
-# version 1). Asking the CLI itself, rather than looking for a function
+# version 2: `--unit-file`/`--unit-path`, `mark-restored`). Asking the CLI itself, rather than looking for a function
 # name in its source, works whatever the build ships (bytecode only, a
 # renamed module) and refuses a contract this script does not know. An
 # archive without the command (L7-a) exits non-zero: the offline path.
-UPDATE_CONTRACT_VERSION=1
+UPDATE_CONTRACT_VERSION=2
 
-has_update_apply() {  # version dir -> it speaks our `silene update apply` contract
+has_update_apply() {  # version dir [command...] -> it speaks our contract (and has those commands)
   local caps
   # Reads no data: run as root in a clean environment, offline.
   caps=$(cd / && env -i "PATH=$SYS_PATH" LANG=C.UTF-8 "$1/bin/silene" update capabilities --json 2>/dev/null) \
@@ -254,17 +258,26 @@ ok = (
     and caps.get("contract") == "silene-update"
     and caps.get("version") == int(sys.argv[1])
     and isinstance(caps.get("commands"), dict)
-    and "apply" in caps["commands"]
+    and all(name in caps["commands"] for name in ["apply", *sys.argv[2:]])
 )
 sys.exit(0 if ok else 1)
-' "$UPDATE_CONTRACT_VERSION"
+' "$UPDATE_CONTRACT_VERSION" "${@:2}"
 }
 
 livez_url() {
+  # A wildcard listener is probed over the loopback; any other address
+  # as is, an IPv6 literal in brackets. Off the loopback, `update apply`
+  # names the declared public host in `Host` (the loopback exception,
+  # I-17, does not cover it).
   local host port
   host=$(env_value SILENE_LISTEN_HOST 127.0.0.1)
   port=$(env_value SILENE_LISTEN_PORT 8000)
-  case "$host" in 0.0.0.0 | "") host=127.0.0.1 ;; :: | "[::]") host="[::1]" ;; esac
+  case "$host" in
+    0.0.0.0 | "") host=127.0.0.1 ;;
+    :: | "[::]") host="[::1]" ;;
+    \[*) ;;
+    *:*) host="[$host]" ;;
+  esac
   printf 'http://%s:%s/v1/livez\n' "$host" "$port"
 }
 
@@ -286,6 +299,43 @@ except (OSError, ValueError):
 backup = data.get("backup") if isinstance(data, dict) else None
 print(backup if isinstance(backup, str) else "")
 ' "$1"
+}
+
+report_status() {  # python, report text -> the "status" of its last JSON line, or empty
+  printf '%s\n' "$2" | "$1" -I -c '
+import json, sys
+lines = [line for line in sys.stdin.read().splitlines() if line.strip()]
+try:
+    data = json.loads(lines[-1]) if lines else {}
+except ValueError:
+    data = {}
+status = data.get("status") if isinstance(data, dict) else None
+print(status if isinstance(status, str) else "")
+'
+}
+
+apply_failure() {  # exit code, status -> nothing when upgraded, else why (for die)
+  # The exit code and the report must agree (contract "silene-update"):
+  # a Python that died (exit 1 with a traceback, 137 when killed) says
+  # nothing about the data, and is never read as "restored".
+  case "$1:$2" in
+    0:updated) ;;
+    1:migration_failed)
+      printf '%s\n' "the migration to $VERSION failed; the data was restored and $CURRENT is in service"
+      ;;
+    2:rolled_back)
+      printf '%s\n' "$VERSION did not start or did not answer on $3; the data was restored and $CURRENT is back in service"
+      ;;
+    3:*)
+      printf '%s\n' "the upgrade failed and the automatic rollback too: the service is stopped or unhealthy; check 'systemctl status $UNIT' and $PREFIX/current"
+      ;;
+    4:failed | 4:refused)
+      printf '%s\n' "'silene update apply' refused the upgrade; nothing was changed"
+      ;;
+    *)
+      printf '%s\n' "'silene update apply' ended with exit code $1 and status '${2:-none}': the state of the service and the data is unknown; check 'systemctl status $UNIT', $PREFIX/current and $BACKUP_DIR"
+      ;;
+  esac
 }
 
 # --- steps --------------------------------------------------------------
@@ -338,9 +388,9 @@ os.close(fd)
 ' "$KEY_FILE"
 }
 
-install_unit() {  # [version dir]: the unit of that version, default current
+install_unit() {  # the unit of the current version
   if ! command -v systemctl >/dev/null 2>&1; then return; fi
-  install -D -m 0644 -o root -g root "${1:-$PREFIX/current}/systemd/$UNIT" "$UNIT_PATH"
+  install -D -m 0644 -o root -g root "$PREFIX/current/systemd/$UNIT" "$UNIT_PATH"
   if have_systemd; then systemctl daemon-reload; fi
 }
 
@@ -430,6 +480,9 @@ do_upgrade() {
   if [ "$(printf '%s\n%s\n' "$CURRENT" "$VERSION" | sort -V | tail -n 1)" = "$CURRENT" ]; then
     NOTES+=("$VERSION is older than the installed $CURRENT: a newer schema may refuse to open")
   fi
+  # Nothing from the archive runs before its content is checked: the
+  # contract probe below executes its `silene`, as root.
+  verify_payload
   if [ "$WAS_ACTIVE" = 1 ] && has_update_apply "$SRC"; then
     do_assisted_upgrade
   else
@@ -438,13 +491,13 @@ do_upgrade() {
 }
 
 do_assisted_upgrade() {
-  local stamp report="" rc=0 url path
+  local stamp report="" rc=0 url path why
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   url=$(livez_url)
   plan_common
   PLAN+=("copy this archive to $PREFIX/$VERSION, beside $CURRENT")
-  PLAN+=("hand over to its 'silene update apply': stop $UNIT, back up then migrate the data as $SERVICE_USER, point $PREFIX/current to $VERSION, start $UNIT and wait for $url")
-  PLAN+=("if $VERSION does not answer: 'update apply' restores the backup and puts $CURRENT back in service")
+  PLAN+=("hand over to its 'silene update apply': stop $UNIT, back up then migrate the data as $SERVICE_USER, install the unit of $VERSION in $UNIT_PATH, point $PREFIX/current to $VERSION, start $UNIT and wait for $url")
+  PLAN+=("if $VERSION does not answer: 'update apply' restores the backup, puts the unit of $CURRENT back and $CURRENT back in service")
   PLAN+=("on success, point $PREFIX/previous to $CURRENT and keep the report in $BACKUP_DIR/upgrade-$stamp-$CURRENT-to-$VERSION.json")
   if [ "$ENABLE" = 1 ]; then PLAN+=("enable $UNIT at boot"); fi
   confirm
@@ -454,21 +507,18 @@ do_assisted_upgrade() {
   ensure_dirs
   copy_payload
   ensure_key
-  install_unit "$PREFIX/$VERSION"
   relabel
+  # The unit stays the one of $CURRENT until the migration succeeded:
+  # `update apply` installs the new one then, and puts this one back on
+  # a rollback, before $CURRENT starts again.
   report=$(cd / && env -i "PATH=$SYS_PATH" LANG=C.UTF-8 "$PREFIX/$VERSION/bin/silene" update apply \
     --install-root "$PREFIX" --new "$VERSION" --home "$DATA_DIR" --service "$UNIT" \
-    --user "$SERVICE_USER" --group "$SERVICE_USER" --health-url "$url") || rc=$?
+    --user "$SERVICE_USER" --group "$SERVICE_USER" --health-url "$url" \
+    --unit-file "$PREFIX/$VERSION/systemd/$UNIT" --unit-path "$UNIT_PATH") || rc=$?
   path=$(save_report "$report" "upgrade-$stamp-$CURRENT-to-$VERSION.json")
-  if [ "$rc" != 0 ]; then
-    install_unit "$PREFIX/$CURRENT"
-    case "$rc" in
-      1) die "the migration to $VERSION failed; the data was restored and $CURRENT is in service (report: $path)" ;;
-      2) die "$VERSION did not answer on $url; the data was restored and $CURRENT is back in service (report: $path)" ;;
-      3) die "the upgrade failed and the automatic rollback too: the service is stopped or unhealthy. Report: $path" ;;
-      *) die "'silene update apply' refused the upgrade; nothing was changed (report: $path)" ;;
-    esac
-  fi
+  why=$(apply_failure "$rc" "$(report_status "$PREFIX/$VERSION/python/bin/python3" "$report")" "$url")
+  if [ -n "$why" ]; then die "$why (report: $path)"; fi
+  relabel
   switch_link previous "$CURRENT"
   if [ "$ENABLE" = 1 ]; then systemctl enable "$UNIT"; fi
   finish "upgraded from $CURRENT (assisted update)"
@@ -547,46 +597,82 @@ stamp_of() {  # backups entry -> its UTC timestamp (names start with <kind>-<sta
   printf '%s\n' "${name%%-*}"
 }
 
+pick_rollback() {  # previous current -> sets RB_KIND (backup|copy|none) and RB_PATH
+  # The most recent upgrade from $1 to $2 decides alone what goes back:
+  # its report (assisted path) or its pre-upgrade copy (offline path),
+  # whichever is newer. A newer report without a backup (nothing was
+  # migrated) restores nothing: an older copy predates the data in
+  # service and putting it back would lose what came after.
+  local copy report
+  copy=$(latest "$BACKUP_DIR/pre-upgrade-"*"-$1-to-$2")
+  report=$(latest "$BACKUP_DIR/upgrade-"*"-$1-to-$2.json")
+  if [ -n "$copy" ] && [ -n "$report" ]; then
+    if [[ "$(stamp_of "$report")" > "$(stamp_of "$copy")" ]]; then copy=""; else report=""; fi
+  fi
+  RB_KIND=none
+  RB_PATH=""
+  if [ -n "$report" ]; then
+    RB_PATH=$(report_backup "$report")
+    if [ -n "$RB_PATH" ]; then RB_KIND=backup; fi
+  elif [ -n "$copy" ]; then
+    RB_KIND=copy
+    RB_PATH=$copy
+  fi
+}
+
+mark_restored() {  # version, copy: the publication stays suspended at the next start (I-19)
+  as_silene "$PREFIX/$1/bin/silene" update mark-restored --archive "${2##*/}" \
+    --created-at "$(stamp_of "$2")" --json >/dev/null
+}
+
 do_rollback() {
-  local previous copy report backup="" stamp
+  local previous stamp mark=0
   previous=$(version_of "$PREFIX/previous")
   [ -n "$CURRENT" ] || die "Silene is not installed"
   if [ -z "$previous" ] || [ ! -d "$PREFIX/$previous" ]; then
     die "no previous version to go back to"
   fi
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
-  copy=$(latest "$BACKUP_DIR/pre-upgrade-"*"-$previous-to-$CURRENT")
-  report=$(latest "$BACKUP_DIR/upgrade-"*"-$previous-to-$CURRENT.json")
-  if [ -n "$report" ]; then backup=$(report_backup "$report"); fi
-  # The most recent upgrade decides which kind of copy goes back.
-  if [ -n "$backup" ] && [ -n "$copy" ] && [[ "$(stamp_of "$copy")" > "$(stamp_of "$report")" ]]; then
-    backup=""
-  elif [ -n "$backup" ]; then
-    copy=""
-  fi
+  pick_rollback "$previous" "$CURRENT"
   VERSION=$previous
   if [ "$WAS_ACTIVE" = 1 ]; then PLAN+=("stop $UNIT"); fi
-  if [ -n "$backup" ]; then
-    PLAN+=("restore the backup taken before the upgrade ($backup) with 'silene update restore' of $CURRENT, as $SERVICE_USER")
-    NOTES+=("changes made since the upgrade (configuration, keys, imports) are lost; that backup is kept")
-    NOTES+=("a restored backup leaves the publication suspended at the next start: check it, then resume it from the console (decision I-19)")
-  elif [ -n "$copy" ]; then
-    PLAN+=("put back the data copied before the upgrade ($copy); the current data is moved to $BACKUP_DIR/rolled-back-$stamp-$CURRENT")
-    NOTES+=("changes made since the upgrade (configuration, keys, imports) are in that rolled-back copy, not in service")
-  else
-    NOTES+=("no copy of the data from before $previous -> $CURRENT: the data is left as it is")
-  fi
+  case "$RB_KIND" in
+    backup)
+      PLAN+=("restore the backup taken before the upgrade ($RB_PATH) with 'silene update restore' of $CURRENT, as $SERVICE_USER")
+      NOTES+=("changes made since the upgrade (configuration, keys, imports) are lost; that backup is kept")
+      NOTES+=("a restored backup leaves the publication suspended at the next start: check it, then resume it from the console (decision I-19)")
+      ;;
+    copy)
+      PLAN+=("put back the data copied before the upgrade ($RB_PATH); the current data is moved to $BACKUP_DIR/rolled-back-$stamp-$CURRENT")
+      NOTES+=("changes made since the upgrade (configuration, keys, imports) are in that rolled-back copy, not in service")
+      if has_update_apply "$PREFIX/$previous" mark-restored; then
+        mark=1
+        PLAN+=("leave the publication suspended at the next start ('silene update mark-restored' of $previous, as $SERVICE_USER; decision I-19)")
+      else
+        NOTES+=("$previous cannot record a restore: the publication is NOT suspended at its next start; check it before the service serves (decision I-19)")
+      fi
+      ;;
+    *)
+      NOTES+=("nothing to put back from the upgrade $previous -> $CURRENT (no copy, or it migrated nothing): the data is left as it is")
+      ;;
+  esac
   PLAN+=("point $PREFIX/current to $previous ($PREFIX/previous -> $CURRENT)")
   PLAN+=("run 'silene selfcheck' as $SERVICE_USER")
   plan_service
   confirm
 
   if [ "$WAS_ACTIVE" = 1 ]; then systemctl stop "$UNIT"; fi
-  if [ -n "$backup" ]; then
-    silene_cli update restore --backup "$backup" >/dev/null \
+  if [ "$RB_KIND" = backup ]; then
+    silene_cli update restore --backup "$RB_PATH" >/dev/null \
       || die "'silene update restore' failed; $CURRENT is still current and the service is stopped"
-  elif [ -n "$copy" ]; then
-    restore_data "$copy" "rolled-back-$stamp-$CURRENT"
+  elif [ "$RB_KIND" = copy ]; then
+    restore_data "$RB_PATH" "rolled-back-$stamp-$CURRENT"
+    # After the copy is in place: restore_data moves the data directory,
+    # a marker written before would go with it.
+    if [ "$mark" = 1 ]; then
+      mark_restored "$previous" "$RB_PATH" \
+        || die "the data copied before the upgrade is back, but the restore could not be recorded: the service is stopped and $CURRENT is still current. Fix the cause, then run --rollback again or suspend the publication by hand (decision I-19)"
+    fi
   fi
   switch_link current "$previous"
   switch_link previous "$CURRENT"
@@ -678,4 +764,5 @@ main() {
   esac
 }
 
-main "$@"
+# Sourced (tests), only the functions are defined.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

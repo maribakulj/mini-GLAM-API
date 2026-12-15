@@ -301,18 +301,30 @@ def _update_error(exc: AppError, as_json: bool) -> int:
         print(f"{exc.message}\n(code: {exc.code})", file=sys.stderr)
     if exc.code == "update_migration_failed":
         return EXIT_UPDATE_FAILED
-    if exc.code in {"update_restore_failed", "update_restore_marker_failed"}:
+    if exc.code == "update_restore_failed":
         return EXIT_UPDATE_RESTORE_FAILED
     return EXIT_UPDATE_REFUSED
 
 
 def cmd_update_migrate(args: argparse.Namespace) -> int:
-    """Backup, then migrations; restore on failure (I-12). Service stopped."""
+    """Backup, then migrations; restore on failure (I-12). Service stopped.
+
+    With ``--json``, a first line announces the backup once it exists and
+    before any migration (``{"status": "backup_taken", "backup": ...}``):
+    ``update apply`` restores it if this process dies without a last word.
+    """
+    from pathlib import Path
+
     from app.update.backup import Layout
+    from app.update.install import BACKUP_TAKEN
     from app.update.migrate import migrate_with_backup
 
+    def announce(archive: Path) -> None:
+        if args.json:
+            print(json.dumps({"status": BACKUP_TAKEN, "backup": str(archive)}), flush=True)
+
     try:
-        outcome = migrate_with_backup(Layout.current(), label=args.label)
+        outcome = migrate_with_backup(Layout.current(), label=args.label, on_backup=announce)
     except AppError as exc:
         return _update_error(exc, args.json)
     print(json.dumps(outcome.as_dict()) if args.json else json.dumps(outcome.as_dict(), indent=2))
@@ -323,34 +335,54 @@ def cmd_update_restore(args: argparse.Namespace) -> int:
     """Put back the databases (and a changed config) of a backup.
 
     A manual restore leaves the publication suspended at the next start
-    (decision I-19): a marker is written, under the instance lock, once
-    the files are back. ``--rollback`` (the automatic rollback of
+    (decision I-19): under the instance lock, once the archive is checked,
+    the marker is written *before* any file is touched (a suspension
+    without a restore is harmless; a restore without one is not), then
+    the files are put back. ``--rollback`` (the automatic rollback of
     ``update apply``, for the backup the same update took) writes none.
     """
     from dataclasses import asdict
     from pathlib import Path
 
     from app.store.environment import LOCK_FILE, InstanceLock, StoreUnavailable
-    from app.update import restore_marker
-    from app.update.backup import Layout, restore
+    from app.update import backup, restore_marker
+    from app.update.backup import Layout
 
-    layout = Layout.current()
-    lock = InstanceLock(layout.home / LOCK_FILE)
+    lock: InstanceLock | None = None
     try:
+        layout = Layout.current()
+        lock = InstanceLock(layout.home / LOCK_FILE)
         lock.acquire()
-        report = restore(Path(args.backup), layout)
+        archive = Path(args.backup)
+        manifest = backup.verify(archive)
         if not args.rollback:
+            created = manifest.get("created_at")
             try:
                 restore_marker.write(
-                    layout.home, archive=Path(report.backup), backup_created_at=report.created_at
+                    layout.home,
+                    archive=archive,
+                    backup_created_at=created if isinstance(created, str) else None,
                 )
             except OSError as marker_error:
                 raise AppError(
                     "update_restore_marker_failed",
-                    f"The backup was restored, but {restore_marker.marker_path(layout.home)} "
-                    f"could not be written ({type(marker_error).__name__}): suspend the "
-                    "publication from the console before the service serves again.",
+                    f"{restore_marker.marker_path(layout.home)} could not be written "
+                    f"({type(marker_error).__name__}), so nothing was restored: a manual "
+                    "restore must leave the publication suspended (decision I-19). Fix the "
+                    "cause (permissions, space) and run the restore again.",
                 ) from None
+        try:
+            report = backup.restore(archive, layout)
+        except OSError as placement_error:
+            raise AppError(
+                "update_restore_failed",
+                f"Restoring {archive} failed while putting files back "
+                f"({type(placement_error).__name__}: {placement_error.strerror or ''}): the "
+                "data may be partly restored. Fix the cause, then run the restore again "
+                "before starting any version.",
+                {"backup": str(archive)},
+                status_code=500,
+            ) from None
     except StoreUnavailable:
         exc = AppError(
             "update_service_running",
@@ -360,12 +392,45 @@ def cmd_update_restore(args: argparse.Namespace) -> int:
     except AppError as exc:
         return _update_error(exc, args.json)
     finally:
-        lock.release()
+        if lock is not None:
+            lock.release()
     payload = {
         "status": "restored",
         **asdict(report),
         "publication": "unchanged" if args.rollback else "suspended_at_next_start",
     }
+    print(json.dumps(payload) if args.json else json.dumps(payload, indent=2))
+    return 0
+
+
+def cmd_update_mark_restored(args: argparse.Namespace) -> int:
+    """Leave the publication suspended at the next start (decision I-19).
+
+    For a restore made outside ``update restore``: ``install.sh
+    --rollback`` puts a raw pre-upgrade copy back, then writes the marker
+    through this command, as the service user. Touches nothing else.
+    """
+    from pathlib import Path
+
+    from app.runtime_paths import get_home_dir
+    from app.update import restore_marker
+
+    home = get_home_dir()
+    try:
+        path = restore_marker.write(
+            home, archive=Path(args.archive), backup_created_at=args.created_at
+        )
+    except OSError as exc:
+        return _update_error(
+            AppError(
+                "update_restore_marker_failed",
+                f"{restore_marker.marker_path(home)} could not be written "
+                f"({type(exc).__name__}): suspend the publication from the console "
+                "before the service serves again.",
+            ),
+            args.json,
+        )
+    payload = {"status": "marked", "marker": str(path), "publication": "suspended_at_next_start"}
     print(json.dumps(payload) if args.json else json.dumps(payload, indent=2))
     return 0
 
@@ -379,11 +444,20 @@ def cmd_update_apply(args: argparse.Namespace) -> int:
         EXIT_ROLLBACK_FAILED,
         Installation,
         SystemRunner,
+        health_host_header,
         upgrade,
     )
 
+    home = Path(args.home)
     runner = SystemRunner(
-        unit=args.service, home=Path(args.home), user=args.user or None, group=args.group or None
+        unit=args.service,
+        home=home,
+        user=args.user or None,
+        group=args.group or None,
+        unit_path=Path(args.unit_path),
+        # The service's configuration: SILENE_HOME/config/silene.yaml, as
+        # ``update migrate`` (run with SILENE_HOME alone) reads it.
+        health_host=health_host_header(home / "config" / "silene.yaml"),
     )
     try:
         report = upgrade(
@@ -392,6 +466,7 @@ def cmd_update_apply(args: argparse.Namespace) -> int:
             runner,
             health_url=args.health_url,
             health_timeout=args.health_timeout,
+            unit_file=Path(args.unit_file) if args.unit_file else None,
         )
     except AppError as exc:
         _update_error(exc, True)
@@ -416,7 +491,9 @@ def cmd_update_apply(args: argparse.Namespace) -> int:
 # apply`` changes meaning, so an installer never drives a CLI whose
 # contract it does not know.
 UPDATE_CONTRACT = "silene-update"
-UPDATE_CONTRACT_VERSION = 1
+# 2 (review of L7): --unit-file/--unit-path, and an unknown outcome of
+# ``update migrate`` exits 3 instead of 1.
+UPDATE_CONTRACT_VERSION = 2
 
 
 def update_capabilities() -> dict[str, object]:
@@ -444,6 +521,8 @@ def update_capabilities() -> dict[str, object]:
                     "--group",
                     "--health-url",
                     "--health-timeout",
+                    "--unit-file",
+                    "--unit-path",
                 ],
                 "exit_codes": {
                     "updated": EXIT_UPDATED,
@@ -460,6 +539,7 @@ def update_capabilities() -> dict[str, object]:
                 # the next start (decision I-19).
                 "suspends_publication": True,
             },
+            "mark-restored": {"arguments": ["--archive", "--created-at", "--json"]},
         },
     }
 
@@ -546,6 +626,16 @@ def _add_update_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
     )
     restore.set_defaults(func=cmd_update_restore)
 
+    mark = steps.add_parser(
+        "mark-restored",
+        help="Leave the publication suspended at the next start, for a restore made by "
+        "other means (install.sh --rollback; decision I-19)",
+    )
+    mark.add_argument("--archive", required=True, help="Name of what was restored")
+    mark.add_argument("--created-at", default=None, help="When that copy was taken (ISO 8601)")
+    mark.add_argument("--json", action="store_true", help="One JSON line on stdout")
+    mark.set_defaults(func=cmd_update_mark_restored)
+
     capabilities = steps.add_parser(
         "capabilities",
         help="Print the update contract of this version (read by install.sh; no data read)",
@@ -565,6 +655,17 @@ def _add_update_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
     apply.add_argument("--group", default="silene", help="Service group ('' to keep the caller)")
     apply.add_argument("--health-url", default="http://127.0.0.1:8000/v1/livez")
     apply.add_argument("--health-timeout", type=float, default=60.0)
+    apply.add_argument(
+        "--unit-file",
+        default=None,
+        help="The new version's systemd unit: installed once the migration succeeded, "
+        "the previous one put back on a rollback",
+    )
+    apply.add_argument(
+        "--unit-path",
+        default="/etc/systemd/system/silene.service",
+        help="Where systemd reads the unit",
+    )
     apply.set_defaults(func=cmd_update_apply)
 
 

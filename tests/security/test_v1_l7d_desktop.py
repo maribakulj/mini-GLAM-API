@@ -121,8 +121,12 @@ def test_sdist_only_dependencies_are_built_as_wheels_before_create(workflow: str
     assert app["requirement_installer_args"] == ["--find-links", "./build/desktop-wheels"]
     script = (SCRIPTS / "build-wheels.sh").read_text(encoding="utf-8")
     assert "build/desktop-wheels" in script
-    assert '"proxy-tools==0.1.0"' in script  # pinned, never a floating sdist
-    assert "--no-deps" in script
+    # Pinned by hash, built with the pinned setuptools (review of L7).
+    assert "-r scripts/desktop/sdist-requirements.txt" in script
+    for flag in ("--no-deps", "--require-hashes", "--no-build-isolation"):
+        assert flag in script, flag
+    sdists = (SCRIPTS / "sdist-requirements.txt").read_text(encoding="utf-8")
+    assert "proxy-tools==0.1.0 \\\n    --hash=sha256:" in sdists
 
 
 @pytest.mark.parametrize("workflow", sorted(DESKTOP_JOBS))
@@ -588,7 +592,9 @@ def test_headless_serves_in_this_thread_without_window_dialog_or_link(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     served: list[tuple[str, int]] = []
-    monkeypatch.setattr(desktop, "_run_server", lambda host, port: served.append((host, port)))
+    monkeypatch.setattr(
+        desktop, "_run_server", lambda host, port: served.append((host, port)) or True
+    )
     monkeypatch.setattr(desktop, "show_native_dialog", lambda *_: pytest.fail("dialog"))
     monkeypatch.setitem(sys.modules, "webview", None)  # importing it would raise
     minted: list[bool] = []
@@ -622,14 +628,23 @@ def test_a_busy_explicit_port_is_an_explicit_error(
 def test_server_is_app_main_with_lifespan_and_no_proxy_headers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
-    monkeypatch.setattr(desktop.uvicorn, "run", lambda *a, **k: calls.append((a, k)))
-    desktop._run_server("127.0.0.1", 8765)
-    ((args, kwargs),) = calls
-    assert args == ("app.main:app",)
-    assert kwargs["host"] == "127.0.0.1" and kwargs["port"] == 8765
-    assert kwargs["proxy_headers"] is False and kwargs["reload"] is False
-    assert kwargs.get("lifespan", "auto") != "off"  # the I-19 marker runs there
+    configs: list[Any] = []
+
+    class Server:
+        def __init__(self, config: Any) -> None:
+            configs.append(config)
+            self.started = True
+
+        def run(self) -> None:
+            return None
+
+    monkeypatch.setattr(desktop.uvicorn, "Server", Server)
+    assert desktop._run_server("127.0.0.1", 8765) is True
+    (config,) = configs
+    assert config.app == "app.main:app"
+    assert config.host == "127.0.0.1" and config.port == 8765
+    assert config.proxy_headers is False and config.reload is False
+    assert config.lifespan != "off"  # the I-19 marker runs there
 
 
 def _started(server: Any) -> Any:
