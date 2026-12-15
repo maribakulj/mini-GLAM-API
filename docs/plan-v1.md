@@ -331,6 +331,24 @@ Sous-lots :
   - suite de qualification relancée sur les deux instances (sans `SILENE_QUAL_DESTRUCTIVE`) : 5 réussis, TST-16 sauté, pour 4.2.1 et 4.1.1 ; TST-08 y exerce la vérification par identifiant (items rendus privés : redemandés, absents, retirés).
 - **BLOQUÉ (humain)** : l'observation d'un utilisateur non technique (panel, L8).
 
+**Bilan L4.** Suite complète verte (ruff, format, mypy, pytest : 1627 réussis, 72 sautés, couverture 90,95 % après les corrections de revue) ; suites sur moteurs réels vertes sur Elasticsearch 8.15 et OpenSearch 2.19 (66 tests chacune, la détection ayant changé) ; qualification Omeka S verte en CI sur 4.2.1 et 4.1.1 (6 tests sur 6 chacune, TST-16 compris, exécution 49451394445) et en local après les corrections de revue ; registre : Omeka S certifié `4.1 ≤ v < 4.3`. Critères d'acceptation :
+- parcours réel bout en bout contre une instance Omeka S en CI, avec ressources privées : 0 fuite sur environ 1 424 réponses par version (toutes les surfaces publiques, en-têtes compris) et dans le magasin ; l'assistant a aussi été déroulé sur les deux instances (220 items copiés, seuls les champs choisis servis) ;
+- pas de fausse réussite : publier exige une copie conforme et non vide, une lecture douteuse échoue explicitement sans rien retirer, une suspension n'est jamais levée par l'assistant ;
+- l'observation d'un utilisateur non technique reste **BLOQUÉ (humain)** (L8).
+
+Revue indépendante (Opus, plage `origin/claude/v1-l3...claude/v1-l4`) : aucune fuite trouvée ; 3 constats importants, 7 secondaires, tous corrigés (b62e048, f420528) :
+- importants :
+  - un ajout et une suppression pendant une lecture paginée se compensaient dans le total : un item encore public pouvait être sauté puis retiré avec pierre tombale (reproduit) ; les absents sont désormais redemandés par identifiant avant l'activation (voir « Écarts revue L4 ») ;
+  - la sonde de détection `?limit=1` (ignoré par Omeka) pouvait dépasser la taille lue et faire répondre « pas Omeka S » : sonde `?per_page=1`, en-tête `Omeka-S-Version` suffisant sur un corps tronqué ;
+  - l'assistant levait une suspension d'urgence en publiant : refus `409 publication_in_service` ;
+- secondaires : workflow de qualification non déclenché par les changements du lecteur, du magasin, du mapping ou de l'API publique ; tests de fixtures qui ne prouvaient rien (remplacés par les faits qu'Omeka cache en anonyme) ; durée d'échantillon non bornée globalement (une échéance unique, `Retry-After` plafonné) ; types de valeur perdus en silence (lecture par forme) ; échec à tort quand les champs changent pendant une copie, et rafraîchissement sans fin d'un job `ready` ; troisième lecture du site sur un choix refusé ; documentation (budget de détection, `source_changed`, statut de `backend_unavailable` côté import) ; URL `omeka_s` non normalisée hors assistant.
+
+Écarts assumés et restes :
+- si le processus meurt pendant l'activation même, un job reste `ready` sans erreur et la page de copie de l'assistant se rafraîchit jusqu'au redémarrage (reprise des jobs au démarrage) ;
+- une notice sans jeu d'items public sort avec `"collection": {}` (bloc vide du mapping générique, cosmétique, sans fuite) ;
+- le profil `oai-dc-v1` n'est pas livré et l'échantillon n'est pas diversifié (L4-c) ;
+- médias, vignettes et liens entre ressources Omeka ne sont pas publiés en V1.
+
 ## L5 — Profils restants
 
 Koha (OAI-PMH, SRU), PMB (entrepôt OAI), AtoM (OAI DC, EAD en option), CollectiveAccess (API Providence), SRU générique. Chaque profil est qualifié au niveau A sur une instance réelle, visibilité comprise.
