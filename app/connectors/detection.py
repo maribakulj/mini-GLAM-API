@@ -313,12 +313,41 @@ def detect_sru(resp: Response) -> Finding | None:
     return None
 
 
+def _omeka_item(doc: Any) -> bool:
+    """An Omeka S item as its REST API represents it (JSON-LD, ``o:`` terms)."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("o:id"), int):
+        return False
+    kinds = doc.get("@type")
+    kinds = kinds if isinstance(kinds, list) else [kinds]
+    return "o:Item" in kinds and isinstance(doc.get("@context"), str)
+
+
+def detect_omeka_s(resp: Response) -> Finding | None:
+    """``/api/items``: a JSON list of items, and the ``Omeka-S-Version`` header.
+
+    Both make a confirmation: the list's structure (or an empty list) and
+    the version Omeka S sends with every API answer. Items without the
+    header make it probable.
+    """
+    doc = _json(resp)
+    if not isinstance(doc, list):
+        return None
+    structural = bool(doc) and all(_omeka_item(d) for d in doc)
+    version = resp.headers.get("omeka-s-version", "").strip() or None
+    if version is not None and (structural or not doc):
+        return Finding("omeka-s", "confirmed", version)
+    if structural:
+        return Finding("omeka-s", "probable")
+    return None
+
+
 DETECTORS: dict[str, Callable[[Response], Finding | None]] = {
     "es_root_version": detect_elasticsearch,
     "os_root_distribution": detect_opensearch,
     "solr_system_info": detect_solr,
     "oai_identify": detect_oai,
     "sru_explain": detect_sru,
+    "omeka_s_items": detect_omeka_s,
 }
 
 
@@ -488,7 +517,8 @@ def detect(
                 headers = {
                     k.lower(): v
                     for k, v in resp.headers.items()
-                    if k.lower() in {"content-type", "server", "www-authenticate"}
+                    if k.lower()
+                    in {"content-type", "server", "www-authenticate", "omeka-s-version"}
                 }
                 if clock() - started > budget.total_seconds:
                     return "deadline"  # arrived too late: not used

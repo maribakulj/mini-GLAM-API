@@ -77,10 +77,10 @@ def _numeric_source(source_id: str) -> int | None:
 
 
 def _is_harvested(source_id: str, kinds: dict[int, str]) -> bool:
-    from app.admin_api.imports import OAIPMH_KINDS
+    from app.importers import PULLED_KINDS
 
     number = _numeric_source(source_id)
-    return number is not None and kinds.get(number) in OAIPMH_KINDS
+    return number is not None and kinds.get(number) in PULLED_KINDS
 
 
 def source_states(

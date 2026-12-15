@@ -306,6 +306,23 @@ class MirrorSyncTask:
                     {"token": page.token, "from": from_, "started": started},
                 )
 
+    def _omeka_pages(self, resume: dict[str, Any]) -> Iterator[_Page]:
+        """The public items of an Omeka S installation (lot L4), read anonymously."""
+        from app.sync import omeka
+
+        kwargs: dict[str, Any] = {}
+        if self.sleep is not None:
+            kwargs["sleep"] = self.sleep
+        url = str(self.params["url"])
+        with self.client_factory() as client:
+            vocabulary = omeka.Vocabulary(
+                item_sets=omeka.public_item_sets(client, url, **kwargs),
+                classes=omeka.resource_classes(client, url, **kwargs),
+            )
+            start = int(resume.get("offset", 0))
+            for offset, items in omeka.item_pages(client, url, vocabulary, start=start, **kwargs):
+                yield _Page(items, [], {"offset": offset})
+
     def _file_pages(self, resume: dict[str, Any]) -> Iterator[_Page]:
         path = Path(str(self.params["file_path"]))
         try:
@@ -341,6 +358,12 @@ class MirrorSyncTask:
             )
 
     def run(self, ctx: JobContext) -> None:
+        if self.params.get("connector") == "omeka_s" and self.mode not in {"full", "rebuild"}:
+            raise AppError(
+                "full_only",
+                "An Omeka S source is synchronised in full: its API lists no deletions",
+                status_code=400,
+            )
         config = self.config()
         built_with = fingerprint(config)
         self.store.sync_serving(config.publication.status in SERVING_STATUSES)
@@ -354,8 +377,12 @@ class MirrorSyncTask:
         resume = self._resume_point(ctx, gen)
         if resume.get("complete"):
             return  # every page was written before the interruption
-        is_file = "file_path" in self.params
-        pages = self._file_pages(resume) if is_file else self._oai_pages(gen, resume)
+        if "file_path" in self.params:
+            pages = self._file_pages(resume)
+        elif self.params.get("connector") == "omeka_s":
+            pages = self._omeka_pages(resume)
+        else:
+            pages = self._oai_pages(gen, resume)
         started = resume.get("started")
         for page in pages:
             ctx.check()

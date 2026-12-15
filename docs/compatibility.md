@@ -65,8 +65,8 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 - **Authentication:** Anonymous preferred; never the source's administrator password.
 - **Formats:** REST API of public resources
 - **Limits:** Bounded harvest; Retry-After honoured.
-- **Visibility:** public_api_scope — Public resources, item sets and media only; private resources and their links tested. Unknown visibility blocks publication.
-- **Synchronisation and deletions:** Incremental where the interface allows it; otherwise full re-extraction.
+- **Visibility:** public_api_scope — Read anonymously: public items and item sets only. Values marked private, links to other resources (whose titles may be private), the stored title (o:title) and media are never read; private resources and their links are tested. Unknown visibility blocks publication.
+- **Synchronisation and deletions:** Full re-extraction only (the API lists no deletions): a record absent from a full run is deleted, with a tombstone if it was served.
 
 ### PMB
 

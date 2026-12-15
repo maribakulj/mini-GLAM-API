@@ -84,8 +84,13 @@ def fetch(
     *,
     max_bytes: int = MAX_RESPONSE_BYTES,
     sleep: Callable[[float], None] = time.sleep,
+    what: str = "OAI-PMH",
 ) -> bytes:
-    """GET with a size cap, waiting out ``503``/``429`` ``Retry-After`` (bounded)."""
+    """GET with a size cap, waiting out ``503``/``429`` ``Retry-After`` (bounded).
+
+    ``what`` names the source in errors (``OAI-PMH``, ``Omeka S``).
+    """
+    scope = "omeka_s" if what == "Omeka S" else "oaipmh"
     for attempt in range(MAX_RETRIES + 1):
         try:
             with client.stream("GET", url, params=params) as resp:
@@ -109,14 +114,14 @@ def fetch(
         except httpx.HTTPError as exc:
             raise AppError(
                 "backend_unavailable",
-                f"OAI-PMH request failed: {type(exc).__name__}",
-                {"scope": "oaipmh"},
+                f"{what} request failed: {type(exc).__name__}",
+                {"scope": scope},
                 status_code=502,
             ) from exc
     raise AppError(
         "backend_unavailable",
-        "The OAI-PMH repository kept answering 'retry later'",
-        {"scope": "oaipmh", "retries": MAX_RETRIES},
+        f"The {what} source kept answering 'retry later'",
+        {"scope": scope, "retries": MAX_RETRIES},
         status_code=503,
     )
 

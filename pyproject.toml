@@ -102,6 +102,7 @@ include = ["app*"]
 app = [
   "admin_ui/templates/**/*.html",
   "connectors/registry/profiles/*.yaml",
+  "connectors/registry/mappings/*.yaml",
   "admin_ui/static/**/*",
   "landing/templates/**/*.html",
   "landing/static/**/*",

@@ -28,7 +28,7 @@ from starlette.concurrency import run_in_threadpool
 from app.auth.dependencies import require_admin_key
 from app.dependencies import container
 from app.errors import AppError
-from app.importers import OAIPMH_KINDS
+from app.importers import OAIPMH_KINDS, PULLED_KINDS
 from app.importers.oaipmh import identify as oai_identify
 
 router = APIRouter(
@@ -44,8 +44,9 @@ class _StrictModel(BaseModel):
 
 class CreateImportSourceRequest(_StrictModel):
     label: str = Field(..., min_length=1, max_length=128)
-    # ``url`` is the OAI-PMH base URL of the oaipmh_* kinds; a ``*_file``
-    # source needs none: its file is uploaded (decision I-15).
+    # ``url`` is the OAI-PMH base URL of the oaipmh_* kinds, the
+    # installation URL of an Omeka S (its REST API is read anonymously);
+    # a ``*_file`` source needs none: its file is uploaded (decision I-15).
     kind: Literal[
         "oaipmh",
         "oaipmh_lido",
@@ -57,6 +58,7 @@ class CreateImportSourceRequest(_StrictModel):
         "csv_file",
         "ead_file",
         "dc_xml_file",
+        "omeka_s",
     ] = "oaipmh"
     url: str | None = Field(default=None, min_length=1, max_length=2048)
     # For OAI-PMH kinds this is the metadataPrefix; for MARC kinds the
@@ -72,8 +74,8 @@ class CreateImportSourceRequest(_StrictModel):
 
     @model_validator(mode="after")
     def _harvested_sources_need_their_endpoint(self) -> CreateImportSourceRequest:
-        if self.kind in OAIPMH_KINDS and not self.url:
-            raise ValueError("an OAI-PMH source needs its base URL (url)")
+        if self.kind in PULLED_KINDS and not self.url:
+            raise ValueError("an OAI-PMH or Omeka S source needs its base URL (url)")
         return self
 
 
@@ -239,14 +241,23 @@ class RunRequest(_StrictModel):
 
 
 def submit_source(src: Any, mode: str | None = None) -> Any:
-    """Queue the synchronisation of OAI-PMH source ``src`` (API, UI, scheduler).
+    """Queue the synchronisation of pulled source ``src`` (API, UI, scheduler).
 
-    ``mode`` ``None``: incremental once something is published from the
-    source, else full. ``404`` when the source was deleted meanwhile,
-    ``409 source_busy`` while it has a job (see :func:`ensure_source_idle`).
+    OAI-PMH: ``mode`` ``None`` is incremental once something is published
+    from the source, else full. Omeka S: always full, its API telling
+    nothing of deletions (``400 full_only`` for an incremental). ``404``
+    when the source was deleted meanwhile, ``409 source_busy`` while it has
+    a job (see :func:`ensure_source_idle`).
     """
     store = container.mirror_store  # refuses while the store is off
-    if src.kind not in OAIPMH_KINDS or not src.url:
+    if src.kind == "omeka_s" and mode == "incremental":
+        raise AppError(
+            "full_only",
+            "An Omeka S source is synchronised in full: its API lists no deletions",
+            {"source_id": src.id},
+            status_code=400,
+        )
+    if src.kind not in PULLED_KINDS or not src.url:
         raise AppError(
             "upload_required",
             "A file source is synchronised by uploading the file (POST /admin/v1/imports/upload)",
@@ -260,6 +271,15 @@ def submit_source(src: Any, mode: str | None = None) -> Any:
         src = _current_source(src.id)
         ensure_source_idle(src.id)
         source_id = f"source-{src.id}"
+        if src.kind == "omeka_s":
+            job = jobs.submit(
+                "mirror_sync",
+                source_id,
+                {"mode": "full", "url": src.url, "connector": "omeka_s"},
+                policy_revision=container.config_manager.config.publication.revision,
+            )
+            container.store.touch_import_source(src.id)
+            return job
         if mode is None:
             mode = "incremental" if store.active_generation(source_id) is not None else "full"
         parser, default_prefix = _PARSER_BY_KIND[src.kind]

@@ -2,21 +2,30 @@ registry_version: 1
 id: omeka-s
 label: Omeka S
 category: application
+signatures:
+  - probe_path: "/api/items?limit=1"
+    detector: omeka_s_items
 interfaces:
   - protocol: rest_json
     modes: [mirror]
     mode_preferred: mirror
     credentials: anonymous_preferred
-    adapter: null
+    adapter: omeka_s_v1
 visibility:
   strategy: public_api_scope
-  notes: "Public resources, item sets and media only; private resources and their links tested."
-mapping_profile: null
+  notes: >-
+    Read anonymously: public items and item sets only. Values marked private,
+    links to other resources (whose titles may be private), the stored title
+    (o:title) and media are never read; private resources and their links are
+    tested.
+mapping_profile: omeka-s-dcterms-v1
 source_configuration: "The Omeka S /api endpoint, anonymous."
 authentication: Anonymous preferred; never the source's administrator password.
 formats: ["REST API of public resources"]
 limits: Bounded harvest; Retry-After honoured.
-sync_and_deletions: Incremental where the interface allows it; otherwise full re-extraction.
+sync_and_deletions: >-
+  Full re-extraction only (the API lists no deletions): a record absent from a
+  full run is deleted, with a tombstone if it was served.
 qualification:
   status: none
   note: "Target Omeka S 4.2.1 (decision D-5); profile written and qualified in lot L4."
