@@ -489,7 +489,7 @@ Sous-lots (I-9, I-10, I-11, I-19, I-31 à I-38 ; ordre choisi pour que chaque so
   - Spec : OPS-04, §13.2, TST-19 ; I-10, I-19, I-33, I-34.
   - Acceptation : sauvegarde à chaud pendant une synchronisation et des requêtes, chaque base passant `PRAGMA integrity_check` avec sa génération active complète ; restauration sur une installation vierge (autre `SILENE_HOME`, vide) : clé admin et clés partenaires valides, identifiants publics et identité OAI identiques, publication suspendue (`restored_from_backup`), reprise acceptée sur miroir frais et `409 visibility_stale` sur miroir périmé, source sans identifiants signalée ; archive altérée d'un octet refusée sans rien changer ; panne injectée pendant la bascule : état antérieur intact ; aucune valeur canari de secret dans aucun membre de l'archive.
   - Preuve CI : pytest sur processus réels (`backup create` sur une installation A peuplée, `restore` sur une installation B vierge, `silene run` sur B, contrôles HTTP) ; étape de `docker-e2e.sh` : sauvegarde dans un conteneur, restauration dans le volume neuf d'un second conteneur.
-- [ ] **L6-d** Tableau de bord §13.1. Service `app/dashboard/`, lu par la page et par `GET /admin/v1/dashboard`, en sept zones :
+- [x] **L6-d** (1984954) Tableau de bord §13.1. Service `app/dashboard/`, lu par la page et par `GET /admin/v1/dashboard`, en sept zones :
   - publication : non publiée, locale, externe vérifiée (état réseau de L7-b), suspendue, erreur ;
   - source : logiciel et version reconnus, interface, dernière connexion réussie, niveau A–D, alerte de schéma (MAP-05) ;
   - collections : publiées et estimées, exclusions mesurées par la synchronisation, révision ;
