@@ -35,6 +35,12 @@ réviser. La [spécification V1](./specs/silene-v1.md) reste une proposition
 | I-17 | Noms de boucle locale admis seulement d'un pair local, sans en-tête de relais | L7-b | — |
 | I-18 | HSTS `max-age=31536000` sans `includeSubDomains` ni `preload`, sur les seules réponses HTTPS | L7-b | — |
 | I-19 | Restauration manuelle : publication suspendue au démarrage suivant ; retour arrière d'une mise à jour exempté | L7-b | — |
+| I-20 | `workflow_dispatch` toujours à blanc ; seule la relance des jobs échoués du run du tag republie, de façon idempotente | L7-c | — |
+| I-21 | Release créée en brouillon, fichiers relus et vérifiés, puis publiée par le même job | L7-c | Releases immuables (réglage du dépôt) |
+| I-22 | Environnement protégé `release` sur tout job qui signe ou publie ; protection vérifiée par `plan` | L7-c | Créer l'environnement (relecteur, tags `v*`) |
+| I-23 | TST-19 échoue si l'image ou l'archive de la release précédente manque ; signature de la release précédente vérifiée | L7-c | Paquet GHCR public |
+| I-24 | Installateurs de bureau gardés comme portes ; runners épinglés ; tag seulement après un essai à blanc vert | L7-c, L7-d | — |
+| I-25 | Windows : SignPath Foundation dans un job après approbation, `signtool` et PFX retirés ; Trusted Signing en repli | L7-c | Candidature SignPath, compte Apple |
 
 ---
 
@@ -1209,14 +1215,472 @@ aussi si les pilotes jugent la reprise après restauration trop lourde :
 on exempterait alors une archive postérieure au dernier `full` et au
 dernier changement de configuration.
 
+### I-20 — Relance publiante par `workflow_dispatch` (L7-c)
+
+Arbitrages I-20 à I-25 : agent d'analyse mandaté, 15 décembre 2026,
+sur les points laissés ouverts par le sous-lot L7-c (« Écarts L7-c » du
+[plan](./plan-v1.md)). Ils se lisent ensemble : I-22 place le contrôle
+humain, I-20 et I-21 rendent la publication idempotente et complète,
+I-25 place la signature des installateurs après ce contrôle.
+
+**Question.** Un lancement manuel sur un tag `v*` avec `dry_run` décoché
+publie, pour relancer une release échouée. Le garder, le restreindre ou
+le retirer ?
+
+**Analyse.**
+- Une relance manuelle reconstruit tout. La construction n'est pas
+  reproductible à l'octet (`python:3.12-slim` non épinglé, « Écarts
+  L7-c ») : la même version peut donner un autre digest d'image et
+  d'autres archives. Publier ensuite, c'est réécrire
+  `ghcr.io/…/silene:<v>` et les fichiers d'une release déjà téléchargée,
+  ou échouer à mi-chemin.
+- Une version publiée doit désigner un seul contenu : c'est ce que
+  promettent `SHA256SUMS`, les signatures et le déploiement par digest
+  (INSTALL).
+- GitHub relance déjà les jobs échoués d'un run (« Re-run failed jobs ») :
+  même événement `push`, même commit, mêmes artefacts des jobs réussis,
+  même identité OIDC. Cette relance ne change pas le contenu.
+- Un second chemin de publication est un second chemin à protéger
+  (I-22).
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder (implémentation L7-c) | Deux chemins de publication ; le contenu d'une version publiée peut changer |
+| (b) Restreindre : publiant seulement si rien n'est publié pour la version | Garde-fou utile, mais toujours une reconstruction et un second chemin |
+| **(c) Retirer : `workflow_dispatch` est toujours un essai à blanc ; seule la relance des jobs échoués du run du tag republie, et elle est idempotente** | Un seul chemin ; une version garde un seul contenu |
+
+**Retenu : (c).** Une release que la relance ne peut pas finir (correctif
+nécessaire, artefacts expirés après 7 jours, relance refusée par GitHub
+après 30 jours) se refait sous une nouvelle version. Un tag n'est jamais
+déplacé ni réutilisé.
+
+**Raisons.** Stabilité du contrat : une version, un contenu. La relance
+de GitHub couvre le seul besoin réel (panne passagère) sans rien
+reconstruire.
+
+**Conséquences.**
+- `release.yml` : l'entrée `dry_run` disparaît. `workflow_dispatch`
+  reste, sans entrée, toujours à blanc.
+- `plan.sh` : `publish=true` seulement pour `GITHUB_EVENT_NAME=push` sur
+  un tag ; `DRY_RUN` n'est plus lu. Le job publiant (I-22) ajoute
+  `github.event_name == 'push'` à son `if`.
+- Idempotence de la relance, dans le job publiant :
+  - si `<image>:<v>` existe déjà au registre avec le digest vérifié par
+    `image-index`, pas de nouveau push et la suite continue ; avec un
+    autre digest, échec (« version déjà publiée avec un autre contenu ») ;
+  - un brouillon de release laissé pour ce tag par une tentative
+    échouée (I-21) est supprimé puis recréé ; une release déjà publiée
+    pour ce tag fait échouer le job.
+- Tests (`test_v1_l7c_release.py`) : `workflow_dispatch` sans entrée ;
+  `plan.sh` rend `publish=false` pour `workflow_dispatch` sur un tag,
+  quel que soit `DRY_RUN` ; le `if` du job publiant exige `push`.
+- Docs : INSTALL (« Release dry run » et procédure de relance : relancer
+  les jobs échoués, sinon nouvelle version), docs/signing.md,
+  CHANGELOG, « Écarts L7-c ».
+
+**Réviser si** la construction devient reproductible à l'octet et
+vérifiée en CI (une reconstruction donnerait le même contenu), ou si
+GitHub cesse de garder les artefacts d'un run pour ses relances.
+
+### I-21 — Release GitHub : brouillon ou finale (L7-c)
+
+**Question.** La release GitHub est créée finale. Faut-il la créer en
+brouillon ?
+
+**Analyse.**
+- Un brouillon laissé au mainteneur serait un contrôle humain *après*
+  coup : l'image est déjà poussée (et `latest` déplacé) avant la release.
+  Il ne retiendrait pas l'artefact le plus utilisé. Le contrôle humain
+  doit précéder toute publication : c'est I-22.
+- Créer la release finale puis y téléverser les fichiers (fonctionnement
+  actuel de l'action) la montre un temps sans ses fichiers, ou avec une
+  partie seulement si un téléversement échoue.
+- Les releases immuables de GitHub (réglage du dépôt) verrouillent les
+  fichiers et le tag d'une release publiée, ce que veut I-20. Elles
+  refusent tout ajout après publication : il faut créer en brouillon,
+  téléverser, puis publier.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Finale directe (implémentation L7-c) | Release visible incomplète ; incompatible avec les releases immuables |
+| (b) Brouillon laissé au mainteneur | Second geste humain après I-22 ; image publique et release absente entre-temps, état mixte qui peut durer |
+| **(c) Brouillon transitoire : créé en brouillon, fichiers téléversés, relus et vérifiés, puis publié par le même job** | Release complète ou absente ; compatible avec les releases immuables |
+
+**Retenu : (c).** L'état final est une release publiée, `prerelease`
+selon le plan, marquée « latest » pour une version finale seulement.
+
+**Raisons.** Ce qu'on publie doit être exactement ce qu'on a vérifié, et
+d'un bloc. Le contrôle humain est déjà en amont (I-22) ; en ajouter un en
+aval ne protège rien.
+
+**Conséquences.**
+- Création en brouillon (`draft: true`). Puis, dans le même job :
+  - téléchargement des fichiers du brouillon, par l'identifiant de la
+    release créée, dans un répertoire vide ;
+  - `cosign verify-blob` de `SHA256SUMS`, `sha256sum --strict -c
+    SHA256SUMS`, et liste des fichiers identique à `release/` (ni
+    manquant ni en trop) ;
+  - enfin publication (`gh release edit <tag> --draft=false`, avec
+    `--prerelease` selon le plan et `--latest` pour une version finale
+    seulement).
+- Un échec avant la dernière étape laisse un brouillon et rien de public
+  côté release ; la relance suit I-20.
+- Tests : `draft: true` à la création, vérification avant publication,
+  publication en dernière étape.
+- Docs : docs/signing.md (séquence), CHANGELOG, « Écarts L7-c ».
+- **BLOQUÉ (humain)** : activer les releases immuables dans les réglages
+  du dépôt. Sans elles, la séquence fonctionne, mais un compte en
+  écriture peut encore remplacer un fichier publié.
+
+**Réviser si** GitHub permet de créer une release et ses fichiers d'une
+seule opération.
+
+### I-22 — Environnement protégé `release` (L7-c)
+
+**Question.** `publish-image` et `github-release` n'ont pas
+d'environnement GitHub protégé. Faut-il en ajouter un (`release`, avec
+relecteurs requis) ?
+
+**Analyse.**
+- Aujourd'hui, quiconque a le droit d'écriture et pousse un tag
+  `v<version>` publie : image, signatures sous l'identité du workflow,
+  release. Les portes vérifient la qualité, pas l'intention.
+- Les secrets de signature (I-25) seraient des secrets de dépôt. Tout
+  workflow poussé sur n'importe quelle branche par un compte en écriture
+  pourrait les lire.
+- Un environnement avec relecteur requis suspend chaque job qui le nomme
+  jusqu'à approbation. Ses secrets ne vont qu'à ces jobs, et une règle de
+  déploiement limite les réfs admises (tags `v*`). C'est gratuit sur un
+  dépôt public.
+- Piège : un job qui nomme un environnement inexistant le crée, sans
+  protection. Le run passerait alors sans relecture, en silence.
+- Coût : une approbation par moment d'attente (les jobs qui attendent en
+  même temps s'approuvent ensemble).
+- L'identité des certificats Fulcio
+  (`…/release.yml@refs/tags/v<version>`) vient du workflow et de la réf,
+  pas de l'environnement : la vérification d'INSTALL ne change pas (à
+  confirmer sur la première release).
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Pas d'environnement (implémentation L7-c) | Publication sur simple tag ; secrets de signature au niveau du dépôt |
+| (b) Environnement sans relecteur, règle de tags seule | Isole les secrets, sans contrôle humain |
+| **(c) Environnement `release` : relecteur requis, tags `v*` seulement, secrets de signature dedans, sur tout job qui signe ou publie ; sa protection vérifiée par `plan` avant toute construction d'un run publiant** | Contrôle humain après les portes, avant toute publication ; jamais d'environnement créé sans protection |
+
+**Retenu : (c).**
+
+**Raisons.** Une publication est irréversible : les signatures sont dans
+un journal public, l'image et les fichiers sont copiés dès leur sortie.
+Un geste humain explicite après des portes vertes est le contrôle le moins
+coûteux, et il protège aussi les secrets de signature.
+
+**Conséquences.**
+- `publish-image` et `github-release` fusionnent en un seul job
+  `publish` : image, signatures, attestations, puis release (I-21), avec
+  `environment: release` et l'union de leurs permissions (`contents`,
+  `packages`, `id-token`, `attestations` en écriture). Deux jobs
+  successifs demanderaient deux approbations pour une même release.
+- Les jobs de signature des installateurs (I-25) portent aussi
+  `environment: release`. Ils partent ensemble, après les portes : une
+  approbation pour eux, une pour `publish`. Sans signature configurée,
+  une seule.
+- `plan`, sur un run publiant seulement, lit l'environnement `release`
+  par l'API (jeton du job ; permission de lecture à confirmer en CI,
+  `actions: read`). Il échoue, avec un message qui nomme le réglage :
+  - si l'environnement n'existe pas ;
+  - s'il n'a pas de règle `required_reviewers` avec au moins un
+    relecteur ;
+  - si sa politique de déploiement n'est pas restreinte.
+  Aucun job ne nomme ainsi l'environnement avant cette vérification.
+  Le contrôle vit dans un script testable sur des réponses JSON
+  enregistrées.
+- Le résumé du run annonce l'attente d'approbation.
+- Tests : `environment: release` sur `publish` et les jobs de signature,
+  nulle part ailleurs ; aucun `secrets.` hors de ces jobs, sauf
+  `GITHUB_TOKEN` ; le script de contrôle refuse un environnement absent,
+  sans relecteur ou sans restriction, et accepte un environnement
+  conforme.
+- Docs : docs/signing.md (réglage de l'environnement, approbations),
+  INSTALL (procédure de release), CHANGELOG, « Écarts L7-c ».
+- **BLOQUÉ (humain)** : créer l'environnement `release` (Settings →
+  Environments) :
+  - relecteur requis : le mainteneur, avec « Prevent self-review »
+    décoché tant qu'il est seul ;
+  - « Deployment branches and tags » : tags `v*` seulement ;
+  - y placer les secrets de signature (I-25).
+
+  Sans cela, un run de tag échoue à `plan` sans rien publier ; une fois
+  l'environnement réglé, « Re-run all jobs » sur ce run suffit (I-20).
+
+**Réviser si** un second mainteneur rejoint le projet (activer alors
+« Prevent self-review »), ou si la publication passe par un service
+externe.
+
+### I-23 — TST-19 sans image précédente au registre (L7-c)
+
+**Question.** Si l'image de la release précédente manque au registre,
+TST-19 la construit depuis son tag, avec un avertissement. Garder ce
+repli ou échouer ?
+
+**Analyse.**
+- TST-19 doit partir de ce que les exploitants ont réellement installé :
+  l'image publiée. Une image reconstruite depuis le tag n'est pas
+  celle-là (base non épinglée, dates). Elle teste le code de migration,
+  pas la mise à jour réelle.
+- Toute release de cette chaîne publie l'image avant la release GitHub
+  (I-22). Une release précédente sans image ne peut donc venir que d'une
+  panne du registre, d'un paquet supprimé ou d'un paquet resté privé.
+  Les deux derniers cas privent aussi les exploitants de l'image : la
+  release suivante ne doit pas les masquer.
+- L'archive serveur est dans le même cas : toute release de la chaîne la
+  porte. Son absence n'est plus un « saut annoncé » légitime.
+- AGENTS.md : une erreur explicite plutôt qu'un repli silencieux. Un
+  avertissement dans un run vert en est presque un.
+- Le jeu de données d'une release précédente est le meilleur endroit
+  pour exercer, à chaque release, la vérification documentée dans
+  INSTALL (« Verifying a release »).
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder la reconstruction avec avertissement (implémentation L7-c) | Release verte sans le test qu'exige TST-19 |
+| **(b) Échouer après quelques tentatives bornées ; même règle pour l'archive serveur ; signature de la release précédente vérifiée** | TST-19 porte toujours sur les artefacts publiés ; un paquet privé ou supprimé arrête la release |
+| (c) Échouer seulement sur un run publiant | Essais à blanc verts trompeurs ; la panne se découvre au tag |
+
+**Retenu : (b).** Le seul saut admis reste l'absence de toute release
+finale antérieure (premier tag), annoncée par `TST-19 skipped`. La release
+précédente se lit dans le dépôt de référence
+(`maribakulj/mini-GLAM-API`, `ghcr.io/maribakulj/silene`), pas chez le
+propriétaire du run : un fork hérite des tags, pas des releases.
+
+**Raisons.** TST-19 protège les exploitants existants : il doit porter
+sur ce qu'ils ont. Un artefact publié devenu introuvable est un défaut de
+la distribution, à corriger avant d'en publier un autre.
+
+**Conséquences.**
+- `docker-e2e` :
+  - `docker pull` en trois tentatives espacées, puis échec. Le message
+    nomme les causes possibles : registre indisponible, paquet privé (le
+    rendre public), image supprimée ;
+  - avant usage, `cosign verify` de l'image par son digest, identité
+    épinglée sur `…/release.yml@refs/tags/<tag précédent>` ;
+  - plus de `PREVIOUS_REF` dans `release.yml`. `docker-e2e.sh` le garde
+    pour `ci.yml`, dont la montée depuis `main` n'est pas TST-19.
+- `archive-upgrade` : archive absente des fichiers de la release
+  précédente → échec. `SHA256SUMS` y est vérifié par `cosign verify-blob`
+  (bundle `SHA256SUMS.sigstore.json`) avant `sha256sum`.
+- `plan.sh` sort le dépôt et l'image de référence de TST-19, distincts de
+  l'image publiée par le run.
+- Tests : plus de chemin « TST-19 from source » ni de `PREVIOUS_REF`
+  dans `release.yml` ; archive absente → `exit 1` ; étapes cosign
+  présentes avec l'identité épinglée sur le tag précédent.
+- Docs : INSTALL, CHANGELOG, « Écarts L7-c ».
+- **BLOQUÉ (humain)** : rendre public le paquet GHCR après la première
+  publication (déjà listé). C'est désormais une condition de la deuxième
+  release.
+
+**Réviser si** l'image change de registre, ou si une release est publiée
+hors de cette chaîne.
+
+### I-24 — Installateurs de bureau comme portes de la release (L7-c, L7-d)
+
+**Question.** Les installateurs de bureau (pas encore testés : L7-d) sont
+des portes : une construction de bureau cassée bloque une release serveur
+et OCI. Garder ces portes ou découpler ?
+
+**Analyse.**
+- *Pour découpler :* une préversion (D-6) ne devrait pas retenir un
+  correctif de sécurité du serveur ou de l'image.
+- *Pour garder :*
+  - une release est un ensemble : un `SHA256SUMS`, une signature, une
+    liste de fichiers que voient l'exploitant et
+    `GET /admin/v1/releases`. Une liste qui varierait selon les jobs
+    réussis casse ce contrat, et taire l'absence serait un repli
+    silencieux ;
+  - l'AppImage n'est pas une préversion : D-6 la livre (Linux poste) ;
+  - TST-01 et le §14 de la spécification veulent les OS déclarés testés
+    avant la release.
+- Les deux causes réalistes de casse s'évitent avant le tag :
+  - la dérive des runners `*-latest` ;
+  - un changement de l'arbre que seule la chaîne de release construit
+    (ni `ci.yml` ni les PR hors chaîne ne construisent le bureau).
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| **(a) Garder les installateurs comme portes ; runners épinglés ; tag seulement sur un commit dont l'essai à blanc est vert** | Un ensemble complet par version ; casse découverte avant le tag |
+| (b) Découpler : serveur et OCI d'un côté, installateurs publiés à part | Deux ensembles signés, deux listes de fichiers, `releases` à revoir |
+| (c) Portes souples : un installateur en échec est omis, la release le dit | Liste de fichiers variable d'une version à l'autre |
+
+**Retenu : (a).**
+
+**Raisons.** La stabilité du contrat de release prime. Le risque de
+retard se traite à la source (épinglage, essai à blanc avant le tag),
+pas en publiant des ensembles incomplets.
+
+**Conséquences.**
+- `desktop` reste dans les `needs` de `bundle`. Les tests de L7-d
+  (installation sur runner vierge, lancement, `selfcheck` sans Python,
+  assistant joignable) deviennent des portes au même titre, dans
+  `release.yml`.
+- Runners épinglés par version au lieu de `*-latest`, dans `release.yml`
+  et `desktop-package.yml` (par exemple `macos-15`, `windows-2025`, et
+  pour l'AppImage la version d'Ubuntu déclarée). La version épinglée est
+  celle que déclarent INSTALL et D-6 ; en changer passe par une PR, qui
+  lance l'essai à blanc.
+- Le filtre `paths` des PR de `release.yml` couvre aussi les fichiers
+  propres au bureau (`app/desktop.py`, ressources Briefcase,
+  `desktop-package.yml`).
+- Procédure documentée : avant de pousser un tag, lancer `release.yml`
+  en `workflow_dispatch` sur le commit à étiqueter, et ne pousser le tag
+  que si ce run est vert.
+- Tests : aucun runner `*-latest` dans ces deux workflows ; `desktop`
+  dans les `needs` de `bundle` (existant) ; filtre `paths`.
+- Docs : INSTALL (procédure de release), CHANGELOG, « Écarts L7-c ».
+
+**Réviser si** une release est retardée par le seul bureau alors que
+l'essai à blanc du même commit était vert (signe d'instabilité) : on
+étudierait alors (b).
+
+### I-25 — Forme de la signature Windows et place des signatures de plateforme (L7-c)
+
+**Question.** L'étape Windows signe par `signtool` avec un PFX en secret.
+Depuis 2023, la clé d'un certificat de signature de code doit rester sur
+un matériel (jeton, HSM, service cloud). Quelle forme donner dès
+maintenant à l'étape, en attendant le certificat ?
+
+**Analyse.**
+- Un PFX exportable n'est plus délivré : l'étape actuelle ne peut servir
+  à aucun certificat obtenu aujourd'hui. C'est du code mort, présenté
+  comme une solution dans docs/signing.md.
+- Deux services remplacent le fichier, tous deux nommés par D-6.
+  - *SignPath Foundation :* gratuit pour l'open source, sur candidature.
+    Le run soumet un artefact (`actions/upload-artifact`) par l'action de
+    SignPath. SignPath vérifie l'origine (dépôt, runner hébergé par
+    GitHub, réf), signe selon une politique (le MSI et les exécutables
+    qu'il contient), horodate et rend le fichier signé. Le dépôt ne garde
+    qu'un jeton d'API. Le certificat est celui de SignPath Foundation :
+    l'éditeur affiché est à vérifier dans ses conditions.
+  - *Azure Trusted Signing :* payant (abonnement mensuel), conditions
+    d'admissibilité de l'identité à vérifier. Il signe sur le runner
+    Windows par son action, avec une authentification fédérée OIDC, sans
+    secret long.
+- D-6 ne prévoit aucun budget : SignPath est la seule voie sans dépense.
+- La signature doit suivre l'approbation (I-22) et porter sur
+  l'installateur testé par les portes, sans le reconstruire. SignPath s'y
+  prête : il signe un artefact déjà produit.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder `signtool` et PFX (implémentation L7-c) | Ne sert à aucun certificat actuel ; secret dans le job `desktop`, hors de tout contrôle humain |
+| (b) Deux implémentations (SignPath et Trusted Signing) choisies par une variable | Deux chemins jamais exécutés |
+| **(c) SignPath Foundation seulement, dans un job `sign-windows` après approbation ; Trusted Signing en repli si la candidature échoue** | Une voie sans budget, sans clé dans le dépôt, sur l'artefact testé |
+| (d) Trusted Signing seulement | Dépense que D-6 n'a pas décidée |
+
+**Retenu : (c),** avec des règles communes aux signatures de plateforme
+(Windows et macOS) :
+- la porte `desktop` construit toujours les installateurs non signés, sur
+  tout run, et ne reçoit aucun secret ;
+- la signature n'a lieu que sur un run publiant, après toutes les
+  portes, dans un job qui porte `environment: release` (I-22). Les
+  secrets sont dans l'environnement, jamais au niveau du dépôt ;
+- l'installateur publié est celui qui a passé le test d'installation
+  (L7-d). Quand il est signé, ce test tourne aussi sur la version
+  signée, avant `publish` ;
+- un job de signature activé qui échoue arrête la release : jamais de
+  repli silencieux vers un installateur non signé. Non activé,
+  l'installateur part non signé, et les notes de release le disent pour
+  chaque fichier ;
+- *macOS :* Apple admet encore un `.p12` exportable, la forme reste
+  (trousseau temporaire, profil notarytool, `briefcase package
+  --identity`). Elle passe du job `desktop` à un job `sign-macos` (runner
+  macOS, `environment: release`) qui empaquette l'application construite
+  par la porte, transmise en artefact. Si Briefcase ne peut empaqueter
+  sans reconstruire, la reconstruction a lieu dans ce job, et le test
+  d'installation tourne sur le `.pkg` signé avant `publish`.
+
+Cette décision précise D-6 : « il suffit d'ajouter les secrets » devient
+« secrets dans l'environnement `release` et variable d'activation ».
+
+**Raisons.** Une étape de signature qui ne peut servir trompe
+l'exploitant et le mainteneur. Un service qui signe un artefact déjà
+testé, sans clé dans le dépôt et après un contrôle humain, est la forme
+la plus sûre, et la seule sans budget.
+
+**Conséquences.**
+- `release.yml` :
+  - retirer l'étape `signtool`, `SIGN_WINDOWS` et les secrets
+    `WINDOWS_CERTIFICATE_*` ;
+  - sortir de `desktop` les étapes de signature macOS et `SIGN_MACOS` :
+    `desktop` empaquette toujours non signé et expose l'`artifact-id` de
+    son téléversement ;
+  - nouveau job `sign-windows` (`ubuntu-24.04`, `environment: release`).
+    Il ne tourne que si le run publie, sur `push`, et si
+    `vars.SIGNPATH_PROJECT_SLUG` est défini (variable de dépôt non
+    secrète, lisible dans le `if:` d'un job). Il appelle l'action
+    SignPath épinglée par SHA : organisation, projet et politique en
+    `vars`, `SIGNPATH_API_TOKEN` en secret d'environnement, `artifact-id`
+    de `desktop-Windows`, attente du résultat. Puis il vérifie la
+    signature Authenticode et téléverse le MSI signé ;
+  - le test d'installation de L7-d tourne sur le MSI signé (runner
+    Windows, sans secret) ;
+  - nouveau job `sign-macos`, même place, activé par
+    `vars.MACOS_SIGNING == 'developer-id'` ;
+  - `publish` (I-22) remplace dans l'ensemble les installateurs signés,
+    recalcule `SHA256SUMS` (`bundle.py sums` puis `verify`), puis atteste
+    et signe : provenance et cosign couvrent l'installateur publié.
+- Copie de référence de la configuration d'artefact SignPath (MSI et
+  exécutables qu'il contient) versionnée sous `scripts/release/`,
+  citée par docs/signing.md.
+- Tests :
+  - plus de `signtool`, de `.pfx` ni de `WINDOWS_CERTIFICATE_*` ;
+  - `desktop` sans aucun secret ;
+  - action SignPath épinglée par SHA ;
+  - jobs de signature conditionnés à la publication, à `push` et à leur
+    variable ;
+  - `publish` recalcule et vérifie les sommes après remplacement ;
+  - `test_platform_signing_is_secret_gated` et
+    `test_no_secret_outside_publication_and_signing` réécrits.
+- Docs : docs/signing.md (section Windows réécrite pour SignPath, tableau,
+  place des secrets macOS, variables d'activation, approbations), INSTALL
+  (état de signature des installateurs), CHANGELOG, « Écarts L7-c ».
+- **BLOQUÉ (humain)** :
+  - candidature SignPath Foundation. Une fois acceptée : projet SignPath
+    (GitHub comme système de construction de confiance, configuration
+    d'artefact, politique limitée aux tags `v*` si elle le permet),
+    `SIGNPATH_API_TOKEN` dans l'environnement `release`, variables
+    `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG` et
+    `SIGNPATH_SIGNING_POLICY_SLUG` ;
+  - macOS : compte Apple Developer, secrets `APPLE_*` dans
+    l'environnement `release`, variable `MACOS_SIGNING=developer-id`.
+
+**Réviser si** SignPath refuse la candidature, ou si ses conditions
+(éditeur affiché, politique) ne conviennent pas. Trusted Signing
+remplace alors le job `sign-windows` : action Azure, fédération OIDC,
+runner Windows, même place et mêmes règles. Réviser aussi si Apple impose
+à son tour une clé matérielle.
+
 ---
 
 ## Ce qui reste bloqué sur un humain
 
 | Besoin | Lot | Effet tant qu'il manque |
 |---|---|---|
-| Certificat Windows (candidature SignPath ou budget Trusted Signing) | L7 | MSI en préversion non signée |
-| Apple Developer ID (99 USD par an) | L7 | `.pkg` en préversion non signée |
+| Certificat Windows : candidature SignPath Foundation, puis projet SignPath, jeton dans l'environnement `release` et variables d'activation (I-25) ; repli Trusted Signing | L7 | MSI en préversion non signée |
+| Apple Developer ID (99 USD par an), secrets dans l'environnement `release` et variable d'activation (I-25) | L7 | `.pkg` en préversion non signée |
+| Environnement `release` : relecteur requis, tags `v*` seulement (I-22) | L7-c | Tout run de tag échoue à `plan`, rien n'est publié |
+| Releases immuables activées dans les réglages du dépôt (I-21) | L7-c | Les fichiers d'une release publiée restent modifiables par un compte en écriture |
+| Paquet GHCR rendu public après la première publication (I-23) | L7-c | TST-19 de la release suivante échoue |
 | Instance PMB 8.1 ou export d'entrepôt | L5 | PMB en générique B, profil C |
 | Instance AtoM ou CA si le harnais CI échoue deux fois | L5 | Générique B, profil C |
 | Utilisateur non technique observé (critère L4), panel d'au moins 10 personnes, lecteur d'écran | L4, L6, L8 | Critères marqués BLOQUÉ (humain) ; le reste du lot avance |
