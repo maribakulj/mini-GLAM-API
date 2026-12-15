@@ -198,7 +198,7 @@ def find_free_port(
     """
     for offset in range(count):
         candidate = start + offset
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        with _probe_socket() as s:
             try:
                 s.bind((host, candidate))
             except OSError:
@@ -210,9 +210,24 @@ def find_free_port(
         return int(s.getsockname()[1])
 
 
+def _probe_socket() -> socket.socket:
+    """A socket that binds the way uvicorn will.
+
+    Uvicorn sets ``SO_REUSEADDR``, so a port whose last connection sits in
+    TIME_WAIT is servable; without the same option the probe called it
+    busy and a quick relaunch of the app failed. A port another process
+    listens on stays busy. Not on Windows, where the option lets a socket
+    take a port that is in use (and TIME_WAIT does not block a bind).
+    """
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if not sys.platform.startswith("win"):
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    return s
+
+
 def port_is_free(port: int, host: str = LOOPBACK) -> bool:
     """Whether ``port`` can be bound now (an explicit ``--port``)."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+    with _probe_socket() as s:
         try:
             s.bind((host, port))
         except OSError:
