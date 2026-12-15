@@ -224,7 +224,7 @@ def run_source(source_id: int, body: RunRequest | None = None) -> dict[str, Any]
     """Synchronise an OAI-PMH source into Silene's store, as a job (D-2, I-4).
 
     ``202 {"job_id": ...}``; follow it at ``GET /admin/v1/jobs/{id}``.
-    ``409 imports_unavailable`` while the store is off (``mirror.enabled``);
+    ``409 imports_unavailable`` outside mirror mode (``backend.type: mirror``);
     a file source is synchronised by uploading the file (I-8).
     """
     src = container.store.get_import_source(source_id)

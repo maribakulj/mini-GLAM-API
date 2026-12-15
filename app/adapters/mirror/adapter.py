@@ -19,10 +19,22 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from app.connectors.contracts import Capabilities, Document, FacetCounts, SearchPage
+from app.adapters.base import AliasLayout
+from app.connectors.contracts import (
+    Capabilities,
+    Checkpoint,
+    Document,
+    FacetCounts,
+    HarvestPage,
+    HarvestSession,
+    SearchPage,
+    SyncWindow,
+)
+from app.connectors.errors import ConnectorError
 from app.errors import AppError
 from app.publication.models import FILTER_PARAM_FIELDS, FLAG_PARAM_FIELDS
 from app.publication.scope import AuthorizedQuery, AuthorizedSuggestion, PublicationScope
@@ -82,9 +94,21 @@ def _field(param: str) -> str:
 class MirrorAdapter:
     """:class:`~app.connectors.contracts.ReadAdapter` over the mirror store."""
 
-    def __init__(self, store: MirrorStore, *, max_buckets_per_facet: int = MAX_BUCKETS) -> None:
-        self.store = store
+    def __init__(
+        self,
+        store: MirrorStore | Callable[[], MirrorStore],
+        *,
+        max_buckets_per_facet: int = MAX_BUCKETS,
+    ) -> None:
+        # A callable opens the store on first use (the container's, with its
+        # local-disk check and instance lock), not when the adapter is built.
+        self._store_ref = store
         self.max_buckets_per_facet = max(1, int(max_buckets_per_facet))
+
+    @property
+    def store(self) -> MirrorStore:
+        ref = self._store_ref
+        return ref if isinstance(ref, MirrorStore) else ref()
 
     @property
     def _db(self) -> sqlite3.Connection:
@@ -237,6 +261,80 @@ class MirrorAdapter:
             visibility="public_surface",
             evidence=("product=silene-mirror", f"collection_field={COLLECTION_FIELD}"),
         )
+
+    # -- administration (BackendAdapter) -----------------------------------
+
+    def _active(self) -> list[tuple[str, int]]:
+        rows = self._db.execute(
+            "SELECT a.source_id, g.record_count FROM active_generation a "
+            "JOIN generations g USING (gen_id) ORDER BY a.source_id"
+        ).fetchall()
+        return [(str(r[0]), int(r[1])) for r in rows]
+
+    def detect(self) -> dict[str, Any]:
+        return {
+            "product": "silene-mirror",
+            "version": {"number": sqlite3.sqlite_version},
+        }
+
+    def health(self) -> dict[str, Any]:
+        active = self._active()
+        return {
+            "status": "green" if active else "yellow",
+            "sources": len(active),
+            "records": sum(count for _, count in active),
+        }
+
+    def ready(self) -> bool:
+        """The store opens and publishes at least one source (no engine call)."""
+        try:
+            return bool(self._active())
+        except (AppError, sqlite3.Error):
+            return False
+
+    def list_sources(self) -> list[str]:
+        return [source for source, _ in self._active()]
+
+    def scan_fields(self) -> dict[str, Any]:
+        """The store holds public records: there is no engine mapping to scan."""
+        return {}
+
+    def field_caps(self, fields: list[str]) -> dict[str, dict[str, Any]]:
+        return {}
+
+    def alias_layout(self, identifier_field: str | None) -> AliasLayout:
+        return AliasLayout(indices=())
+
+    def translate_query(self, query: AuthorizedQuery) -> dict[str, Any]:
+        """The WHERE clause and its bound values (admin debugging only)."""
+        where, match = self._where(query)
+        return {"store": "mirror", "where": where.sql(), "params": where.params, "match": match}
+
+    # -- harvest contract: the store is read by its own OAI path (I-15) -----
+
+    def _no_engine_harvest(self) -> ConnectorError:
+        return ConnectorError(
+            "unsupported", "Silene's own store is harvested through its OAI listing"
+        )
+
+    def begin(
+        self,
+        scope: PublicationScope,
+        window: SyncWindow,
+        *,
+        datestamp_field: str,
+        page_size: int,
+    ) -> HarvestSession:
+        raise self._no_engine_harvest()
+
+    def next(self, session: HarvestSession, checkpoint: Checkpoint | None) -> HarvestPage:
+        raise self._no_engine_harvest()
+
+    def datestamp_stats(self, datestamp_field: str, scope: PublicationScope) -> dict[str, Any]:
+        raise self._no_engine_harvest()
+
+    def record_datestamp(self, document: Document, datestamp_field: str) -> Any | None:
+        raise self._no_engine_harvest()
 
 
 @dataclass(frozen=True)

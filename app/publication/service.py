@@ -72,6 +72,20 @@ def assess_backend(
     return level_check.assess_with_new_adapter(candidate, issues)
 
 
+def _require_published_store(previous: AppConfig) -> None:
+    """A serving status in mirror mode needs an active generation (I-15)."""
+    sources: list[str] = []
+    if previous.mirror_mode:
+        sources = container.adapter.list_sources()
+    if not sources:
+        raise AppError(
+            "mirror_empty",
+            "Nothing is synchronised yet: switch to mirror mode unpublished, run or "
+            "upload a source, then publish",
+            status_code=409,
+        )
+
+
 def apply_config(
     candidate: AppConfig,
     *,
@@ -94,7 +108,10 @@ def apply_config(
     candidate = with_revision(previous, candidate)
     issues: list[CapabilityIssue] = []
     assessment: LevelAssessment | None = None
-    if _needs_check(previous, candidate):
+    if _needs_check(previous, candidate) and candidate.mirror_mode:
+        # Nothing to ask an engine (I-15): the store must publish something.
+        _require_published_store(previous)
+    elif _needs_check(previous, candidate):
         issues = (verify or verify_backend)(candidate, previous=previous)
         blocking = [i.message for i in issues if i.blocking]
         if blocking:

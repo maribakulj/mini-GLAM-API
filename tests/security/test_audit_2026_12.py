@@ -825,7 +825,7 @@ def test_d2_the_scheduler_queues_nothing_while_the_store_is_off(
         schedule="hourly",
         next_run_at="2000-01-01T00:00:00+00:00",
     )
-    assert container.config.mirror.enabled is False
+    assert container.config.mirror_mode is False
     assert build_scheduler().run_pending() == []
     assert container.jobs.repository.recent() == []
 

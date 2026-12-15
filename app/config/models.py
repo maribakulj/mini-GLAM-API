@@ -31,7 +31,9 @@ MappingMode = Literal[
     "boolean_cast",
     "url_passthrough",
 ]
-BackendType = Literal["elasticsearch", "opensearch"]
+# ``mirror``: the public surfaces read the store Silene owns (decision
+# I-15); the engines are read directly, never mirrored (I-5).
+BackendType = Literal["elasticsearch", "opensearch", "mirror"]
 BackendAuthMode = Literal["none", "basic", "bearer", "api_key"]
 # Sprint 23: deployment shape hint. Pivots default mappings, wizard
 # hints, and which optional Record sub-blocks (museum) the mapper
@@ -219,6 +221,28 @@ class BackendConfig(BaseModel):
     auth: BackendAuthConfig = Field(default_factory=BackendAuthConfig)
 
     @model_validator(mode="after")
+    def _mirror_reads_no_engine(self) -> BackendConfig:
+        """``mirror`` has no URL, index or credentials: refuse them (I-15).
+
+        Compared with the defaults, not with the keys given: a saved
+        configuration writes every field back.
+        """
+        if self.type == "mirror":
+            given = [
+                name
+                for name in ("url", "index")
+                if getattr(self, name) != type(self).model_fields[name].default
+            ]
+            if self.auth.mode != "none":
+                given.append("auth")
+            if given:
+                raise ValueError(
+                    "backend.type 'mirror' reads Silene's own store: remove backend."
+                    + ", backend.".join(given)
+                )
+        return self
+
+    @model_validator(mode="after")
     def _credentials_only_over_tls(self) -> BackendConfig:
         """CON-05 / I-3: no credentials over plain HTTP, except to loopback."""
         if self.auth.mode != "none":
@@ -309,7 +333,7 @@ class CorsConfig(BaseModel):
 
 
 class MirrorConfig(BaseModel):
-    """The store Silene owns (decision D-1, D-2): off unless enabled.
+    """The store Silene owns (decisions D-1, D-2), read when ``backend.type: mirror``.
 
     ``visibility_max_age_hours``: a full reconciliation of identifiers and
     visibility must succeed at least this often, or the publication is
@@ -318,7 +342,6 @@ class MirrorConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    enabled: bool = False
     max_records: int = Field(default=300_000, ge=1, le=5_000_000)
     visibility_max_age_hours: int = Field(default=24, ge=1, le=24)
     # Re-read this much before the previous harvest's responseDate (SYN-04).
@@ -451,13 +474,6 @@ class OaiConfig(BaseModel):
             ]
             if missing:
                 raise ValueError(f"oai.enabled requires oai.{' and oai.'.join(missing)}")
-            if not self.direct_completeness_acknowledged:
-                raise ValueError(
-                    "oai.enabled over a search engine read directly requires "
-                    "oai.direct_completeness_acknowledged: true. Incremental harvests are "
-                    "complete only if your indexer stamps each record when it becomes "
-                    "visible; see 'OAI-PMH in direct mode' in the README."
-                )
         return self
 
     @field_validator("datestamp_field")
@@ -589,6 +605,11 @@ class AppConfig(BaseModel):
         }
     )
 
+    @property
+    def mirror_mode(self) -> bool:
+        """The public surfaces read Silene's own store (decision I-15)."""
+        return self.backend.type == "mirror"
+
     def effective_tiebreaker(self) -> str:
         if self.query_fields.tiebreaker:
             return self.query_fields.tiebreaker
@@ -693,11 +714,21 @@ class AppConfig(BaseModel):
         # the token-level validation (publication.status, cors.mode, samesite,
         # criticality, mapping mode) via Literal aliases; this validator
         # covers the constraints that span multiple fields.
-        if self.oai.enabled and self.effective_oai_datestamp_field() is None:
-            raise ValueError(
-                "oai.enabled requires a datestamp field: set oai.datestamp_field or map "
-                "timestamps.updated_at directly to a backend date field"
-            )
+        # In direct mode only (DP-9): on the mirror the datestamp is the
+        # commit time in Silene's store (I-7, I-15).
+        if self.oai.enabled and not self.mirror_mode:
+            if self.effective_oai_datestamp_field() is None:
+                raise ValueError(
+                    "oai.enabled requires a datestamp field: set oai.datestamp_field or map "
+                    "timestamps.updated_at directly to a backend date field"
+                )
+            if not self.oai.direct_completeness_acknowledged:
+                raise ValueError(
+                    "oai.enabled over a search engine read directly requires "
+                    "oai.direct_completeness_acknowledged: true. Incremental harvests are "
+                    "complete only if your indexer stamps each record when it becomes "
+                    "visible; see 'OAI-PMH in direct mode' in the README."
+                )
         if self.security_profile not in self.profiles:
             raise ValueError(
                 f"security_profile {self.security_profile!r} is not defined in "

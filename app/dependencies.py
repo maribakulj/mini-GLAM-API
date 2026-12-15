@@ -37,6 +37,7 @@ from app.store.environment import LOCK_FILE, InstanceLock, require_local_home
 from app.store.mirror import MirrorStore
 
 if TYPE_CHECKING:  # pragma: no cover - type-only
+    from app.adapters.mirror.records import MirrorRecordView
     from app.publication.level_check import AssessmentRecord
     from app.sync.task import MirrorSyncTask
 
@@ -199,15 +200,16 @@ class Container:
 
     @staticmethod
     def refuse_imports() -> None:
-        """Imports write only to Silene's own store (decisions D-1, D-2).
+        """Imports write only to Silene's own store (decisions D-1, D-2, I-15).
 
-        Nothing writes to an external engine. While the store is off
-        (``mirror.enabled: false``), running or uploading a source answers
+        Nothing writes to an external engine. Outside mirror mode
+        (``backend.type: mirror``), running or uploading a source answers
         ``409 imports_unavailable``.
         """
         raise AppError(
             "imports_unavailable",
-            "Imports write to Silene's own store: enable it first (mirror.enabled).",
+            "Imports write to Silene's own store, read in mirror mode only "
+            "(backend.type: mirror). An engine read directly is never written to.",
             status_code=409,
         )
 
@@ -219,7 +221,7 @@ class Container:
         ``SILENE_HOME`` on a local disk, and one process per home (the
         instance lock is then held for the life of the process).
         """
-        if not self.config_manager.config.mirror.enabled:
+        if not self.config_manager.config.mirror_mode:
             self.refuse_imports()
         with self._reload_lock:
             current = self._mirror
@@ -344,6 +346,20 @@ class Container:
         return MirrorSyncTask(
             job, store=self.mirror_store, config=lambda: self._state.config_manager.config
         )
+
+    @property
+    def record_view(self) -> SchemaMapper | MirrorRecordView:
+        """How the public surfaces read a document as a published Record.
+
+        Direct mode maps the engine's document; mirror mode reads the stored
+        projection back through the live publication's display approval.
+        """
+        config = self.state.config
+        if config.mirror_mode:
+            from app.adapters.mirror.records import MirrorRecordView
+
+            return MirrorRecordView(config.publication)
+        return self.state.mapper
 
     @property
     def api_keys(self) -> ApiKeyManager:

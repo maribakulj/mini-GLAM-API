@@ -205,7 +205,7 @@ def search(
     # (phase 2, R2.11, decision DP-3). The query carries the publication
     # scope, enforced by the backend (lot L1).
     page = container.adapter.search(container.publication.authorize(nq))
-    results = [container.mapper.map_record(doc) for doc in page.documents]
+    results = [container.record_view.map_record(doc) for doc in page.documents]
 
     if fmt == "csv":
         return cacheable_response(
@@ -279,7 +279,7 @@ def get_record(
         raise AppError("not_found", "Record not found", status_code=404)
     # map_record raises AppError("bad_gateway", 502) if the backend record
     # is missing a usable id.
-    record = container.mapper.map_record(raw)
+    record = container.record_view.map_record(raw)
     if record_fmt == "jsonld":
         return cacheable_response(
             request,
@@ -329,7 +329,7 @@ def suggest(
     wanted = prefix.lower()
     seen: list[str] = []
     for document in container.adapter.suggest(authorized):
-        for value in container.mapper.field_values(public_field, document):
+        for value in container.record_view.field_values(public_field, document):
             lowered = value.lower()
             matches = lowered.startswith(wanted) or any(
                 word.startswith(wanted) for word in lowered.split()
@@ -418,7 +418,7 @@ def iiif_manifest_redirect(
             {"record_id": record_id},
             status_code=404,
         )
-    record = container.mapper.map_record(raw)
+    record = container.record_view.map_record(raw)
     target = record.links.iiif_manifest
     if not target:
         raise AppError(

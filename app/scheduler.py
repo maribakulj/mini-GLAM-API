@@ -6,7 +6,7 @@ without somebody opening the admin UI every morning — so this module
 adds a lightweight cron-like loop that picks sources whose
 ``next_run_at`` has elapsed and queues them as synchronisation jobs, as
 the REST and UI endpoints do (lot L3). It does nothing while Silene's own
-store is off (``mirror.enabled``).
+store is not read (``backend.type: mirror``, decision I-15).
 
 Design notes:
 

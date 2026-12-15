@@ -242,9 +242,7 @@ def test_csv_files_are_read_with_their_identifier_column() -> None:
 
 
 def _config(**publication: Any) -> AppConfig:
-    cfg = published(**publication)
-    cfg.mirror.enabled = True
-    return cfg
+    return published({"backend": {"type": "mirror"}}, **publication)
 
 
 def _field_visibility(**publication: Any) -> AppConfig:
@@ -563,7 +561,7 @@ def test_a_cancelled_upload_job_discards_the_file(
 def enabled_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[JobExecutor]:
     """The store on, with an executor driven by the test (no worker thread)."""
     monkeypatch.setenv("SILENE_MIRROR_DB_PATH", str(tmp_path / "mirror.sqlite3"))
-    container.config.mirror.enabled = True
+    container.config.backend.type = "mirror"
     executor = JobExecutor(JobRepository(container.store), start_thread=False)
     executor.register("mirror_sync", container._sync_task)
     previous = container._jobs
@@ -574,7 +572,7 @@ def enabled_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[J
         container._mirror.close()
 
 
-def test_imports_are_refused_while_the_store_is_off(
+def test_imports_are_refused_outside_mirror_mode(
     client: TestClient, admin_headers: dict[str, str]
 ) -> None:
     src = container.store.add_import_source(label="o", kind="oaipmh", url=OAI_URL)

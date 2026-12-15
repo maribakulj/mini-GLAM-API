@@ -526,7 +526,7 @@ def _harvest(
 
 
 def _map(record_source: dict[str, Any]) -> dict[str, Any]:
-    return container.mapper.map_record(record_source).model_dump(exclude_none=True)
+    return container.record_view.map_record(record_source).model_dump(exclude_none=True)
 
 
 def _record_block(

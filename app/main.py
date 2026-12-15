@@ -121,7 +121,7 @@ def build_scheduler() -> Scheduler:
     return Scheduler(
         store=lambda: container.store,
         submit=_scheduled_submit,
-        is_enabled=lambda: container.config_manager.config.mirror.enabled,
+        is_enabled=lambda: container.config_manager.config.mirror_mode,
     )
 
 

@@ -94,11 +94,11 @@ oai:
   # in the README.
   # direct_completeness_acknowledged: true
 
-# Silene's own store (SQLite FTS5 under SILENE_HOME/data, decision D-1).
-# Imports (OAI-PMH harvests, uploaded files) write only here, never to
-# the backend above; while off, running a source answers 409.
+# Silene's own store (SQLite FTS5 under SILENE_HOME/data, decision D-1),
+# read instead of an engine with `backend: {type: mirror}` (decision I-15).
+# Imports (OAI-PMH harvests, uploaded files) write only here, never to an
+# engine; outside mirror mode, running a source answers 409.
 mirror:
-  enabled: false
   max_records: 300000          # beyond this a synchronisation fails (mirror_full)
   visibility_max_age_hours: 24 # a full re-check at least this often (decision I-6)
   overlap_seconds: 300         # incremental harvests re-read this much of the last window
