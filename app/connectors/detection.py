@@ -267,15 +267,45 @@ def detect_opensearch(resp: Response) -> Finding | None:
     return Finding("opensearch", "confirmed", number)
 
 
+_SOLR_MODES = frozenset({"std", "solrcloud"})
+
+
 def detect_solr(resp: Response) -> Finding | None:
-    doc = _json(resp)
-    if not isinstance(doc, dict) or not isinstance(doc.get("responseHeader"), dict):
+    """``/solr/admin/info/system`` (decision D-7): Solr's own system information.
+
+    The whole shape is required: a successful ``responseHeader``
+    (``status`` 0), the node ``mode`` Solr reports (``std`` or
+    ``solrcloud``) and a ``lucene`` block naming both the Solr and the
+    Lucene specification versions. A search answer, a core list, an
+    error, the admin page or another product's Lucene keys are not it.
+    The version is the ``solr-spec-version``; one that does not read as
+    a version leaves the product probable.
+    """
+    return solr_system_finding(_json(resp))
+
+
+def solr_system_finding(doc: Any) -> Finding | None:
+    """:func:`detect_solr` of a ``/solr/admin/info/system`` body already decoded.
+
+    The Solr adapter identifies the source with the same check before it
+    reads the version (level check, ``check-backend``, the wizard).
+    """
+    if not isinstance(doc, dict):
         return None
+    header = doc.get("responseHeader")
     lucene = doc.get("lucene")
-    if not isinstance(lucene, dict):
+    if not isinstance(header, dict) or not isinstance(lucene, dict):
+        return None
+    status = header.get("status")
+    if type(status) is not int or status != 0 or doc.get("mode") not in _SOLR_MODES:
         return None
     spec = lucene.get("solr-spec-version")
-    if not isinstance(spec, str) or not spec:
+    lucene_spec = lucene.get("lucene-spec-version")
+    if not isinstance(spec, str) or not spec or not isinstance(lucene_spec, str):
+        return None
+    try:
+        parse_version(spec.split("-", 1)[0])
+    except ValueError:
         return Finding("solr", "probable")
     return Finding("solr", "confirmed", spec)
 
@@ -379,16 +409,22 @@ def classify(signature_id: str, resp: Response) -> Finding | None:
     return detector(resp) if detector is not None else None
 
 
-def root_evidence(root: Any, *, path: str = "/") -> list[dict[str, Any]]:
-    """Evidence for a root document already fetched (the setup wizard).
+SOLR_SYSTEM_INFO_PATH = "/solr/admin/info/system"
 
-    The registry's own root detectors judge the document; what is kept
-    is the signature that matched and the version it read, never the
-    body (I-3). No match keeps an entry without a signature, so a
-    document that only looked right is not recorded as proof.
+
+def root_evidence(root: Any, *, path: str = "/") -> list[dict[str, Any]]:
+    """Evidence for a document the setup wizard already fetched at ``path``.
+
+    The detectors the registry declares for that probe path judge it
+    (``/``: Elasticsearch and OpenSearch roots; ``/solr/admin/info/system``:
+    Solr); what is kept is the signature that matched and the version it
+    read, never the body (I-3). No match keeps an entry without a
+    signature, so a document that only looked right is not recorded as
+    proof.
     """
     resp = Response(200, {}, json.dumps(root).encode("utf-8"))
-    for signature_id in ("es_root_version", "os_root_distribution"):
+    signatures = [sig for probe_path, sig in _probe_plan() if probe_path == path]
+    for signature_id in signatures:
         finding = classify(signature_id, resp)
         if finding is not None:
             return [

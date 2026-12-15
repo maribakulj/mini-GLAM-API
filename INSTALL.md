@@ -214,6 +214,84 @@ too many items to check one by one) stops with an explicit error such as
 run it again (*Run the copy*). Changing the information to show
 later copies the site again before the API answers.
 
+## Silene in front of Apache Solr
+
+Silene reads a Solr 9.x or 10.x core (standalone) or collection
+(SolrCloud) directly, and never writes to it (lots L2-S-a and L2-S-b,
+decision D-7). Solr is certified on 9.11.0 and 10.1.0 in CI and supported
+from 9.11 up to 10 and from 10.1 up to 11 (see
+[docs/compatibility.md](./docs/compatibility.md)): such a source is
+**level B**, *compatible under conditions*, like Elasticsearch and
+OpenSearch, and publishes once its mapping and visibility are validated;
+another version is level C (publication refused without an expert
+acknowledgement).
+
+In the setup wizard (`/admin/ui/setup`), pick *Apache Solr (9.x or 10.x)*
+and enter the server address **without** `/solr` (`http://localhost:8983`;
+an address ending in `/solr` is refused with the corrected one), then
+*Test connection*: Silene reads `/solr/admin/info/system` once and shows
+the version. At the next step, enter the core or collection, or leave it
+empty and *Scan the backend* to list them. *Detect a backend on this
+machine* also tries `localhost:8983`. Or configure it in
+`config/silene.yaml`:
+
+```yaml
+backend:
+  type: solr
+  url: http://localhost:8983   # the Solr server, without /solr
+  index: catalogue              # the core, collection or collection alias
+```
+
+`backend.url` is the server address, not a core URL: Silene adds
+`/solr/<index>/select` itself and identifies Solr at
+`/solr/admin/info/system`. A URL ending in `/solr` is refused, as is
+`auth.mode: api_key` (use `basic` or `bearer`, with the rules of
+*Backend authentication* below). The account needs read access to the
+core's `/select` (searches are `POST` with a form body, so that long
+queries and wide publication scopes fit: allow `POST` to `/select` in a
+proxy or firewall in front of Solr), schema API (`/schema/uniquekey`,
+`/schema/fields`, `/schema/fieldtypes`) and `/admin/luke`, and to the
+server's `/solr/admin/info/system` and `/solr/admin/cores` (standalone)
+or `/solr/admin/collections` (SolrCloud), all `GET`; nothing that
+updates a core. With Solr's rule-based authorization these are the
+permissions `read` (which covers `/select` whatever the method) and
+`schema-read` on the core, `config-read` for `/solr/admin/info/system`
+(without it the version cannot be checked: level D; the health then
+reports only whether the core answers, and an alias is "not verified"),
+and `core-admin-read` or `collection-admin-read` for the core list and
+health.
+
+`silene check-config` validates the file and `silene check-backend`
+prints the core (or collection) status with the Solr version, and fails
+on a version outside 9.x and 10.x. The schema needs a uniqueKey (the
+OAI-PMH harvest pages with `cursorMark` on it). Facets and sorts need
+untokenized fields with docValues, or indexed and uninvertible (a
+`string` copy of a text field, say), never a `TextField`; filters and the
+visibility field need an untokenized field. A sort, the tie-breaker and
+the OAI datestamp must be single-valued: Solr would sort a multi-valued
+field on its smallest or largest value, so Silene refuses it before
+publishing.
+Results stop at 10 000 records deep (Silene's own window, Solr having
+none) and the security profile's `max_depth` stays the public limit.
+Silene fixes the parser settings of every query (`defType`, `qf`,
+`q.op`, `mm`, `uf`) and turns Solr's `${...}` macro expansion off
+(`expandMacros=false`): a `/select` handler whose `invariants` force one
+of these would override Silene, so keep them out of its invariants. A
+search larger than Solr accepts (a form body over
+`formdataUploadLimitInKB`, 2 MiB by default, or more terms than
+`maxBooleanClauses`, 1024 by default) is refused as `400
+unsupported_operation`; before publishing, Silene runs one search under
+the whole publication scope and refuses a scope Solr cannot serve (many
+collections with many values each). Raise `maxBooleanClauses` in
+`solr.xml` and the core's `solrconfig.xml` if such a scope is intended.
+
+To run the integration suite against a local Solr, start it standalone
+(`bin/solr start --user-managed`, or the `solr` image with
+`solr-foreground --user-managed`: Solr 10 starts in SolrCloud mode
+otherwise) and copy `tests/real_backend/solr/configset` to
+`<solr home>/configsets/silene-it`; the suite creates and unloads its own
+cores (see the *Development* section of the README).
+
 ## Runtime path variables
 
 - `SILENE_HOME`

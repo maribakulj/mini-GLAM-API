@@ -5,21 +5,63 @@ category: search_engine
 signatures:
   - probe_path: /solr/admin/info/system
     detector: solr_system_info
+    applies_to: "9.x, 10.x"
 interfaces:
   - protocol: solr_rest
     modes: [direct]
     mode_preferred: direct
     credentials: basic_or_bearer
-    adapter: null
+    adapter: solr
 visibility:
   strategy: field_predicate
-  notes: Filter queries built from typed clauses (term parser), never Solr parameters.
+  notes: >-
+    A field predicate compiled into every query as filter queries built from
+    typed clauses (term parser, one value each), never from Solr parameters.
+    The software that fills the core is unknown, so the level caps at B
+    (decision I-2).
 mapping_profile: null
-source_configuration: One core or collection; read access to /select and /schema.
-authentication: Anonymous or Basic; HTTPS for any credentials.
+source_configuration: >-
+  One core (standalone) or collection or alias (SolrCloud), named in
+  backend.index; backend.url is the Solr server without the /solr context
+  path, such as http://localhost:8983. With Solr's rule-based authorization,
+  a read-only account needs read and schema-read on the core, config-read
+  for /solr/admin/info/system (detection and version: without it the level
+  is D), and core-admin-read (standalone) or collection-admin-read
+  (SolrCloud) to list cores and show their health. Sorted and faceted fields
+  need docValues, or an indexed, uninvertible, non-tokenized field; a sorted
+  field must be single-valued.
+authentication: Anonymous, Basic or Bearer (password_env/token_env); HTTPS for any credentials; no API key scheme.
 formats: [JSON]
-limits: edismax with fixed qf; OAI-PMH through cursorMark, never a deep start.
-sync_and_deletions: Direct reads; deletions are not reported.
+limits: >-
+  edismax with fixed qf, q.op=AND and mm; no Solr parameter from the public.
+  Solr has no result window: Silene applies its own (10,000, reported as
+  max_depth). OAI-PMH pages with cursorMark, never with a deep start.
+sync_and_deletions: >-
+  Direct reads: no synchronisation; a deleted document is simply gone, so
+  OAI-PMH announces deletedRecord=no.
+capabilities: [text_search, lookup, filters, facets, sorts, date_range, enumeration, exact_totals]
 qualification:
-  status: none
-  note: Adapter planned as lot L2-S (decision D-7), against Solr 9.11 and 10.1 in CI.
+  status: certified
+  tested_versions:
+    - line: "9.11"
+      exact: "9.11.0"
+      qualified_on: 2026-12-15
+      ci: .github/workflows/ci.yml (integration, Solr 9.11)
+      dataset: tests/real_backend (synthetic records and canaries)
+    - line: "10.1"
+      exact: "10.1.0"
+      qualified_on: 2026-12-15
+      ci: .github/workflows/ci.yml (integration, Solr 10.1)
+      dataset: tests/real_backend (synthetic records and canaries)
+  supported_ranges:
+    - minimum: "9.11"
+      maximum_exclusive: "10"
+      justification: >-
+        Tested minor up to the next major: Solr removes deprecated APIs only
+        at a major (10.0 dropped several), so later 9.x minors keep the
+        select, schema and admin APIs Silene reads.
+    - minimum: "10.1"
+      maximum_exclusive: "11"
+      justification: >-
+        Tested minor up to the next major, whose breaking changes are
+        untested; 10.0 is below the tested minor, so it is outside.

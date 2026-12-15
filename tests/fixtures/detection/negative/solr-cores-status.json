@@ -1,0 +1,13 @@
+{
+  "responseHeader": {
+    "status": 0,
+    "QTime": 0
+  },
+  "initFailures": {},
+  "status": {
+    "records": {
+      "name": "records",
+      "instanceDir": "/var/solr/data/records"
+    }
+  }
+}

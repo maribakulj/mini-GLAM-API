@@ -1,0 +1,7 @@
+{
+  "lucene": {
+    "solr-spec-version": "9.11.0",
+    "lucene-spec-version": "9.12.3"
+  },
+  "status": "ok"
+}

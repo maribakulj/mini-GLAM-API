@@ -32,8 +32,9 @@ MappingMode = Literal[
     "url_passthrough",
 ]
 # ``mirror``: the public surfaces read the store Silene owns (decision
-# I-15); the engines are read directly, never mirrored (I-5).
-BackendType = Literal["elasticsearch", "opensearch", "mirror"]
+# I-15); the engines are read directly, never mirrored (I-5). ``solr``
+# reads one Solr core or collection directly (decision D-7, lot L2-S).
+BackendType = Literal["elasticsearch", "opensearch", "solr", "mirror"]
 BackendAuthMode = Literal["none", "basic", "bearer", "api_key"]
 # Sprint 23: deployment shape hint. Pivots default mappings, wizard
 # hints, and which optional Record sub-blocks (museum) the mapper
@@ -183,6 +184,24 @@ def check_index_name(value: str) -> str:
     return value
 
 
+# A Solr core or collection name (Solr's own identifier rule): letters,
+# digits, '.', '_' and '-', not starting with '-'. One name, no list or
+# pattern: Silene reads one core, or one SolrCloud alias.
+_SOLR_NAME = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*")
+
+
+def check_solr_name(value: str) -> str:
+    """Return ``value`` if it is a safe Solr core or collection name, else ``ValueError``."""
+    if not value or len(value.encode()) > 255:
+        raise ValueError("backend.index must be 1 to 255 bytes long")
+    if not _SOLR_NAME.fullmatch(value) or set(value) == {"."}:
+        raise ValueError(
+            "backend.index must name one Solr core or collection (letters, digits, "
+            "'.', '_', '-', not starting with '-')"
+        )
+    return value
+
+
 def check_backend_url(value: str) -> str:
     """Return ``value`` if it is a credential-free http(s) URL, else ``ValueError``.
 
@@ -211,7 +230,11 @@ class BackendConfig(BaseModel):
     model_config = _StrictModel
 
     type: BackendType = "elasticsearch"
+    # Elasticsearch/OpenSearch: the cluster URL. Solr: the server URL,
+    # without the ``/solr`` context path (``http://localhost:8983``).
     url: str = "http://localhost:9200"
+    # Elasticsearch/OpenSearch: index, alias or pattern. Solr: the core
+    # (standalone) or collection or alias (SolrCloud).
     index: str = "records"
     timeout_seconds: float = 15.0
     max_retries: int = 2
@@ -253,10 +276,23 @@ class BackendConfig(BaseModel):
                 raise ValueError(f"backend.auth: {problem}")
         return self
 
-    @field_validator("index")
-    @classmethod
-    def _safe_index(cls, value: str) -> str:
-        return check_index_name(value)
+    @model_validator(mode="after")
+    def _safe_index(self) -> BackendConfig:
+        """``index`` is interpolated into every backend URL (review, finding 6)."""
+        if self.type == "solr":
+            check_solr_name(self.index)
+            if urlsplit(self.url).path.rstrip("/").endswith("/solr"):
+                raise ValueError(
+                    "backend.url for Solr is the server URL without the /solr context "
+                    "path, such as http://localhost:8983"
+                )
+            if self.auth.mode == "api_key":
+                raise ValueError(
+                    "backend.auth.mode 'api_key' does not exist in Solr: use basic or bearer"
+                )
+        else:
+            check_index_name(self.index)
+        return self
 
     @field_validator("url")
     @classmethod

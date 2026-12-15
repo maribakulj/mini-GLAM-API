@@ -434,6 +434,14 @@ après L4. L2 se clôt sans lui.
 - OAI sur Solr par `cursorMark`, jamais par un `start` profond.
 - Détection par `/solr/admin/info/system`.
 
+*Précision (2026-12-15, lot L2-S-c et revue L2-S).* Silene envoie aussi
+`expandMacros=false` sur chaque requête. Solr développe les macros
+`${nom}` et `${nom:défaut}` dans tout paramètre avant tout parseur, y
+compris la valeur que le parseur `term` prendrait littéralement :
+`/v1/records/${x:pub-0}` rendait la notice `pub-0` sous un identifiant
+qui n'est pas le sien. Sans cette précision, « aucun paramètre Solr
+transmis » et « une valeur par clause » ne tiendraient pas.
+
 **Raisons.**
 - L'annexe A demande une tranche réelle avant d'élargir. Omeka S éprouve
   les contrats de L2 sur un connecteur applicatif en miroir, ce qui est

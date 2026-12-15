@@ -1,0 +1,21 @@
+{
+  "responseHeader": {
+    "status": 0,
+    "QTime": 1,
+    "params": {
+      "q": "*:*",
+      "wt": "json"
+    }
+  },
+  "response": {
+    "numFound": 1,
+    "start": 0,
+    "numFoundExact": true,
+    "docs": [
+      {
+        "id": "1",
+        "title": "lucene solr-spec-version 9.11.0"
+      }
+    ]
+  }
+}

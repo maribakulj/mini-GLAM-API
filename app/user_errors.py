@@ -35,15 +35,15 @@ _HINTS: dict[tuple[str, str | None], tuple[str, str]] = {
     ),
     ("backend_unavailable", None): (
         "Silene could not reach the search backend.",
-        "Verify that Elasticsearch/OpenSearch is running and that the URL + credentials are correct (wizard step 1).",
+        "Verify that Elasticsearch, OpenSearch or Solr is running and that the URL + credentials are correct (wizard step 1).",
     ),
     ("unsupported_backend", None): (
         "The URL does not answer like the configured search engine.",
-        "Check the backend type (Elasticsearch or OpenSearch) and that the URL points at the cluster root.",
+        "Check the backend type (Elasticsearch, OpenSearch or Solr) and that the URL points at the cluster root (Solr: the server, without /solr).",
     ),
     ("unsupported_backend_version", None): (
-        "The backend version is too old for Silene.",
-        "Elasticsearch 7 or later, or OpenSearch 1 or later, is required.",
+        "The backend version is not supported by Silene.",
+        "Elasticsearch 7 or later, OpenSearch 1 or later, or Solr 9.x or 10.x is required.",
     ),
     ("forbidden", None): (
         "The caller does not have permission for this action.",

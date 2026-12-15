@@ -1,4 +1,7 @@
 backend:
+  # elasticsearch | opensearch | solr | mirror. For solr, url is the Solr
+  # server without /solr (http://localhost:8983) and index the core or
+  # collection; auth mode api_key is not available there.
   type: elasticsearch
   url: http://localhost:9200
   index: records

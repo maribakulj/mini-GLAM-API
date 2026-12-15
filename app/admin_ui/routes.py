@@ -33,6 +33,7 @@ from app.admin_ui.auth import (
     verify_csrf,
 )
 from app.admin_ui.setup_service import (
+    ENGINE_TYPES,
     FIELD_USES,
     PUBLICATION_MODES,
     VISIBILITY_STRATEGIES,
@@ -41,17 +42,19 @@ from app.admin_ui.setup_service import (
     SetupDraftService,
     build_candidate_adapter,
     build_probe_adapter,
+    check_source_name,
     default_field_matrix,
     discover_backend_candidates,
     draft_to_config,
+    engine_form_problem,
     extract_index_choices,
     propose_mapping,
     run_probe_search,
 )
 from app.auth.key_service import ApiKeyService
 from app.config.credential_binding import backend_origin, bind_backend_credentials
-from app.config.models import AppConfig, check_backend_url, check_index_name
-from app.connectors.detection import root_evidence
+from app.config.models import AppConfig, check_backend_url
+from app.connectors.detection import SOLR_SYSTEM_INFO_PATH, root_evidence
 from app.dependencies import container
 from app.errors import AppError
 from app.logging import get_logger
@@ -72,6 +75,14 @@ def _probe_root_or_indices(adapter: Any) -> dict[str, Any]:
     from app.connectors.engine_version import engine_evidence
     from app.connectors.errors import ConnectorError
 
+    system_info = getattr(adapter, "system_info", None)
+    if callable(system_info):
+        # Solr: its system information, read once, judged by the registry
+        # detector, then checked by the adapter (lot L2-S-b).
+        body = system_info()
+        solr: dict[str, Any] = adapter.describe(body)
+        solr["detection_evidence"] = root_evidence(body, path=SOLR_SYSTEM_INFO_PATH)
+        return solr
     try:
         probe: dict[str, Any] = adapter.detect()
         return probe
@@ -1117,9 +1128,13 @@ def _draft_from_backend_form(data: dict[str, str], previous: SetupDraft) -> Setu
             # Refused before the draft is saved: a URL with a password in
             # it must never be stored (review, finding 14).
             raise AppError("invalid_parameter", str(exc), {"field": "backend.url"}, 400) from exc
+    backend_type = (data.get("backend_type") or "elasticsearch").strip()
+    problem = engine_form_problem(backend_type, url, mode)
+    if problem is not None:
+        raise AppError("invalid_parameter", problem, {"field": "backend"}, 400)
     draft = SetupDraft(
         backend={
-            "type": (data.get("backend_type") or "elasticsearch").strip(),
+            "type": backend_type,
             "url": url,
             "auth": auth,
         },
@@ -1197,7 +1212,7 @@ async def setup_discover_use(request: Request) -> Response:
     data = await _form(request)
     chosen_url = (data.get("url") or "").strip()
     chosen_type = (data.get("backend_type") or "elasticsearch").strip() or "elasticsearch"
-    if chosen_type not in {"elasticsearch", "opensearch"} or not chosen_url:
+    if chosen_type not in ENGINE_TYPES or not chosen_url:
         return RedirectResponse("/admin/ui/setup/backend", status_code=303)
 
     svc = _setup_service()
@@ -1269,6 +1284,10 @@ async def setup_backend_submit(request: Request) -> Response:
             # Root refused (no ``monitor``): the indices answered (I-2).
             draft.detected_version = None
             draft.detection_evidence = list(probe["evidence"])
+        elif "detection_evidence" in probe:
+            # Solr: the system information was judged as it was read.
+            draft.detected_version = str(probe["version"]["number"])
+            draft.detection_evidence = list(probe["detection_evidence"])
         else:
             version_info = probe.get("version", {}) if isinstance(probe, dict) else {}
             draft.detected_version = str(version_info.get("number") or "") or None
@@ -1309,6 +1328,25 @@ async def setup_backend_submit(request: Request) -> Response:
 # -- Step 2: source -------------------------------------------------------
 
 
+def _scan_source(draft: SetupDraft) -> dict[str, Any]:
+    """The fields of the chosen index, or of the only Solr core there is.
+
+    Solr scans one core at a time: without a name, the cores (or
+    collections) are listed; a single one is taken, several are returned
+    as ``{"cores": [...]}`` for the operator to pick.
+    """
+    live = container.config_manager.config
+    adapter = build_probe_adapter(draft, live)
+    if draft.backend.get("type") == "solr" and not draft.source.get("index"):
+        cores = adapter.list_sources()
+        if len(cores) != 1:
+            return {"cores": cores}
+        draft.source["index"] = cores[0]
+        adapter = build_probe_adapter(draft, live)
+    payload: dict[str, Any] = adapter.scan_fields()
+    return payload
+
+
 @router.get("/ui/setup/source", response_class=HTMLResponse)
 def setup_source_page(request: Request) -> Response:
     _login = _require_login_key_id(request)
@@ -1342,8 +1380,7 @@ async def setup_source_submit(request: Request) -> Response:
 
     if action == "scan":
         try:
-            adapter = build_probe_adapter(draft, container.config_manager.config)
-            payload = adapter.scan_fields()
+            payload = _scan_source(draft)
         except AppError as exc:
             svc.save(key_id, draft, "source")
             return _render_wizard(
@@ -1364,6 +1401,20 @@ async def setup_source_submit(request: Request) -> Response:
                 current_step="source",
                 error="Unexpected error while scanning the backend.",
                 status_code=400,
+            )
+        if "cores" in payload:
+            # Solr with several cores and none chosen: list them first.
+            draft.available_indices = list(payload["cores"])
+            svc.save(key_id, draft, "source")
+            return _render_wizard(
+                request,
+                "setup/source.html",
+                draft=draft,
+                current_step="source",
+                message=(
+                    f"Found {len(payload['cores'])} Solr core(s) or collection(s): "
+                    "pick one, then scan again to read its fields."
+                ),
             )
         indices, fields = extract_index_choices(payload if isinstance(payload, dict) else {})
         draft.available_indices = indices
@@ -1390,7 +1441,7 @@ async def setup_source_submit(request: Request) -> Response:
             status_code=400,
         )
     try:
-        check_index_name(draft.source["index"])
+        check_source_name(str(draft.backend.get("type") or ""), draft.source["index"])
     except ValueError as exc:
         return _render_wizard(
             request,

@@ -4,14 +4,14 @@
   <h3>Step 1 — Connect to your search backend</h3>
   <p class="help">
     Silene does not host your data. Point it at the search engine you
-    already run (Elasticsearch or OpenSearch). Silene reads from it in
-    read-only mode.
+    already run (Elasticsearch, OpenSearch or Apache Solr). Silene reads
+    from it in read-only mode.
   </p>
 
   <form method="post" action="/admin/ui/setup/discover" class="inline-form" style="margin-bottom:1rem">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
     <button type="submit">Detect a backend on this machine</button>
-    <small>Tries localhost and the common docker-compose hostnames. No credentials are sent.</small>
+    <small>Tries this machine on the usual ports (9200 for Elasticsearch and OpenSearch, 8983 for Solr), and the hosts listed in SILENE_DISCOVERY_HOSTS. No credentials are sent.</small>
   </form>
 
   {% if discovery_candidates %}
@@ -29,7 +29,7 @@
           <td>
             {% if candidate.status == 'ok' %}<span class="success" style="padding:0.1rem 0.4rem">reachable</span>
             {% elif candidate.status == 'needs_auth' %}<span class="secret-box" style="padding:0.1rem 0.4rem">needs auth</span>
-            {% elif candidate.status == 'unsupported_version' %}<span class="error" style="padding:0.1rem 0.4rem">too old</span>
+            {% elif candidate.status == 'unsupported_version' %}<span class="error" style="padding:0.1rem 0.4rem">{{ candidate.message or 'not supported' }}</span>
             {% else %}<small>{{ candidate.message or 'not reachable' }}</small>{% endif %}
           </td>
           <td>
@@ -37,7 +37,7 @@
             <form method="post" action="/admin/ui/setup/discover/use" class="inline-form">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
               <input type="hidden" name="url" value="{{ candidate.url }}" />
-              <input type="hidden" name="backend_type" value="{{ candidate.backend_type or 'elasticsearch' }}" />
+              <input type="hidden" name="backend_type" value="{{ candidate.backend_type or candidate.guess or 'elasticsearch' }}" />
               <button type="submit">Use this URL</button>
             </form>
             {% endif %}
@@ -56,6 +56,7 @@
       <select name="backend_type">
         <option value="elasticsearch" {% if draft.backend.type == 'elasticsearch' %}selected{% endif %}>Elasticsearch (7.x or later)</option>
         <option value="opensearch" {% if draft.backend.type == 'opensearch' %}selected{% endif %}>OpenSearch (1.x or later)</option>
+        <option value="solr" {% if draft.backend.type == 'solr' %}selected{% endif %}>Apache Solr (9.x or 10.x)</option>
       </select>
       <p class="help">Pick the software your index runs on. If unsure, ask whoever set up the server.</p>
     </label>
@@ -64,6 +65,7 @@
       Backend URL
       <input name="backend_url" value="{{ draft.backend.url }}" placeholder="https://elasticsearch.internal:9200" required />
       <p class="help">The full URL including scheme and port. Credentials must NOT be part of the URL — use the auth section below.</p>
+      <p class="help">For Solr, the server address without /solr, such as <code>http://localhost:8983</code>: Silene adds <code>/solr</code> itself. The core or collection is chosen at the next step.</p>
     </label>
 
     <fieldset>
@@ -75,7 +77,7 @@
           <option value="none" {% if mode == 'none' %}selected{% endif %}>None (open backend)</option>
           <option value="basic" {% if mode == 'basic' %}selected{% endif %}>Basic (username + password)</option>
           <option value="bearer" {% if mode == 'bearer' %}selected{% endif %}>Bearer token</option>
-          <option value="api_key" {% if mode == 'api_key' %}selected{% endif %}>ES native API key (base64)</option>
+          <option value="api_key" {% if mode == 'api_key' %}selected{% endif %}>ES native API key (base64, not for Solr)</option>
         </select>
         <p class="help">Elasticsearch 8+ has security enabled by default; pick "Basic" with the user/password your admin gave you.</p>
       </label>

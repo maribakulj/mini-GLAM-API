@@ -26,6 +26,21 @@ Blocking issues stop the publication. Two issues are warnings only:
   uniqueness across them cannot be verified, an index without the
   identifier field is named, and an account that may not read alias
   metadata gets "not verified".
+
+Solr (lot L2-S-b) reports more than the Elasticsearch shape: whether a
+field holds several values and whether it can be
+matched exactly (``exact``: a term filter works on any non-tokenized
+field Solr can search, docValues or not). Solr 9 and 10 sort a
+multi-valued field on its smallest value (ascending) or its largest
+(descending), without a word: a sort, the tie-breaker (a total order
+needs one value per record) or the OAI datestamp (one date per record)
+on one is refused rather than ordered silently. Sorts and facets need
+docValues, or an indexed, uninvertible, non-tokenized field: Solr
+facets a field without either as empty, and a tokenized text field by
+its words (one bucket per token, not per value), both without an
+error; the message says so in Solr's words. Solr also gets one scoped
+``rows=0`` search (:func:`scope_issues`): a publication scope with more
+values than its ``maxBooleanClauses`` is refused before publishing.
 """
 
 from __future__ import annotations
@@ -37,6 +52,8 @@ from typing import Any
 from app.adapters.base import BackendAdapter
 from app.adapters.factory import build_adapter
 from app.config.models import AppConfig
+from app.connectors.errors import ConnectorError
+from app.publication.policy import PublicationPolicy
 
 _BOOST_RE = re.compile(r"\^[0-9.]+$")
 # ``date_nanos`` is refused: its sort values are nanoseconds, which the
@@ -46,6 +63,14 @@ _DATE_TYPES = frozenset({"date"})
 _PROBLEMS = {
     "absent": "does not exist in the index",
     "not_sortable": "cannot be sorted or aggregated (a text field needs a keyword sub-field)",
+    "solr_not_sortable": (
+        "cannot be sorted or faceted: Solr needs docValues, or an indexed, "
+        "uninvertible field that is not tokenized text"
+    ),
+    "multi_valued": (
+        "holds several values per record: Solr would order records by the smallest "
+        "or largest of them, silently; index a single-valued copy"
+    ),
     "not_searchable": "is not searchable",
     "not_date": "is not a date field (date_nanos is not supported)",
     "mapping_absent": "does not exist in the index: this public field will always be empty",
@@ -64,6 +89,10 @@ _PROBLEMS = {
     "alias_identifier_absent": (
         "covers indices without the identifier field: their records cannot be "
         "looked up by identifier"
+    ),
+    "scope_too_large": (
+        "is more than the source accepts in one query: publish fewer collections or "
+        "values (Solr counts every value against maxBooleanClauses, 1024 by default)"
     ),
     "alias_unverified": (
         "was not verified: the backend account cannot read alias metadata "
@@ -85,7 +114,9 @@ class CapabilityIssue:
 
     @property
     def message(self) -> str:
-        if self.problem.startswith("alias_"):
+        if self.problem == "scope_too_large":
+            text = f"{self.usage} {_PROBLEMS[self.problem]}"
+        elif self.problem.startswith("alias_"):
             text = f"{self.usage} '{self.field}' {_PROBLEMS[self.problem]}"
         else:
             text = f"{self.usage}: field '{self.field}' {_PROBLEMS[self.problem]}"
@@ -101,8 +132,8 @@ def _search_field_name(raw: str) -> str | None:
 def required_fields(config: AppConfig) -> list[tuple[str, str, str]]:
     """``(backend field, usage label, need)`` for every field the config uses.
 
-    ``need`` is ``search``, ``sort``, ``tiebreaker``, ``date``, ``scope``
-    (the publication predicates, blocking), or the non-blocking
+    ``need`` is ``search``, ``sort``, ``facet``, ``tiebreaker``, ``date``,
+    ``scope`` (the publication predicates, blocking), or the non-blocking
     ``filter`` and ``suggest``.
     """
     qf = config.resolved_query_fields()
@@ -117,7 +148,7 @@ def required_fields(config: AppConfig) -> list[tuple[str, str, str]]:
         if resolved is not None:
             needs.append((resolved[0], f"Sort '{sort}'", "sort"))
     for facet in config.allowed_facets:
-        needs.append((qf.backend_field(facet), f"Facet '{facet}'", "sort"))
+        needs.append((qf.backend_field(facet), f"Facet '{facet}'", "facet"))
     needs.append((config.effective_tiebreaker(), "Result order tie-breaker", "tiebreaker"))
     for name in pub.allowed_filters():
         needs.append((qf.backend_field(name), f"Filter '{name}'", "filter"))
@@ -170,6 +201,8 @@ def check_capabilities(config: AppConfig, adapter: BackendAdapter) -> list[Capab
     wanted = [field for field, _, _ in needs]
     wanted += [name for names in sources.values() for name in names]
     caps = adapter.field_caps(wanted)
+    solr = config.backend.type == "solr"
+    unsortable = "solr_not_sortable" if solr else "not_sortable"
     issues: list[CapabilityIssue] = []
     for public, names in sources.items():
         if not any(name in caps for name in names):
@@ -180,7 +213,7 @@ def check_capabilities(config: AppConfig, adapter: BackendAdapter) -> list[Capab
         if need in {"filter", "suggest"}:
             if cap is None:
                 issues.append(CapabilityIssue(field, usage, "optional_absent", blocking=False))
-            elif need == "filter" and not cap["aggregatable"]:
+            elif need == "filter" and not _exact(cap):
                 issues.append(CapabilityIssue(field, usage, "optional_unfit", blocking=False))
             elif need == "suggest" and not cap["searchable"]:
                 issues.append(CapabilityIssue(field, usage, "suggest_unfit", blocking=False))
@@ -190,18 +223,57 @@ def check_capabilities(config: AppConfig, adapter: BackendAdapter) -> list[Capab
                 issues.append(CapabilityIssue(field, usage, "tiebreaker_absent", blocking=False))
             else:
                 issues.append(CapabilityIssue(field, usage, "absent"))
-        elif need == "scope" and not cap["aggregatable"]:
+        elif need == "scope" and not _exact(cap):
             # The visibility or collection predicate decides what is
             # published (SEC-01): a field it cannot match exactly blocks.
             issues.append(CapabilityIssue(field, usage, "scope_unfit"))
         elif need == "search" and not cap["searchable"]:
             issues.append(CapabilityIssue(field, usage, "not_searchable"))
-        elif need in {"sort", "tiebreaker"} and not cap["aggregatable"]:
-            issues.append(CapabilityIssue(field, usage, "not_sortable"))
+        elif need in {"sort", "facet", "tiebreaker"} and not cap["aggregatable"]:
+            issues.append(CapabilityIssue(field, usage, unsortable))
+        elif need in {"sort", "tiebreaker", "date"} and cap.get("multi_valued"):
+            # Only Solr reports it: refused rather than sorted on min/max.
+            issues.append(CapabilityIssue(field, usage, "multi_valued"))
         elif need == "date" and not set(cap["types"]) <= _DATE_TYPES:
             issues.append(CapabilityIssue(field, usage, "not_date"))
     issues.extend(alias_issues(config, adapter))
+    if not any(i.blocking for i in issues):
+        issues.extend(scope_issues(config, adapter))
     return issues
+
+
+def scope_issues(config: AppConfig, adapter: BackendAdapter) -> list[CapabilityIssue]:
+    """Can the source run a query under the whole publication scope?
+
+    Only adapters with ``probe_scope`` (Solr: its boolean clause and form
+    size limits) are asked; one scoped ``rows=0`` search runs, after the
+    field checks passed. Elasticsearch and OpenSearch get the scope as
+    ``terms`` filters, which the configuration's own limits keep within
+    theirs.
+    """
+    probe = getattr(adapter, "probe_scope", None)
+    if not callable(probe):
+        return []
+    try:
+        probe(PublicationPolicy(config).scope())
+    except ConnectorError as exc:
+        if exc.code != "unsupported_operation":
+            raise
+        return [
+            CapabilityIssue(
+                "publication.scope", "Publication scope", "scope_too_large", detail=exc.message
+            )
+        ]
+    return []
+
+
+def _exact(cap: dict[str, Any]) -> bool:
+    """Can a term filter match the field's whole value?
+
+    Solr says so itself (``exact``); otherwise an aggregatable field
+    (``keyword``, boolean, numeric, date) is the exact one.
+    """
+    return bool(cap.get("exact", cap["aggregatable"]))
 
 
 def _names(indices: tuple[str, ...]) -> str:

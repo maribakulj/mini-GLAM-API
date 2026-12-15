@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  Schema of the disposable test cores of the real-backend suite
+  (lot L2-S-a). It declares the union of the fields the suites index:
+  Solr has no per-index mapping, so every test core shares it. Nested
+  objects of the Elasticsearch fixtures (date.start, date.end,
+  date.display) are flattened into dotted field names by the harness.
+-->
+<schema name="silene-it" version="1.6">
+  <uniqueKey>id</uniqueKey>
+
+  <fieldType name="string" class="solr.StrField" sortMissingLast="true" docValues="true"/>
+  <fieldType name="strings" class="solr.StrField" sortMissingLast="true" docValues="true"
+             multiValued="true"/>
+  <fieldType name="boolean" class="solr.BoolField" sortMissingLast="true"/>
+  <fieldType name="pdate" class="solr.DatePointField" sortMissingLast="true" docValues="true"/>
+  <fieldType name="plong" class="solr.LongPointField" docValues="true"/>
+  <!-- Like the Elasticsearch standard analyzer: tokens, lowercased. -->
+  <fieldType name="text" class="solr.TextField" positionIncrementGap="100">
+    <analyzer>
+      <tokenizer class="solr.StandardTokenizerFactory"/>
+      <filter class="solr.LowerCaseFilterFactory"/>
+    </analyzer>
+  </fieldType>
+
+  <field name="_version_" type="plong" indexed="false" stored="false"/>
+  <field name="id" type="string" indexed="true" stored="true" required="true"/>
+  <field name="type" type="string" indexed="true" stored="true"/>
+  <field name="visibility" type="string" indexed="true" stored="true"/>
+  <field name="domain" type="string" indexed="true" stored="true"/>
+  <field name="subject" type="strings" indexed="true" stored="true"/>
+  <field name="language" type="strings" indexed="true" stored="true"/>
+  <field name="title" type="text" indexed="true" stored="true"/>
+  <field name="description" type="text" indexed="true" stored="true"/>
+  <field name="creator_csv" type="text" indexed="true" stored="true"/>
+  <field name="internal_note" type="text" indexed="true" stored="true"/>
+  <field name="date.start" type="pdate" indexed="true" stored="true"/>
+  <field name="date.end" type="pdate" indexed="true" stored="true"/>
+  <field name="date.display" type="string" indexed="true" stored="true"/>
+  <field name="modified" type="pdate" indexed="true" stored="true"/>
+
+  <!-- Sortable copies, like the Elasticsearch keyword sub-fields. Not
+       stored: a document reads back as it was indexed. -->
+  <field name="title.keyword" type="string" indexed="true" stored="false"
+         useDocValuesAsStored="false"/>
+  <field name="internal_note.keyword" type="string" indexed="true" stored="false"
+         useDocValuesAsStored="false"/>
+  <copyField source="title" dest="title.keyword"/>
+  <copyField source="internal_note" dest="internal_note.keyword"/>
+</schema>

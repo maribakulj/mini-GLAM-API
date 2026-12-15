@@ -2,13 +2,16 @@
 
 The acceptance criterion is *zero false positives* on a corpus of
 responses: recorded roots of real Elasticsearch 7.17 / 8.15 and
-OpenSearch 1.3 / 2.19, Silene's own OAI-PMH Identify, documented Solr and
-SRU answers, and negatives (HTML pages naming the products, fake markers,
-arbitrary JSON and XML, binary data, 401/403).
+OpenSearch 1.3 / 2.19 and Solr 9.11 / 10.1 system information, Silene's own
+OAI-PMH Identify, documented Solr 8 and SRU answers, and negatives (HTML
+pages naming the products, Solr answers that are not its system
+information, foreign JSON with Lucene keys, fake markers, arbitrary JSON and
+XML, binary data, 401/403).
 """
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from pathlib import Path
@@ -36,7 +39,10 @@ POSITIVES = {
     "es-8.15-root.json": ("es_root_version", "elasticsearch", "confirmed", "8.15.3"),
     "os-1.3-root.json": ("os_root_distribution", "opensearch", "confirmed", "1.3.20"),
     "os-2.19-root.json": ("os_root_distribution", "opensearch", "confirmed", "2.19.8"),
-    "solr-9-system-info.json": ("solr_system_info", "solr", "confirmed", "9.11.0"),
+    "solr-9.11-system-info.json": ("solr_system_info", "solr", "confirmed", "9.11.0"),
+    "solr-10.1-system-info.json": ("solr_system_info", "solr", "confirmed", "10.1.0"),
+    # Recognised, then classified unsupported by its range (lot L2-S-b).
+    "solr-8.11-system-info.json": ("solr_system_info", "solr", "confirmed", "8.11.4"),
     "sru-1.2-explain.xml": ("sru_explain", "sru", "protocol_recognized", "1.2"),
 }
 
@@ -80,7 +86,9 @@ def test_silene_oai_identify_is_a_recognised_protocol(client: TestClient) -> Non
 
 def test_zero_false_positives_on_the_negative_corpus() -> None:
     negatives = sorted((CORPUS / "negative").iterdir())
-    assert len(negatives) >= 8
+    assert len(negatives) >= 16
+    # Solr lookalikes (lot L2-S-b) are part of the corpus.
+    assert sum(p.name.startswith(("solr-", "lucene-")) for p in negatives) >= 7
     hits = [
         (path.name, signature)
         for path in negatives
@@ -307,3 +315,94 @@ def test_identify_endpoint_is_admin_only_and_returns_evidence(
     )
     assert bad.status_code == 502 and bad.json()["error"]["code"] == "invalid_configuration"
     real_client.close()
+
+
+# ---------------------------------------------------------------------------
+# Solr (lot L2-S-b): /solr/admin/info/system, its version, no lookalike
+# ---------------------------------------------------------------------------
+
+SOLR_INFO = "/solr/admin/info/system"
+
+
+@pytest.mark.parametrize(
+    ("fixture", "version"),
+    [("solr-9.11-system-info.json", "9.11.0"), ("solr-10.1-system-info.json", "10.1.0")],
+)
+def test_detect_confirms_solr_with_the_version_of_its_system_information(
+    fixture: str, version: str
+) -> None:
+    seen: list[httpx.Request] = []
+    body = (CORPUS / fixture).read_bytes()
+    with _serving({SOLR_INFO: (200, body)}, seen) as client:
+        result = detect("http://127.0.0.1:8983", client=client)
+    assert result.detection_class == "confirmed"
+    assert result.best is not None
+    assert (result.best.product, result.best.version) == ("solr", version)
+    (proof,) = [ev for ev in result.evidence if ev.signature == "solr_system_info"]
+    assert (proof.path, proof.status, proof.version) == (SOLR_INFO, 200, version)
+    # One probe of the Solr path, within the budget, without credentials.
+    assert [r.url.path for r in seen].count(SOLR_INFO) == 1
+    assert len(seen) == result.requests_made <= ProbeBudget().max_requests
+    assert all("authorization" not in r.headers for r in seen)
+    assert "solr_home" not in repr([ev.as_dict() for ev in result.evidence])
+
+
+def test_solr_8_is_recognised_but_unsupported() -> None:
+    body = (CORPUS / "solr-8.11-system-info.json").read_bytes()
+    with _serving({SOLR_INFO: (200, body)}, []) as client:
+        result = detect("http://127.0.0.1:8983", client=client)
+    assert result.detection_class == "unsupported"
+    assert result.best is not None and result.best.version == "8.11.4"
+
+
+def test_solr_cloud_and_snapshot_builds_are_solr() -> None:
+    doc = json.loads((CORPUS / "solr-9.11-system-info.json").read_text())
+    doc["mode"] = "solrcloud"
+    doc["lucene"]["solr-spec-version"] = "9.12.0-SNAPSHOT"
+    finding = classify("solr_system_info", Response(200, {}, json.dumps(doc).encode()))
+    assert finding is not None and finding.detection_class == "confirmed"
+    assert finding.version == "9.12.0-SNAPSHOT"
+    doc["lucene"]["solr-spec-version"] = "nightly"
+    finding = classify("solr_system_info", Response(200, {}, json.dumps(doc).encode()))
+    assert finding is not None and (finding.detection_class, finding.version) == (
+        "probable",
+        None,
+    )
+
+
+def test_the_solr_system_information_elsewhere_than_its_path_proves_nothing() -> None:
+    """A lookalike: the Solr body served at the root, nothing at the Solr path."""
+    body = (CORPUS / "solr-9.11-system-info.json").read_bytes()
+    with _serving({"/": (200, body), "?verb=Identify": (200, body)}, []) as client:
+        result = detect("http://127.0.0.1:8983", client=client)
+    assert result.detection_class == "unknown" and result.candidates == ()
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "solr-select-response.json",
+        "solr-cores-status.json",
+        "solr-admin-ui.html",
+        "lucene-keys-elsewhere.json",
+        "solr-error-envelope.json",
+    ],
+)
+def test_solr_answers_that_are_not_its_system_information_are_unknown(name: str) -> None:
+    body = (CORPUS / "negative" / name).read_bytes()
+    with _serving({SOLR_INFO: (200, body)}, []) as client:
+        result = detect("http://127.0.0.1:8983", client=client)
+    assert result.detection_class == "unknown", name
+
+
+def test_a_protected_solr_is_auth_required_without_a_product() -> None:
+    with _serving({SOLR_INFO: (401, b"")}, []) as client:
+        result = detect("https://solr.example.org", client=client)
+    assert result.detection_class == "auth_required" and result.candidates == ()
+
+
+def test_the_solr_probe_stays_under_the_installation_path() -> None:
+    seen: list[httpx.Request] = []
+    with _serving({}, seen) as client:
+        detect("https://search.example.org/proxy", client=client)
+    assert "/proxy/solr/admin/info/system" in {r.url.path for r in seen}

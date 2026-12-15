@@ -1,0 +1,15 @@
+{
+  "responseHeader": {
+    "status": 500,
+    "QTime": 0
+  },
+  "mode": "std",
+  "lucene": {
+    "solr-spec-version": "9.11.0",
+    "lucene-spec-version": "9.12.3"
+  },
+  "error": {
+    "msg": "Server error",
+    "code": 500
+  }
+}

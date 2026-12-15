@@ -351,6 +351,81 @@ Revue indépendante (Opus, plage `origin/claude/v1-l3...claude/v1-l4`) : aucune 
 
 PR [#41](https://github.com/maribakulj/mini-GLAM-API/pull/41) vers `main` : CI GitHub verte sur ses 13 jobs (les 11 de la CI et la qualification Omeka S 4.2.1 et 4.1.1) ; non fusionnée.
 
+## L2-S — Solr en adaptateur direct
+
+**Objectif :** Solr 9.11 et 10.1 en lecture directe, aux mêmes contrats que Elasticsearch et OpenSearch (D-7, §2.3, §15.1).
+
+Contenu (D-7) :
+- lecture directe seulement, parseur `edismax` avec `qf`, `q.op=AND` et `defType` fixés par Silene ; aucun paramètre Solr transmis ; *local params* (`{!`) neutralisés par échappement ;
+- périmètre par des `fq` construits depuis les `Clause` typées, parseur `term`, une valeur par clause ;
+- OAI sur Solr par `cursorMark`, jamais par un `start` profond ;
+- détection par `/solr/admin/info/system` ;
+- versions 9.11.0 et 10.1.0 en matrice CI (images `solr` officielles) ; dans le bac à sable, archive Apache et Java locaux.
+
+**Critères d'acceptation :**
+- contrats testés sur Solr 9.11 et 10.1 réels (suite `tests/real_backend` commune aux moteurs) ;
+- 0 faux positif de détection sur le corpus ;
+- fuzzing TST-11 et SEC-12 sans paramètre Solr transmis ni *local param* interprété.
+
+Sous-lots :
+- [x] **L2-S-a** (c032572) Solr 9.11.0 et 10.1.0 dans le bac à sable (archives Apache, Java local) et en CI (images officielles) ; jeu de la suite réelle indexé dans Solr par le harnais de test (jamais par Silene) ; adaptateur `solr` : recherche, notice, facettes, tris, suggestions, plages de dates, `fq` typés, OAI par `cursorMark`, capacités, erreurs classées ; suite `tests/real_backend` verte sur les deux versions.
+- Écarts L2-S-a :
+  - sans texte, la requête est `defType=lucene` avec `q=*:*` (edismax refuse `*:*`) ; un texte fait seulement d'espaces ajoute un `fq` qui ne trouve rien ;
+  - les filtres de date et d'existence sont des plages `{!lucene}` construites par Silene, pas le parseur `term` ; aucun texte d'utilisateur n'y entre ;
+  - plusieurs valeurs dans une clause forment un OU `{!bool should=$…}` sur des sous-requêtes `term` passées par référence de paramètre, une valeur chacune ;
+  - pas de recherche par phrase : les guillemets sont échappés ;
+  - `mm=100%`, `uf=-*` (aucun qualificatif de champ, même si l'échappement en manquait un) et `echoParams=none` sont fixés en plus de ce que liste D-7 ;
+  - Solr n'a pas de fenêtre de résultats : Silene applique la sienne (10 000), vérifiée avant tout envoi ;
+  - `backend.url` est la racine du serveur, sans `/solr` ; une clé d'API (`auth.mode: api_key`) est refusée pour Solr ;
+  - suite réelle : 77 réussis, 10 réservés à ES/OS avec leur raison (`_id`, `date_nanos`, `max_result_window`, alias…), 1 xfail strict jusqu'au profil de registre (L2-S-b), sur Solr 9.11.0 et 10.1.0 ; ES 8.15 et OS 2.19 : 74 réussis ;
+  - `capability_check` ne tenait pas compte des champs multivalués pour les tris : traité en L2-S-b (Solr ne les refuse pas, il trie en silence sur la plus petite ou la plus grande valeur).
+- [x] **L2-S-b** (be07d86) Détection `/solr/admin/info/system`, profil de registre (qualification et plages), niveaux, assistant et doc (README, INSTALL, CHANGELOG, compatibilité).
+- Écarts L2-S-b :
+  - plages fermées `9.11 ≤ v < 10` et `10.1 ≤ v < 11` : de la mineure testée à la majeure suivante, comme ES et OS ; 10.0, sous la mineure testée, est hors plage (C) ; preuve CI : *Integration (Solr 9.11)* et *(Solr 10.1)* vertes sur ba5e732 (77 réussis, 10 sautés, 1 xfail chacune), c032572 n'ayant pas été poussé seul ;
+  - détection : la forme entière de `/solr/admin/info/system` est exigée (`responseHeader.status` 0, `mode` `std` ou `solrcloud`, `solr-spec-version` et `lucene-spec-version`) ; un `solr-spec-version` illisible donne `probable` ; le corpus remplace la réponse Solr documentée par celles, enregistrées, de 9.11.0 et 10.1.0 ;
+  - un compte sans `config-read` (refus sur `/solr/admin/info/system`) est D, faute de version vérifiable : Solr n'a pas l'équivalent de `index.version.created` ; l'exigence est écrite dans le registre ;
+  - contrairement à ce que notait L2-S-a, Solr 9.11 et 10.1 **acceptent** un tri sur un champ multivalué (docValues ou index non inversé) et trient sur la plus petite valeur (croissant) ou la plus grande (décroissant), sans erreur ; Silene le refuse quand même (problème bloquant `multi_valued`) pour un tri, le départage et le datestamp OAI, plutôt qu'un ordre silencieux ; la suite réelle le constate ;
+  - Solr renvoie une facette vide, sans erreur, sur un champ sans docValues ni index inversible : le contrôle bloque (`solr_not_sortable`, message propre à Solr) ; un filtre ou le prédicat de visibilité ne demandent qu'un champ non tokenisé interrogeable (`exact`), docValues ou non ;
+  - la découverte sonde `localhost:8983` à `/solr/admin/info/system` (le port seul décide : une entrée `hôte:8983` de `SILENE_DISCOVERY_HOSTS` est sondée en Solr) et dépense désormais le budget CON-03 (requêtes, parallélisme, délai, échéance), ce qu'elle ne faisait pas ;
+  - `silene check-backend` affiche aussi le produit et la version (`engine`) et échoue sur une version hors 9.x et 10.x ; un 403 sur la racine ES/OS (sans `monitor`) n'y est pas un échec ;
+  - suites réelles : Solr 9.11.0 et 10.1.0, 79 réussis et 10 sautés chacune (plus de xfail) ; ES 8.15 et OS 2.19, 74 réussis et 15 sautés.
+- [x] **L2-S-c** (f3be5ec, 2de64da) Fuzzing TST-11 / SEC-12 propre à Solr (local params, syntaxe Lucene, paramètres) ; revue indépendante et corrections.
+- Écarts L2-S-c (fuzzing) :
+  - le fuzzing est un générateur aléatoire à graine fixe et un corpus choisi (`tests/_fuzz.py`), pas `hypothesis`, absent des dépendances de développement ; il est déterministe, et un cas en échec se rejoue tel quel ;
+  - deux défauts trouvés et corrigés dans `app/adapters/solr/adapter.py` : (1) Solr développe les macros `${nom}` et `${nom:défaut}` dans tout paramètre avant de l'analyser, valeurs du parseur `term` comprises : `/v1/records/${x:pub-0}` rendait `pub-0` sous un identifiant qui n'est pas le sien, et une valeur de filtre `${silene_q0}` faisait boucler Solr jusqu'au refus (502) ; Silene envoie désormais `expandMacros=false`, ce que D-7 ne listait pas ; (2) une chaîne de requête au-delà des 8 Kio de Jetty (beaucoup de longues valeurs de filtre, dans les limites de Silene) était un `502 backend_rejected_request` ; un `414` ou `431` de Solr est désormais un `400 unsupported_operation` pour l'appelant ;
+  - conséquence de (1) : avec `expandMacros=false`, Solr 9.11 et 10.1 ignorent sans erreur le raccourci `json.facet` (toutes les facettes revenaient vides) ; les facettes passent par le paramètre `json` (`{"facet": …}`) de l'API JSON Request ;
+  - une limite de taille côté Silene n'a pas été ajoutée : le seuil est celui du serveur Solr (`solr.jetty.request.header.size`), qu'une institution peut relever ; un gestionnaire `/select` qui force `expandMacros`, `defType`, `qf`, `q.op`, `mm` ou `uf` dans ses `invariants` passerait outre Silene : INSTALL le signale, aucune sonde ne le détecte ;
+  - le `TestClient` de Starlette décode deux fois le chemin (`unquote` d'un chemin déjà décodé) : les tests d'identifiants l'admettent ; l'essai sous Uvicorn réel et derrière un proxy inverse demandé par TST-11 reste hors de ce sous-lot ;
+  - suites réelles : Solr 9.11.0 et 10.1.0, 86 réussis et 10 sautés chacune ; ES 8.15 et OS 2.19, 79 réussis et 17 sautés (les deux tests propres à Solr de `test_fuzz.py` en plus) ; la revue indépendante reste à faire.
+- Écarts revue L2-S (revue indépendante de cab7ce1, corrections sur f3be5ec) :
+  - (1, majeur) chaque requête Solr était un `GET` aux paramètres dans l'URL, que Jetty refuse au-delà d'environ 8 Kio : dix valeurs de filtre de 256 lettres accentuées, cinquante de 256 lettres ASCII ou un périmètre d'une centaine de collections faisaient échouer recherche, facettes, notices et OAI ; les recherches sont désormais un `POST` sur `/select` au corps `application/x-www-form-urlencoded` (mêmes paramètres, facettes `json`, `cursorMark`, `expandMacros=false`, vérifiés sur Solr 9.11 et 10.1), les sondes (schéma, Luke, informations et statut) restent en `GET` ; c'est toujours une lecture : la permission `read` de Solr couvre `/select` quelle que soit la méthode (vérifié sur un Solr 9.11 jetable avec authentification de base et autorisation par règles : un compte au rôle de `read` obtient 200 en `POST` comme en `GET`, un compte sans ce rôle 403 dans les deux cas, `/update` 403) ; l'invariant du fuzzing devient « lecture seule : `GET` pour les sondes, `POST` vers `/select` seulement, sans paramètre dans l'URL, jamais `/update` ni une action d'administration qui écrit » ;
+  - limites restantes : le corps de formulaire (`formdataUploadLimitInKB`, 2 Mio par défaut, réponse 400 « exceeds upload limit », ou 413) et `maxBooleanClauses` (1024 termes par requête, réponse 500 « maxClauseCount »), constatée sur les deux Solr réels : trente collections de cinquante valeurs, valides pour Silene, échouaient partout ; les deux donnent `400 unsupported_operation` au message neutre (le périmètre peut en être la cause), un `414` ou un `431` n'a plus de traitement propre ; le contrôle de capacités lance une recherche `rows=0` sous tout le périmètre (`probe_scope`, Solr seulement, une fois les champs validés) et bloque la publication (`scope_too_large`) ; Elasticsearch et OpenSearch ne sont pas sondés (filtres `terms`, dans leurs limites) ;
+  - (2) le test réel `test_macro_syntax_is_a_plain_id` couvre déjà `/v1/records/${x:pub-0}` (404) et un filtre `${x:book}` (rien) sur tous les moteurs ; D-7 reçoit une précision datée pour `expandMacros=false`, son texte restant inchangé ;
+  - (3) un `cursorMark` de plus de 1024 caractères (identifiant ARK ou URI d'environ 800 caractères) cassait l'OAI (`502 invalid_data`) : le plafond est `MAX_CHECKPOINT_TEXT` (1200, `app/connectors/contracts.py`), ce qu'un jeton de reprise porte encore avec tous ses autres champs au plus large ; le corps du jeton peut occuper ses 2048 caractères (il était borné à 1800) ; au-delà (deux longues valeurs de tri, départage distinct de l'uniqueKey), erreur typée `500 invalid_configuration` qui nomme la cause, et le fournisseur refuse d'émettre un jeton qu'il refuserait ensuite ; pas de refus à la publication : la longueur est une donnée, pas une propriété du schéma, et une agrégation sur toutes les valeurs coûterait plus qu'elle n'apporte ; README conseille l'uniqueKey comme départage ;
+  - (4) `system_info` et `describe` exigent la forme entière que la détection exige (`solr_system_finding`, partagé avec `detect_solr`) ;
+  - (5) sans `config-read`, `alias_layout` rend « non vérifié » et `health` l'état de préparation du cœur avec une note, au lieu d'interrompre le contrôle ;
+  - (6) la doc ne dit plus qu'une facette sur un champ texte est vide : Solr la rend mot par mot (constaté sur 9.11 et 10.1), et le contrôle la refuse toujours ;
+  - (7) suggestions : sur un champ non tokenisé, préfixe littéral de toute la valeur (parseur `prefix`, après le bloc de *local params* écrit par Silene, comme `term`, macros coupées), l'équivalent de `match_phrase_prefix` sur un `keyword` ; choisi plutôt qu'une plage `[préfixe TO préfixe\uffff]`, qui demanderait d'échapper la valeur ; sur un texte tokenisé, `edismax` inchangé (mots tous requis, ni contigus ni ordonnés), écart documenté ; le type du champ est lu une fois dans le schéma ;
+  - (8) les facettes `terms` demandent `refine: true` (comptes exacts entre éclats SolrCloud, sans effet sur un cœur) ;
+  - (9) noms de champ, bornes de moissonnage, bornes de date et `cursorMark` sont comparés en entier (`fullmatch`) : un saut de ligne final est refusé ;
+  - (10) les collections lues dans `LISTALIASES` sont vérifiées comme noms Solr avant d'entrer dans une URL ; un nom invalide rend l'alias « non vérifié » sans rien lire derrière ;
+  - tests : `tests/security/test_v1_l2s_review.py`, l'invariant `tests/_solr_wire.py` ; suites réelles : Solr 9.11.0 et 10.1.0, 93 réussis et 10 sautés chacune ; ES 8.15 et OS 2.19, 83 réussis et 20 sautés.
+
+**Bilan L2-S.** Suite complète verte (ruff, format, mypy, pytest : 1861 réussis, 109 sautés, couverture 91,15 %) ; suites sur moteurs réels vertes sur Solr 9.11.0 et 10.1.0 (93 réussis, 10 réservés à ES/OS avec leur raison) et sur Elasticsearch 8.15 et OpenSearch 2.19 (83 réussis) ; CI GitHub avec Solr 9.11 et 10.1 en conteneur ; registre : Solr certifié `9.11 ≤ v < 10` et `10.1 ≤ v < 11`. Critères d'acceptation :
+- contrats testés sur Solr 9.11 et 10.1 réels, par la suite commune aux moteurs ;
+- détection : 0 faux positif sur le corpus, enrichi de huit leurres Solr ;
+- fuzzing TST-11 / SEC-12 : aucun paramètre Solr transmis, aucun *local param* ni macro interprété, aucune notice privée atteinte, aucun 5xx, sur requêtes rejouées et sur les deux Solr réels (`debug=query`).
+
+Défauts trouvés en route : Solr développait les macros `${…}` même dans une valeur `{!term}` (une notice répondait sous n'importe quel identifiant ; `expandMacros=false`, précision datée de D-7) ; ce réglage vidait ensuite en silence les facettes `json.facet` (envoyées par `json`).
+
+Revue indépendante (Opus, plage `fe0cd9c..cab7ce1`) : aucune faille d'échappement ni de périmètre ; 1 constat important, 9 secondaires, tous corrigés (2de64da) :
+- important : toutes les requêtes passaient en GET, et un périmètre large ou des valeurs longues dépassaient la ligne de requête de Jetty (414 sur chaque requête d'une publication pourtant validée) : `/select` en POST de formulaire (lecture, permission `read`), et la vérification de publication exécute une requête bornée au périmètre (`scope_too_large` bloquant, par exemple au-delà de `maxBooleanClauses`) ;
+- secondaires : curseurs de plus de 1024 caractères (identifiants longs) qui cassaient l'OAI ; contrôle de niveau moins strict que la détection ; abandon du contrôle sans `config-read` ; libellés de facettes faux ; suggestion différente d'ES sur un champ chaîne ; facettes SolrCloud approchées (`refine`) ; ancres `$` acceptant un saut de ligne ; noms de collections d'alias non vérifiés.
+
+Écarts assumés : pas de recherche par phrase sur Solr (guillemets échappés) ; Solr ne refuse pas un tri multivalué, Silene le bloque ; les `invariants` d'un gestionnaire `/select` qui forceraient `defType`, `qf` ou `expandMacros` l'emporteraient sur Silene (documenté dans INSTALL, non détecté) ; une erreur `maxClauseCount` est réessayée une fois par la couche HTTP avant d'être classée.
+
+PR [#42](https://github.com/maribakulj/mini-GLAM-API/pull/42) vers `main` : CI GitHub verte sur ses 15 jobs (dont Solr 9.11 et 10.1 en conteneur et la qualification Omeka S) ; non fusionnée.
+
 ## L5 — Profils restants
 
 Koha (OAI-PMH, SRU), PMB (entrepôt OAI), AtoM (OAI DC, EAD en option), CollectiveAccess (API Providence), SRU générique. Chaque profil est qualifié au niveau A sur une instance réelle, visibilité comprise.

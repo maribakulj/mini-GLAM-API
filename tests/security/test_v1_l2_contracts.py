@@ -18,6 +18,7 @@ import pytest
 
 from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.adapters.opensearch.adapter import OpenSearchAdapter
+from app.adapters.solr.adapter import SolrAdapter
 from app.connectors.contracts import (
     Capabilities,
     HarvestAdapter,
@@ -245,8 +246,12 @@ def test_a_malformed_result_window_is_invalid_data() -> None:
 
 @pytest.mark.parametrize(
     "adapter",
-    [ElasticsearchAdapter("http://es:9200", "idx"), FakeAdapter()],
-    ids=["elasticsearch", "fake"],
+    [
+        ElasticsearchAdapter("http://es:9200", "idx"),
+        SolrAdapter("http://solr:8983", "idx"),
+        FakeAdapter(),
+    ],
+    ids=["elasticsearch", "solr", "fake"],
 )
 def test_adapters_satisfy_the_read_and_harvest_protocols(adapter: Any) -> None:
     assert isinstance(adapter, ReadAdapter)
@@ -257,7 +262,24 @@ def test_adapters_satisfy_the_read_and_harvest_protocols(adapter: Any) -> None:
 # No engine wire format outside the adapters
 # ---------------------------------------------------------------------------
 
-_WIRE_KEYS = {"hits", "_source", "aggregations", "buckets", "doc_count", "search_after"}
+_WIRE_KEYS = {
+    # Elasticsearch / OpenSearch
+    "hits",
+    "_source",
+    "aggregations",
+    "buckets",
+    "doc_count",
+    "search_after",
+    # Solr result shapes (lot L2-S-a). The product signatures the
+    # registry detection reads (``responseHeader``, ``solr-spec-version``)
+    # are not result shapes.
+    "numFound",
+    "numFoundExact",
+    "nextCursorMark",
+    "cursorMark",
+    "partialResults",
+    "json.facet",
+}
 
 
 def _wire_reads(path: Path) -> list[str]:

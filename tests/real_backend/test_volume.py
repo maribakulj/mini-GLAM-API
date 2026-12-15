@@ -9,13 +9,10 @@ XSD-valid first, middle and last pages, and an exact ``from`` window.
 
 from __future__ import annotations
 
-import json
-import uuid
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -25,6 +22,7 @@ from app.mappers.schema_mapper import SchemaMapper
 from app.query_policy.engine import QueryPolicyEngine
 from app.rate_limit.limiter import InMemoryRateLimiter
 from tests._xsd import xsd_errors
+from tests.real_backend._engines import disposable
 from tests.real_backend.test_real_backend import (  # noqa: F401
     _MAPPING,
     BACKEND_URL,
@@ -44,32 +42,18 @@ def _stamp(i: int) -> str:
 
 @pytest.fixture(scope="module")
 def volume_index() -> Iterator[str]:
-    index = f"silene-it-volume-{uuid.uuid4().hex[:10]}"
-    with httpx.Client(base_url=BACKEND_URL, timeout=120) as es:
-        es.put(f"/{index}", json=_MAPPING).raise_for_status()
-        for start in range(0, N, 5_000):
-            lines = []
-            for i in range(start, min(N, start + 5_000)):
-                doc = {
-                    "id": f"vol-{i:05d}",
-                    "type": ("book", "map", "photograph", "object")[i % 4],
-                    "title": f"Notice {i}",
-                    "subject": [f"S{i % 13}"],
-                    "modified": _stamp(i),
-                }
-                lines += [json.dumps({"index": {"_id": doc["id"]}}), json.dumps(doc)]
-            resp = es.post(
-                f"/{index}/_bulk",
-                content="\n".join(lines) + "\n",
-                headers={"content-type": "application/x-ndjson"},
-            )
-            resp.raise_for_status()
-            assert not resp.json()["errors"]
-        es.post(f"/{index}/_refresh").raise_for_status()
-        try:
-            yield index
-        finally:
-            es.delete(f"/{index}")
+    docs = [
+        {
+            "id": f"vol-{i:05d}",
+            "type": ("book", "map", "photograph", "object")[i % 4],
+            "title": f"Notice {i}",
+            "subject": [f"S{i % 13}"],
+            "modified": _stamp(i),
+        }
+        for i in range(N)
+    ]
+    with disposable("silene-it-volume", _MAPPING, docs) as index:
+        yield index
 
 
 @pytest.fixture

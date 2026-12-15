@@ -10,7 +10,6 @@ schemes. Every expectation is computed from the fixture, not hard-coded.
 from __future__ import annotations
 
 import json
-import uuid
 import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Iterator
@@ -18,7 +17,6 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -29,8 +27,8 @@ from app.mappers.schema_mapper import SchemaMapper
 from app.oai_provider import _LOCAL_ID_SAFE
 from app.publication.models import FieldUsage
 from app.query_policy.engine import QueryPolicyEngine
-from tests._seed import seed
 from tests._xsd import xsd_errors
+from tests.real_backend._engines import disposable
 from tests.real_backend.test_real_backend import BACKEND_URL, _config, pytestmark  # noqa: F401
 
 _OAI = "{http://www.openarchives.org/OAI/2.0/}"
@@ -80,14 +78,8 @@ def _corpus_config(index: str) -> AppConfig:
 
 @pytest.fixture(scope="module")
 def corpus_index() -> Iterator[str]:
-    index = f"silene-it-corpus-{uuid.uuid4().hex[:10]}"
-    with httpx.Client(base_url=BACKEND_URL, timeout=60) as es:
-        es.put(f"/{index}", json=_MAPPING).raise_for_status()
-        seed(es, index, CORPUS)
-        try:
-            yield index
-        finally:
-            es.delete(f"/{index}")
+    with disposable("silene-it-corpus", _MAPPING, CORPUS) as index:
+        yield index
 
 
 @pytest.fixture

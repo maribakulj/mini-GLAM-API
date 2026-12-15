@@ -1,0 +1,10 @@
+{
+  "responseHeader": {
+    "status": false
+  },
+  "mode": "std",
+  "lucene": {
+    "solr-spec-version": 9.11,
+    "lucene-spec-version": "9.12.3"
+  }
+}

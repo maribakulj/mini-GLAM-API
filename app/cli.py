@@ -84,12 +84,36 @@ def cmd_check_config(_: argparse.Namespace) -> int:
         return 2
 
 
+def _engine_identity(adapter: object, backend_type: str) -> dict[str, object]:
+    """Who answers and in which version (the adapter's own detection).
+
+    An engine root refused for lack of the ``monitor`` privilege
+    (Elasticsearch, OpenSearch) is not a failure: the version is shown as
+    unread (decision I-2). Anything else that refuses the product, such
+    as a Solr outside 9.x and 10.x, fails the check.
+    """
+    from app.connectors.errors import ConnectorError
+
+    try:
+        info = adapter.detect()  # type: ignore[attr-defined]
+    except ConnectorError as exc:
+        if exc.kind == "access_denied" and exc.details.get("status_code") == 403:
+            return {"product": backend_type, "version": None, "note": "version not readable"}
+        raise
+    version = info.get("version") if isinstance(info, dict) else None
+    number = version.get("number") if isinstance(version, dict) else None
+    product = (info.get("distribution") or info.get("product")) if isinstance(info, dict) else None
+    return {"product": product or backend_type, "version": number}
+
+
 def cmd_check_backend(_: argparse.Namespace) -> int:
     try:
         from app.dependencies import container
 
-        health = container.adapter.health()
-        print(json.dumps({"status": "ok", "backend": health}, indent=2))
+        adapter = container.adapter
+        engine = _engine_identity(adapter, container.config_manager.config.backend.type)
+        health = adapter.health()
+        print(json.dumps({"status": "ok", "backend": health, "engine": engine}, indent=2))
         return 0
     except Exception as exc:
         print(
