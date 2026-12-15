@@ -450,7 +450,7 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 - **Admin UI is autoescaped Jinja2.** `templates.env.autoescape = True` is asserted explicitly, and no route builds HTML via string concatenation.
 - **Key labels are regex-validated** (`^[a-zA-Z0-9_.-]{1,64}$`) at creation and on status-action routes.
 - **Key roles.** Every API key is `public` (default) or `admin`. Only `admin` keys reach `/admin/*`, the admin UI login and `/metrics`; a partner key can never administer the service, and an admin key is refused (`403`) on the public API: it is not a partner key.
-- **Read-only, always.** Silene never writes to the engine it reads (decision D-2): imports are frozen until its own local store exists, and *Run now* answers `409 imports_unavailable`.
+- **Read-only, always.** Silene never writes to the engine it reads (decision D-2): imports write only to its own store (`mirror.enabled`), and while that store is off *Run now* and uploads answer `409 imports_unavailable`.
 - **No outbound call by default.** The update check (GitHub release API) is off until an operator turns it on in the dashboard's *Maintenance* card (`maintenance.release_check`, decision D-8); it then sends `User-Agent: Silene` with no version or instance identifier, once a day.
 - **`/metrics` is always protected** (decision DP-11): the admin key, or the `SILENE_METRICS_TOKEN` bearer token for a scraper.
 - **Nothing is published by default.** A fresh install answers `503 unpublished` on every public route without calling the backend; publishing needs a declared visibility, and its predicate is compiled into every backend request (see *Publication*).
@@ -619,6 +619,9 @@ All admin routes require `x-api-key: <admin-key>`.
 | `POST /admin/v1/support-level/check` | Measure the source now; a serving publication at level D is suspended |
 | `GET  /admin/v1/jobs`, `GET /admin/v1/jobs/{id}` | Long operations (spec V1 §10.2): state (`queued`, `running`, `paused`, `validating`, `ready`, `activated`, `failed`, `cancelled`), counters, checkpoint, bounded errors, partial success, whether it can resume |
 | `POST /admin/v1/jobs/{id}/pause`, `/resume`, `/cancel`, `/activate` | Steer a job: pause and cancel stop at the next page; resume continues at the checkpoint (a paused job, or one interrupted by a stop); activate a job left `ready` |
+| `POST /admin/v1/imports/{id}/run` | Synchronise an OAI-PMH source into Silene's store: `202 {"job_id"}`; body `{"mode": "full"\|"incremental"}` (default: incremental once something is published from it); a file source answers `409 upload_required` |
+| `POST /admin/v1/imports/upload?source=&format=&mode=` | Synchronise a file (the raw request body, 200 MiB at most) as a job: `format` `csv`, `dc_xml`, `marcxml`, `marc`, `lido` or `ead`; `mode` `replace` (absent records deleted) or `upsert` (never deletes); the file is removed when the job ends |
+| `GET  /admin/v1/imports/{id}/runs` | The source's latest synchronisation jobs |
 | `GET  /admin/v1/logs?…` | Filterable structured-log query (SPECS §13.12) |
 | `GET  /admin/v1/export-config` | Dump the active config as redacted YAML |
 | `POST /admin/v1/import-config` | Validate + swap to a new config body (JSON) |
@@ -678,12 +681,25 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   non-date datestamp blocks publication with one message per field.
   An identifier stored only in `_id` and mapped fields missing from
   the index are reported as warnings.
-- `/admin/ui/imports` — **Data imports** (Sprint 22-26), **frozen**
-  (decision D-2): Silene no longer writes to the engine it reads, so
-  *Run now* (UI and `POST /admin/v1/imports/{id}/run`) answers `409
-  imports_unavailable` and no scheduler runs. Sources can still be
-  declared; they will run into Silene's own local store, which arrives
-  with a later version (lot L3). The parsers read
+- `/admin/ui/imports` — **Data imports** (Sprint 22-26), into
+  **Silene's own store** (decisions D-1, D-2, lot L3), never into the
+  engine Silene reads. With `mirror.enabled: true`, *Run now* (UI and
+  `POST /admin/v1/imports/{id}/run`) queues a synchronisation job;
+  while the store is off it answers `409 imports_unavailable`. A
+  synchronisation projects each record before storing it: a record
+  outside the visibility predicate or every published collection is not
+  stored, only the fields approved for display are kept, and an
+  undeclared visibility refuses the job (`409 visibility_undeclared`).
+  OAI-PMH sources run `full` (a new generation, activated when complete;
+  what it no longer holds is deleted) or `incremental` (from the last
+  harvest minus `mirror.overlap_seconds`, in place; `deleted` headers
+  delete). `Retry-After` is honoured (bounded), a repeated resumption
+  token stops the harvest, an expired one answers
+  `bad_resumption_token`. An empty result never unpublishes a source
+  (`empty_generation`), and the store holds at most `mirror.max_records`
+  records (`mirror_full`). File sources are synchronised by upload
+  (`POST /admin/v1/imports/upload`, mode `replace` or `upsert`). The
+  parsers read
   records from the exchange formats commonly
   produced by library, museum and archive software (Koha, PMB, AtoM,
   Axiell, MuseumPlus, TMS, Micromusée, Mobydoc, CollectionSpace,
@@ -719,8 +735,8 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     as the OAI variant.
 
   Every source can carry an optional **Run schedule** (``hourly`` /
-  ``every 6 hours`` / ``daily`` / ``weekly``; Sprint 27), kept for the
-  local store; nothing runs it while imports are frozen.
+  ``every 6 hours`` / ``daily`` / ``weekly``; Sprint 27): a due source
+  is queued as a synchronisation job.
 - `/admin/ui/help` — glossary of the technical terms used across the
   console, written for non-technical operators.
 - `/admin/ui/config` — editable configuration form.

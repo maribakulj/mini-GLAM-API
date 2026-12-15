@@ -308,6 +308,24 @@ class CorsConfig(BaseModel):
     allow_headers: list[str] = Field(default_factory=lambda: ["x-api-key", "content-type"])
 
 
+class MirrorConfig(BaseModel):
+    """The store Silene owns (decision D-1, D-2): off unless enabled.
+
+    ``visibility_max_age_hours``: a full reconciliation of identifiers and
+    visibility must succeed at least this often, or the publication is
+    suspended (I-6, SEC-05); it can only be lowered from 24.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    max_records: int = Field(default=300_000, ge=1, le=5_000_000)
+    visibility_max_age_hours: int = Field(default=24, ge=1, le=24)
+    # Re-read this much before the previous harvest's responseDate (SYN-04).
+    overlap_seconds: int = Field(default=300, ge=0, le=86_400)
+    page_size: int = Field(default=200, ge=1, le=1_000)
+
+
 class StorageConfig(BaseModel):
     model_config = _StrictModel
 
@@ -556,6 +574,7 @@ class AppConfig(BaseModel):
     cache: CacheConfig = Field(default_factory=CacheConfig)
     rate_limit: RateLimitConfig = Field(default_factory=RateLimitConfig)
     oai: OaiConfig = Field(default_factory=OaiConfig)
+    mirror: MirrorConfig = Field(default_factory=MirrorConfig)
     maintenance: MaintenanceConfig = Field(default_factory=MaintenanceConfig)
     # What leaves Silene, for whom and how (spec V1 §8, lot L1).
     publication: PublicationConfig = Field(default_factory=PublicationConfig)

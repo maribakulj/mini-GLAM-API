@@ -25,7 +25,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.dependencies import container
-from app.importers import ImportDispatchResult
 from app.scheduler import (
     SCHEDULE_DELTAS,
     Scheduler,
@@ -127,26 +126,16 @@ def test_run_pending_triggers_due_source_and_reschedules(
 
     called: list[int] = []
 
-    def _fake_run(source, *, bulk_index):
+    def _submit(source):
+        # The scheduler queues a job (decision D-2), it never ingests itself.
         called.append(source.id)
-        bulk_index([{"id": f"doc-{source.id}"}])
-        return ImportDispatchResult(ingested=1, failed=0)
+        return 1
 
-    # Monkeypatch the symbol the scheduler imported at module load.
-    monkeypatch.setattr("app.scheduler.run_import", _fake_run)
-
-    bulk_seen: list[dict] = []
-
-    def _bulk(docs):
-        bulk_seen.extend(docs)
-        return len(docs), 0
-
-    sched = Scheduler(store=container.store, bulk_index=_bulk, tick_seconds=60)
+    sched = Scheduler(store=container.store, submit=_submit, tick_seconds=60)
     touched = sched.run_pending(now=datetime.now(timezone.utc))
 
     assert src.id in touched
     assert called == [src.id]
-    assert bulk_seen == [{"id": f"doc-{src.id}"}]
 
     refreshed = container.store.get_import_source(src.id)
     assert refreshed is not None
@@ -162,11 +151,7 @@ def test_run_pending_ignores_manual_sources(monkeypatch: pytest.MonkeyPatch) -> 
         label="manual-only", kind="oaipmh", url="https://example.org/oai"
     )
     called: list[int] = []
-    monkeypatch.setattr(
-        "app.scheduler.run_import",
-        lambda source, *, bulk_index: called.append(source.id) or ImportDispatchResult(1, 0),
-    )
-    sched = Scheduler(store=container.store, bulk_index=lambda _d: (0, 0))
+    sched = Scheduler(store=container.store, submit=lambda source: called.append(source.id) or 1)
     assert sched.run_pending() == []
     assert called == []
     # Confirm the row didn't sprout a schedule behind the operator's back.
@@ -187,24 +172,23 @@ def test_run_pending_marks_failures_and_still_reschedules(
         next_run_at=past,
     )
 
-    def _explode(source, *, bulk_index):
-        raise RuntimeError("unreachable backend")
+    def _explode(source):
+        raise RuntimeError("store unavailable")
 
-    monkeypatch.setattr("app.scheduler.run_import", _explode)
-    sched = Scheduler(store=container.store, bulk_index=lambda _d: (0, 0))
+    sched = Scheduler(store=container.store, submit=_explode)
     sched.run_pending()
 
     after = container.store.get_import_source(src.id)
     assert after is not None
     assert after.schedule == "daily"
-    # Next run pushed forward; last run row recorded as failed.
-    runs = container.store.list_import_runs(src.id, limit=1)
-    assert runs and runs[0].status == "failed"
-    assert runs[0].error_message == "unreachable backend"
+    # Next run pushed forward even though queuing failed; the job, not an
+    # import-run row, now records what happened (I-4).
+    assert after.next_run_at is not None
+    assert datetime.fromisoformat(after.next_run_at) > datetime.now(timezone.utc)
 
 
 def test_scheduler_start_stop_is_idempotent() -> None:
-    sched = Scheduler(store=container.store, bulk_index=lambda _d: (0, 0), tick_seconds=60)
+    sched = Scheduler(store=container.store, submit=lambda _s: 0, tick_seconds=60)
     sched.start()
     # Calling start twice should not raise or spawn a second thread.
     sched.start()

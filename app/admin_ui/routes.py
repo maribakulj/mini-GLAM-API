@@ -769,22 +769,22 @@ def _render_imports(
     sources = container.store.list_import_sources()
     # Flatten the last 3 runs per source into one table so operators
     # can eyeball overall health without clicking into each source.
+    # Synchronisations are jobs (decision I-4): show the latest ones.
+    label_by_job_source = {f"source-{src.id}": src.label for src in sources}
     recent_runs: list[_RunRow] = []
-    label_by_id = {src.id: src.label for src in sources}
-    for src in sources:
-        for run in container.store.list_import_runs(src.id, limit=3):
-            recent_runs.append(
-                {
-                    "source_label": label_by_id.get(run.source_id, f"#{run.source_id}"),
-                    "started_at": run.started_at,
-                    "ended_at": run.ended_at,
-                    "status": run.status,
-                    "records_ingested": run.records_ingested,
-                    "records_failed": run.records_failed,
-                    "error_message": run.error_message,
-                }
-            )
-    recent_runs.sort(key=lambda r: r["started_at"], reverse=True)
+    for job in container.jobs.repository.recent(limit=20):
+        source_label = label_by_job_source.get(job.source_id, job.source_id)
+        recent_runs.append(
+            {
+                "source_label": source_label,
+                "started_at": job.started_at or job.created_at,
+                "ended_at": job.ended_at,
+                "status": job.state,
+                "records_ingested": job.counters.get("accepted", 0),
+                "records_failed": job.counters.get("invalid", 0),
+                "error_message": job.error_code,
+            }
+        )
     return _render(
         "imports.html",
         request,
@@ -907,14 +907,22 @@ async def imports_run(request: Request, source_id: int) -> Response:
     if csrf_error is not None:
         return csrf_error
 
-    del source_id  # every source answers the same while imports are frozen (D-2)
+    from app.admin_api.imports import submit_source
+
+    src = container.store.get_import_source(source_id)
+    if src is None:
+        return _render_imports(request, error="Import source not found.", status_code=404)
+    try:
+        job = submit_source(src)
+    except AppError as exc:
+        return _render_imports(request, error=exc.message, status_code=exc.status_code)
     return _render_imports(
         request,
-        error=(
-            "Imports are frozen: they will run into Silene's local store, "
-            "which arrives in a later version. Nothing is written to your backend."
+        message=(
+            f"Synchronisation queued as job {job.id} ({job.params.get('mode')}). "
+            "It writes to Silene's own store, never to your backend."
         ),
-        status_code=409,
+        status_code=202,
     )
 
 

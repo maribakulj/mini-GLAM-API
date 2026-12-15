@@ -45,6 +45,10 @@ silene selfcheck --json   # SQLite 3.37+ with FTS5, local SILENE_HOME, instance 
 a network share (NFS, SMB, sshfs, AFP), and only one Silene process may
 use a given home.
 
+Imports write only to that store: turn it on with `mirror.enabled: true`
+in the configuration (off by default), then run a source from the admin
+UI (*Imports*) or upload a file to `POST /admin/v1/imports/upload`.
+
 ## Desktop bundle (experimental, Sprint 17)
 
 For non-technical operators, a packaged build is in preview. The

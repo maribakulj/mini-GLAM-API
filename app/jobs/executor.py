@@ -165,6 +165,13 @@ class JobRepository:
         )
         return [self._job(r) for r in rows]
 
+    def for_source(self, source_id: str, limit: int = 20) -> list[Job]:
+        rows = self.store._connect().execute(
+            "SELECT * FROM jobs WHERE source_id = ? ORDER BY id DESC LIMIT ?",
+            (source_id, max(1, min(limit, 200))),
+        )
+        return [self._job(r) for r in rows]
+
     def next_queued(self) -> Job | None:
         row = (
             self.store._connect()

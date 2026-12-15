@@ -801,20 +801,33 @@ def test_d2_no_write_path_reaches_the_backend(
     assert resp.json()["error"]["code"] == "imports_unavailable"
     resp = client.post(f"/admin/ui/imports/{src.id}/run", data={"csrf_token": admin_ui_session})
     assert resp.status_code == 409
-    assert "local store" in resp.text
-    assert container.store.list_import_runs(src.id) == []
+    assert "own store" in resp.text
+    # Imports only ever write to Silene's own store (L3): with it off, no job.
+    assert container.jobs.repository.recent() == []
 
 
-def test_d2_lifespan_never_starts_the_scheduler(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_d2_the_scheduler_queues_nothing_while_the_store_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import app.scheduler as scheduler_mod
-    from app.main import app as fastapi_app
+    from app.main import app as fastapi_app, build_scheduler
 
     started: list[bool] = []
     monkeypatch.setattr(scheduler_mod.Scheduler, "start", lambda self: started.append(True))
-    monkeypatch.setenv("SILENE_SCHEDULER", "on")
     with TestClient(fastapi_app):
         pass
-    assert started == []
+    assert started == [True]
+
+    container.store.add_import_source(
+        label="due",
+        kind="oaipmh",
+        url="https://oai.example.org/oai",
+        schedule="hourly",
+        next_run_at="2000-01-01T00:00:00+00:00",
+    )
+    assert container.config.mirror.enabled is False
+    assert build_scheduler().run_pending() == []
+    assert container.jobs.repository.recent() == []
 
 
 def test_d2_configs_with_an_imports_block_are_refused() -> None:

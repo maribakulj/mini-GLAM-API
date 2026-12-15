@@ -26,7 +26,7 @@ proposal under review; `SPECS.md` stays the specification in force.
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L3; decisions D-1, D-2, DP-9,
 I-4 to I-8 and I-14 in [docs/decisions-v1.md](./docs/decisions-v1.md).
 Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.py`,
-`tests/security/test_v1_l3_jobs.py`.
+`tests/security/test_v1_l3_jobs.py`, `tests/security/test_v1_l3_sync.py`.
 
 - **Mirror store (L3-a, decision D-1).** `app/store/`: one SQLite file,
   `SILENE_HOME/data/mirror.sqlite3` (`SILENE_MIRROR_DB_PATH` to move
@@ -63,6 +63,29 @@ Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.p
   and resumes at its checkpoint. A failed activation leaves the job
   `ready`. New endpoints `GET /admin/v1/jobs[/{id}]` and `POST
   /admin/v1/jobs/{id}/pause|resume|cancel|activate`.
+- **Synchronisation into the store (L3-d, decisions D-2, I-5 to I-8).**
+  Imports are no longer frozen: with `mirror.enabled: true` (new
+  `mirror` block: `max_records` 300 000, `visibility_max_age_hours` 24,
+  `overlap_seconds` 300, `page_size` 200), `POST
+  /admin/v1/imports/{id}/run` and the UI *Run now* queue a `mirror_sync`
+  job (`202 {"job_id"}`), and the scheduler queues due sources. OAI-PMH:
+  `full` builds a new generation, `incremental` harvests in place from
+  the last harvest minus an overlap (a day at day granularity);
+  `deleted` headers delete (and the documents an EAD record produced);
+  `Retry-After` honoured up to 120 s, five times; a repeated resumption
+  token stops the harvest; `badResumptionToken` answers
+  `bad_resumption_token`. Files: `POST /admin/v1/imports/upload` takes
+  the raw body (200 MiB, `413 payload_too_large`), a `format` (`csv`,
+  `dc_xml` new, `marcxml`, `marc`, `lido`, `ead`) and an explicit mode,
+  `replace` or `upsert` (never deletes); the file is kept 0600 under
+  `SILENE_HOME/tmp` only until the job ends. Each record is projected
+  before it is stored: outside the visibility predicate (unknown: deny)
+  or every collection it is not stored (and deleted if it was), only
+  display-approved fields are kept, unmappable records count as
+  invalid; an undeclared visibility refuses the job. An empty full
+  result never unpublishes (`empty_generation`); `mirror.max_records`
+  bounds the store (`mirror_full`). `import_runs` is gone (migration
+  16): a source's history is its jobs (`GET /admin/v1/imports/{id}/runs`).
 
 ### V1 conformity, lot L2: connector contracts
 

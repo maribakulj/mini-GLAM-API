@@ -9,10 +9,12 @@ value; the per-kind dispatch then lives in :mod:`app.importers`.
 
 from __future__ import annotations
 
+import os
+import uuid
 from dataclasses import asdict
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.auth.dependencies import require_admin_key
@@ -75,25 +77,6 @@ class ImportSourceResponse(_StrictModel):
     next_run_at: str | None = None
 
 
-class ImportRunResponse(_StrictModel):
-    id: int
-    source_id: int
-    started_at: str
-    ended_at: str | None
-    status: str
-    records_ingested: int
-    records_failed: int
-    error_message: str | None
-
-
-class RunResult(_StrictModel):
-    run_id: int
-    status: str
-    records_ingested: int
-    records_failed: int
-    error: str | None = None
-
-
 def _serialize_source(src: Any) -> ImportSourceResponse:
     return ImportSourceResponse(**asdict(src))
 
@@ -152,8 +135,9 @@ def delete_source(source_id: int) -> None:
         )
 
 
-@router.get("/{source_id}/runs", response_model=list[ImportRunResponse])
-def list_runs(source_id: int, limit: int = 20) -> list[ImportRunResponse]:
+@router.get("/{source_id}/runs")
+def list_runs(source_id: int, limit: int = 20) -> list[dict[str, Any]]:
+    """The source's latest synchronisation jobs, newest first (I-4)."""
     src = container.store.get_import_source(source_id)
     if src is None:
         raise AppError(
@@ -162,8 +146,7 @@ def list_runs(source_id: int, limit: int = 20) -> list[ImportRunResponse]:
             {"source_id": source_id},
             status_code=404,
         )
-    runs = container.store.list_import_runs(source_id, limit=limit)
-    return [ImportRunResponse(**asdict(r)) for r in runs]
+    return [j.as_dict() for j in container.jobs.repository.for_source(f"source-{src.id}", limit)]
 
 
 @router.post("/{source_id}/identify")
@@ -184,11 +167,65 @@ def identify_endpoint(source_id: int) -> dict[str, str]:
     return oai_identify(src.url)
 
 
-@router.post("/{source_id}/run", response_model=RunResult)
-def run_source(source_id: int) -> RunResult:
-    """Run a source: frozen until the local store exists (decision D-2).
+_PARSER_BY_KIND = {
+    "oaipmh": ("dc", "oai_dc"),
+    "oaipmh_lido": ("lido", "lido"),
+    "oaipmh_marcxml": ("marcxml", "marcxml"),
+    "oaipmh_ead": ("ead", "ead"),
+}
 
-    Answers ``409 imports_unavailable`` for any known source.
+
+class RunRequest(_StrictModel):
+    # ``full`` rebuilds a generation (and reconciles deletions and
+    # visibility); ``incremental`` harvests from the last one, in place.
+    mode: Literal["full", "incremental"] = "full"
+
+
+def submit_source(src: Any, mode: str | None = None) -> Any:
+    """Queue the synchronisation of OAI-PMH source ``src`` (API, UI, scheduler).
+
+    ``mode`` ``None``: incremental once something is published from the
+    source, else full.
+    """
+    store = container.mirror_store  # refuses while the store is off
+    if src.kind not in OAIPMH_KINDS or not src.url:
+        raise AppError(
+            "upload_required",
+            "A file source is synchronised by uploading the file (POST /admin/v1/imports/upload)",
+            {"source_id": src.id},
+            status_code=409,
+        )
+    from app.importers import _marc_flavor
+
+    source_id = f"source-{src.id}"
+    if mode is None:
+        mode = "incremental" if store.active_generation(source_id) is not None else "full"
+    parser, default_prefix = _PARSER_BY_KIND[src.kind]
+    prefix = default_prefix if parser == "marcxml" else (src.metadata_prefix or default_prefix)
+    job = container.jobs.submit(
+        "mirror_sync",
+        source_id,
+        {
+            "mode": mode,
+            "url": src.url,
+            "parser": parser,
+            "metadata_prefix": prefix,
+            "set_spec": src.set_spec,
+            "marc_flavor": _marc_flavor(src) if parser == "marcxml" else None,
+        },
+        policy_revision=container.config_manager.config.publication.revision,
+    )
+    container.store.touch_import_source(src.id)
+    return job
+
+
+@router.post("/{source_id}/run", status_code=202)
+def run_source(source_id: int, body: RunRequest | None = None) -> dict[str, Any]:
+    """Synchronise an OAI-PMH source into Silene's store, as a job (D-2, I-4).
+
+    ``202 {"job_id": ...}``; follow it at ``GET /admin/v1/jobs/{id}``.
+    ``409 imports_unavailable`` while the store is off (``mirror.enabled``);
+    a file source is synchronised by uploading the file (I-8).
     """
     src = container.store.get_import_source(source_id)
     if src is None:
@@ -198,6 +235,74 @@ def run_source(source_id: int) -> RunResult:
             {"source_id": source_id},
             status_code=404,
         )
+    job = submit_source(src, (body or RunRequest()).mode)
+    return {"job_id": job.id, "state": job.state}
 
-    container.refuse_imports()
-    raise AssertionError("unreachable")  # pragma: no cover
+
+_SOURCE_NAME = r"^[a-z0-9][a-z0-9_-]{0,63}$"
+
+
+@router.post("/upload", status_code=202)
+async def upload_file(
+    request: Request,
+    source: str = Query(pattern=_SOURCE_NAME),
+    file_format: str = Query(alias="format"),
+    mode: Literal["replace", "upsert"] = Query(),
+    marc_flavor: str | None = Query(default=None, pattern=r"^(marc21|unimarc)$"),
+    csv_encoding: str | None = Query(default=None, max_length=20),
+) -> dict[str, Any]:
+    """Synchronise a file into Silene's store, as a job (decision I-8).
+
+    The body is the file itself (any content type), at most 200 MiB. The
+    mode is explicit (SYN-06): ``replace`` builds a new generation, where
+    an absent record is deleted; ``upsert`` writes in place and never
+    deletes. The file is kept under ``SILENE_HOME/tmp`` only until the
+    job ends. ``202 {"job_id": ...}``.
+    """
+    from app.runtime_paths import get_home_dir
+    from app.sync.files import FILE_KINDS, MAX_UPLOAD_BYTES
+
+    if file_format not in FILE_KINDS:
+        raise AppError(
+            "invalid_parameter",
+            f"Unknown file format: {file_format}",
+            {"formats": list(FILE_KINDS)},
+            status_code=400,
+        )
+    container.mirror_store  # noqa: B018 - refuses while the store is off
+    target_dir = get_home_dir() / "tmp"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / f"upload-{uuid.uuid4().hex}"
+    size = 0
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    raise AppError(
+                        "payload_too_large",
+                        "The file is larger than 200 MiB",
+                        {"max_bytes": MAX_UPLOAD_BYTES},
+                        status_code=413,
+                    )
+                out.write(chunk)
+        if size == 0:
+            raise AppError("invalid_file", "The file is empty", status_code=400)
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+    job = container.jobs.submit(
+        "mirror_sync",
+        f"file-{source}",
+        {
+            "mode": mode,
+            "file_path": str(target),
+            "file_format": file_format,
+            "uploaded": True,
+            "marc_flavor": marc_flavor,
+            "csv_encoding": csv_encoding,
+        },
+        policy_revision=container.config.publication.revision,
+    )
+    return {"job_id": job.id, "state": job.state, "bytes": size}

@@ -18,7 +18,7 @@ from app.config.manager import ConfigManager
 from app.config.models import AppConfig
 from app.connectors.contracts import Capabilities
 from app.errors import AppError
-from app.jobs.executor import JobExecutor, JobRepository
+from app.jobs.executor import Job, JobExecutor, JobRepository
 from app.mappers.schema_mapper import MappingHealthService, SchemaMapper
 from app.publication.policy import PublicationPolicy
 from app.publication.revision import publication_body, with_revision
@@ -26,11 +26,19 @@ from app.query_policy.engine import QueryPolicyEngine
 from app.rate_limit.limiter import InMemoryRateLimiter
 from app.rate_limit.lockout import PublicAuthLockout
 from app.rate_limit.redis_limiter import RedisRateLimiter, build_rate_limiter
-from app.runtime_paths import get_state_db_path, resolve_bootstrap_admin_key
+from app.runtime_paths import (
+    get_home_dir,
+    get_mirror_db_path,
+    get_state_db_path,
+    resolve_bootstrap_admin_key,
+)
 from app.storage.sqlite_store import SQLiteStore
+from app.store.environment import LOCK_FILE, InstanceLock, require_local_home
+from app.store.mirror import MirrorStore
 
 if TYPE_CHECKING:  # pragma: no cover - type-only
     from app.publication.level_check import AssessmentRecord
+    from app.sync.task import MirrorSyncTask
 
 logger = logging.getLogger(__name__)
 
@@ -186,21 +194,47 @@ class Container:
         self._capabilities: tuple[object, Capabilities | None, float] | None = None
         # Built on first use, over the state database (I-4).
         self._jobs: JobExecutor | None = None
+        self._mirror: MirrorStore | None = None
+        self._instance_lock: InstanceLock | None = None
 
     @staticmethod
     def refuse_imports() -> None:
-        """Imports are frozen until Silene's own store exists (decision D-2).
+        """Imports write only to Silene's own store (decisions D-1, D-2).
 
-        They used to write into the index Silene reads; nothing writes to
-        an external engine any more. Running a source answers ``409
-        imports_unavailable`` until lot L3 retargets the parsers at the
-        local store.
+        Nothing writes to an external engine. While the store is off
+        (``mirror.enabled: false``), running or uploading a source answers
+        ``409 imports_unavailable``.
         """
         raise AppError(
             "imports_unavailable",
-            "Imports are available with Silene's local store (not in this version).",
+            "Imports write to Silene's own store: enable it first (mirror.enabled).",
             status_code=409,
         )
+
+    @property
+    def mirror_store(self) -> MirrorStore:
+        """The store Silene owns (decision D-1), opened on first use.
+
+        Opening checks what D-1 requires: SQLite 3.37+ with FTS5, a
+        ``SILENE_HOME`` on a local disk, and one process per home (the
+        instance lock is then held for the life of the process).
+        """
+        if not self.config_manager.config.mirror.enabled:
+            self.refuse_imports()
+        with self._reload_lock:
+            current = self._mirror
+            path = get_mirror_db_path()
+            if current is None or current.closed or current.path != path:
+                home = get_home_dir()
+                require_local_home(home)
+                if self._instance_lock is None:
+                    self._instance_lock = InstanceLock(home / LOCK_FILE)
+                self._instance_lock.acquire()
+                if current is not None and not current.closed:
+                    current.close()
+                current = MirrorStore(path)
+                self._mirror = current
+            return current
 
     @property
     def public_lockout(self) -> PublicAuthLockout:
@@ -299,8 +333,17 @@ class Container:
                 if current is not None:
                     current.stop(timeout=1.0)
                 current = JobExecutor(JobRepository(self.store))
+                current.register("mirror_sync", self._sync_task)
                 self._jobs = current
             return current
+
+    def _sync_task(self, job: Job) -> MirrorSyncTask:
+        from app.sync.task import MirrorSyncTask
+
+        # The worker thread reads the live configuration, never a request's.
+        return MirrorSyncTask(
+            job, store=self.mirror_store, config=lambda: self._state.config_manager.config
+        )
 
     @property
     def api_keys(self) -> ApiKeyManager:

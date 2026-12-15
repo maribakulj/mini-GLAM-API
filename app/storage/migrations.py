@@ -351,6 +351,12 @@ def _m015_jobs(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m016_drop_import_runs(conn: sqlite3.Connection) -> None:
+    """Lot L3-d: a synchronisation is a job; ``import_runs`` had no writer left."""
+    conn.execute("DROP INDEX IF EXISTS idx_import_runs_source")
+    conn.execute("DROP TABLE IF EXISTS import_runs")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline", _m001_baseline),
     Migration(2, "ui_sessions_expires_at", _m002_ui_sessions_expires_at),
@@ -371,6 +377,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(13, "api_keys_bootstrap_digest", _m013_api_keys_bootstrap_digest),
     Migration(14, "api_keys_capabilities_quota", _m014_api_keys_capabilities_quota),
     Migration(15, "jobs", _m015_jobs),
+    Migration(16, "drop_import_runs", _m016_drop_import_runs),
 )
 
 

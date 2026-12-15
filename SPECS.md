@@ -1262,7 +1262,16 @@ Le système doit toujours répondre avec un code métier stable.
 - `support_level_refused` (niveau D, ou niveau C sans acquittement expert, décision I-2)
 - `publication_changed` (la publication a été restreinte pendant la requête : réessayer, décision DP-12)
 - `conflict` (reprise sans suspension)
-- `imports_unavailable` (imports gelés jusqu'au magasin local, décision D-2)
+- `imports_unavailable` (le magasin propre de Silene est éteint : `mirror.enabled`, décision D-2)
+- `upload_required` (une source fichier se synchronise par téléversement)
+- `visibility_undeclared` (synchronisation refusée tant que la visibilité n'est pas déclarée)
+- `no_active_generation` (synchronisation incrémentale sans rien de publié pour la source)
+- `mirror_full` (le magasin atteint `mirror.max_records`)
+- `empty_generation` (un résultat vide ne dépublie jamais une source)
+- `bad_resumption_token` (le dépôt OAI-PMH refuse le jeton de reprise)
+- `invalid_file` (fichier vide, illisible ou mal formé)
+- `payload_too_large` (fichier au-delà de 200 Mio)
+- `store_unavailable` (SQLite 3.37+ avec FTS5 absent, `SILENE_HOME` sur un partage réseau, ou instance déjà verrouillée)
 - `backend_access_denied` (la source refuse nos identifiants)
 - `backend_rejected_request` (la source refuse la requête construite)
 - `backend_quota_exceeded` (la source demande de ralentir)
@@ -1281,9 +1290,11 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`
-- `409` → `configuration_error`, `conflict`, `imports_unavailable`
+- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`
+- `413` → `payload_too_large`
+- `422` → `empty_generation`
 - `429` → `quota_exceeded`
-- `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`
+- `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`, `bad_resumption_token`
 - `503` → `publication_changed` (`Retry-After: 1`), `backend_unavailable`, `backend_quota_exceeded`, `security_undetermined`, `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
 - `500` → `internal_error`
 

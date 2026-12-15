@@ -6,7 +6,7 @@ Covers:
   max-pages safety ceiling;
 - Dublin Core → backend-doc mapping (titles, creators list,
   deleted-record skip, IIIF manifest heuristic);
-- SQLiteStore CRUD for import_sources + import_runs;
+- SQLiteStore CRUD for import_sources;
 - /admin/v1/imports CRUD + /run with a stubbed bulk_index;
 - admin UI /admin/ui/imports page + add/run/delete actions.
 
@@ -308,13 +308,9 @@ def test_store_import_source_crud_and_runs() -> None:
     assert loaded is not None
     assert loaded.label == "Koha test"
 
-    run_id = container.store.start_import_run(src.id)
-    container.store.finish_import_run(
-        run_id, status="succeeded", records_ingested=42, records_failed=0
-    )
-    runs = container.store.list_import_runs(src.id)
-    assert runs and runs[0].status == "succeeded"
-    assert runs[0].records_ingested == 42
+    container.store.touch_import_source(src.id)
+    touched = container.store.get_import_source(src.id)
+    assert touched is not None and touched.last_run_at is not None
 
     assert container.store.delete_import_source(src.id) is True
     assert container.store.get_import_source(src.id) is None
