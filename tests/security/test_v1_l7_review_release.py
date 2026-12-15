@@ -209,9 +209,12 @@ def test_the_kubernetes_example_runs_the_published_image_by_version() -> None:
         for container in doc["spec"]["template"]["spec"]["containers"]
     ]
     assert images
-    import tomllib
+    try:
+        import tomllib as toml  # Python 3.11+
+    except ImportError:  # pragma: no cover - Python 3.10 (tomli, as elsewhere)
+        import tomli as toml  # type: ignore[import-not-found]
 
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    project = toml.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
     for image in images:
         name, _, version = image.rpartition(":")
         assert name == "ghcr.io/maribakulj/silene", image
