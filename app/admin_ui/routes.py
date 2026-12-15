@@ -18,6 +18,7 @@ from urllib.parse import parse_qs
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app.admin_ui.auth import (
@@ -31,13 +32,16 @@ from app.admin_ui.auth import (
     get_ui_key_id,
     verify_csrf,
 )
-from app.admin_ui.capability_check import check_before_publish
 from app.admin_ui.setup_service import (
-    EXPOSURE_CATALOG,
+    FIELD_USES,
+    PUBLICATION_MODES,
+    VISIBILITY_STRATEGIES,
     WIZARD_STEPS,
     SetupDraft,
     SetupDraftService,
+    build_candidate_adapter,
     build_probe_adapter,
+    default_field_matrix,
     discover_backend_candidates,
     draft_to_config,
     extract_index_choices,
@@ -50,6 +54,8 @@ from app.config.models import AppConfig, check_backend_url, check_index_name
 from app.dependencies import container
 from app.errors import AppError
 from app.logging import get_logger
+from app.publication import service as publication_service
+from app.publication.models import VisibilityConfig
 from app.user_errors import safe_error_text
 
 logger = get_logger("silene.admin_ui")
@@ -314,8 +320,42 @@ def dashboard(request: Request) -> Response:
         "source": cfg.backend.index,
         "config_path": str(container.config_manager.path),
         "db_path": str(container.store.db_path),
+        "publication": cfg.publication.status,
+        "revision": cfg.publication.revision,
+        "resume_status": cfg.publication.resume_status,
     }
     return _render("dashboard.html", request, status=status)
+
+
+@router.post("/ui/publication/{action}", response_class=HTMLResponse)
+async def publication_action(request: Request, action: str) -> Response:
+    """Emergency suspend / resume button (SEC-05), same path as the API."""
+    guard = _require_login(request)
+    if guard is not None:
+        return guard
+    csrf_error = await _enforce_csrf(request)
+    if csrf_error is not None:
+        return csrf_error
+    if action not in {"suspend", "resume"}:
+        return RedirectResponse("/admin/ui", status_code=303)
+    try:
+        if action == "suspend":
+            publication_service.suspend()
+        else:
+            publication_service.resume()
+    except AppError as exc:
+        logger.warning("publication_action_refused", action=action, code=exc.code)
+        return _render("error.html", request, status_code=exc.status_code, message=_error_text(exc))
+    logger.warning("publication_status_changed", action=action, key_id=get_ui_key_id(request))
+    return RedirectResponse("/admin/ui", status_code=303)
+
+
+def _error_text(exc: AppError) -> str:
+    """Operator-facing text of an apply-path refusal, issues included."""
+    issues = exc.details.get("issues")
+    if isinstance(issues, list) and issues:
+        return f"{exc.message}: " + " ".join(str(i) for i in issues)
+    return exc.message
 
 
 @router.get("/ui/config", response_class=HTMLResponse)
@@ -363,11 +403,6 @@ async def config_update(request: Request) -> Response:
         cfg.backend.url = data.get("backend_url", "").strip()
         cfg.backend.index = data.get("backend_index", "").strip()
         cfg.security_profile = data.get("security_profile", "")
-        # `public_mode` is a Literal on the model; the actual value is
-        # validated below via model_validate, so the mypy-visible assignment
-        # is intentionally broadened — invalid strings still surface as a
-        # user-visible error.
-        cfg.auth.public_mode = data.get("public_mode", "")  # type: ignore[assignment]
         cfg.storage.sqlite_path = data.get("sqlite_path", "").strip()
         # Sprint 30: deployment-wide default language. Empty string clears
         # the preference (resolver falls back to env → English).
@@ -400,12 +435,12 @@ async def config_update(request: Request) -> Response:
         if not valid:
             raise ValueError(err or "Invalid configuration")
 
-        container.reload(AppConfig.model_validate(cfg.model_dump(mode="python")))
+        publication_service.apply_config(AppConfig.model_validate(cfg.model_dump(mode="python")))
         return _render_config(request, message="Configuration saved successfully.")
     except AppError as exc:
         # Explicit, operator-facing policy errors (e.g. C4 credential
-        # binding) are safe to show verbatim.
-        return _render_config(request, error=exc.message, status_code=exc.status_code)
+        # binding, capability check) are safe to show verbatim.
+        return _render_config(request, error=_error_text(exc), status_code=exc.status_code)
     except Exception as exc:
         # Detail goes to the structured log; the form stays generic so we
         # don't leak internal state (Pydantic traces, paths, DB errors) to
@@ -430,7 +465,11 @@ def mapping_page(request: Request) -> Response:
         "mapping.html",
         request,
         mapping=cfg.mapping,
-        allowed_filters=sorted(container.policy.filter_params),
+        allowed_filters=[
+            *cfg.publication.allowed_filters(),
+            *(["date_from", "date_to"] if cfg.publication.allows_date_filter() else []),
+            "collection",
+        ],
         allowed_facets=cfg.allowed_facets,
         allowed_sorts=cfg.allowed_sorts,
         allowed_include_fields=cfg.allowed_include_fields,
@@ -475,10 +514,12 @@ async def create_key(request: Request) -> Response:
     if csrf_error is not None:
         return csrf_error
 
-    data = await _form(request)
-    key_id_input = data.get("key_id", "").strip()
+    raw = (await request.body()).decode("utf-8", errors="replace")
+    parsed = parse_qs(raw, keep_blank_values=True)
+    key_id_input = (parsed.get("key_id") or [""])[0].strip()
     try:
-        created = _key_service().create(key_id_input)
+        capabilities, quota = _parse_key_access(parsed)
+        created = _key_service().create(key_id_input, capabilities=capabilities, quota=quota)
     except AppError as exc:
         return _render_keys(request, error=exc.message, status_code=exc.status_code)
     except Exception:
@@ -493,6 +534,33 @@ async def create_key(request: Request) -> Response:
         message="API key created. Copy it now; it will not be shown again.",
         new_key=created,
     )
+
+
+def _parse_key_access(parsed: dict[str, list[str]]) -> tuple[tuple[str, ...], int | None]:
+    """Capabilities (checkboxes) and quota (blank = default) of a key form."""
+    capabilities = tuple(parsed.get("capability") or [])
+    quota_raw = (parsed.get("quota") or [""])[0].strip()
+    if quota_raw and not quota_raw.isdigit():
+        raise AppError("invalid_parameter", "Quota must be a whole number", status_code=400)
+    return capabilities, int(quota_raw) if quota_raw else None
+
+
+@router.post("/ui/keys/{key_id}/access", response_class=HTMLResponse)
+async def key_access_action(request: Request, key_id: str) -> Response:
+    """Change what an existing partner key may do (spec V1 §1.3)."""
+    guard = _require_login(request)
+    if guard is not None:
+        return guard
+    csrf_error = await _enforce_csrf(request)
+    if csrf_error is not None:
+        return csrf_error
+    raw = (await request.body()).decode("utf-8", errors="replace")
+    try:
+        capabilities, quota = _parse_key_access(parse_qs(raw, keep_blank_values=True))
+        _key_service().set_access(key_id, capabilities=capabilities, quota=quota)
+    except AppError as exc:
+        return _render_keys(request, error=exc.message, status_code=exc.status_code)
+    return _render_keys(request, message=f"Access of key '{key_id}' updated.")
 
 
 @router.post("/ui/keys/{key_id}/rotate", response_class=HTMLResponse)
@@ -908,7 +976,7 @@ async def setup_language(request: Request) -> Response:
         )
     cfg = container.config_manager.config.model_copy(deep=True)
     cfg.default_language = lang  # type: ignore[assignment]
-    container.reload(AppConfig.model_validate(cfg.model_dump(mode="python")))
+    publication_service.apply_config(AppConfig.model_validate(cfg.model_dump(mode="python")))
 
     response = RedirectResponse("/admin/ui/setup", status_code=303)
     response.set_cookie(
@@ -1380,9 +1448,6 @@ async def setup_mapping_submit(request: Request) -> Response:
 
 
 _ALLOWED_SECURITY_PROFILES: frozenset[str] = frozenset({"prudent", "standard"})
-_ALLOWED_PUBLIC_MODES: frozenset[str] = frozenset(
-    {"anonymous_allowed", "api_key_optional", "api_key_required"}
-)
 
 
 @router.get("/ui/setup/security", response_class=HTMLResponse)
@@ -1411,23 +1476,53 @@ async def setup_security_submit(request: Request) -> Response:
     svc = _setup_service()
     draft, _ = svc.load(key_id)
     profile = (data.get("security_profile") or "").strip()
-    public_mode = (data.get("public_mode") or "").strip()
-    if profile not in _ALLOWED_SECURITY_PROFILES or public_mode not in _ALLOWED_PUBLIC_MODES:
+    status = (data.get("publication_status") or "").strip()
+    strategy = (data.get("visibility_strategy") or "").strip()
+    visibility: dict[str, Any] = {"strategy": strategy}
+    if strategy == "field_predicate":
+        visibility["field"] = (data.get("visibility_field") or "").strip()
+        visibility["values"] = [
+            v.strip() for v in (data.get("visibility_values") or "").split(",") if v.strip()
+        ]
+    elif strategy == "verified_public_surface":
+        visibility["evidence"] = (data.get("visibility_evidence") or "").strip()
+    draft.security_profile = profile or draft.security_profile
+    draft.publication_status = status or draft.publication_status
+    draft.visibility = visibility
+    error: str | None = None
+    if profile not in _ALLOWED_SECURITY_PROFILES or status not in PUBLICATION_MODES:
+        error = "Pick one security profile and one publication mode before continuing."
+    elif strategy not in VISIBILITY_STRATEGIES:
+        # Refusal by default (SEC-01): no way to tell public records from
+        # internal ones means nothing can be published.
+        error = (
+            "Say how Silene can tell public records from internal ones. "
+            "Without it, publication is blocked."
+        )
+    else:
+        try:
+            VisibilityConfig.model_validate({**visibility, "unknown": "deny"})
+        except ValidationError as exc:
+            error = safe_error_text(exc)
+    if error is not None:
         return _render_wizard(
             request,
             "setup/security.html",
             draft=draft,
             current_step="security",
-            error="Pick one security profile and one public-access mode before continuing.",
+            error=error,
             status_code=400,
         )
-    draft.security_profile = profile
-    draft.public_mode = public_mode
     svc.save(key_id, draft, "exposure")
     return RedirectResponse("/admin/ui/setup/exposure", status_code=303)
 
 
 # -- Step 5: exposure ----------------------------------------------------
+
+
+def _draft_fields(draft: SetupDraft) -> list[str]:
+    """Public fields the draft maps, structural ones first."""
+    return list(dict.fromkeys(["id", "type", *sorted(draft.mapping or {})]))
 
 
 def _step_guard(step_reached: str, needed: str) -> RedirectResponse | None:
@@ -1457,7 +1552,8 @@ def setup_exposure_page(request: Request) -> Response:
         "setup/exposure.html",
         draft=draft,
         current_step="exposure",
-        catalog=EXPOSURE_CATALOG,
+        uses=FIELD_USES,
+        matrix=draft.field_matrix or default_field_matrix(_draft_fields(draft)),
     )
 
 
@@ -1481,18 +1577,26 @@ async def setup_exposure_submit(request: Request) -> Response:
     draft, step_reached = svc.load(key_id)
     if (guard := _step_guard(step_reached, "exposure")) is not None:
         return guard
-    for field_name, allowed in EXPOSURE_CATALOG.items():
-        submitted = parsed.get(field_name, [])
-        # Constrain the operator's choice to the catalog we offered.
-        draft.exposure[field_name] = [v for v in submitted if v in allowed]
-
-    # At least ``id`` and ``type`` have to stay in allowed_include_fields,
-    # otherwise the public API cannot return a usable record shape.
-    include = draft.exposure.get("allowed_include_fields") or []
-    for mandatory in ("id", "type"):
-        if mandatory not in include:
-            include = [*include, mandatory]
-    draft.exposure["allowed_include_fields"] = include
+    # Only fields the draft maps can be approved; each checkbox is
+    # ``<field>:<use>``. A field nobody ticked has no use at all (TST-21).
+    ticked = set(parsed.get("use", []))
+    draft.field_matrix = {
+        name: {use: f"{name}:{use}" in ticked for use in FIELD_USES}
+        for name in _draft_fields(draft)
+    }
+    try:
+        draft_to_config(draft, preserve=container.config_manager.config)
+    except (ValueError, ValidationError) as exc:
+        return _render_wizard(
+            request,
+            "setup/exposure.html",
+            draft=draft,
+            current_step="exposure",
+            uses=FIELD_USES,
+            matrix=draft.field_matrix,
+            error=f"This choice cannot be published: {safe_error_text(exc)}",
+            status_code=400,
+        )
 
     svc.save(key_id, draft, "keys")
     return RedirectResponse("/admin/ui/setup/keys", status_code=303)
@@ -1536,8 +1640,11 @@ async def setup_keys_submit(request: Request) -> Response:
 
     if action == "create":
         label = (data.get("key_id") or "").strip()
+        # The first key must be able to use what is being published: a
+        # private publication (the wizard's default) needs ``preview``.
+        first_caps = ("search", "preview") if draft.publication_status == "private" else ("search",)
         try:
-            created = _key_service().create(label)
+            created = _key_service().create(label, capabilities=first_caps)
         except AppError as exc:
             return _render_wizard(
                 request,
@@ -1604,8 +1711,17 @@ async def setup_test_submit(request: Request) -> Response:
     if action == "run":
         query = (data.get("q") or "").strip()
         try:
-            adapter = build_probe_adapter(draft, container.config_manager.config)
-            result = run_probe_search(adapter, query)
+            live = container.config_manager.config
+            # The test runs the complete candidate configuration (INS-12):
+            # its adapter settings and its publication policy.
+            candidate = draft_to_config(draft, preserve=live)
+            adapter = build_candidate_adapter(candidate, live)
+            try:
+                result = run_probe_search(adapter, candidate, query)
+            finally:
+                close = getattr(getattr(adapter, "client", None), "close", None)
+                if callable(close):
+                    close()
         except AppError as exc:
             return _render_wizard(
                 request,
@@ -1684,37 +1800,30 @@ async def setup_publish(request: Request) -> Response:
             status_code=400,
         )
 
-    # Ask the real index what each sort, facet, search field, tie-breaker
-    # and OAI datestamp can do before anything goes live (R2.16). The probe
-    # uses the credentials publication would keep: none follow a new origin.
+    # The same path as PUT /admin/v1/config (spec V1 §12.1): credentials
+    # bound to their origin, revision moved on, and the real index asked
+    # what each field the publication relies on can do (R2.16).
     try:
-        new_config = bind_backend_credentials(container.config_manager.config, new_config)
-        issues = check_before_publish(new_config)
+        warnings = publication_service.apply_config(new_config)
     except AppError as exc:
-        logger.warning("setup_publish_capability_check_failed", key_id=key_id, code=exc.code)
+        issues = exc.details.get("issues") if exc.code == "capability_check_failed" else None
+        logger.warning("setup_publish_refused", key_id=key_id, code=exc.code)
         return _render_wizard(
             request,
             "setup/done.html",
             draft=draft,
             current_step="done",
-            error=f"Could not verify the backend before publishing: {exc.message}",
+            error=(
+                "The index cannot serve this configuration. Fix the mapping, "
+                "field uses or the index, then publish again."
+                if issues
+                else f"Could not verify the backend before publishing: {exc.message}"
+                if exc.status_code >= 500
+                else f"Could not publish: {exc.message}"
+            ),
+            capability_issues=issues or None,
             status_code=exc.status_code if exc.status_code < 500 else 502,
         )
-    blocking = [i.message for i in issues if i.blocking]
-    if blocking:
-        return _render_wizard(
-            request,
-            "setup/done.html",
-            draft=draft,
-            current_step="done",
-            error="The index cannot serve this configuration. Fix the mapping, "
-            "sorts or facets below, or the index, then publish again.",
-            capability_issues=blocking,
-            status_code=400,
-        )
-
-    try:
-        container.reload(new_config)
     except Exception as exc:
         _log_failure("setup_publish_reload_failed", exc, key_id=key_id)
         return _render_wizard(
@@ -1736,7 +1845,7 @@ async def setup_publish(request: Request) -> Response:
         "setup/published.html",
         request,
         shared_key=shared_key,
-        capability_warnings=[i.message for i in issues if not i.blocking],
+        capability_warnings=[w.message for w in warnings],
     )
 
 

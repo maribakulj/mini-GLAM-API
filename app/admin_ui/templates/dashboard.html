@@ -8,7 +8,21 @@
   <div class="card"><h3>Recent requests</h3><p>{{ status.usage.events }}</p></div>
   <div class="card"><h3>Recent errors</h3><p>{{ status.usage.errors }}</p></div>
   <div class="card"><h3>Source index</h3><p>{{ status.source }}</p></div>
+  <div class="card"><h3>Publication</h3><p>{{ status.publication }} (revision {{ status.revision }})</p></div>
 </div>
+{% if status.publication == 'suspended' %}
+<form method="post" action="/admin/ui/publication/resume" class="inline-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+  <p>Publication is suspended: every public surface answers "unavailable".</p>
+  <button type="submit">Resume publication ({{ status.resume_status }})</button>
+</form>
+{% elif status.publication in ['private', 'partners', 'public'] %}
+<form method="post" action="/admin/ui/publication/suspend" class="inline-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+  <p>Unpublish now: search, records, facets, suggestions, CSV and OAI-PMH stop at once.</p>
+  <button type="submit" class="danger">Suspend publication</button>
+</form>
+{% endif %}
 <ul>
   <li><strong>Config file:</strong> {{ status.config_path }}</li>
   <li><strong>State database:</strong> {{ status.db_path }}</li>

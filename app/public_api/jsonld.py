@@ -41,7 +41,6 @@ _CONTEXT: dict[str, str] = {
     "holding_institution": "provider",
     "date": "temporal",
     "timestamps": "silene:timestamps",
-    "raw_fields": "silene:rawFields",
     "media": "associatedMedia",
 }
 

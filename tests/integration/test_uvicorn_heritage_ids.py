@@ -1,10 +1,11 @@
 """Heritage identifiers through a real uvicorn process (phase 2, R2.18).
 
 Raw HTTP request lines reach ``uvicorn app.main:app``; a minimal
-Elasticsearch stand-in records the exact path the adapter sends. Each
-identifier must come back unchanged. The backend first sees it whole in
-a ``term`` query body (review, finding 4), then, for records whose id
-lives only in ``_id``, as one fully-encoded ``_doc`` segment: no
+Elasticsearch stand-in records what the adapter sends. Each identifier
+must come back unchanged. The backend only ever sees it inside a search
+body, never in a path (lot L1: every lookup carries the publication
+scope): first whole in a ``term`` query (review, finding 4), then, for
+records whose id lives only in ``_id``, in an ``ids`` query. No
 traversal, no smuggled query, no other endpoint.
 """
 
@@ -15,12 +16,11 @@ import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, ClassVar
-from urllib.parse import quote, unquote
+from urllib.parse import quote
 
 import pytest
 
-from app.adapters.elasticsearch.adapter import encode_path_segment
-from app.config.models import AppConfig
+from tests._publication import published
 from tests._uvicorn import raw_get, running_app
 
 HERITAGE_IDS = [
@@ -33,7 +33,7 @@ HERITAGE_IDS = [
     "a?b=c#d",
     "x%2F..%2F_search",
 ]
-# Identifiers held only in ``_id``: reached through ``GET _doc``.
+# Identifiers held only in ``_id``: reached through an ``ids`` query.
 ID_ONLY = {"..", "../../_search", "x%2F..%2F_search"}
 
 
@@ -57,16 +57,7 @@ class _FakeElasticsearch(BaseHTTPRequestHandler):
         if self.path == "/":
             self._send(200, {"version": {"number": "8.15.3"}})
             return
-        prefix = "/records/_doc/"
-        segment = self.path[len(prefix) :] if self.path.startswith(prefix) else None
-        if segment is None or "/" in segment or "?" in segment:
-            self._send(400, {"error": f"unexpected path {self.path}"})
-            return
-        record_id = unquote(segment)
-        if record_id in self.docs:
-            self._send(200, {"_id": record_id, "found": True, "_source": self.docs[record_id]})
-        else:
-            self._send(404, {"_id": record_id, "found": False})
+        self._send(400, {"error": f"unexpected path {self.path}"})
 
     def do_POST(self) -> None:
         if self.path != "/records/_search":
@@ -74,13 +65,19 @@ class _FakeElasticsearch(BaseHTTPRequestHandler):
             self._send(400, {"error": f"unexpected path {self.path}"})
             return
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
-        wanted = body["query"]["term"]["id"]
-        self.seen.append(f"term:{wanted}")
-        hits = [
-            {"_id": key, "_source": doc}
-            for key, doc in self.docs.items()
-            if doc.get("id") == wanted
-        ]
+        clauses = body["query"]["bool"]["filter"]
+        if "term" in clauses[0]:
+            wanted = clauses[0]["term"]["id"]
+            self.seen.append(f"term:{wanted}")
+            hits = [
+                {"_id": key, "_source": doc}
+                for key, doc in self.docs.items()
+                if doc.get("id") == wanted
+            ]
+        else:
+            (wanted,) = clauses[0]["ids"]["values"]
+            self.seen.append(f"ids:{wanted}")
+            hits = [{"_id": wanted, "_source": self.docs[wanted]}] if wanted in self.docs else []
         self._send(200, {"hits": {"hits": hits}})
 
 
@@ -115,12 +112,7 @@ def fake_es() -> Iterator[type[_FakeElasticsearch]]:
 
 @pytest.fixture(scope="module")
 def app_port(fake_es: Any, tmp_path_factory: pytest.TempPathFactory) -> Iterator[int]:
-    config = AppConfig.model_validate(
-        {
-            "backend": {"url": fake_es.url, "index": "records", "max_retries": 0},
-            "auth": {"public_mode": "anonymous_allowed"},
-        }
-    )
+    config = published({"backend": {"url": fake_es.url, "index": "records", "max_retries": 0}})
     with running_app(config, tmp_path_factory.mktemp("home")) as port:
         yield port
 
@@ -135,10 +127,7 @@ def _backend_lookups(fake_es: Any) -> list[str]:
 
 
 def _expected_lookups(record_id: str) -> list[str]:
-    term = [f"term:{record_id}"]
-    return term + (
-        ["/records/_doc/" + encode_path_segment(record_id)] if record_id in ID_ONLY else []
-    )
+    return [f"term:{record_id}"] + ([f"ids:{record_id}"] if record_id in ID_ONLY else [])
 
 
 @pytest.mark.parametrize("record_id", HERITAGE_IDS)
@@ -163,18 +152,11 @@ def test_r2_18_literal_slashes_are_part_of_the_identifier(
 
 def test_r2_18_raw_dot_segments_never_escape_the_index(app_port: int, fake_es: Any) -> None:
     # uvicorn does not normalise the request target: the whole tail,
-    # dots included, is the identifier, and it is sent as one segment.
+    # dots included, is the identifier, and it only travels in a body.
     status, body = raw_get(app_port, "/v1/records/../../_search")
     assert status == 200, body
     assert body["id"] == "../../_search"
-    assert _backend_lookups(fake_es) == [
-        "term:../../_search",
-        "/records/_doc/%2E%2E%2F%2E%2E%2F_search",
-    ]
-    for path in _backend_lookups(fake_es)[1:]:
-        assert path.startswith("/records/_doc/")
-        assert "/" not in path[len("/records/_doc/") :]
-        assert "." not in path[len("/records/_doc/") :]
+    assert _backend_lookups(fake_es) == ["term:../../_search", "ids:../../_search"]
 
 
 def test_r2_18_control_characters_are_refused_before_the_backend(

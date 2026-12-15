@@ -58,8 +58,12 @@ data:
 
     security_profile: prudent
 
+    # Nothing is public until an operator declares the visibility and
+    # publishes from the setup wizard (spec V1, INS-05).
+    publication:
+      status: unpublished
+
     auth:
-      public_mode: anonymous_allowed
       admin_cookie_secure: true
       admin_cookie_samesite: strict
       admin_session_ttl_hours: 12

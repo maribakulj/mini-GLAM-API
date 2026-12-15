@@ -88,6 +88,42 @@ Contenu :
 
 **Budget de complexité :** un module `app/publication/` (politique, compilation du périmètre, état), sans nouvelle dépendance.
 
+**Réalisation L1** (branche `claude/v1-l1`) :
+- [x] Bloc `publication` (`status`, `resume_status`, `revision`, `scope` avec visibilité et collections, matrice `fields`, `anonymous_capabilities`) ; `unpublished` par défaut ; les anciennes options sont supprimées et les listes autorisées dérivent de la matrice — `795ddce`
+- [x] Types forts `PublicationScope`, `AuthorizedQuery`, `AuthorizedSuggestion`, émis par la seule `PublicationPolicy` ; les adaptateurs ES/OS n'acceptent qu'eux et compilent le périmètre dans chaque requête (D-4) ; lecture de notice par recherche bornée au périmètre — `795ddce`
+- [x] Surfaces : search, records, facets, suggest (lu via le mapper, champ affiché obligatoire), collections, schema, CSV, JSON-LD, OAI (portée, révision dans les jetons), manifest — `795ddce, 54796dc`
+- [x] Suspension d'urgence (API et bouton du tableau de bord) et reprise — `795ddce`
+- [x] Capacités et quota par clé (`search`, `csv`, `oai`, `preview`) — `795ddce`
+- [x] Chemin d'application unique (`app/publication/service.py`) pour l'API admin, l'import, le formulaire et l'assistant, avec vérification de l'index — `795ddce`
+- [x] Assistant : étapes *Access* et *Fields*, test live via la politique candidate (INS-12) — `795ddce`
+- [x] Tests : `tests/security/test_v1_l1_publication.py` (INS-05, SEC-01/02/03/05, D-4, TST-08, TST-21) — `54796dc` ; canaris sur vrais Elasticsearch 8.15 et OpenSearch 2.19, `tests/real_backend/test_publication_canary.py` (TST-07, TST-08, TST-21, INS-05) — `aa271cf`
+- [x] Documentation : README, INSTALL, CHANGELOG, SPECS §19.3, §21.3, §24 — `270614a`
+
+**Bilan L1.** Suite complète verte (ruff, format, mypy, pytest) ; suite sur moteurs réels verte sur Elasticsearch 8.15 et OpenSearch 2.19, canaris compris. Le critère INS-05 est vérifié deux fois : sans appel à l'adaptateur (tests unitaires) et sans hausse de `query_total` dans les statistiques de l'index (moteurs réels). Écarts assumés :
+- `visibility.unknown: deny` n'est pas une option : le refus par défaut est câblé (un statut qui sert des notices exige une visibilité déclarée, SEC-01) ;
+- `query_fields` reste la table de traduction nom public → champ backend, mais ne peut traduire que des noms qu'un usage approuvé requiert ; champs de recherche et de suggestion dérivent de la matrice ;
+- un usage non approuvé répond `400 forbidden`, comme le reste du moteur de politique, plutôt que 403 ;
+- le quota d'une clé est un nombre de requêtes par fenêtre de limitation, pas un couple minute/jour ;
+- l'accès en statut `private` passe par une capacité `preview` dédiée ;
+- la révision est gérée par le serveur : une valeur soumise est ignorée ;
+- la vérification de l'index n'a lieu que si la configuration sert des notices et qu'un élément pertinent a changé (publication, backend, mapping, `query_fields`, OAI) ;
+- la propagation des suppressions vers l'OAI (enregistrements `deleted`) relève de L3/L6 : en L1, la suspension rend l'OAI indisponible comme le reste ;
+- les sources d'un champ approuvé (toutes les `sources` d'un `first_non_empty`, les `allowed_fields` d'un `template`) comptent comme ce champ pour la recherche, même quand une seule est affichée ;
+- la page d'accueil `/` et les sondes (`readyz`) interrogent la disponibilité du moteur même sur une installation non publiée : elles ne lisent aucune notice ;
+- les types de périmètre empêchent l'erreur, pas la malveillance : un code Python qui importe `_ISSUER` ou appelle `dataclasses.replace` peut en forger un. La garantie repose sur la revue (aucun module hors `app/publication/` ne le fait) ;
+- les jetons de reprise OAI sont signés, pas chiffrés : ils portent la valeur de départage (l'identifiant) du dernier enregistrement, déjà publique.
+
+**Revue indépendante L1** (relecture du diff par un agent distinct, sans accès à mes conclusions) : 4 constats importants et 4 mineurs, corrigés dans `c19c9af` avec un test chacun, qui échoue sans le correctif :
+- un champ non affiché pouvait servir de facette, de filtre, de tri ou de recherche et fuiter par les compteurs : tout usage exige désormais l'affichage ;
+- une modification vérifiée contre l'index pendant une suspension d'urgence l'annulait en s'appliquant : la bascule est un compare-and-swap (`409 conflict`) ;
+- une réponse autorisée par la capacité d'une clé portait `Cache-Control: public` : toute requête avec clé est `private` ;
+- la première clé de l'assistant ne pouvait pas lire une publication privée : elle reçoit `preview`, et la page des clés modifie capacités et quota ;
+- le test live de l'assistant n'utilisait pas les champs de recherche ni le départage du candidat ;
+- `q=` sans champ de recherche approuvé donnait un 500 ;
+- `/v1/auth/whoami` et un `/v1/oai` désactivé échappaient à la porte de publication ;
+- un statut `suspended` sans `resume_status` ne pouvait pas reprendre ; `query_fields.fields.date` était refusé à tort.
+Retenus comme écarts assumés (ci-dessus) : sources des champs composés, jetons OAI, forge volontaire des types de périmètre, sonde de la page d'accueil.
+
 ## L2 — Contrats connecteurs
 
 **Objectif :** des contrats typés qui permettent d'ajouter un moteur ou un logiciel sans toucher aux routes.

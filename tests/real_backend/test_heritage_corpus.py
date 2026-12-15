@@ -27,6 +27,7 @@ from app.config.models import AppConfig, FieldMapping
 from app.dependencies import container
 from app.mappers.schema_mapper import SchemaMapper
 from app.oai_provider import _LOCAL_ID_SAFE
+from app.publication.models import FieldUsage
 from app.query_policy.engine import QueryPolicyEngine
 from tests._xsd import xsd_errors
 from tests.real_backend.test_real_backend import BACKEND_URL, _config, pytestmark  # noqa: F401
@@ -65,11 +66,10 @@ _MAPPING = {
 
 def _corpus_config(index: str) -> AppConfig:
     cfg = _config(index)
-    cfg.allowed_facets = ["type", "subject", "language"]
-    cfg.allowed_sorts = ["relevance", "title_asc"]
     cfg.mapping["languages"] = FieldMapping(source="language", mode="direct")
-    for part in ("display", "start", "end"):
-        cfg.mapping[f"date.{part}"] = FieldMapping(source=f"date.{part}", mode="direct")
+    cfg.publication.fields["languages"] = FieldUsage(display=True, filter=True, facet=True)
+    cfg.publication.fields["date"] = FieldUsage(display=True, filter=True)
+    cfg = AppConfig.model_validate(cfg.model_dump(mode="python"))
     profile = cfg.profiles[cfg.security_profile]
     profile.page_size_max = 50
     profile.max_buckets_per_facet = 200

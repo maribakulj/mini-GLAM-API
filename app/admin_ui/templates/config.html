@@ -17,13 +17,9 @@
     </select>
   </label>
 
-  <label>Public access
-    <select name="public_mode">
-      <option value="anonymous_allowed" {% if cfg.auth.public_mode == 'anonymous_allowed' %}selected{% endif %}>Anonymous allowed</option>
-      <option value="api_key_optional" {% if cfg.auth.public_mode == 'api_key_optional' %}selected{% endif %}>API key optional</option>
-      <option value="api_key_required" {% if cfg.auth.public_mode == 'api_key_required' %}selected{% endif %}>API key required</option>
-    </select>
-  </label>
+  <p>Publication: <strong>{{ cfg.publication.status }}</strong> (revision {{ cfg.publication.revision }}).
+    The publication status and the field matrix are set by the setup wizard;
+    suspension is on the dashboard.</p>
 
   <label>State DB path <input name="sqlite_path" value="{{ cfg.storage.sqlite_path }}" required /></label>
 

@@ -32,7 +32,7 @@ from typing import Any
 
 from app.adapters.base import BackendAdapter
 from app.adapters.factory import build_adapter
-from app.config.models import PUBLIC_FILTER_FIELDS, AppConfig
+from app.config.models import AppConfig
 
 _BOOST_RE = re.compile(r"\^[0-9.]+$")
 # ``date_nanos`` is refused: its sort values are nanoseconds, which the
@@ -48,6 +48,7 @@ _PROBLEMS = {
     "optional_absent": "does not exist in the index: this parameter will match nothing",
     "optional_unfit": "cannot serve it (needs a keyword, boolean, numeric or date field)",
     "suggest_unfit": "is not searchable text: suggestions will be empty",
+    "scope_unfit": "cannot be matched exactly (needs a keyword, boolean or numeric field)",
     "tiebreaker_absent": (
         "is absent: search works but the order of equal results is not guaranteed; "
         "index a keyword copy of the identifier to fix it"
@@ -78,12 +79,14 @@ def _search_field_name(raw: str) -> str | None:
 def required_fields(config: AppConfig) -> list[tuple[str, str, str]]:
     """``(backend field, usage label, need)`` for every field the config uses.
 
-    ``need`` is ``search``, ``sort``, ``tiebreaker``, ``date``, or the
-    non-blocking ``filter`` and ``suggest``.
+    ``need`` is ``search``, ``sort``, ``tiebreaker``, ``date``, ``scope``
+    (the publication predicates, blocking), or the non-blocking
+    ``filter`` and ``suggest``.
     """
-    qf = config.query_fields
+    qf = config.resolved_query_fields()
+    pub = config.publication
     needs: list[tuple[str, str, str]] = []
-    for raw in qf.search_fields:
+    for raw in config.effective_search_fields():
         name = _search_field_name(raw)
         if name:
             needs.append((name, "Full-text search", "search"))
@@ -94,16 +97,30 @@ def required_fields(config: AppConfig) -> list[tuple[str, str, str]]:
     for facet in config.allowed_facets:
         needs.append((qf.backend_field(facet), f"Facet '{facet}'", "sort"))
     needs.append((config.effective_tiebreaker(), "Result order tie-breaker", "tiebreaker"))
-    for name in sorted(PUBLIC_FILTER_FIELDS | {"has_digital", "has_iiif"}):
+    for name in pub.allowed_filters():
         needs.append((qf.backend_field(name), f"Filter '{name}'", "filter"))
-    needs.append((qf.date_start, "Filter 'date_to'", "filter"))
-    needs.append((qf.date_end, "Filter 'date_from'", "filter"))
-    needs.append((qf.suggest_field, "Suggestions (/v1/suggest)", "suggest"))
+    if pub.allows_date_filter():
+        needs.append((qf.date_start, "Filter 'date_to'", "filter"))
+        needs.append((qf.date_end, "Filter 'date_from'", "filter"))
+    suggest = config.suggest_source()
+    if suggest is not None:
+        needs.append((suggest[1], "Suggestions (/v1/suggest)", "suggest"))
+    for predicate in _scope_predicates(config):
+        needs.append((predicate, "Publication scope", "scope"))
     if config.oai.enabled:
         datestamp = config.effective_oai_datestamp_field()
         if datestamp:
             needs.append((datestamp, "OAI-PMH datestamp", "date"))
     return needs
+
+
+def _scope_predicates(config: AppConfig) -> list[str]:
+    scope = config.publication.scope
+    fields = [c.predicate.field for c in scope.collections if c.predicate]
+    visibility = scope.visibility.predicate()
+    if visibility is not None:
+        fields.append(visibility.field)
+    return list(dict.fromkeys(fields))
 
 
 def mapping_sources(config: AppConfig) -> dict[str, list[str]]:
@@ -151,6 +168,10 @@ def check_capabilities(config: AppConfig, adapter: BackendAdapter) -> list[Capab
                 issues.append(CapabilityIssue(field, usage, "tiebreaker_absent", blocking=False))
             else:
                 issues.append(CapabilityIssue(field, usage, "absent"))
+        elif need == "scope" and not cap["aggregatable"]:
+            # The visibility or collection predicate decides what is
+            # published (SEC-01): a field it cannot match exactly blocks.
+            issues.append(CapabilityIssue(field, usage, "scope_unfit"))
         elif need == "search" and not cap["searchable"]:
             issues.append(CapabilityIssue(field, usage, "not_searchable"))
         elif need in {"sort", "tiebreaker"} and not cap["aggregatable"]:

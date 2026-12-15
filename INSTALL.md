@@ -95,6 +95,13 @@ into any browser — the server itself is unaffected.
 ## Public access
 
 - Public API base: `http://127.0.0.1:8000/v1`
+- Until you publish, every public route except the probes answers
+  `503 unpublished` and never calls the backend. Publish from the setup
+  wizard (step *Access*: status and how Silene tells public records from
+  internal ones; step *Fields*: what each field may be used for), or
+  set the `publication` block of the config (see README, *Publication*).
+- Emergency stop: *Suspend publication* on the dashboard, or
+  `POST /admin/v1/publication/suspend`; resume the same way.
 - Liveness: `GET /v1/livez`
 - Readiness: `GET /v1/readyz` (anonymous; `503` + `Retry-After` while the configured index cannot answer a search; cached 5 s)
 

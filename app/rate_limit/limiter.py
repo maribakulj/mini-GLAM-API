@@ -35,7 +35,9 @@ class InMemoryRateLimiter:
         self._lock = threading.Lock()
         self._last_sweep = time.monotonic()
 
-    def allow(self, subject: str) -> bool:
+    def allow(self, subject: str, limit: int | None = None) -> bool:
+        """Count one request for ``subject``; ``limit`` overrides ``max_requests``."""
+        maximum = self.max_requests if limit is None else limit
         now = time.monotonic()
         with self._lock:
             self._maybe_sweep(now)
@@ -43,7 +45,7 @@ class InMemoryRateLimiter:
             if bucket is None:
                 bucket = self.buckets[subject] = deque()
             self._prune(bucket, now)
-            if len(bucket) >= self.max_requests:
+            if len(bucket) >= maximum:
                 return False
             bucket.append(now)
             return True

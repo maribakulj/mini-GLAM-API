@@ -15,10 +15,12 @@ write counter, so a client revalidating with ``If-None-Match`` could get
 ``304`` forever after an external write. Freshness without revalidation
 is bounded by ``max-age``.
 
-The ``Cache-Control`` directive follows the auth mode:
+The ``Cache-Control`` directive follows the publication status:
 
-- ``anonymous_allowed`` → ``public, max-age=N`` (safe for shared caches).
-- ``api_key_optional``/``api_key_required`` → ``private, max-age=N``. The
+- ``public``, anonymous request → ``public, max-age=N`` (safe for shared
+  caches).
+- ``partners``/``private``, or any request carrying a key →
+  ``private, max-age=N``. The
   response is keyed to a caller holding a specific API key; shared caches
   MUST NOT store it. Dropping the old ``Vary: x-api-key`` in favor of
   ``private`` is both more correct (intermediaries ignore ``Vary`` on secret
@@ -41,9 +43,14 @@ from app.dependencies import container
 CACHE_HEADERS: tuple[str, ...] = ("Cache-Control", "ETag", "Vary")
 
 
-def etag_for(kind: str, media_type: str, body: bytes) -> str:
-    """Weak ETag over the exact bytes and media type of a representation."""
-    digest = hashlib.sha256(media_type.encode("ascii") + b"\0" + body).hexdigest()[:32]
+def etag_for(kind: str, media_type: str, body: bytes, revision: int = 1) -> str:
+    """Weak ETag over the bytes, media type and publication revision.
+
+    The revision makes every validator change when the publication policy
+    changes (TST-08), even for a body that happens to be identical.
+    """
+    material = f"{media_type}\0{revision}\0".encode("ascii") + body
+    digest = hashlib.sha256(material).hexdigest()[:32]
     return f'W/"{kind}-{digest}"'
 
 
@@ -74,9 +81,14 @@ def _etag_matches(header_value: str, etag: str) -> bool:
     return any(_strip_weak_prefix(c) == target for c in candidates)
 
 
-def _cache_control_directive(max_age: int) -> str:
-    mode = container.config_manager.config.auth.public_mode
-    directive = "public" if mode == "anonymous_allowed" else "private"
+def _cache_control_directive(request: Request, max_age: int) -> str:
+    # Only an anonymous answer of an open publication may sit in shared
+    # caches. A keyed request may have been allowed by the key's own
+    # capabilities (csv, oai, search beyond ``anonymous_capabilities``): a
+    # shared cache must never hand it to a caller without them.
+    status = container.config_manager.config.publication.status
+    anonymous = not request.headers.get("x-api-key")
+    directive = "public" if status == "public" and anonymous else "private"
     return f"{directive}, max-age={max_age}"
 
 
@@ -99,8 +111,8 @@ def cacheable_response(
     if not cache_cfg.enabled:
         return response
     max_age = max(0, int(cache_cfg.public_max_age_seconds))
-    response.headers["Cache-Control"] = _cache_control_directive(max_age)
-    etag = etag_for(kind, media_type, body)
+    response.headers["Cache-Control"] = _cache_control_directive(request, max_age)
+    etag = etag_for(kind, media_type, body, container.config_manager.config.publication.revision)
     response.headers["ETag"] = etag
     # The representation depends on content negotiation (JSON vs JSON-LD).
     response.headers["Vary"] = "Accept"

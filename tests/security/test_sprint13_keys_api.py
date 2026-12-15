@@ -51,7 +51,16 @@ def test_create_returns_secret_exactly_once(
     client: TestClient, admin_headers: dict[str, str]
 ) -> None:
     created = _create(client, admin_headers, "partner_a")
-    assert set(created.keys()) == {"key_id", "key", "created_at", "prefix", "role"}
+    assert set(created.keys()) == {
+        "key_id",
+        "key",
+        "created_at",
+        "prefix",
+        "role",
+        "capabilities",
+        "quota",
+    }
+    assert created["capabilities"] == ["search"] and created["quota"] is None
     # Exactly the raw secret prefix that the list endpoint exposes.
     assert created["prefix"] == created["key"][:8]
     # Listing never leaks the secret back out.

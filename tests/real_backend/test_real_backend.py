@@ -32,6 +32,7 @@ from app.adapters.factory import build_adapter
 from app.config.models import AppConfig, FieldMapping
 from app.dependencies import container
 from app.mappers.schema_mapper import SchemaMapper
+from app.publication.models import FieldUsage
 from app.query_policy.engine import QueryPolicyEngine
 from tests._xsd import xsd_errors
 
@@ -117,12 +118,44 @@ def es_index() -> Iterator[str]:
             es.delete(f"/{index}")
 
 
-def _config(index: str) -> AppConfig:
+# The disposable index holds public test records only: it is declared a
+# verified public surface. The canary suite (test_publication_canary.py)
+# exercises the field predicate on records that must stay hidden.
+VISIBLE = {
+    "strategy": "verified_public_surface",
+    "evidence": "disposable integration index holding public test records only",
+}
+
+
+def _config(index: str, **publication: Any) -> AppConfig:
+    defaults = AppConfig().model_dump(mode="python")
+    mapping = {
+        **defaults["mapping"],
+        "subjects": {"source": "subject", "mode": "direct"},
+        "timestamps.updated_at": {"source": "modified"},
+        **{
+            f"date.{p}": {"source": f"date.{p}", "mode": "direct"}
+            for p in ("display", "start", "end")
+        },
+    }
+    fields = {
+        **defaults["publication"]["fields"],
+        "subjects": {"display": True, "filter": True, "facet": True},
+        "date": {"display": True, "filter": True, "sort": True},
+        "timestamps": {"display": True},
+    }
+    block = {
+        "status": "public",
+        "scope": {"visibility": VISIBLE},
+        "fields": fields,
+        "anonymous_capabilities": ["search", "oai"],
+        **publication,
+    }
     cfg = AppConfig.model_validate(
         {
             "backend": {"type": BACKEND_TYPE, "url": BACKEND_URL, "index": index, "max_retries": 0},
-            "allowed_facets": ["type", "subject"],
-            "allowed_sorts": ["relevance", "title_asc", "date_desc", "date_asc"],
+            "mapping": mapping,
+            "publication": block,
             "query_fields": {"fields": {"title": "title.keyword"}},
             "oai": {
                 "enabled": True,
@@ -132,12 +165,16 @@ def _config(index: str) -> AppConfig:
             },
         }
     )
-    cfg.mapping["subjects"] = FieldMapping(source="subject", mode="direct")
-    cfg.mapping["timestamps.updated_at"] = FieldMapping(source="modified")
     cfg.profiles[cfg.security_profile].page_size_max = 10
     cfg.profiles[cfg.security_profile].page_size_default = 10
     cfg.profiles[cfg.security_profile].allow_empty_query = True
     return cfg
+
+
+def _scope(cfg: AppConfig) -> Any:
+    from app.publication.policy import PublicationPolicy
+
+    return PublicationPolicy(cfg).scope()
 
 
 @pytest.fixture
@@ -225,8 +262,8 @@ def test_record_lookup_with_tricky_ids(live: TestClient, record_id: str) -> None
 
 @pytest.mark.parametrize("record_id", _TRICKY_IDS)
 def test_adapter_get_record_with_tricky_ids(es_index: str, record_id: str) -> None:
-    adapter = build_adapter(_config(es_index))
-    doc = adapter.get_record(record_id)
+    cfg = _config(es_index)
+    doc = build_adapter(cfg).get_record(record_id, _scope(cfg))
     assert doc is not None and doc["id"] == record_id
 
 
@@ -419,9 +456,12 @@ def test_capability_check_against_real_mappings(es_index: str) -> None:
     adapter = build_adapter(cfg)
     assert [i for i in check_capabilities(cfg, adapter) if i.blocking] == []
 
-    cfg.query_fields.fields = {}  # ``title_asc`` now sorts on the text field
-    cfg.allowed_facets = ["type", "creator_csv", "nowhere"]
-    cfg.query_fields.search_fields = ["title^2", "missing_text"]
+    # ``title_asc`` now sorts on the text field; the ``subject`` facet reads
+    # a text field; the ``language`` filter and a searched field are absent.
+    cfg.query_fields.fields = {"subject": "creator_csv", "language": "nowhere"}
+    cfg.mapping["languages"] = FieldMapping(source="nowhere", mode="direct")
+    cfg.mapping["description"] = FieldMapping(source="missing_text", mode="direct")
+    cfg.publication.fields["languages"] = FieldUsage(display=True, filter=True, facet=True)
     found = {(i.field, i.problem) for i in check_capabilities(cfg, adapter) if i.blocking}
     assert found == {
         ("title", "not_sortable"),
@@ -435,8 +475,10 @@ def test_capability_check_on_id_only_index(id_only: TestClient) -> None:
     from app.admin_ui.capability_check import check_capabilities
 
     cfg = container.config_manager.config
-    cfg.allowed_facets = ["type"]
-    cfg.allowed_sorts = ["relevance", "date_desc"]
+    # This index holds a type, a title, a date and a datestamp only.
+    for name in ("subjects", "description", "creators"):
+        cfg.publication.fields[name] = FieldUsage(display=True)
+    cfg.publication.fields["title"] = FieldUsage(display=True, search=True)
     issues = check_capabilities(cfg, container.adapter)
     assert ("id", "absent", True) in {(i.field, i.problem, i.blocking) for i in issues}  # OAI on
     cfg.oai.enabled = False
@@ -452,7 +494,6 @@ def test_tricky_ids_through_a_real_uvicorn_process(es_index: str, tmp_path: Any)
     from tests._uvicorn import raw_get, running_app
 
     cfg = _config(es_index)
-    cfg.auth.public_mode = "anonymous_allowed"
     with running_app(cfg, tmp_path / "home") as port:
         for record_id in _TRICKY_IDS:
             raw = "/v1/records/" + quote(record_id, safe="").replace(".", "%2E")

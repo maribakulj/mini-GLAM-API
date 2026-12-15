@@ -38,8 +38,6 @@ profiles:
     page_size_max: 50
     max_facets: 3
     max_buckets_per_facet: 20
-    allow_raw_fields: false
-    allow_debug_translation: false
     max_depth: 2000
   standard:
     allow_empty_query: false
@@ -47,12 +45,9 @@ profiles:
     page_size_max: 100
     max_facets: 5
     max_buckets_per_facet: 50
-    allow_raw_fields: false
-    allow_debug_translation: false
     max_depth: 2000
 
 auth:
-  public_mode: anonymous_allowed  # anonymous_allowed | api_key_optional | api_key_required
   # bootstrap_admin_key: intentionally NOT set here — provide it via
   # SILENE_BOOTSTRAP_ADMIN_KEY or let the service generate a one-time
   # key on first start (see data/bootstrap_admin.key). The value is
@@ -78,8 +73,9 @@ cors:
   allow_headers: ["x-api-key", "content-type"]
 
 # Outbound OAI-PMH provider at /v1/oai. Off by default; once enabled it
-# follows auth.public_mode and the public rate limit like /v1/search, so
-# aggregators need an API key when public_mode is api_key_required.
+# follows the publication (status, scope, fields) and the public rate
+# limit like /v1/search. Anonymous harvesting needs "oai" in
+# publication.anonymous_capabilities; a partner key needs the oai capability.
 oai:
   enabled: false
   # Backend date field holding each record's last-modification time. It
@@ -90,7 +86,7 @@ oai:
   # Required when enabled: Identify identity (OAI-PMH, oai-identifier).
   # repository_identifier: collections.example.org
   # admin_email: oai-admin@example.org
-  # repository_name: Example heritage collections   # default: collection.label
+  # repository_name: Example heritage collections   # default: first collection label
   # base_url: https://collections.example.org/v1/oai  # default: from the Host header
 
 # Backend writes (importers + scheduler). Off by default: Silene stays a
@@ -99,19 +95,14 @@ oai:
 imports:
   enabled: false
 
-# How public query names reach the backend. Identity by default; map a
-# text field to its keyword sub-field to sort/facet on it with ES 8.
-# `q` searches `search_fields` (default: the sources used in `mapping`,
-# never `*`). Date filters use interval overlap on date_start/date_end.
-# `tiebreaker` is the unique keyword field appended to every sort so that
-# pagination is stable; ES 8 refuses to sort on `_id`, so it defaults to the
-# backend field mapped to `id` (or `id`).
-# Public identity of the collection listed by /v1/collections (the raw
-# backend index name is never published).
-collection:
-  id: main
-  label: Main collection
-
+# How approved query names reach the backend. Each approved filter,
+# facet or sort reads the field declared here, else the source field its
+# mapping rule copies. Map a text field to its keyword sub-field to sort or
+# facet on it with ES 8. Full-text search reads the sources of the fields
+# approved for search, never `*`. Date filters use interval overlap on
+# date_start/date_end. `tiebreaker` is the unique keyword field appended to
+# every sort so that pagination is stable; ES 8 refuses to sort on `_id`,
+# so it defaults to the backend field mapped to `id` (or `id`).
 query_fields:
   fields: {}
     # title: title.keyword
@@ -119,8 +110,6 @@ query_fields:
   date_start: date.start
   date_end: date.end
   date_sort: date.start
-  search_fields: []
-  suggest_field: title
   # tiebreaker: id
 
 cache:
@@ -133,25 +122,42 @@ rate_limit:
   admin_login_max_requests: 10
   admin_login_window_seconds: 300
 
-allowed_sorts:
-  - relevance
-  - date_desc
-  - date_asc
-  - title_asc
-
-allowed_facets:
-  - type
-  - language
-  - collection
-  - institution
-  - subject
-
-allowed_include_fields:
-  - id
-  - type
-  - title
-  - description
-  - creators
+# What is published, to whom, and how each field may be used (spec V1
+# §8.2). A fresh install publishes nothing: every public route answers
+# 503 "unpublished" until the setup wizard, or this block, declares how
+# Silene tells public records from internal ones and which fields go out.
+publication:
+  status: unpublished  # unpublished | private | partners | public | suspended
+  # revision is managed by the server: it moves whenever this block changes.
+  scope:
+    # One collection per index/alias, or per value of a backend field.
+    collections:
+      - id: main
+        label: Main collection
+        # predicate: {field: fonds.keyword, values: ["Fonds Dupont"]}
+    visibility:
+      # undeclared publishes nothing. field_predicate puts "<field> is one
+      # of <values>" in every backend request; a record without the field
+      # never matches. verified_public_surface declares the index or alias
+      # public-only, with the evidence that says so (a name is not proof).
+      strategy: undeclared
+      # field: visibility.keyword
+      # values: [public]
+      # evidence: read-only account limited to the public alias
+      unknown: deny
+  # Uses each public field may have. A field absent here never leaves
+  # Silene and never influences results (search, totals, facets, sort,
+  # suggestions). Filters, facets and sorts read query_fields.fields, or
+  # the field the mapping copies.
+  fields:
+    id: {display: true}
+    type: {display: true, filter: true, facet: true}
+    title: {display: true, search: true, sort: true, suggest: true}
+    description: {display: true, search: true}
+    creators: {display: true, search: true}
+  # What a caller without a key may do while status is public (search,
+  # csv, oai). Keys carry their own capabilities and quota.
+  anonymous_capabilities: [search]
 
 mapping:
   id:

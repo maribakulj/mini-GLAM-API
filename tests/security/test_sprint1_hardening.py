@@ -23,11 +23,11 @@ def test_s1_1_rate_limit_bucket_uses_key_id_not_raw_secret(client) -> None:
     created = container.api_keys.create("bucket-test")
     raw_secret = created.key
 
-    container.config_manager.config.auth.public_mode = "api_key_required"
+    container.config_manager.config.publication.status = "partners"
     try:
         client.get("/v1/search?q=x", headers={"x-api-key": raw_secret})
     finally:
-        container.config_manager.config.auth.public_mode = "anonymous_allowed"
+        container.config_manager.config.publication.status = "public"
 
     # The in-memory bucket map must never contain the raw secret.
     assert raw_secret not in container.rate_limiter.buckets
@@ -35,11 +35,12 @@ def test_s1_1_rate_limit_bucket_uses_key_id_not_raw_secret(client) -> None:
     assert any(k.startswith("key:bucket-test") for k in container.rate_limiter.buckets)
 
 
-def test_s1_1_invalid_key_falls_back_to_ip_bucket(client) -> None:
-    client.get("/v1/search?q=x", headers={"x-api-key": "not-a-real-key"})
-    # TestClient reports "testclient" as the client host.
-    assert any(k.startswith("ip:") for k in container.rate_limiter.buckets)
-    assert "not-a-real-key" not in container.rate_limiter.buckets
+def test_s1_1_invalid_key_is_refused_and_never_becomes_a_bucket(client) -> None:
+    # An invalid key is a 401 (lot L1), counted by the 401 lockout, and
+    # never a rate-limit bucket: guessed keys cannot grow the table.
+    response = client.get("/v1/search?q=x", headers={"x-api-key": "not-a-real-key"})
+    assert response.status_code == 401
+    assert not any("not-a-real-key" in k for k in container.rate_limiter.buckets)
 
 
 # ---------------------------------------------------------------------------

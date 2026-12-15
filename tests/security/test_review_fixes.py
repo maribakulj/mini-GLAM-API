@@ -21,6 +21,7 @@ from app.config.manager import ConfigManager
 from app.config.models import AppConfig
 from app.dependencies import container
 from app.schemas.query import NormalizedQuery
+from tests._publication import authorized
 
 TIEBREAK = {"id": {"order": "asc", "unmapped_type": "keyword"}}
 
@@ -117,7 +118,7 @@ def test_r1_translate_query_always_emits_sort_without_cursor(
     # Previously the adapter only added sort when ``cursor`` was set, so
     # ``hit.sort`` on the first page was absent and ``next_cursor`` could
     # never be bootstrapped.
-    body = adapter.translate_query(NormalizedQuery(q="x", page=1, page_size=10))
+    body = adapter.translate_query(authorized(NormalizedQuery(q="x", page=1, page_size=10)))
     assert body["sort"] == [{"_score": "desc"}, TIEBREAK]
     assert body["from"] == 0
     assert "search_after" not in body
@@ -131,7 +132,7 @@ def test_r1_translate_query_always_emits_sort_without_cursor(
 def test_r2_date_from_filters_on_interval_end(adapter: ElasticsearchAdapter) -> None:
     # "records whose interval ends at or after 2020-01-01" — matches any
     # record with ``date.end >= 2020-01-01``.
-    body = adapter.translate_query(NormalizedQuery(q="x", date_from="2020-01-01"))
+    body = adapter.translate_query(authorized(NormalizedQuery(q="x", date_from="2020-01-01")))
     filters = body["query"]["bool"]["filter"]
     assert {"range": {"date.end": {"gte": "2020-01-01"}}} in filters
     # date.start clause must be absent when only the lower bound is set.
@@ -141,7 +142,7 @@ def test_r2_date_from_filters_on_interval_end(adapter: ElasticsearchAdapter) -> 
 def test_r2_date_to_filters_on_interval_start(adapter: ElasticsearchAdapter) -> None:
     # "records whose interval starts at or before 2024-12-31" — matches
     # any record with ``date.start <= 2024-12-31``.
-    body = adapter.translate_query(NormalizedQuery(q="x", date_to="2024-12-31"))
+    body = adapter.translate_query(authorized(NormalizedQuery(q="x", date_to="2024-12-31")))
     filters = body["query"]["bool"]["filter"]
     assert {"range": {"date.start": {"lte": "2024-12-31"}}} in filters
     assert not any("date.end" in f.get("range", {}) for f in filters)
@@ -151,7 +152,7 @@ def test_r2_date_from_and_to_emit_both_overlap_clauses(
     adapter: ElasticsearchAdapter,
 ) -> None:
     body = adapter.translate_query(
-        NormalizedQuery(q="x", date_from="2020-01-01", date_to="2024-12-31")
+        authorized(NormalizedQuery(q="x", date_from="2020-01-01", date_to="2024-12-31"))
     )
     filters = body["query"]["bool"]["filter"]
     # Two separate clauses so ES can optimize each range independently.
@@ -160,7 +161,7 @@ def test_r2_date_from_and_to_emit_both_overlap_clauses(
 
 
 def test_r2_no_date_filter_when_bounds_absent(adapter: ElasticsearchAdapter) -> None:
-    body = adapter.translate_query(NormalizedQuery(q="x"))
+    body = adapter.translate_query(authorized(NormalizedQuery(q="x")))
     filters = body["query"]["bool"]["filter"]
     assert not any("range" in f for f in filters)
 

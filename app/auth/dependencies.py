@@ -4,6 +4,7 @@ from fastapi import Header, Request
 
 from app.dependencies import container
 from app.errors import AppError
+from app.storage.sqlite_store import ApiKeyRecord
 
 
 def require_admin_key(x_api_key: str | None = Header(default=None)) -> str:
@@ -16,13 +17,19 @@ def require_admin_key(x_api_key: str | None = Header(default=None)) -> str:
     return x_api_key or ""
 
 
-def enforce_public_auth(request: Request, x_api_key: str | None = Header(default=None)) -> None:
-    mode = container.config_manager.config.auth.public_mode
-    identity = container.api_keys.get_identity(x_api_key) if x_api_key else None
+def authorize_public_caller(
+    request: Request, x_api_key: str | None, capability: str | None = "search"
+) -> ApiKeyRecord | None:
+    """Gate a public request before it reaches the backend (lot L1).
 
-    if mode == "api_key_required" and identity is None:
-        raise AppError("invalid_api_key", "Public API key required", status_code=401)
-    if mode == "api_key_optional" and x_api_key and identity is None:
+    Order: the key (an unknown key is a 401, never silently anonymous),
+    the admin-key refusal, the publication gate (status, capability),
+    then the rate limit (per-key quota when the key has one). Returns
+    the caller's identity, ``None`` for an anonymous caller, and keeps
+    it on ``request.state`` for handlers that need a second capability.
+    """
+    identity = container.api_keys.get_identity(x_api_key) if x_api_key else None
+    if x_api_key and identity is None:
         raise AppError("invalid_api_key", "Invalid public API key", status_code=401)
     if identity is not None and identity.role == "admin":
         # The admin key is not a partner key (spec V1, SEC-07): a leaked
@@ -31,6 +38,7 @@ def enforce_public_auth(request: Request, x_api_key: str | None = Header(default
         raise AppError(
             "forbidden", "Admin keys are not accepted on the public API", status_code=403
         )
+    container.publication.gate(identity, capability)
 
     # Never use the raw API key as the rate-limit bucket subject: it would
     # persist the secret in the limiter's in-memory structures and let an
@@ -44,7 +52,8 @@ def enforce_public_auth(request: Request, x_api_key: str | None = Header(default
     else:
         subject = "anonymous"
 
-    if not container.rate_limiter.allow(subject):
+    quota = identity.quota if identity is not None else None
+    if not container.rate_limiter.allow(subject, quota):
         # The window length bounds the wait for every limiter backend
         # (in-memory or Redis): clients get a usable hint instead of
         # guessing (review follow-up: 429 carried no Retry-After).
@@ -55,3 +64,16 @@ def enforce_public_auth(request: Request, x_api_key: str | None = Header(default
             status_code=429,
             headers={"Retry-After": str(max(1, int(window)))},
         )
+    request.state.public_identity = identity
+    return identity
+
+
+def enforce_public_auth(request: Request, x_api_key: str | None = Header(default=None)) -> None:
+    """FastAPI dependency: the caller may ``search`` the publication."""
+    authorize_public_caller(request, x_api_key, "search")
+
+
+def require_capability(request: Request, capability: str) -> None:
+    """A second capability for a caller already through :func:`enforce_public_auth`."""
+    identity = getattr(request.state, "public_identity", None)
+    container.publication.gate(identity, capability)

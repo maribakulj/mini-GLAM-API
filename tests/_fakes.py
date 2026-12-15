@@ -13,7 +13,12 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.errors import AppError
-from app.schemas.query import NormalizedQuery
+from app.publication.scope import (
+    AuthorizedQuery,
+    AuthorizedSuggestion,
+    PublicationScope,
+    compile_scope,
+)
 
 
 class FakeAdapter:
@@ -43,6 +48,8 @@ class FakeAdapter:
             {"id": "1", "type": "object", "title": "Test title", "modified": "2024-01-01T00:00:00Z"}
         ]
         self.harvest_calls = 0
+        # Every publication scope the fake was asked to enforce, in order.
+        self.scopes: list[PublicationScope] = []
 
     def detect(self) -> dict[str, Any]:
         return {"detected": True, "version": {"number": "8.0.0"}}
@@ -63,10 +70,14 @@ class FakeAdapter:
     def scan_fields(self) -> dict[str, Any]:
         return {"records": {"mappings": {"properties": {"title": {"type": "text"}}}}}
 
-    def translate_query(self, query: NormalizedQuery, **_: Any) -> dict[str, Any]:
-        return {"query": query.model_dump(mode="python")}
+    def translate_query(self, authorized: AuthorizedQuery, **_: Any) -> dict[str, Any]:
+        return {
+            "query": authorized.query.model_dump(mode="python"),
+            "scope": compile_scope(authorized.scope),
+        }
 
-    def search(self, query: NormalizedQuery) -> dict[str, Any]:
+    def search(self, authorized: AuthorizedQuery) -> dict[str, Any]:
+        self.scopes.append(authorized.scope)
         return {
             "hits": {
                 "total": {"value": 1},
@@ -92,6 +103,7 @@ class FakeAdapter:
         until_exclusive: str,
         search_after: list[Any] | None,
         size: int,
+        scope: PublicationScope,
     ) -> dict[str, Any]:
         """In-memory version of the harvest contract (filter, order, look-ahead).
 
@@ -99,6 +111,7 @@ class FakeAdapter:
         sort value is epoch milliseconds.
         """
         self.harvest_calls += 1
+        self.scopes.append(scope)
 
         def instant(raw: Any) -> datetime | None:
             if not isinstance(raw, str):
@@ -126,7 +139,8 @@ class FakeAdapter:
         hits = [{"_source": dict(doc), "sort": key} for key, doc in rows[:size]]
         return {"hits": {"total": {"value": total}, "hits": hits}}
 
-    def datestamp_stats(self, datestamp_field: str) -> dict[str, Any]:
+    def datestamp_stats(self, datestamp_field: str, scope: PublicationScope) -> dict[str, Any]:
+        self.scopes.append(scope)
         stamps = []
         for doc in self.oai_docs:
             raw = doc.get(datestamp_field)
@@ -150,7 +164,8 @@ class FakeAdapter:
             }
         return caps
 
-    def get_record(self, record_id: str) -> dict[str, Any] | None:
+    def get_record(self, record_id: str, scope: PublicationScope) -> dict[str, Any] | None:
+        self.scopes.append(scope)
         if record_id == "missing":
             return None
         return {"id": record_id, "type": "object", "title": "By ID"}
@@ -158,15 +173,21 @@ class FakeAdapter:
     def record_datestamp(self, document: dict[str, Any], datestamp_field: str) -> Any | None:
         return document.get(datestamp_field)
 
-    def get_facets(self, query: NormalizedQuery) -> dict[str, dict[str, int]]:
+    def get_facets(self, authorized: AuthorizedQuery) -> dict[str, dict[str, int]]:
+        self.scopes.append(authorized.scope)
         return {"type": {"object": 1}}
 
-    def suggest(self, prefix: str, limit: int = 10) -> list[str]:
-        # Deterministic suggestions for the contract tests; real adapters
-        # hit the backend's completion surface.
-        if not prefix:
+    def suggest(self, suggestion: AuthorizedSuggestion) -> list[dict[str, Any]]:
+        # Deterministic candidate documents for the contract tests; the
+        # route reads the suggested values through the mapper.
+        self.scopes.append(suggestion.scope)
+        if not suggestion.prefix:
             return []
-        return [f"{prefix} result {i}" for i in range(min(limit, 3))]
+        field = suggestion.backend_field
+        return [
+            {"id": str(i), "type": "object", field: f"{suggestion.prefix} result {i}"}
+            for i in range(min(suggestion.limit, 3))
+        ]
 
     def bulk_index(self, docs: list[dict[str, Any]]) -> tuple[int, int]:
         self.stored.extend(dict(d) for d in docs)

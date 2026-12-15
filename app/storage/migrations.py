@@ -256,6 +256,17 @@ def _m011_api_keys_role(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE api_keys SET role = 'admin' WHERE key_id = 'admin'")
 
 
+def _m014_api_keys_capabilities_quota(conn: sqlite3.Connection) -> None:
+    # Spec V1 §1.3 / lot L1: a partner key carries explicit capabilities
+    # (comma-separated: search, csv, oai, preview) and an optional quota
+    # (requests per rate-limit window) overriding the public default.
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(api_keys)").fetchall()}
+    if "capabilities" not in cols:
+        conn.execute("ALTER TABLE api_keys ADD COLUMN capabilities TEXT NOT NULL DEFAULT 'search'")
+    if "quota" not in cols:
+        conn.execute("ALTER TABLE api_keys ADD COLUMN quota INTEGER")
+
+
 # Wizard drafts expire after this many hours (mirrors SQLiteStore).
 _SETUP_DRAFT_MAX_AGE_HOURS = 24
 
@@ -325,6 +336,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(11, "api_keys_role", _m011_api_keys_role),
     Migration(12, "scrub_setup_draft_secrets", _m012_scrub_setup_draft_secrets),
     Migration(13, "api_keys_bootstrap_digest", _m013_api_keys_bootstrap_digest),
+    Migration(14, "api_keys_capabilities_quota", _m014_api_keys_capabilities_quota),
 )
 
 

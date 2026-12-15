@@ -16,7 +16,6 @@ import random
 import threading
 import time
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote
 
 import httpx
 import structlog
@@ -32,24 +31,17 @@ from app.errors import AppError
 from app.logging import get_logger
 from app.mappers.schema_mapper import source_value
 from app.metrics import backend_errors
-from app.schemas.query import NormalizedQuery
+from app.publication.scope import (
+    AuthorizedQuery,
+    AuthorizedSuggestion,
+    PublicationScope,
+    compile_scope,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     from app.config.models import BackendAuthConfig
 
 logger = get_logger("silene.adapter.es")
-
-
-def encode_path_segment(value: str) -> str:
-    """Percent-encode ``value`` as ONE opaque URL path segment.
-
-    Record identifiers come from callers (``/v1/records/{id}``, OAI
-    ``identifier``). Interpolated raw, ``?`` smuggles query parameters to
-    the backend and ``..`` / ``/`` escape the configured index (audit
-    2026-12, C2). Every byte outside the unreserved set is encoded, and
-    dots too, so no client normalizes the segment as ``.`` / ``..``.
-    """
-    return quote(value, safe="").replace(".", "%2E")
 
 
 def _default_search_fields() -> list[str]:
@@ -186,7 +178,7 @@ class ElasticsearchAdapter:
         # when the id is computed or read from ``_id``.
         self.id_field = id_field
         self.search_fields = list(
-            search_fields or self.query_fields.search_fields or _default_search_fields()
+            search_fields if search_fields is not None else _default_search_fields()
         )
         # Wizard probes build adapters from a draft, not a validated config.
         for field, check, value in (
@@ -517,7 +509,7 @@ class ElasticsearchAdapter:
 
     def translate_query(
         self,
-        query: NormalizedQuery,
+        authorized: AuthorizedQuery,
         *,
         include_aggs: bool = True,
         size_override: int | None = None,
@@ -526,8 +518,11 @@ class ElasticsearchAdapter:
         bucket_size_default = (
             self.max_buckets_per_facet if max_buckets_per_facet is None else max_buckets_per_facet
         )
+        query = authorized.query
         must: list[dict[str, Any]] = []
-        filter_clauses: list[dict[str, Any]] = []
+        # The publication scope comes first and is never optional (SEC-04):
+        # it runs in the backend, before scoring, pagination and aggregation.
+        filter_clauses: list[dict[str, Any]] = compile_scope(authorized.scope)
         if query.q:
             sqs: dict[str, Any] = {"query": query.q, "lenient": True}
             if self.search_fields:
@@ -537,7 +532,7 @@ class ElasticsearchAdapter:
                 # fall back to ``index.query.default_field`` (``*``).
                 raise AppError(
                     "invalid_configuration",
-                    "No search field configured (query_fields.search_fields / mapping).",
+                    "No field is approved for search (publication.fields).",
                     status_code=500,
                 )
             must.append({"simple_query_string": sqs})
@@ -586,7 +581,7 @@ class ElasticsearchAdapter:
             }
         return body
 
-    def search(self, query: NormalizedQuery) -> dict[str, Any]:
+    def search(self, query: AuthorizedQuery) -> dict[str, Any]:
         payload = self.translate_query(query)
         response = self._request(
             "POST",
@@ -605,6 +600,7 @@ class ElasticsearchAdapter:
         until_exclusive: str,
         search_after: list[Any] | None,
         size: int,
+        scope: PublicationScope,
     ) -> dict[str, Any]:
         """One page of an OAI-PMH harvest. Internal: never reachable publicly.
 
@@ -631,6 +627,7 @@ class ElasticsearchAdapter:
                         # 2). Such records are not harvestable (DP-4).
                         {"exists": {"field": self.tiebreaker}},
                         {"range": {datestamp_field: bounds}},
+                        *compile_scope(scope),
                     ]
                 }
             },
@@ -647,11 +644,12 @@ class ElasticsearchAdapter:
         self._ensure_ok(response, "Backend search failed")
         return self._json(response)
 
-    def datestamp_stats(self, datestamp_field: str) -> dict[str, Any]:
-        """Earliest datestamp (epoch ms) and count of records without one."""
+    def datestamp_stats(self, datestamp_field: str, scope: PublicationScope) -> dict[str, Any]:
+        """Earliest datestamp (epoch ms) and count of records without one, in scope."""
         body = {
             "size": 0,
             "track_total_hits": True,
+            "query": {"bool": {"filter": compile_scope(scope)}},
             "aggs": {
                 "earliest": {"min": {"field": datestamp_field}},
                 "missing": {"missing": {"field": datestamp_field}},
@@ -712,26 +710,21 @@ class ElasticsearchAdapter:
             }
         return caps
 
-    def get_record(self, record_id: str) -> dict[str, Any] | None:
-        """The record published under ``record_id``, or ``None``.
+    def get_record(self, record_id: str, scope: PublicationScope) -> dict[str, Any] | None:
+        """The record published under ``record_id`` within ``scope``, or ``None``.
 
         Search results publish the id read from ``id_field``, which an
         external indexer need not copy into ``_id`` (review, finding 4).
         The record is therefore searched on that field first; ``_id`` is
         only consulted for records that have no value there, so one record
-        never answers under two identifiers. A term query also works on an
+        never answers under two identifiers. Both lookups are searches
+        carrying the publication scope (SEC-03): a record out of scope is
+        indistinguishable from a missing one. A search also works on an
         alias over several indices, where ``GET _doc`` is refused.
         """
+        scope_filter = compile_scope(scope)
         if self.id_field:
-            response = self._request(
-                "POST",
-                f"{self.base_url}/{self.index}/_search",
-                json={"size": 2, "query": {"term": {self.id_field: record_id}}},
-                headers=self._outgoing_headers(),
-            )
-            self._ensure_ok(response, "Backend record lookup failed")
-            payload = self._json(response)
-            hits = (payload.get("hits", {}) or {}).get("hits", []) or []
+            hits = self._lookup([{"term": {self.id_field: record_id}}, *scope_filter], size=2)
             if len(hits) > 1:
                 _record_backend_error("bad_gateway")
                 raise AppError(
@@ -741,21 +734,24 @@ class ElasticsearchAdapter:
                 )
             if hits:
                 return hit_document(self._with_source(hits[0]))
-        response = self._request(
-            "GET",
-            f"{self.base_url}/{self.index}/_doc/{encode_path_segment(record_id)}",
-            headers=self._outgoing_headers(),
-        )
-        if response.status_code == 404:
+        hits = self._lookup([{"ids": {"values": [record_id]}}, *scope_filter], size=1)
+        if not hits:
             return None
-        self._ensure_ok(response, "Backend record lookup failed")
-        body = self._json(response)
-        if not isinstance(body, dict) or body.get("found") is False:
-            return None
-        document = hit_document(self._with_source(body))
+        document = hit_document(self._with_source(hits[0]))
         if self.id_field and source_value(document, self.id_field, None) not in (None, ""):
             return None  # published under its own id, which did not match
         return document
+
+    def _lookup(self, filters: list[dict[str, Any]], *, size: int) -> list[dict[str, Any]]:
+        response = self._request(
+            "POST",
+            f"{self.base_url}/{self.index}/_search",
+            json={"size": size, "query": {"bool": {"filter": filters}}},
+            headers=self._outgoing_headers(),
+        )
+        self._ensure_ok(response, "Backend record lookup failed")
+        hits = (self._json(response).get("hits", {}) or {}).get("hits", []) or []
+        return [h for h in hits if isinstance(h, dict)]
 
     @staticmethod
     def _with_source(hit: dict[str, Any]) -> dict[str, Any]:
@@ -817,22 +813,29 @@ class ElasticsearchAdapter:
             result[facet] = {b["key"]: b["doc_count"] for b in buckets}
         return result
 
-    def suggest(self, prefix: str, limit: int = 10) -> list[str]:
-        """Term-level completion via ``simple_query_string`` prefix.
+    def suggest(self, suggestion: AuthorizedSuggestion) -> list[dict[str, Any]]:
+        """Documents whose ``suggestion.backend_field`` starts with the prefix, in scope.
 
-        We intentionally avoid the ``completion`` suggester (requires a
-        dedicated mapping the operator may not have declared) and fall
-        back to a prefix-match query on ``title``. Returns distinct
-        titles, capped at ``limit``. Empty ``prefix`` → no suggestions.
+        A ``match_phrase_prefix`` query (no dedicated ``completion``
+        mapping needed). The documents are returned, not the field values:
+        the caller reads the public value through the mapper, so a
+        suggestion is exactly what a published record would show.
         """
-        if not prefix:
+        if not suggestion.prefix:
             return []
-        size = max(1, min(int(limit), 50))
-        field = self.query_fields.suggest_field
         body = {
-            "size": size,
-            "_source": [field],
-            "query": {"match_phrase_prefix": {field: prefix}},
+            # Several records can share a value: read a few more than asked.
+            "size": max(1, min(int(suggestion.limit) * 2, 50)),
+            # Only the suggested field leaves the backend.
+            "_source": [suggestion.backend_field],
+            "query": {
+                "bool": {
+                    "must": [
+                        {"match_phrase_prefix": {suggestion.backend_field: suggestion.prefix}}
+                    ],
+                    "filter": compile_scope(suggestion.scope),
+                }
+            },
         }
         response = self._request(
             "POST",
@@ -841,17 +844,10 @@ class ElasticsearchAdapter:
             headers=self._outgoing_headers(),
         )
         self._ensure_ok(response, "Backend suggest failed")
-        hits = self._json(response).get("hits", {}).get("hits", [])
-        seen: set[str] = set()
-        out: list[str] = []
-        for hit in hits:
-            title = _dotted_get(hit.get("_source", {}), field)
-            if isinstance(title, str) and title not in seen:
-                seen.add(title)
-                out.append(title)
-        return out
+        hits = (self._json(response).get("hits", {}) or {}).get("hits", []) or []
+        return [hit_document(h) for h in hits if isinstance(h, dict)]
 
-    def get_facets(self, query: NormalizedQuery) -> dict[str, dict[str, int]]:
+    def get_facets(self, query: AuthorizedQuery) -> dict[str, dict[str, int]]:
         """Aggregations-only search (size=0) — use for the /v1/facets endpoint."""
         payload = self.translate_query(query, size_override=0)
         response = self._request(

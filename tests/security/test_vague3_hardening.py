@@ -9,6 +9,7 @@ from app.config.models import AppConfig
 from app.dependencies import container
 from app.mappers.schema_mapper import SchemaMapper, _parse_date, _safe_public_url
 from app.schemas.query import NormalizedQuery
+from tests._publication import authorized
 
 # ---------------------------------------------------------------------------
 # H6 — Jinja2 autoescape
@@ -173,53 +174,39 @@ def test_h8_mapper_swallows_bad_dates() -> None:
 
 def test_m3_adapter_uses_profile_bucket_cap() -> None:
     adapter = ElasticsearchAdapter("http://es.local", "records", max_buckets_per_facet=7)
-    body = adapter.translate_query(NormalizedQuery(q="x", facets=["type"]))
+    body = adapter.translate_query(authorized(NormalizedQuery(q="x", facets=["type"])))
     assert body["aggs"]["type"]["terms"]["size"] == 7
 
 
 def test_m3_explicit_override_wins_over_instance_cap() -> None:
     adapter = ElasticsearchAdapter("http://es.local", "records", max_buckets_per_facet=7)
     body = adapter.translate_query(
-        NormalizedQuery(q="x", facets=["type"]),
+        authorized(NormalizedQuery(q="x", facets=["type"])),
         max_buckets_per_facet=3,
     )
     assert body["aggs"]["type"]["terms"]["size"] == 3
 
 
 # ---------------------------------------------------------------------------
-# M4 — raw_fields strips internal underscore keys
+# M4 — no raw backend fields on the public record (``raw_fields`` and
+# ``allow_raw_fields`` were removed in lot L1, spec V1 SEC-02)
 # ---------------------------------------------------------------------------
 
 
-def test_m4_raw_fields_filter_strips_internal_keys() -> None:
+def test_m4_no_raw_fields_on_the_public_record() -> None:
     cfg = AppConfig()
-    cfg.profiles[cfg.security_profile].allow_raw_fields = True
-    mapper = SchemaMapper(cfg)
-    rec = mapper.map_record(
-        {
-            "id": "42",
-            "type": "object",
-            "title": "Hello",
-            "_id": "internal-id",
-            "_score": 12.3,
-            "_index": "records",
-            "public_note": "ok",
-        }
+    assert not hasattr(cfg.profiles[cfg.security_profile], "allow_raw_fields")
+    rec = SchemaMapper(cfg).map_record(
+        {"id": "42", "type": "object", "title": "Hello", "_score": 1.0, "public_note": "x"}
     )
-    raw = rec.raw_fields
-    assert raw is not None
-    assert "_id" not in raw
-    assert "_score" not in raw
-    assert "_index" not in raw
-    assert raw["public_note"] == "ok"
+    dumped = rec.model_dump()
+    assert "raw_fields" not in dumped
+    assert "public_note" not in str(dumped) and "_score" not in str(dumped)
 
 
-def test_m4_raw_fields_absent_when_profile_forbids() -> None:
-    cfg = AppConfig()
-    assert cfg.profiles[cfg.security_profile].allow_raw_fields is False
-    mapper = SchemaMapper(cfg)
-    rec = mapper.map_record({"id": "1", "type": "object"})
-    assert rec.raw_fields is None
+def test_m4_raw_fields_is_refused_in_profiles() -> None:
+    with pytest.raises(ValueError, match="allow_raw_fields"):
+        AppConfig.model_validate({"profiles": {"prudent": {"allow_raw_fields": True}}})
 
 
 # ---------------------------------------------------------------------------

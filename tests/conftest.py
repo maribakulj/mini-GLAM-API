@@ -12,14 +12,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.auth.api_keys import ApiKeyManager
-from app.config.models import AppConfig
 from app.dependencies import container
 from app.mappers.schema_mapper import SchemaMapper
 from app.query_policy.engine import QueryPolicyEngine
 from app.rate_limit.limiter import InMemoryRateLimiter
 from app.rate_limit.lockout import PublicAuthLockout
 from app.storage.sqlite_store import SQLiteStore
-from tests._fakes import FakeAdapter
+from tests._fakes import FakeAdapter, PermissiveCapsAdapter
+from tests._publication import published
 
 # Env vars that a test may monkey-patch in isolation but that leak into
 # the next test's container rebuild if not wiped. Listed explicitly so
@@ -50,9 +50,18 @@ def reset_container(tmp_path, monkeypatch) -> None:
     reset_tracing()
 
     container.adapter = FakeAdapter()
+    # A configuration that serves records is checked against its index
+    # before it applies (lot L1). A new backend is reached through
+    # ``capability_check.build_adapter``: tests that are not about that
+    # check get an index serving every field; R2.16 tests patch it again.
+    from app.admin_ui import capability_check
+
+    monkeypatch.setattr(capability_check, "build_adapter", lambda _cfg: PermissiveCapsAdapter())
     container.rate_limiter = InMemoryRateLimiter()
     container.login_rate_limiter = InMemoryRateLimiter(max_requests=1000, window_seconds=60)
-    cfg = AppConfig()
+    # Published by default: most tests exercise the public surfaces. The
+    # unpublished fresh install has its own tests (INS-05).
+    cfg = published()
     # TestClient talks http://, so secure cookies would never round-trip.
     cfg.auth.admin_cookie_secure = False
     cfg.auth.admin_cookie_samesite = "lax"

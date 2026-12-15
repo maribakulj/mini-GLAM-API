@@ -6,7 +6,7 @@ Covers:
 - empty museum blocks are NOT emitted (library deployments keep their
   slim response shape);
 - AppConfig cross-validator accepts a dotted head name in
-  ``allowed_include_fields`` when any dotted mapping key starts with it;
+  ``publication.fields`` when any dotted mapping key starts with it;
 - ``/v1/manifest/{record_id}`` returns 302 → iiif_manifest URL when
   the record has one mapped, 404 otherwise;
 - ``propose_mapping(profile="museum"/"archive")`` picks hints from
@@ -29,6 +29,7 @@ from app.admin_ui.setup_service import (
 from app.config.models import AppConfig
 from app.dependencies import container
 from app.mappers.schema_mapper import SchemaMapper
+from tests._publication import VISIBLE_SOURCE, showing
 
 # ---------------------------------------------------------------------------
 # Mapper: dotted keys → nested Record blocks
@@ -49,7 +50,7 @@ def _museum_config() -> AppConfig:
                 "museum.dimensions": {"source": "dims", "mode": "direct"},
                 "links.iiif_manifest": {"source": "manifest_url", "mode": "direct"},
             },
-            "allowed_include_fields": ["id", "type", "title", "museum", "links"],
+            "publication": showing("id", "type", "title", "museum", "links"),
         }
     )
 
@@ -107,7 +108,7 @@ def test_app_config_allows_museum_head_in_include_fields() -> None:
                 "type": {"source": "type", "mode": "direct", "criticality": "required"},
                 "museum.inventory_number": {"source": "inv", "mode": "direct"},
             },
-            "allowed_include_fields": ["id", "type", "museum"],
+            "publication": showing("id", "type", "museum"),
         }
     )
     assert "museum" in cfg.allowed_include_fields
@@ -129,7 +130,7 @@ def test_manifest_route_redirects_when_iiif_is_mapped(client: TestClient) -> Non
                 "type": {"source": "type", "mode": "direct", "criticality": "required"},
                 "links.iiif_manifest": {"source": "manifest_url", "mode": "direct"},
             },
-            "allowed_include_fields": ["id", "type", "links"],
+            "publication": showing("id", "type", "links"),
         }
     )
     container._state = container._state.__class__(  # type: ignore[attr-defined]
@@ -138,7 +139,7 @@ def test_manifest_route_redirects_when_iiif_is_mapped(client: TestClient) -> Non
 
     original_get = container.adapter.get_record  # type: ignore[attr-defined]
 
-    def _fake_get(record_id: str):
+    def _fake_get(record_id: str, scope: object = None):
         if record_id == "with-iiif":
             return {
                 "id": "with-iiif",
@@ -226,6 +227,7 @@ def test_hint_registry_has_all_profiles() -> None:
 
 def test_draft_to_config_propagates_schema_profile() -> None:
     draft = SetupDraft()
+    draft.visibility = dict(VISIBLE_SOURCE)
     draft.backend["url"] = "http://es.test:9200"
     draft.source["index"] = "records"
     draft.schema_profile = "museum"
@@ -239,6 +241,7 @@ def test_draft_to_config_propagates_schema_profile() -> None:
 
 def test_setup_draft_round_trip_preserves_schema_profile() -> None:
     draft = SetupDraft()
+    draft.visibility = dict(VISIBLE_SOURCE)
     draft.schema_profile = "archive"
     serialized = draft.to_json()
     reloaded = SetupDraft.from_json(serialized)

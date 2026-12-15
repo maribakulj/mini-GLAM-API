@@ -163,6 +163,10 @@ build "$ROOT" silene:e2e
 start_api "${RUN_ID}-api" silene:e2e
 
 # --- 4. configure, publish, search --------------------------------------
+log "unpublished until published"
+status="$(curl -s -o /dev/null -w '%{http_code}' "$API/v1/search?q=carte")"
+[ "$status" = "503" ] || fail "a fresh install should answer 503 unpublished, got $status"
+
 log "configure and publish"
 if [ -z "$PUBLIC_KEY" ]; then
   PUBLIC_KEY="$(admin POST /admin/v1/keys '{"key_id": "partner"}' | json 'd["key"]')"
@@ -172,9 +176,14 @@ import json, sys
 cfg = json.load(sys.stdin)
 cfg['backend'].update(url='$BACKEND_URL', index='$INDEX')
 cfg['auth'].pop('bootstrap_admin_key', None)  # masked; the env var provides it
-cfg['auth']['public_mode'] = 'api_key_required'
-cfg['allowed_sorts'] = ['relevance', 'title_asc']
-cfg['allowed_facets'] = ['type']
+pub = cfg['publication']
+pub['status'] = 'partners'  # partner keys only: anonymous callers get a 401
+pub['scope']['visibility'] = {
+    'strategy': 'verified_public_surface',
+    'evidence': 'end-to-end test index holding public records only',
+}
+# Default uses: title sorted (title_asc), type faceted.
+assert pub['fields']['title']['sort'] and pub['fields']['type']['facet'], pub['fields']
 cfg['query_fields']['fields'] = {'title': 'title.keyword'}
 print(json.dumps(cfg))
 ")"

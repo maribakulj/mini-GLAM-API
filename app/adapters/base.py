@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol, runtime_checkable
 
-from app.schemas.query import NormalizedQuery
+from app.publication.scope import AuthorizedQuery, AuthorizedSuggestion, PublicationScope
 
 
 def hit_document(hit: dict[str, Any]) -> dict[str, Any]:
@@ -30,8 +30,7 @@ def hit_document(hit: dict[str, Any]) -> dict[str, Any]:
 
     Callers outside the adapters never read ``_source`` themselves: an index
     whose identifier exists only in ``_id`` still maps (the mapper falls
-    back to ``_id`` when the ``id`` rule finds nothing, and never exposes
-    ``_``-prefixed keys in ``raw_fields``).
+    back to ``_id`` when the ``id`` rule finds nothing).
     """
     source = hit.get("_source") if isinstance(hit, dict) else None
     document = dict(source) if isinstance(source, dict) else {}
@@ -72,8 +71,8 @@ class BackendAdapter(Protocol):
         """Return the backend field mapping used by ``/admin/v1/setup/scan-fields``."""
 
     # Query translation ---------------------------------------------------
-    def translate_query(self, query: NormalizedQuery) -> dict[str, Any]:
-        """Translate a ``NormalizedQuery`` into the backend's DSL.
+    def translate_query(self, query: AuthorizedQuery) -> dict[str, Any]:
+        """Translate an ``AuthorizedQuery`` into the backend's DSL, scope included.
 
         Concrete adapters MAY expose additional keyword-only tuning knobs
         (e.g. ``size_override``, ``max_buckets_per_facet``) on top of this
@@ -82,8 +81,8 @@ class BackendAdapter(Protocol):
         """
 
     # Read operations -----------------------------------------------------
-    def search(self, query: NormalizedQuery) -> dict[str, Any]:
-        """Run a full-text search and return the raw backend response."""
+    def search(self, query: AuthorizedQuery) -> dict[str, Any]:
+        """Run a full-text search within the query's scope; raw backend response."""
 
     def harvest_page(
         self,
@@ -93,17 +92,18 @@ class BackendAdapter(Protocol):
         until_exclusive: str,
         search_after: list[Any] | None,
         size: int,
+        scope: PublicationScope,
     ) -> dict[str, Any]:
-        """OAI-PMH page ordered by (datestamp, tie-breaker). Internal only."""
+        """OAI-PMH page ordered by (datestamp, tie-breaker), within ``scope``."""
 
-    def datestamp_stats(self, datestamp_field: str) -> dict[str, Any]:
+    def datestamp_stats(self, datestamp_field: str, scope: PublicationScope) -> dict[str, Any]:
         """``{"earliest": epoch ms | None, "missing": int}`` for OAI Identify."""
 
     def field_caps(self, fields: list[str]) -> dict[str, dict[str, Any]]:
         """``{field: {"types", "searchable", "aggregatable"}}`` for mapped fields."""
 
-    def get_record(self, record_id: str) -> dict[str, Any] | None:
-        """Fetch a single record (``_source`` plus ``_id``), or ``None`` if missing."""
+    def get_record(self, record_id: str, scope: PublicationScope) -> dict[str, Any] | None:
+        """The record (``_source`` plus ``_id``) if it exists within ``scope``, else ``None``."""
 
     def record_datestamp(self, document: dict[str, Any], datestamp_field: str) -> Any | None:
         """The backend's sort value of ``datestamp_field`` for ``document``.
@@ -113,16 +113,14 @@ class BackendAdapter(Protocol):
         datestamp the lists do. ``None`` when the record has none.
         """
 
-    def get_facets(self, query: NormalizedQuery) -> dict[str, dict[str, int]]:
+    def get_facets(self, query: AuthorizedQuery) -> dict[str, dict[str, int]]:
         """Aggregations-only search used by the ``/v1/facets`` endpoint."""
 
-    def suggest(self, prefix: str, limit: int = 10) -> list[str]:
-        """Return completion candidates for ``prefix``.
+    def suggest(self, suggestion: AuthorizedSuggestion) -> list[dict[str, Any]]:
+        """Documents completing ``suggestion.prefix`` on its field, within its scope.
 
-        Implementations that don't support a completion surface SHOULD
-        return an empty list; callers must not treat that as a failure.
-        Raising ``AppError('not_implemented', 501)`` is also acceptable
-        when the backend cannot provide the capability at all.
+        The caller reads the public value through the mapper. A backend
+        without a completion surface returns an empty list.
         """
 
     # Write operations (Sprint 22 importers) -----------------------------

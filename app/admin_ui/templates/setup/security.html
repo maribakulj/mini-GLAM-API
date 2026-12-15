@@ -24,22 +24,46 @@
     </label>
 
     <fieldset>
-      <legend>Who can call the public API?</legend>
+      <legend>Who can use the public API once published?</legend>
       <label>
-        <input type="radio" name="public_mode" value="anonymous_allowed"
-          {% if draft.public_mode == 'anonymous_allowed' %}checked{% endif %} />
-        Anyone (no key required). Good for a broad public catalogue.
+        <input type="radio" name="publication_status" value="private"
+          {% if draft.publication_status == 'private' %}checked{% endif %} />
+        <strong>Private</strong> — only keys with preview access. Recommended until you have checked the results.
       </label>
       <label>
-        <input type="radio" name="public_mode" value="api_key_optional"
-          {% if draft.public_mode == 'api_key_optional' %}checked{% endif %} />
-        Optional key — callers may pass an API key for higher limits.
+        <input type="radio" name="publication_status" value="partners"
+          {% if draft.publication_status == 'partners' %}checked{% endif %} />
+        <strong>Partners</strong> — every call needs a partner key.
       </label>
       <label>
-        <input type="radio" name="public_mode" value="api_key_required"
-          {% if draft.public_mode == 'api_key_required' %}checked{% endif %} />
-        Required key — every call needs a valid API key.
+        <input type="radio" name="publication_status" value="public"
+          {% if draft.publication_status == 'public' %}checked{% endif %} />
+        <strong>Public</strong> — anyone, without a key.
       </label>
+    </fieldset>
+
+    {% set vis = draft.visibility or {} %}
+    <fieldset>
+      <legend>How does Silene tell public records from internal ones?</legend>
+      <p class="help">
+        Having access to the catalogue does not mean everything in it may be
+        published. Without an answer here, publication stays blocked.
+      </p>
+      <label>
+        <input type="radio" name="visibility_strategy" value="field_predicate"
+          {% if vis.strategy == 'field_predicate' %}checked{% endif %} />
+        A field of each record says it is public
+      </label>
+      <label>Field <input name="visibility_field" value="{{ vis.field or '' }}" placeholder="visibility" /></label>
+      <label>Public values, comma separated <input name="visibility_values" value="{{ (vis.get('values') or []) | join(', ') }}" placeholder="public" /></label>
+      <p class="help">Records without this field, or with another value, are never shown.</p>
+      <label>
+        <input type="radio" name="visibility_strategy" value="verified_public_surface"
+          {% if vis.strategy == 'verified_public_surface' %}checked{% endif %} />
+        This source only holds public records
+      </label>
+      <label>How was this checked? <textarea name="visibility_evidence" rows="2" placeholder="Read-only account limited to the public alias, confirmed by the catalogue administrator">{{ vis.evidence or '' }}</textarea></label>
+      <p class="help">An index called "public" is not proof on its own.</p>
     </fieldset>
 
     <div class="actions">

@@ -12,6 +12,7 @@ from app.auth.dependencies import require_admin_key
 from app.config.models import AppConfig
 from app.dependencies import container
 from app.errors import AppError
+from app.publication.service import apply_config, resume, suspend
 
 router = APIRouter(prefix="/admin/v1", tags=["admin"], dependencies=[Depends(require_admin_key)])
 
@@ -31,9 +32,9 @@ def scan_fields() -> dict[str, object]:
 @router.post("/setup/create-config")
 def create_config(payload: dict[str, object] = Body(default_factory=dict)) -> dict[str, object]:
     """Replace the current configuration with ``payload`` (validated)."""
-    cfg = AppConfig.model_validate(payload or {})
-    container.reload(cfg)
-    return {"status": "created"}
+    cfg = _validated(payload or {})
+    warnings = apply_config(cfg)
+    return {"status": "created", "warnings": [w.message for w in warnings]}
 
 
 @router.get("/config")
@@ -51,9 +52,19 @@ def get_config() -> dict[str, object]:
 
 @router.put("/config")
 def put_config(payload: dict[str, object]) -> dict[str, object]:
-    """Persist a full configuration replacement."""
+    """Persist a full configuration replacement.
+
+    Same path as the wizard's publish button (spec V1 §12.1): the
+    publication revision is server-managed and a configuration that
+    serves records is checked against the index first.
+    """
+    warnings = apply_config(_validated(payload))
+    return {"status": "updated", "warnings": [w.message for w in warnings]}
+
+
+def _validated(payload: dict[str, object]) -> AppConfig:
     try:
-        cfg = AppConfig.model_validate(payload)
+        return AppConfig.model_validate(payload)
     except ValidationError as exc:
         # An invalid document is the caller's error, not a 500.
         raise AppError(
@@ -62,8 +73,32 @@ def put_config(payload: dict[str, object]) -> dict[str, object]:
             {"errors": exc.errors(include_url=False, include_input=False, include_context=False)},
             status_code=400,
         ) from exc
-    container.reload(cfg)
-    return {"status": "updated"}
+
+
+@router.get("/publication")
+def publication_state() -> dict[str, object]:
+    """Publication status, revision and the status a resume would restore."""
+    pub = container.config_manager.config.publication
+    return {"status": pub.status, "revision": pub.revision, "resume_status": pub.resume_status}
+
+
+@router.post("/publication/suspend")
+def publication_suspend() -> dict[str, object]:
+    """Emergency unpublication (SEC-05): all public surfaces answer 503 at once."""
+    pub = suspend().publication
+    return {"status": pub.status, "revision": pub.revision, "resume_status": pub.resume_status}
+
+
+@router.post("/publication/resume")
+def publication_resume() -> dict[str, object]:
+    """Restore the publication status in force before the suspension."""
+    cfg, warnings = resume()
+    pub = cfg.publication
+    return {
+        "status": pub.status,
+        "revision": pub.revision,
+        "warnings": [w.message for w in warnings],
+    }
 
 
 @router.post("/config/validate")
@@ -75,9 +110,13 @@ def validate_config(payload: dict[str, object]) -> dict[str, object]:
 
 @router.post("/test-query")
 def test_query(request: Request) -> dict[str, object]:
-    """Translate the provided query into the backend DSL without executing it."""
+    """Translate the provided query into the backend DSL without executing it.
+
+    The translation includes the publication scope, exactly as a public
+    request would send it (D-4).
+    """
     nq = container.policy.parse(request)
-    return {"translated": container.adapter.translate_query(nq)}
+    return {"translated": container.adapter.translate_query(container.publication.authorize(nq))}
 
 
 @router.get("/debug/translate")
@@ -94,7 +133,7 @@ def debug_translate(request: Request) -> dict[str, object]:
     return {
         "normalized": nq.model_dump(mode="python"),
         "cache_key": container.policy.compute_cache_key(nq),
-        "translated": container.adapter.translate_query(nq),
+        "translated": container.adapter.translate_query(container.publication.authorize(nq)),
     }
 
 
@@ -205,7 +244,7 @@ def export_config() -> PlainTextResponse:
 @router.post("/import-config")
 def import_config(
     request: Request, payload: dict[str, object] | None = Body(default=None)
-) -> dict[str, str]:
+) -> dict[str, object]:
     """Replace the active configuration from a YAML or JSON body.
 
     Accepts ``application/json`` (Pydantic-style dict) or
@@ -223,17 +262,10 @@ def import_config(
             {"hint": "POST application/json with the config dict"},
             status_code=400,
         )
-    try:
-        cfg = AppConfig.model_validate(payload)
-    except Exception as exc:
-        raise AppError(
-            "invalid_parameter",
-            f"Configuration rejected: {exc}",
-            {"scope": "import"},
-            status_code=400,
-        ) from exc
-    container.reload(cfg)
-    return {"status": "imported"}
+    # Same validation as PUT /config; the error lists field paths only,
+    # never the submitted values (a backend password included).
+    warnings = apply_config(_validated(payload))
+    return {"status": "imported", "warnings": [w.message for w in warnings]}
 
 
 @router.get("/openapi.json")
