@@ -54,6 +54,7 @@ réviser. La [spécification V1](./specs/silene-v1.md) reste une proposition
 | I-36 | Parcours simple : Omeka S, OAI-PMH générique, fichiers ; ES, OS, Solr en configuration experte ; SPECS §26 amendé, pas réécrit | L6-f | Réécriture de §26, avec la validation de la spec |
 | I-37 | Copie complète ; la sélection des collections est le périmètre de publication | L6-f | — |
 | I-38 | Le désinstalleur du système garde les données ; choix, export et effacement dans Silene (« Retirer Silene ») | L6-g | — |
+| I-39 | Retour arrière et import gardent la base d'état de l'active (`storage.sqlite_path`), avertissement à l'appui ; le champ sort des neutres d'I-32 | L6-b | — |
 
 ---
 
@@ -2379,8 +2380,10 @@ complétées.
 - *Élargissement :*
   - la comparaison porte sur la configuration effective entière, sauf
     une liste explicite de champs neutres (délais, tentatives,
-    journalisation, rétention, chemins de stockage…), tenue dans le code
-    à côté du classificateur ;
+    journalisation, rétention…), tenue dans le code à côté du
+    classificateur. Les chemins de stockage, d'abord rangés ici, n'en
+    sont pas : un retour arrière ou un import garde celui de l'active,
+    comme l'état de service (I-39) ;
   - chaque axe classé (mode d'accès, périmètre, matrice champ × usage,
     capacités anonymes, OAI) dit plus large, égal ou plus étroit ;
   - tout autre écart hors des champs neutres compte comme plus large, en
@@ -2878,6 +2881,158 @@ actuel (données gardées) est le défaut sûr.
 **Réviser si** Briefcase permet un dialogue de désinstallation sur les
 deux OS, ou si le panel (L8) montre des utilisateurs qui désinstallent
 sans passer par la page.
+
+### I-39 — Base d'état au retour arrière et à l'import (L6-b ; précise I-32)
+
+Arbitrage : agent d'analyse mandaté, 15 décembre 2026, sur un constat de
+la revue indépendante de L6.
+
+**Question.** I-32 range les « chemins de stockage » parmi les champs
+neutres du contrôle d'élargissement ; `storage.sqlite_path` figure donc
+dans `NEUTRAL_FIELDS` (`app/publication/widening.py`). Un retour arrière
+vers une révision k qui nomme une autre base d'état, ou un import (I-31)
+d'un fichier qui en nomme une autre, bascule cette base sans aucune
+confirmation. Faut-il garder le champ neutre, le compter comme plus
+large, refuser le changement, ou autre chose ?
+
+**Analyse.**
+- *Ce que porte la base d'état* (`app/storage/migrations.py`) : les clés
+  d'API (partenaires et admin, révocations comprises), les sessions de
+  l'interface, les codes à usage unique de l'assistant, les jobs et
+  l'arrêt des synchronisations (`jobs_halt`), les sources d'import,
+  l'état de l'assistant, les événements d'usage. C'est l'état de
+  l'installation, pas sa politique d'exposition.
+- *Le champ n'est pas neutre.* Basculer vers une autre base existante :
+  - rend valides des clés révoquées depuis, par l'action « révoquer » de
+    la page « Retirer Silene » (L6-g) ou une par une, clés admin
+    comprises, et peut-être des sessions ouvertes : c'est élargir *qui* a
+    accès, que le classificateur ne voit pas ;
+  - lève l'arrêt des synchronisations fait par la même page ;
+  - fait perdre de vue les jobs, l'usage et les clés de l'état remplacé.
+
+  Vers un chemin vide, la base est créée : toutes les clés partenaires
+  disparaissent d'un coup, une panne d'accès que personne n'a demandée.
+- *Une confirmation n'y suffit pas.* Elle porte sur des axes
+  d'exposition ; ce que contient l'autre base (quelles clés y vivent
+  encore) n'y figure pas et ne peut pas être comparé sans l'ouvrir. Une
+  confirmation qui ne vérifie pas ce qu'elle laisse passer est celle
+  qu'I-32 écarte déjà pour l'état de service (option b).
+- *Un refus casse des retours arrière légitimes.* Le chemin change :
+  - quand l'exploitant déplace la base (formulaire de configuration
+    experte) : toute révision antérieure au déplacement ne pourrait plus
+    servir de cible ;
+  - à chaque restauration (I-33) : `switch_data` réécrit
+    `storage.sqlite_path` vers la base remise en place, alors que les
+    révisions venues de l'archive gardent le chemin de l'autre
+    installation ;
+  - à l'import de la graine : `examples/config.docker.yaml` et le
+    manifeste k8s nomment un chemin absolu, `silene init` en écrit un
+    autre (absolu, résolu), `examples/config.yaml` un relatif. Un même
+    fichier peut s'écrire de deux façons.
+
+  Refuser, c'est bloquer tous ces cas pour un champ que l'exploitant ne
+  voulait pas changer.
+- *Revenir à un état antérieur de l'installation* (clés, jobs) a déjà son
+  chemin : la restauration d'une sauvegarde (I-33), qui suspend la
+  publication et ne lève la suspension que par `resume()`. Un retour
+  arrière de configuration n'a pas à en être une seconde, sans ces
+  gardes.
+- *Autres chemins de stockage :* le miroir (`SILENE_MIRROR_DB_PATH`), les
+  secrets et `SILENE_HOME` ne sont pas dans `AppConfig` ;
+  `backend.auth.*_file` relève de l'axe « source ». `storage.sqlite_path`
+  est aujourd'hui le seul ; `SILENE_STATE_DB_PATH`, quand elle est posée,
+  l'emporte sur lui.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder le champ neutre | Clés révoquées et arrêt des synchronisations défaits sans confirmation ; accès élargi en silence |
+| (b) Plus large (axe `storage` ou `other`), sous confirmation | La confirmation ne dit rien des clés de l'autre base ; retour arrière d'une politique lié à un déplacement de données |
+| (c) Refuser tout retour arrière ou import qui change le chemin | Explicite, mais plus de retour arrière au-delà d'un déplacement ou d'une restauration ; imports de graine refusés pour une écriture différente du même chemin |
+| **(d) Chemin de l'active conservé, comme l'état de service ; avertissement quand la cible en nommait un autre ; le champ sort des neutres** | Aucune bascule de base par retour arrière ou import ; retours arrière toujours possibles ; déplacer la base reste un acte explicite |
+
+**Retenu : (d).**
+- *Champs d'installation :* `storage.sqlite_path` devient le premier
+  champ d'une liste `INSTALLATION_FIELDS`, tenue dans
+  `app/publication/widening.py` à côté de `NEUTRAL_FIELDS`. Un retour
+  arrière et un import gardent la valeur de l'active pour ces champs,
+  comme `carry_service_state` garde l'état de service (I-32). La
+  révision n+1 a donc le contenu de k, hors état de service et hors
+  champs d'installation.
+- *Plus neutre :* `storage.sqlite_path` sort de `NEUTRAL_FIELDS`. Le
+  classificateur ne le voit plus changer (il est conservé avant la
+  comparaison) ; si une autre voie oubliait la conservation, l'écart
+  tomberait dans l'axe `other`, plus large : jamais en silence.
+- *Avertissement :* quand la cible nommait une autre valeur, brute, que
+  l'active, la réponse (`warnings` du résultat, interface, `silene config
+  rollback` et `import`) le dit, avec les deux chemins : « la base d'état
+  reste <active> ; la révision k nommait <cible> ; un retour arrière ne
+  déplace pas la base (I-39) ». Une ligne de journal
+  `config_state_path_kept` l'accompagne. Ni erreur ni confirmation : rien
+  n'est refusé, rien n'est caché.
+- *Déplacer la base* reste un changement explicite du champ : formulaire
+  de configuration experte (garde `409 jobs_unfinished` inchangée), ou
+  `SILENE_STATE_DB_PATH`. *Revenir à un état antérieur* des clés et des
+  jobs passe par une restauration (I-33).
+- Tout champ ajouté à `AppConfig` qui désigne un emplacement de données
+  que Silene possède (base, répertoire, magasin) rejoint
+  `INSTALLATION_FIELDS`, jamais `NEUTRAL_FIELDS`.
+
+**Raisons.**
+- La base d'état porte qui a accès (clés, sessions) et ce qui est arrêté
+  (synchronisations) ; ces états ont leurs propres opérations (créer,
+  révoquer, arrêter, reprendre) et leur propre retour en arrière
+  (restauration, I-33). Un retour arrière de configuration rejoue une
+  politique, pas un état : même partage qu'I-32 entre mode d'accès et
+  état de service.
+- Une révocation ne se défait jamais par un effet de bord ; une
+  confirmation qui ne peut pas montrer ce qu'elle rétablit n'est pas un
+  garde.
+- La conservation ne bloque aucun retour arrière légitime, au contraire
+  du refus, et l'avertissement la rend visible (AGENTS.md : une erreur
+  explicite plutôt qu'un repli silencieux ; ici, rien n'est refusé, et
+  rien n'est tu).
+
+**Conséquences.**
+- L6-b, `app/publication/widening.py` :
+  - `storage.sqlite_path` retiré de `NEUTRAL_FIELDS` ;
+    `INSTALLATION_FIELDS = frozenset({"storage.sqlite_path"})` ajouté ;
+  - une fonction `carry_installation_state(active, target)` (ou
+    `carry_service_state` étendue) remet la valeur de l'active ;
+    `history._under_service_state` l'applique au retour arrière et à
+    l'import, avant `_check_widening` ;
+  - le docstring du module ne cite plus les chemins de stockage parmi
+    les neutres.
+- `app/publication/history.py` : l'avertissement ci-dessus ajouté aux
+  `warnings` de `_outcome` quand la valeur brute de la cible différait ;
+  journal `config_state_path_kept`.
+- Tests (`tests/security/test_v1_l6b_revisions.py`) :
+  - `NEUTRAL_REVIEWED` perd `storage.sqlite_path` ; `WIDER_BY_DEFAULT` le
+    gagne ; un `INSTALLATION_REVIEWED` égal à `INSTALLATION_FIELDS` ;
+  - le scénario de la revue : clé partenaire créée, révision k avec une
+    autre base contenant cette clé, clé révoquée par l'action de « Retirer
+    Silene », retour arrière vers k → appliqué sans confirmation, base
+    d'état inchangée (`store.db_path`), clé toujours refusée (401),
+    avertissement présent, révision n+1 au chemin de l'active ;
+  - même chose par `silene config import` d'un fichier qui nomme un autre
+    chemin, et d'une graine qui nomme le même chemin autrement écrit
+    (relatif contre absolu) : base inchangée dans les deux cas,
+    avertissement présent puisque la valeur brute diffère ;
+  - après une restauration (I-33) : retour arrière vers une révision de
+    l'archive qui nomme le chemin de l'autre installation → base
+    restaurée conservée ;
+  - arrêt des synchronisations (`jobs_halt`) toujours en place après un
+    retour arrière vers une révision à une autre base.
+- Docs : INSTALL (le retour arrière et l'import ne déplacent pas la base
+  d'état ; la déplacer par la configuration experte ou
+  `SILENE_STATE_DB_PATH` ; revenir à d'anciennes clés par une
+  restauration), CHANGELOG.
+
+**Réviser si** un déploiement déclaratif doit déplacer la base par la
+seule graine (I-31, « Réviser si ») : il faudrait alors un déplacement
+explicite et outillé (copie des clés, contrôle des jobs), jamais une
+bascule par import.
 
 ---
 
