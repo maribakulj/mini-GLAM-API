@@ -304,6 +304,13 @@ Sous-lots :
   - le profil `oai-dc-v1` nommé par le registre n'est pas livré : une source OAI-PMH n'a que les heuristiques ;
   - l'échantillon prend les N premières notices, sans diversification par type ou collection (§7.1, étape 2) ;
   - le mapping reste global à la configuration : appliqué depuis une source, il vaut pour toutes.
+- Écarts L4-d :
+  - l'ordre est adresse → détection → informations à afficher → copie → publication : le magasin ne garde que les champs approuvés (I-15), une copie faite avant le choix serait refaite aussitôt (empreinte changée) ; l'aperçu lit un échantillon frais sans copie préalable, et la seule copie suit le choix ;
+  - l'assistant refuse aussi une configuration miroir déjà publiée sans sa source, ou qui déclare d'autres sources (`409 other_sources_declared`) : le mapping est global, une autre source serait projetée avec celui d'Omeka S ; revenir avec la même adresse reprend la même source ;
+  - un champ coché est approuvé pour l'affichage et, pour titre, description, créateurs, contributeurs et sujets, pour la recherche (chercher dans un champ affiché ne révèle rien de plus) ; ni filtre, ni facette, ni tri, ni suggestion : le mode expert les garde ;
+  - seuls les champs préremplis par la proposition (`profil vérifié`, `heuristique forte`) sont proposés ; un champ ambigu est seulement nommé, son choix reste au mode expert (page Mapping) ;
+  - l'accès reprend les trois statuts du modèle L1 (privé par défaut, partenaires, public), sans création de clé : la page finale renvoie à la page des clés pour un statut privé ou partenaires ;
+  - publier exige une copie conforme à la configuration en vigueur (`409 sync_pending`) et au moins un item (`409 mirror_empty`) : `_require_published_store` n'exige qu'une génération active.
 - Écarts L4-e :
   - suite locale verte sur 4.2.1 (5 réussis, TST-16 sauté) et 4.1.1 (6 réussis avec `SILENE_QUAL_DESTRUCTIVE=1`) ; contrôle préalable : l'API anonyme d'Omeka montre bien 13 canaris (10 `internal_note`, 3 `o:title`), aucun ne sort de Silene sur environ 1 424 réponses ;
   - Omeka S 4.1.1 répond `500` à `DELETE /api/items/{id}` pour un item avec médias, bien que l'item soit supprimé : le harnais vérifie la suppression par un `GET` avec clé (`404`) ;

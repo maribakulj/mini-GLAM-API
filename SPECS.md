@@ -1280,6 +1280,10 @@ Le système doit toujours répondre avec un code métier stable.
 - `full_only` (une source Omeka S se synchronise en complet ou en reconstruction seulement : son API ne date pas les suppressions, lot L4-b)
 - `source_changed` (le nombre d'items d'une source Omeka S a changé pendant la lecture : une page décalée ferait manquer une notice, la synchronisation échoue et se relance à la main, lot L4-b)
 - `mirror_full` (le magasin atteint `mirror.max_records`)
+- `not_omeka_s` (l'adresse donnée à l'assistant Omeka S ne répond pas comme un site Omeka S d'une version prise en charge, détection confirmée ou probable exigée ; rien n'est créé, lot L4-d)
+- `publication_in_service` (l'assistant Omeka S ne remplace pas une publication en service ou suspendue, lot L4-d)
+- `other_sources_declared` (l'assistant Omeka S ne reprend pas une configuration qui déclare d'autres sources, lot L4-d)
+- `sync_pending` (publier depuis l'assistant Omeka S attend une copie conforme à la configuration en vigueur, lot L4-d)
 - `empty_generation` (un résultat vide ne dépublie jamais une source)
 - `bad_resumption_token` (le dépôt OAI-PMH refuse le jeton de reprise)
 - `invalid_file` (fichier vide, illisible ou mal formé)
@@ -1303,9 +1307,9 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`
-- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`
+- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`, `publication_in_service`, `other_sources_declared`, `sync_pending`
 - `413` → `payload_too_large`
-- `422` → `empty_generation`, `mapping_invalid`
+- `422` → `empty_generation`, `mapping_invalid`, `not_omeka_s`
 - `429` → `quota_exceeded`
 - `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`, `bad_resumption_token`
 - `503` → `publication_changed` (`Retry-After: 1`), `backend_unavailable`, `backend_quota_exceeded`, `security_undetermined`, `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`

@@ -31,6 +31,12 @@
   </form>
 </div>
 
+<div class="panel" id="omeka-path">
+  <h3>{{ t('omeka.landing.title') }}</h3>
+  <p class="help">{{ t('omeka.landing.body') }}</p>
+  <p><a href="/admin/ui/setup/omeka">{{ t('omeka.landing.link') }}</a></p>
+</div>
+
 {% if has_active_config %}
 <div class="panel">
   <h3>An active configuration already exists</h3>

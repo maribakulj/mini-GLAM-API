@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ t('omeka.title') }}</h2>
+
+<ol class="wizard-steps" aria-label="{{ t('omeka.steps') }}">
+  {% set order = ['address', 'fields', 'copy', 'publish'] %}
+  {% for name in order %}
+    {% set cls = 'step' %}
+    {% if name == step %}{% set cls = cls + ' current' %}{% endif %}
+    {% if order.index(name) < order.index(step) %}{% set cls = cls + ' done' %}{% endif %}
+    <li class="{{ cls }}"{% if name == step %} aria-current="step"{% endif %}>{{ t('omeka.step.' ~ name) }}</li>
+  {% endfor %}
+</ol>
+
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+{% block step %}{% endblock %}
+{% endblock %}

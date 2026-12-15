@@ -125,6 +125,80 @@ into any browser — the server itself is unaffected.
 - Liveness: `GET /v1/livez`
 - Readiness: `GET /v1/readyz` (anonymous; `503` + `Retry-After` while the configured index cannot answer a search; cached 5 s)
 
+## Silene in front of an Omeka S site (local install)
+
+This path puts Silene on your own computer in front of an existing
+Omeka S site (4.1 or 4.2), without editing any file. Silene keeps its
+own copy of what the site shows to every visitor, and its public API
+answers from that copy: the Omeka S site is only read, never changed.
+
+1. **Install.** Python 3.10+ on the computer, then from a checkout:
+
+   ```bash
+   ./scripts/setup.sh      # virtualenv + editable install
+   ```
+
+   The copy is `data/mirror.sqlite3` under `SILENE_HOME` (default: the
+   current directory; the desktop bundle uses the OS user data
+   directory). It must be on a local disk,
+   not a network share; `silene selfcheck --json` checks it (SQLite 3.37+
+   with FTS5, local disk, one Silene per home).
+2. **First start.** `silene start` creates the configuration and the
+   state database, prints the bootstrap admin key (also stored in
+   `data/bootstrap_admin.key`, 0600) and opens a one-time link to the
+   admin console (5 minutes). Later starts: `silene start` again, or
+   `silene run`.
+3. **Admin login.** Open `http://127.0.0.1:8000/admin/login` and paste
+   the admin key if the one-time link has expired.
+4. **The Omeka S assistant.** *Setup wizard* → *Use the Omeka S
+   assistant* (`/admin/ui/setup/omeka`), in English or French (language
+   switch in the header):
+   1. *Address*: the address of the site as a browser shows it
+      (`https://collections.example.org`, a public site under `/s/<site>`,
+      or the API address ending in `/api`). Silene checks it with a few
+      anonymous requests (16 at most, 10 s in all) and shows the
+      Omeka S version. Any other answer is refused with a plain message
+      and nothing is set up.
+   2. *Information to show*: the first time, Silene switches to its own
+      store (`backend: {type: mirror}`), unpublished, and declares the
+      site as a source. It reads up to 100 public items, proposes where
+      each piece of information (title, creators, date...) is kept and
+      shows real examples before and after. Nothing is shown to the
+      public until you tick it; what you show can also be searched. The
+      identifier and type of each record are always part of it.
+   3. *Copy*: Silene copies the public items of the site with the
+      information you chose. The page follows the copy on its own.
+   4. *Publication*: who may use the API (only you with a key that has
+      preview access, the default; partners with a key; or everyone).
+      The page then gives a record URL to try, such as
+      `http://127.0.0.1:8000/v1/records/<id>`. The API answers on this
+      computer only until the computer is published on the network (see
+      *Deploying behind a reverse proxy*).
+
+   The assistant refuses to replace a publication already served from
+   a search engine (`409 publication_in_service`) and to take over a
+   configuration that declares other sources (`409 other_sources_declared`):
+   use the expert wizard and the *Data imports* and *Mapping* pages
+   there. Coming back with the same address resumes where you were.
+
+**What Silene reads from Omeka S, and what it never reads.** The REST
+API anonymously, never with a key or a password: the public items, their
+public values and the public item sets. It never reads a private item,
+a private value, `o:title` (Omeka stores the first title there, private
+or not: the title comes from the public `dcterms:title` values), links
+to other resources (their titles may be private), media files or
+thumbnails. It never forwards a search to Omeka S.
+
+**Copies.** An Omeka S site is always copied in full: its API does not
+date deletions, so an item gone from the site (deleted or made private)
+is withdrawn by the next full copy. Silene copies the site again at
+least once a day (`mirror.visibility_max_age_hours`, 24 h at most); if no
+copy succeeds in time, the publication is suspended rather than served
+out of date. A copy during which items are added or removed on the site
+stops with `source_changed` (a shifted page could miss an item): nothing
+is lost, run it again (*Run the copy*). Changing the information to show
+later copies the site again before the API answers.
+
 ## Runtime path variables
 
 - `SILENE_HOME`

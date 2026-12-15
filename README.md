@@ -692,6 +692,31 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   non-date datestamp blocks publication with one message per field.
   An identifier stored only in `_id` and mapped fields missing from
   the index are reported as warnings.
+- `/admin/ui/setup/omeka` — **Omeka S assistant** (lot L4-d, spec V1
+  §5), linked from the setup wizard: four short steps without technical
+  vocabulary, in English and French. *Address*: the site, a public site
+  under `/s/<site>` or its `/api`, checked by the registry's anonymous,
+  bounded detection; only a confirmed or probable Omeka S goes on
+  (`422 not_omeka_s` otherwise, with nothing set up). *Information to
+  show*: the first time, the configuration moves to
+  `backend: {type: mirror}` unpublished, with Omeka's anonymous API as
+  the public scope (`verified_public_surface`), the `omeka-s-dcterms-v1`
+  mapping profile and nothing approved for display, and one `omeka_s`
+  source is declared; the L4-c proposal is shown on a fresh sample with
+  three records before and after, and the operator ticks what to show
+  (nothing is ticked by default, MAP-02). The ticked fields are mapped
+  and approved for display (and for search, for title, description,
+  creators, contributors and subjects) in one `apply_config`. *Copy*: a
+  full synchronisation job, on a page that refreshes until it ends; a
+  failure (`source_changed`, an unreachable site...) is a plain message
+  with a *Run the copy* button. *Publication*: once the copy matches the
+  configuration and holds at least one item (`409 sync_pending`,
+  `409 mirror_empty` otherwise), the status chosen (private by default,
+  partners or public) is applied and a record URL is given to try. The
+  assistant never replaces a publication served from an engine
+  (`409 publication_in_service`) nor takes over a configuration that
+  declares other sources (`409 other_sources_declared`); coming back
+  with the same address resumes the same source.
 - `/admin/ui/imports` — **Data imports** (Sprint 22-26), into
   **Silene's own store** (decisions D-1, D-2, lot L3), never into the
   engine Silene reads. With `backend: {type: mirror}` (decision I-15),

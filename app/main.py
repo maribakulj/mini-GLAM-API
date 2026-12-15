@@ -26,6 +26,7 @@ from app.admin_api.keys import router as admin_keys_router
 from app.admin_api.mapping import router as admin_mapping_router
 from app.admin_api.releases import router as admin_releases_router
 from app.admin_api.routes import router as admin_router
+from app.admin_ui.omeka_routes import router as admin_ui_omeka_router
 from app.admin_ui.routes import router as admin_ui_router
 from app.admin_ui.setup_service import SetupDraftService
 from app.dependencies import container
@@ -188,6 +189,8 @@ app.include_router(admin_imports_router)
 app.include_router(admin_mapping_router)
 app.include_router(admin_jobs_router)
 app.include_router(admin_ui_router)
+# /admin/ui/setup/omeka (lot L4-d): the simple Omeka S assistant.
+app.include_router(admin_ui_omeka_router)
 # Sprint 28: public landing page at GET / + /about. Registered after the
 # admin routers so operator surfaces keep precedence on name-clashes.
 app.include_router(landing_router)

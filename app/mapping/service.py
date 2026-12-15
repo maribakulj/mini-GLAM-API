@@ -7,7 +7,9 @@ operator's choice (possibly edited), checks it on a fresh sample and
 applies it through :func:`app.publication.service.apply_config`. It
 replaces ``mapping`` only: ``publication.fields`` is never touched, so a
 newly mapped field is published only once the operator approves it
-(MAP-02).
+(MAP-02). The one exception is a caller that carries the operator's own
+approvals (the simple Omeka S assistant, lot L4-d): rules and approvals
+are then validated and applied together, as one candidate.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ from app.mapping.proposal import (
     stricter,
 )
 from app.mapping.sample import DEFAULT_LIMIT, sample_source
+from app.publication.models import FieldUsage
 from app.schemas.record import Record
 
 # The registry entry describing each pulled source kind.
@@ -133,9 +136,17 @@ def check_on_sample(rules: dict[str, FieldMapping], profiles: dict[str, FieldPro
     return warnings
 
 
-def _validated(live: AppConfig, rules: dict[str, FieldMapping]) -> AppConfig:
+def _validated(
+    live: AppConfig,
+    rules: dict[str, FieldMapping],
+    approvals: dict[str, FieldUsage] | None = None,
+) -> AppConfig:
     payload = live.model_dump(mode="python")
     payload["mapping"] = {name: rule.model_dump() for name, rule in rules.items()}
+    if approvals is not None:
+        payload["publication"]["fields"] = {
+            name: usage.model_dump() for name, usage in approvals.items()
+        }
     try:
         return AppConfig.model_validate(payload)
     except ValidationError as exc:
@@ -149,15 +160,23 @@ def apply_mapping(
     fields: dict[str, dict[str, Any]],
     live: AppConfig,
     limit: int = DEFAULT_LIMIT,
+    *,
+    approvals: dict[str, FieldUsage] | None = None,
 ) -> dict[str, Any]:
-    """Replace ``mapping`` with the operator's rules; ``publication.fields`` unchanged."""
+    """Replace ``mapping`` with the operator's rules.
+
+    ``publication.fields`` is unchanged, unless ``approvals`` carries the
+    operator's own choice of uses: it then replaces ``publication.fields``
+    in the same candidate (lot L4-d). Nothing is ever approved here on the
+    operator's behalf.
+    """
     from app.publication.service import apply_config
 
     rules = parse_rules(fields)
     sample = sample_source(kind, params, limit)
     profiles = profile_documents(in_scope(sample, live))
     warnings = check_on_sample(rules, profiles)
-    candidate = _validated(live, rules)
+    candidate = _validated(live, rules, approvals)
     report, _pairs = evaluate(sample, candidate, profiles, preview=0)
     if report["invalid"]:
         warnings.append(f"{report['invalid']} of {report['records']} sampled records do not map")

@@ -25,7 +25,7 @@ proposal under review; `SPECS.md` stays the specification in force.
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L4; spec V1 §7.1-7.2 (MAP-01,
 MAP-02, MAP-04). Tests: `tests/security/test_v1_l4_omeka.py`,
-`tests/security/test_v1_l4_mapping.py`.
+`tests/security/test_v1_l4_mapping.py`, `tests/security/test_v1_l4_wizard.py`.
 
 - **Omeka S connector (L4-b).** New source kind `omeka_s`: the base
   URL of an Omeka S site, read anonymously through its REST API
@@ -53,6 +53,11 @@ MAP-02, MAP-04). Tests: `tests/security/test_v1_l4_omeka.py`,
   TST-21), a visibility toggle at the source (TST-08), deletions at the
   source (TST-16, `SILENE_QUAL_DESTRUCTIVE=1`) and a resumed
   synchronisation; a JSON report per version (`SILENE_QUAL_REPORT`).
+- **Omeka S certified 4.1 ≤ v < 4.3.** The first CI run of the
+  qualification workflow passed all six tests on 4.2.1 and 4.1.1, TST-16
+  included: the registry lists both as tested versions, and a test ties
+  them to the workflow matrix. The workflow's paths are now set in a step
+  (GitHub refuses the `runner` context in a job's `env`).
 - **Mapping proposal by sample (L4-c, MAP-01, MAP-02).** `app/mapping/`:
   `POST /admin/v1/imports/{id}/proposal?limit=` reads a bounded sample
   of an OAI-PMH or Omeka S source (100 records, up to 500) the way a
@@ -85,6 +90,27 @@ MAP-02, MAP-04). Tests: `tests/security/test_v1_l4_omeka.py`,
   unknown field, an invalid rule, a required field reading nothing in
   the sample or a configuration left invalid answers
   `422 mapping_invalid`.
+- **Omeka S assistant (L4-d, spec V1 §5).** `/admin/ui/setup/omeka`,
+  linked from the setup wizard, in English and French: *address* (the
+  site, a public site under `/s/<site>` or its `/api`, checked by the
+  registry's anonymous, bounded detection; anything but a confirmed or
+  probable Omeka S answers `422 not_omeka_s` and sets nothing up),
+  *information to show* (the first time: mirror mode unpublished, the
+  anonymous API declared as the public scope, the `omeka-s-dcterms-v1`
+  profile, nothing approved for display, one `omeka_s` source; then the
+  L4-c proposal on a fresh sample with records before and after, and
+  only the ticked fields mapped and approved, in one `apply_config`),
+  *copy* (a full synchronisation job on a self-refreshing page, a
+  failure shown in plain words with *Run the copy*) and *publication*
+  (private by default, partners or public, once the copy matches the
+  configuration: `409 sync_pending`, `409 mirror_empty`). It never
+  replaces a publication served from an engine
+  (`409 publication_in_service`) nor takes over other sources
+  (`409 other_sources_declared`). Logic in `app/admin_ui/omeka_wizard.py`,
+  routes in `app/admin_ui/omeka_routes.py`; `apply_mapping` takes the
+  operator's approvals optionally, so rules and approvals apply as one
+  candidate. INSTALL.md: installing Silene locally in front of an
+  Omeka S site.
 
 ### V1 conformity, lot L3: the store Silene owns
 

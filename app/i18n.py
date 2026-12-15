@@ -181,6 +181,219 @@ EN: dict[str, str] = {
     "imports.table.run_now": "Run now",
     "imports.table.delete": "Delete",
     "imports.table.empty": "No sources yet. Add one above.",
+    # Simple Omeka S assistant (lot L4-d)
+    "omeka.title": "Put Silene in front of your Omeka S site",
+    "omeka.steps": "Steps",
+    "omeka.lead": (
+        "Four steps: the address of your site, the information to show, a copy of your "
+        "public items, then publication. Silene only reads what your site shows to "
+        "every visitor, and never changes anything in it."
+    ),
+    "omeka.step.address": "1. Address",
+    "omeka.step.fields": "2. Information to show",
+    "omeka.step.copy": "3. Copy",
+    "omeka.step.publish": "4. Publication",
+    "omeka.back.setup": "Back to the setup wizard",
+    "omeka.back.address": "Back to the address",
+    "omeka.back.dashboard": "Back to the dashboard",
+    "omeka.resume": "You have already started with this site:",
+    "omeka.resume.link": "Continue where you were",
+    "omeka.address.label": "Address of your Omeka S site",
+    "omeka.address.help": (
+        "The address you open in a browser, for example https://collections.example.org"
+        " or https://collections.example.org/s/my-site. The address of its API, ending "
+        "in /api, works too."
+    ),
+    "omeka.address.submit": "Check this address",
+    "omeka.detected.confirmed": "Your site is recognised as Omeka S.",
+    "omeka.detected.probable": (
+        "Your site looks like Omeka S, but it does not say which version it runs."
+    ),
+    "omeka.detected.address": "Site address",
+    "omeka.detected.version": "Version",
+    "omeka.detected.unknown_version": "unknown",
+    "omeka.detected.reads": (
+        "Silene will read its public items and their public values only: never a "
+        "private item or value, never a media file, never anything behind a password."
+    ),
+    "omeka.detected.next": "Continue with this site",
+    "omeka.fields.title": "Which information should the public see?",
+    "omeka.fields.help": (
+        "Nothing is shown until you tick it. Every record keeps its identifier and its "
+        "type. The public can also search the information you show."
+    ),
+    "omeka.fields.sampled": "Proposed from {count} public items of your site.",
+    "omeka.fields.invalid": "{count} of these items could not be read: they would be set aside.",
+    "omeka.fields.show": "Show to the public",
+    "omeka.fields.category.profile_verified": "found where Omeka S keeps it",
+    "omeka.fields.category.strong_heuristic": "recognised from its values",
+    "omeka.fields.undecided": (
+        "Silene could not decide where your site keeps the following information (the "
+        "Mapping page lets an expert choose):"
+    ),
+    "omeka.fields.missing": "Not found in your site:",
+    "omeka.fields.none": "Silene found no information it can propose to show from your site.",
+    "omeka.fields.examples": "Examples from your site",
+    "omeka.fields.before": "In Omeka S",
+    "omeka.fields.after": "In the public API, once shown",
+    "omeka.fields.submit": "Save and copy my site",
+    "omeka.copy.title": "Copy of your public items",
+    "omeka.copy.help": (
+        "Silene keeps its own copy of what your site shows to every visitor. The public"
+        " API answers from this copy, never from your site, and your site is never "
+        "changed."
+    ),
+    "omeka.copy.none": "No copy has run yet.",
+    "omeka.copy.running": "The copy is running. This page refreshes on its own.",
+    "omeka.copy.done": "The copy is ready.",
+    "omeka.copy.outdated": (
+        "The information to show changed since the last copy: your site must be copied again."
+    ),
+    "omeka.copy.paused": (
+        "The copy is paused or was interrupted. Resume or cancel it from this page:"
+    ),
+    "omeka.copy.failed": "The copy did not finish, and nothing was published.",
+    "omeka.copy.reference": "Reference for support",
+    "omeka.copy.read": "Items read",
+    "omeka.copy.accepted": "Items copied",
+    "omeka.copy.excluded": "Items left out",
+    "omeka.copy.invalid": "Items set aside (unreadable)",
+    "omeka.copy.again": "Run the copy",
+    "omeka.copy.next": "Go to publication",
+    "omeka.copy.back": "Change the information to show",
+    "omeka.publish.title": "Publication",
+    "omeka.publish.summary": "{count} items are ready to publish from",
+    "omeka.publish.fields": "Information shown:",
+    "omeka.publish.access": "Who may use the API?",
+    "omeka.publish.private": (
+        "Only you, with a key that has preview access. Recommended until you have "
+        "checked the results."
+    ),
+    "omeka.publish.partners": "Partners, each with their own key.",
+    "omeka.publish.public": "Everyone, without a key.",
+    "omeka.publish.submit": "Publish",
+    "omeka.publish.to_copy": "The copy is not ready yet: follow it here.",
+    "omeka.published.title": "Your collection is published",
+    "omeka.published.status.private": "Published privately: only keys with preview access see it.",
+    "omeka.published.status.partners": "Published for partners: every call needs a key.",
+    "omeka.published.status.public": "Published for everyone.",
+    "omeka.published.try": "Try it:",
+    "omeka.published.record": "One record",
+    "omeka.published.search": "A search (add your words at the end)",
+    "omeka.published.key.private": (
+        "To try it, create a key with preview access and send it with each call:"
+    ),
+    "omeka.published.key.partners": "Each partner needs a key:",
+    "omeka.published.local": (
+        "Your API works on this computer. It is not reachable from the Internet until "
+        "this computer is published on the network."
+    ),
+    "omeka.published.refresh": (
+        "Silene copies your site again at least once a day to keep what is public up to"
+        " date; if a copy cannot run in time, publication is suspended rather than out "
+        "of date."
+    ),
+    "omeka.landing.title": "Do you have an Omeka S site?",
+    "omeka.landing.body": (
+        "A short path puts Silene in front of it: its address, the information to show,"
+        " then publication."
+    ),
+    "omeka.landing.link": "Use the Omeka S assistant",
+    "omeka.error.not_omeka_s": (
+        "This address does not answer as an Omeka S site. Check it: it is the address "
+        "you open in a browser to see your collections."
+    ),
+    "omeka.error.not_omeka_s.auth_required": (
+        "This address asks for a password. Silene only reads what an Omeka S site shows"
+        " to every visitor: give the public address of your site."
+    ),
+    "omeka.error.not_omeka_s.other": (
+        "This address answers as {product}, not as Omeka S. The expert setup wizard "
+        "handles other kinds of sources."
+    ),
+    "omeka.error.not_omeka_s.unsupported": (
+        "This site runs Omeka S {version}, a version Silene has not been qualified "
+        "with: the assistant accepts Omeka S {tested}."
+    ),
+    "omeka.error.invalid_parameter.address": (
+        "This address is not valid. Type it as your browser shows it, without a "
+        "password and without anything after a question mark."
+    ),
+    "omeka.error.invalid_parameter.show": (
+        "Choose at least one piece of information to show, among those offered."
+    ),
+    "omeka.error.invalid_parameter.access": "Choose who may use the API.",
+    "omeka.error.publication_in_service": (
+        "Silene already publishes a collection. This assistant sets up a first "
+        "publication and never replaces the one in service."
+    ),
+    "omeka.error.other_sources_declared": (
+        "Silene already has other sources. This assistant sets up a single Omeka S "
+        "site: use the Data imports and Mapping pages instead."
+    ),
+    "omeka.error.imports_unavailable": (
+        "This site is not set up in Silene yet: start again from the address."
+    ),
+    "omeka.error.not_found": "This site is not set up in Silene: start again from the address.",
+    "omeka.error.backend_unavailable": (
+        "Your Omeka S site did not answer as expected. Check that it is online, then try again."
+    ),
+    "omeka.error.bad_gateway": (
+        "Your Omeka S site did not answer as expected. Check that it is online, then try again."
+    ),
+    "omeka.error.source_changed": (
+        "Items were added or removed on your site while Silene read it. Nothing was "
+        "lost: run the copy again."
+    ),
+    "omeka.error.source_busy": (
+        "A copy of this site is already running, or can resume: wait for it, or resume "
+        "or cancel it from the Data imports page."
+    ),
+    "omeka.error.sync_pending": (
+        "The copy of your site with the information you chose is not finished yet."
+    ),
+    "omeka.error.mirror_empty": "Your site shows no public item: there is nothing to publish.",
+    "omeka.error.mapping_invalid": (
+        "Some of this information cannot be read from your site as proposed: choose again."
+    ),
+    "omeka.error.visibility_undeclared": (
+        "Silene does not know which items are public, so nothing can be copied: start "
+        "again from the address."
+    ),
+    "omeka.error.visibility_stale": (
+        "The last copy is too old to prove what is public: run the copy again."
+    ),
+    "omeka.error.interrupted": (
+        "Silene stopped during the copy: resume or cancel it from the Data imports page."
+    ),
+    "omeka.error.empty_generation": (
+        "Your site returned no public item this time: the copy already published is kept."
+    ),
+    "omeka.error.mirror_full": "Your site holds more items than this installation accepts.",
+    "omeka.error.full_only": "An Omeka S site is always copied in full.",
+    "omeka.error.cancelled": "The copy was cancelled.",
+    "omeka.error.projection_changed": (
+        "The information to show changed during the copy: run it again."
+    ),
+    "omeka.error.conflict": (
+        "The configuration changed in the meantime: reload the page and try again."
+    ),
+    "omeka.error.internal_error": (
+        "Something unexpected went wrong, and nothing was published. Try again; if it "
+        "persists, the server logs say more."
+    ),
+    "omeka.field.title": "Title",
+    "omeka.field.description": "Description",
+    "omeka.field.creators": "Creators",
+    "omeka.field.contributors": "Contributors",
+    "omeka.field.subjects": "Subjects",
+    "omeka.field.keywords": "Keywords",
+    "omeka.field.languages": "Languages",
+    "omeka.field.date.display": "Date",
+    "omeka.field.rights.label": "Rights",
+    "omeka.field.collection.label": "Collection",
+    "omeka.field.timestamps.updated_at": "Last change in Omeka S",
+    "omeka.field.holding_institution.label": "Holding institution",
 }
 
 FR: dict[str, str] = {
@@ -317,6 +530,233 @@ FR: dict[str, str] = {
     "imports.table.run_now": "Lancer maintenant",
     "imports.table.delete": "Supprimer",
     "imports.table.empty": "Aucune source pour l'instant. Ajoutez-en une ci-dessus.",
+    # Simple Omeka S assistant (lot L4-d)
+    "omeka.title": "Placer Silene devant votre site Omeka S",
+    "omeka.steps": "Étapes",
+    "omeka.lead": (
+        "Quatre étapes : l'adresse de votre site, les informations à afficher, une "
+        "copie de vos items publics, puis la publication. Silene ne lit que ce que "
+        "votre site montre à tout visiteur et n'y change jamais rien."
+    ),
+    "omeka.step.address": "1. Adresse",
+    "omeka.step.fields": "2. Informations à afficher",
+    "omeka.step.copy": "3. Copie",
+    "omeka.step.publish": "4. Publication",
+    "omeka.back.setup": "Retour à l'assistant de configuration",
+    "omeka.back.address": "Retour à l'adresse",
+    "omeka.back.dashboard": "Retour au tableau de bord",
+    "omeka.resume": "Vous avez déjà commencé avec ce site :",
+    "omeka.resume.link": "Reprendre là où vous en étiez",
+    "omeka.address.label": "Adresse de votre site Omeka S",
+    "omeka.address.help": (
+        "L'adresse que vous ouvrez dans un navigateur, par exemple "
+        "https://collections.example.org ou https://collections.example.org/s/mon-site."
+        " L'adresse de son API, qui se termine par /api, convient aussi."
+    ),
+    "omeka.address.submit": "Vérifier cette adresse",
+    "omeka.detected.confirmed": "Votre site est reconnu comme Omeka S.",
+    "omeka.detected.probable": "Votre site ressemble à Omeka S, mais il n'indique pas sa version.",
+    "omeka.detected.address": "Adresse du site",
+    "omeka.detected.version": "Version",
+    "omeka.detected.unknown_version": "inconnue",
+    "omeka.detected.reads": (
+        "Silene lira ses items publics et leurs valeurs publiques seulement : jamais un"
+        " item ou une valeur privés, jamais un fichier média, jamais rien qui demande "
+        "un mot de passe."
+    ),
+    "omeka.detected.next": "Continuer avec ce site",
+    "omeka.fields.title": "Quelles informations le public doit-il voir ?",
+    "omeka.fields.help": (
+        "Rien n'est affiché tant que vous ne l'avez pas coché. Chaque notice garde son "
+        "identifiant et son type. Le public peut aussi chercher dans les informations "
+        "affichées."
+    ),
+    "omeka.fields.sampled": "Proposé à partir de {count} items publics de votre site.",
+    "omeka.fields.invalid": "{count} de ces items n'ont pas pu être lus : ils seraient écartés.",
+    "omeka.fields.show": "Afficher au public",
+    "omeka.fields.category.profile_verified": "trouvée là où Omeka S la range",
+    "omeka.fields.category.strong_heuristic": "reconnue d'après ses valeurs",
+    "omeka.fields.undecided": (
+        "Silene n'a pas pu décider où votre site range les informations suivantes (la "
+        "page Mapping permet à un expert de choisir) :"
+    ),
+    "omeka.fields.missing": "Absent de votre site :",
+    "omeka.fields.none": (
+        "Silene n'a trouvé dans votre site aucune information qu'il puisse proposer d'afficher."
+    ),
+    "omeka.fields.examples": "Exemples tirés de votre site",
+    "omeka.fields.before": "Dans Omeka S",
+    "omeka.fields.after": "Dans l'API publique, une fois affichée",
+    "omeka.fields.submit": "Enregistrer et copier mon site",
+    "omeka.copy.title": "Copie de vos items publics",
+    "omeka.copy.help": (
+        "Silene garde sa propre copie de ce que votre site montre à tout visiteur. "
+        "L'API publique répond à partir de cette copie, jamais depuis votre site, qui "
+        "n'est jamais modifié."
+    ),
+    "omeka.copy.none": "Aucune copie n'a encore eu lieu.",
+    "omeka.copy.running": "La copie est en cours. Cette page se met à jour toute seule.",
+    "omeka.copy.done": "La copie est prête.",
+    "omeka.copy.outdated": (
+        "Les informations à afficher ont changé depuis la dernière copie : votre site "
+        "doit être copié à nouveau."
+    ),
+    "omeka.copy.paused": (
+        "La copie est en pause ou a été interrompue. Reprenez-la ou annulez-la depuis cette page :"
+    ),
+    "omeka.copy.failed": "La copie n'a pas abouti, et rien n'a été publié.",
+    "omeka.copy.reference": "Référence pour l'assistance",
+    "omeka.copy.read": "Items lus",
+    "omeka.copy.accepted": "Items copiés",
+    "omeka.copy.excluded": "Items laissés de côté",
+    "omeka.copy.invalid": "Items écartés (illisibles)",
+    "omeka.copy.again": "Lancer la copie",
+    "omeka.copy.next": "Passer à la publication",
+    "omeka.copy.back": "Changer les informations à afficher",
+    "omeka.publish.title": "Publication",
+    "omeka.publish.summary": "{count} items sont prêts à être publiés depuis",
+    "omeka.publish.fields": "Informations affichées :",
+    "omeka.publish.access": "Qui peut utiliser l'API ?",
+    "omeka.publish.private": (
+        "Vous seul, avec une clé qui a l'accès en aperçu. Recommandé tant que vous "
+        "n'avez pas vérifié les résultats."
+    ),
+    "omeka.publish.partners": "Des partenaires, chacun avec sa clé.",
+    "omeka.publish.public": "Tout le monde, sans clé.",
+    "omeka.publish.submit": "Publier",
+    "omeka.publish.to_copy": "La copie n'est pas encore prête : suivez-la ici.",
+    "omeka.published.title": "Votre collection est publiée",
+    "omeka.published.status.private": (
+        "Publiée en privé : seules les clés avec l'accès en aperçu la voient."
+    ),
+    "omeka.published.status.partners": (
+        "Publiée pour des partenaires : chaque appel demande une clé."
+    ),
+    "omeka.published.status.public": "Publiée pour tout le monde.",
+    "omeka.published.try": "Essayez-la :",
+    "omeka.published.record": "Une notice",
+    "omeka.published.search": "Une recherche (ajoutez vos mots à la fin)",
+    "omeka.published.key.private": (
+        "Pour l'essayer, créez une clé avec l'accès en aperçu et envoyez-la avec chaque appel :"
+    ),
+    "omeka.published.key.partners": "Chaque partenaire a besoin d'une clé :",
+    "omeka.published.local": (
+        "Votre API fonctionne sur cet ordinateur. Elle n'est pas encore accessible depuis Internet."
+    ),
+    "omeka.published.refresh": (
+        "Silene copie à nouveau votre site au moins une fois par jour pour que ce qui "
+        "est public reste à jour ; si une copie ne peut pas avoir lieu à temps, la "
+        "publication est suspendue plutôt que périmée."
+    ),
+    "omeka.landing.title": "Vous avez un site Omeka S ?",
+    "omeka.landing.body": (
+        "Un parcours court place Silene devant lui : son adresse, les informations à "
+        "afficher, puis la publication."
+    ),
+    "omeka.landing.link": "Utiliser l'assistant Omeka S",
+    "omeka.error.not_omeka_s": (
+        "Cette adresse ne répond pas comme un site Omeka S. Vérifiez-la : c'est "
+        "l'adresse que vous ouvrez dans un navigateur pour voir vos collections."
+    ),
+    "omeka.error.not_omeka_s.auth_required": (
+        "Cette adresse demande un mot de passe. Silene ne lit que ce qu'un site Omeka S"
+        " montre à tout visiteur : donnez l'adresse publique de votre site."
+    ),
+    "omeka.error.not_omeka_s.other": (
+        "Cette adresse répond comme {product}, pas comme Omeka S. L'assistant de "
+        "configuration expert traite les autres sortes de sources."
+    ),
+    "omeka.error.not_omeka_s.unsupported": (
+        "Ce site fonctionne avec Omeka S {version}, une version sur laquelle Silene "
+        "n'a pas été qualifié : l'assistant accepte Omeka S {tested}."
+    ),
+    "omeka.error.invalid_parameter.address": (
+        "Cette adresse n'est pas valide. Tapez-la comme votre navigateur l'affiche, "
+        "sans mot de passe et sans rien après un point d'interrogation."
+    ),
+    "omeka.error.invalid_parameter.show": (
+        "Choisissez au moins une information à afficher, parmi celles proposées."
+    ),
+    "omeka.error.invalid_parameter.access": "Choisissez qui peut utiliser l'API.",
+    "omeka.error.publication_in_service": (
+        "Silene publie déjà une collection. Cet assistant prépare une première "
+        "publication et ne remplace jamais celle qui est en service."
+    ),
+    "omeka.error.other_sources_declared": (
+        "Silene a déjà d'autres sources. Cet assistant installe un seul site Omeka S : "
+        "utilisez plutôt les pages Imports de données et Mapping."
+    ),
+    "omeka.error.imports_unavailable": (
+        "Ce site n'est pas encore installé dans Silene : recommencez depuis l'adresse."
+    ),
+    "omeka.error.not_found": (
+        "Ce site n'est pas installé dans Silene : recommencez depuis l'adresse."
+    ),
+    "omeka.error.backend_unavailable": (
+        "Votre site Omeka S n'a pas répondu comme prévu. Vérifiez qu'il est en ligne, "
+        "puis réessayez."
+    ),
+    "omeka.error.bad_gateway": (
+        "Votre site Omeka S n'a pas répondu comme prévu. Vérifiez qu'il est en ligne, "
+        "puis réessayez."
+    ),
+    "omeka.error.source_changed": (
+        "Des items ont été ajoutés ou retirés sur votre site pendant que Silene le "
+        "lisait. Rien n'est perdu : relancez la copie."
+    ),
+    "omeka.error.source_busy": (
+        "Une copie de ce site est déjà en cours, ou peut reprendre : attendez-la, ou "
+        "reprenez-la ou annulez-la depuis la page Imports de données."
+    ),
+    "omeka.error.sync_pending": (
+        "La copie de votre site avec les informations choisies n'est pas encore terminée."
+    ),
+    "omeka.error.mirror_empty": "Votre site ne montre aucun item public : il n'y a rien à publier.",
+    "omeka.error.mapping_invalid": (
+        "Certaines de ces informations ne peuvent pas être lues sur votre site comme "
+        "proposé : choisissez à nouveau."
+    ),
+    "omeka.error.visibility_undeclared": (
+        "Silene ne sait pas quels items sont publics, donc rien ne peut être copié : "
+        "recommencez depuis l'adresse."
+    ),
+    "omeka.error.visibility_stale": (
+        "La dernière copie est trop ancienne pour prouver ce qui est public : relancez la copie."
+    ),
+    "omeka.error.interrupted": (
+        "Silene s'est arrêté pendant la copie : reprenez-la ou annulez-la depuis la "
+        "page Imports de données."
+    ),
+    "omeka.error.empty_generation": (
+        "Votre site n'a renvoyé aucun item public cette fois : la copie déjà publiée est gardée."
+    ),
+    "omeka.error.mirror_full": (
+        "Votre site contient plus d'items que cette installation n'en accepte."
+    ),
+    "omeka.error.full_only": "Un site Omeka S est toujours copié en entier.",
+    "omeka.error.cancelled": "La copie a été annulée.",
+    "omeka.error.projection_changed": (
+        "Les informations à afficher ont changé pendant la copie : relancez-la."
+    ),
+    "omeka.error.conflict": (
+        "La configuration a changé entre-temps : rechargez la page et réessayez."
+    ),
+    "omeka.error.internal_error": (
+        "Une erreur inattendue s'est produite, et rien n'a été publié. Réessayez ; si "
+        "elle persiste, les journaux du serveur en disent plus."
+    ),
+    "omeka.field.title": "Titre",
+    "omeka.field.description": "Description",
+    "omeka.field.creators": "Créateurs",
+    "omeka.field.contributors": "Contributeurs",
+    "omeka.field.subjects": "Sujets",
+    "omeka.field.keywords": "Mots-clés",
+    "omeka.field.languages": "Langues",
+    "omeka.field.date.display": "Date",
+    "omeka.field.rights.label": "Droits",
+    "omeka.field.collection.label": "Collection",
+    "omeka.field.timestamps.updated_at": "Dernière modification dans Omeka S",
+    "omeka.field.holding_institution.label": "Institution de conservation",
 }
 
 _CATALOGUES: dict[str, dict[str, str]] = {"en": EN, "fr": FR}
