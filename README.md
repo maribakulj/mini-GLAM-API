@@ -1023,7 +1023,11 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
      generic mode once the operator confirms that what the repository
      shows without a password is meant for publication; an
      **Elasticsearch, OpenSearch or Solr** cluster is explained and sent
-     to the expert configuration (never a failure, I-36); anything else
+     to the expert configuration (never a failure, I-36); an **SRU**
+     server (1.1 or 1.2, recognised by its explain) is explained and sent
+     to the expert Data imports page, where an SRU source is created with
+     an acknowledgement (decision I-40; SRU 2.0 gets the support sheet);
+     anything else
      (software not recognised, a password asked, a version not tested,
      software without a simple path) gets the §5.3 message and the
      **support sheet**.
@@ -1104,7 +1108,8 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   Orphée, Aleph, Symphony, Mnesys, Ligeo, ArchivesSpace, PLEADE, …).
   Silene does **not** ship native connectors for those products — it
   reads the OAI-PMH / MARC / LIDO / EAD / CSV exports they already
-  expose, and reads Omeka S directly. Ten importer kinds are available:
+  expose, and reads Omeka S and SRU servers directly. Eleven importer
+  kinds are available:
   - **Omeka S — REST API** (lot L4-b): the installation's address
     (a trailing `/api` or `/api/items` is cut back; an address with
     credentials, a query string or a fragment is refused: `422` from
@@ -1131,6 +1136,39 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     classes move while read, answers `409 source_changed`: run it
     again. Silene never forwards a search to Omeka S, whose full-text
     search reveals private values exist.
+  - **SRU 1.1 / 1.2 — one database** (lot L5-a, decision I-40; expert
+    only, mirror only, level B at most). The address of one database
+    (`http://server:port/database`: one source per database, the
+    database being the collection; credentials, a query string or a
+    fragment are refused), its record format (`metadata_prefix`: `dc`,
+    `marc21` or `unimarc`, required) and, optionally, an exact
+    identifier index the explain announces (`set_spec`, e.g. `rec.id`).
+    SRU knows neither public nor private: Silene publishes every record
+    the database answers anonymously, so the source is created only with
+    `"acknowledge": true` (the imports page: a checkbox), whose text
+    names the index servers that serve records their catalogue hides
+    (Koha with Zebra, bug 42952) and points to OAI-PMH instead
+    (`400 acknowledgement_required` otherwise). A run reads the explain
+    (SRU 1.2 asked, 1.1 accepted; 2.0 is outside the range), asks for
+    the record schema the explain announces for the format under its
+    standard identifier (never a guessed name) and lists the database
+    with `cql.allRecords = 1` by `startRecord` pages within the explain's
+    `maximumRecords` (at most 100), bounded in pages, time and
+    `Retry-After`, without following a redirect. Every record's schema
+    and namespace are checked (`502 record_schema_mismatch`: some servers
+    answer MARCXML to a Dublin Core request), every SRU diagnostic,
+    per-record ones included, is a typed error, and the CQL is always
+    built and escaped by Silene. SRU lists no changes, so a source runs
+    `full` or `rebuild` only (`400 full_only`). The count read must equal
+    `numberOfRecords`, which must not move, and no record may come
+    twice (`409 source_changed`); a server refusing `cql.allRecords` is
+    level D (`409 enumeration_refused`). Either way nothing is withdrawn.
+    Otherwise a record no longer listed is withdrawn by difference (a
+    tombstone if it was served); with an identifier index chosen, it is
+    first asked for again (`index == "id"`, `exact` in SRU 1.1, 20 per
+    request), the index having found a record the run read, and only it
+    (`409 id_index_unusable` otherwise). Direct mode (searching the SRU
+    server live) is deferred after V1.
   - **OAI-PMH — Dublin Core** (S22): universal SIGB/OAI protocol.
   - **OAI-PMH — LIDO** (S24): same protocol with the LIDO museum
     metadata prefix. Maps into the museum schema profile.
@@ -1160,7 +1198,7 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
 
   **Mapping proposal** (lot L4-c, spec V1 §7.1-7.2):
   `POST /admin/v1/imports/{id}/proposal` reads a bounded sample of an
-  OAI-PMH or Omeka S source (100 records, up to 500, within 120 seconds
+  OAI-PMH, Omeka S or SRU source (100 records, up to 500, within 120 seconds
   for the whole sample, `Retry-After` waits included; of Omeka S, only
   the item sets and classes the sampled items refer to, by id; nothing
   is stored, logged or kept), describes every field path (types, presence, absent /
@@ -1290,6 +1328,13 @@ language and the simple-mode vocabulary tests, until the public API
 answers. `tests/browser/test_l6f_qualification_omeka.py` (marker
 `qualification`) drives the same path against a real Omeka S named by
 `SILENE_QUAL_OMEKA_URL`, in the qualification workflow.
+The generic SRU client (lot L5-a) has recorded answers of a real Zebra
+2.2.7 server (`tests/fixtures/sru/`) for its unit tests
+(`tests/security/test_v1_l5a_sru.py`), and a qualification suite
+(`tests/qualification/sru_zebra`, skipped without `SILENE_QUAL_SRU_URL`)
+that the `SRU (Zebra 2.2.7)` job of the qualification workflow runs
+against a live server, in SRU 1.1 and 1.2
+([scripts/qualification/README.md](./scripts/qualification/README.md)).
 Without Playwright or a Chromium it can launch, the suite is skipped;
 `SILENE_TEST_BROWSER=required` (the CI `browser` job, a release gate)
 turns that into a failure.

@@ -12,11 +12,14 @@ A source record goes through, before anything is stored (SEC-04, I-6):
 
 Modes (SYN-04, SYN-06, I-8):
 
-* ``full`` (OAI, Omeka S) and ``replace`` (file) build a new generation,
-  activated when complete: what it no longer holds is deleted (tombstoned
-  if served). An Omeka S run first asks again, by id, for each published
-  record it did not read: one still public joins the generation (a page
-  shifted while read skipped it), so absence alone withdraws nothing;
+* ``full`` (OAI, Omeka S, SRU) and ``replace`` (file) build a new
+  generation, activated when complete: what it no longer holds is deleted
+  (tombstoned if served). An Omeka S run first asks again, by id, for each
+  published record it did not read: one still public joins the generation
+  (a page shifted while read skipped it), so absence alone withdraws
+  nothing. An SRU run withdraws by difference once the count it read
+  equals the server's, after the same by-id check when the operator chose
+  an exact identifier index (I-40);
 * ``incremental`` (OAI) and ``upsert`` (file) write in place on the active
   generation: what the source does not list is kept; a ``status="deleted"``
   record, or one now out of the published scope, is deleted (I-7).
@@ -165,6 +168,8 @@ class _Page:
     upserts: list[tuple[str, dict[str, Any]]]
     deletions: list[str]
     checkpoint: dict[str, Any]
+    # Records the source returned that cannot be keyed (no identifier).
+    skipped: int = 0
 
 
 class MirrorSyncTask:
@@ -339,6 +344,100 @@ class MirrorSyncTask:
             for found in omeka.still_public(client, url, vocabulary, absent, **kwargs):
                 yield _Page(found, [], {"check": True})
 
+    def _sru_pages(self, gen: Generation, resume: dict[str, Any]) -> Iterator[_Page]:
+        """Every record of one SRU database (lot L5-a, decision I-40).
+
+        The explain gives the version and the schema; ``cql.allRecords``
+        lists the database page by page, and the count read must equal
+        ``numberOfRecords`` (:func:`app.sync.sru.record_pages`). A record
+        read twice means the database moved: nothing is withdrawn. Then,
+        with an identifier index chosen, each published record the run did
+        not read is asked for again (:func:`app.sync.sru.still_present`);
+        without one, the count concordance is the proof and the records
+        not read are withdrawn by difference.
+        """
+        from app.connectors.errors import ConnectorError
+        from app.sync import sru
+        from app.sync.harvest import NO_SET, SETS_FIELD
+
+        kwargs: dict[str, Any] = {}
+        if self.sleep is not None:
+            kwargs["sleep"] = self.sleep
+        url = str(self.params["url"])
+        fmt = sru.check_record_format(self.params.get("record_format"))
+        index = sru.check_index(self.params.get("id_index"))
+        database = sru.database_name(url)
+        sets = [database] if database else [NO_SET]
+        with self.client_factory() as client:
+            info = sru.explain(client, url, **kwargs)
+            schema = info.schema_for(fmt)
+            if index is not None and not info.announces(index):
+                raise ConnectorError(
+                    "invalid_configuration",
+                    f"The SRU server's explain does not announce the identifier index {index}",
+                    {"scope": "sru", "index": index},
+                )
+            spoken = {"version": info.version, "schema": schema.name}
+            if resume and any(resume.get(k, v) != v for k, v in spoken.items()):
+                raise AppError(
+                    "source_changed",
+                    "The SRU server changed its version or schema since this run started: "
+                    "nothing was withdrawn; run the synchronisation again",
+                    {"scope": "sru", **spoken},
+                    status_code=409,
+                )
+            if not resume.get("check"):
+                start = sru.Position.from_dict(resume) if "start" in resume else None
+                seen = self._held_by(gen)
+                for page in sru.record_pages(client, url, info, fmt, start=start, **kwargs):
+                    for rid, doc in page.documents:
+                        if rid in seen:
+                            raise AppError(
+                                "source_changed",
+                                f"The SRU server listed record {rid[:80]} twice: the database "
+                                "moved while it was read; nothing was withdrawn",
+                                {"scope": "sru"},
+                                status_code=409,
+                            )
+                        seen.add(rid)
+                        doc[SETS_FIELD] = list(sets)
+                    yield _Page(
+                        page.documents,
+                        [],
+                        {**page.position.as_dict(), **spoken},
+                        skipped=page.without_id,
+                    )
+            if index is None:
+                return  # the count matched: what was not read is withdrawn
+            absent = self._absent_from(gen)
+            probe = self._one_held(gen)
+            for found in sru.still_present(
+                client, url, info, fmt, index, absent, probe=probe, **kwargs
+            ):
+                for _rid, doc in found:
+                    doc[SETS_FIELD] = list(sets)
+                yield _Page(found, [], {"check": True, **spoken})
+
+    def _held_by(self, gen: Generation) -> set[str]:
+        """Records ``gen`` already holds (a resumed run must not read them again)."""
+        rows = self.store.reader().execute(
+            "SELECT source_record_id FROM documents WHERE gen_id = ? AND source_id = ?",
+            (gen.number, gen.source),
+        )
+        return {str(r[0]) for r in rows}
+
+    def _one_held(self, gen: Generation) -> str | None:
+        row = (
+            self.store.reader()
+            .execute(
+                "SELECT source_record_id FROM documents WHERE gen_id = ? AND source_id = ? "
+                "ORDER BY rowid LIMIT 1",
+                (gen.number, gen.source),
+            )
+            .fetchone()
+        )
+        return str(row[0]) if row is not None else None
+
     def _absent_from(self, gen: Generation) -> list[str]:
         """Records the active generation serves that ``gen`` does not hold."""
         active = self.store.active_generation(gen.source)
@@ -400,6 +499,12 @@ class MirrorSyncTask:
                 "An Omeka S source is synchronised in full: its API lists no deletions",
                 status_code=400,
             )
+        if self.params.get("connector") == "sru" and self.mode not in {"full", "rebuild"}:
+            raise AppError(
+                "full_only",
+                "An SRU source is synchronised in full: SRU lists no changes or deletions",
+                status_code=400,
+            )
         config = self.config()
         built_with = fingerprint(config)
         self.store.sync_serving(
@@ -420,6 +525,8 @@ class MirrorSyncTask:
             pages = self._file_pages(resume)
         elif self.params.get("connector") == "omeka_s":
             pages = self._omeka_pages(gen, resume)
+        elif self.params.get("connector") == "sru":
+            pages = self._sru_pages(gen, resume)
         else:
             pages = self._oai_pages(gen, resume)
         started = resume.get("started")
@@ -428,7 +535,8 @@ class MirrorSyncTask:
             self._check_projection(built_with)
             upserts: list[dict[str, Any]] = []
             deletions = list(page.deletions)
-            excluded = invalid = 0
+            excluded = 0
+            invalid = page.skipped
             for rid, raw in page.upserts:
                 outcome, value = projector.project(raw)
                 if outcome == "ok":
@@ -454,7 +562,7 @@ class MirrorSyncTask:
             ctx.progress(
                 checkpoint=checkpoint,
                 counters={
-                    "read": len(page.upserts),
+                    "read": len(page.upserts) + page.skipped,
                     "accepted": result.accepted,
                     "excluded": excluded,
                     "invalid": invalid + result.rejected,

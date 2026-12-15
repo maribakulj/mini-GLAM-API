@@ -133,7 +133,7 @@ EN: dict[str, str] = {
         "aids (AtoM, Mnesys, Ligeo, ArchivesSpace, PLEADE). CSV fits software that only "
         "exports spreadsheets: save as UTF-8 CSV with an id column."
     ),
-    "imports.add.url": "OAI-PMH endpoint URL, or Omeka S address",
+    "imports.add.url": "OAI-PMH endpoint URL, Omeka S address or SRU database address",
     "imports.add.url_help": (
         "For OAI-PMH, the base URL that answers ?verb=Identify. A file source needs none: its "
         "file is uploaded to POST /admin/v1/imports/upload?source_id=…"
@@ -168,6 +168,32 @@ EN: dict[str, str] = {
     "imports.kind.ead_file": "EAD — XML file (finding aid)",
     "imports.kind.dc_xml_file": "Dublin Core — XML file",
     "imports.kind.omeka_s": "Omeka S — public API (address of the site)",
+    "imports.kind.sru": "SRU 1.1 / 1.2 — one database (expert, mirror)",
+    "imports.add.sru": "SRU source (SRU kind only)",
+    "imports.add.sru_help": (
+        "The address is that of one database: http://server:port/database. Silene reads "
+        "the server's explain, lists every record with cql.allRecords and synchronises in "
+        "full; a record the server no longer lists is withdrawn once the count read matches "
+        "the server's."
+    ),
+    "imports.add.sru_format": "Record format",
+    "imports.format.dc": "Dublin Core",
+    "imports.format.marc21": "MARCXML — MARC 21",
+    "imports.format.unimarc": "MARCXML — UNIMARC",
+    "imports.add.sru_format_help": (
+        "Silene asks for the schema the explain announces for this format, never a guessed name."
+    ),
+    "imports.add.sru_id_index": "Exact identifier index (optional)",
+    "imports.add.sru_id_index_help": (
+        "A CQL index the explain announces, such as rec.id: before withdrawing a record, "
+        "Silene asks for it again with it. Leave empty to rely on the count alone."
+    ),
+    "imports.add.sru_acknowledge": (
+        "I understand: SRU knows neither public nor private, Silene publishes every record "
+        "this database answers anonymously. Some index servers answer records their "
+        "catalogue hides (Koha with Zebra: bug 42952). I checked what the server answers, "
+        "or I use the catalogue's OAI-PMH provider instead."
+    ),
     "imports.prefix.oai_dc": "oai_dc (Dublin Core, universal)",
     "imports.prefix.lido": "lido (LIDO, museums)",
     "imports.prefix.marcxml": "marcxml (MARC)",
@@ -201,13 +227,17 @@ EN: dict[str, str] = {
         "to your source."
     ),
     "imports.removed": "Source removed.",
-    "imports.error.label": "A label is required, and the address of an OAI-PMH or Omeka S source.",
+    "imports.error.label": (
+        "A label is required, and the address of an OAI-PMH, Omeka S or SRU source."
+    ),
     "imports.error.kind": "Unknown kind of import.",
     "imports.error.profile": "Unknown collection profile.",
     "imports.error.flavor": "Unknown MARC flavour.",
     "imports.error.prefix": "Unsupported metadata prefix.",
     "imports.error.schedule": "Unknown pace.",
     "imports.error.not_found": "This import source does not exist (any more).",
+    "imports.error.sru_format": "Choose the record format of the SRU source.",
+    "imports.error.sru_index": "The identifier index is a CQL index name, such as rec.id.",
     # Help: the simple glossary
     "help.title": "Help and glossary",
     "help.lead": "The words of this console, in plain language.",
@@ -480,7 +510,7 @@ FR: dict[str, str] = {
         "(AtoM, Mnesys, Ligeo, ArchivesSpace, PLEADE). CSV convient aux logiciels qui "
         "n'exportent que des tableurs : enregistrez en CSV UTF-8 avec une colonne id."
     ),
-    "imports.add.url": "URL du point d'accès OAI-PMH, ou adresse Omeka S",
+    "imports.add.url": "URL du point d'accès OAI-PMH, adresse Omeka S ou adresse d'une base SRU",
     "imports.add.url_help": (
         "Pour l'OAI-PMH, l'URL de base qui répond à ?verb=Identify. Une source fichier n'en a "
         "pas besoin : son fichier est envoyé à POST /admin/v1/imports/upload?source_id=…"
@@ -517,6 +547,32 @@ FR: dict[str, str] = {
     "imports.kind.ead_file": "EAD — fichier XML (instrument de recherche)",
     "imports.kind.dc_xml_file": "Dublin Core — fichier XML",
     "imports.kind.omeka_s": "Omeka S — API publique (adresse du site)",
+    "imports.kind.sru": "SRU 1.1 / 1.2 — une base (expert, miroir)",
+    "imports.add.sru": "Source SRU (type SRU seulement)",
+    "imports.add.sru_help": (
+        "L'adresse est celle d'une base : http://serveur:port/base. Silene lit l'explain du "
+        "serveur, liste chaque notice avec cql.allRecords et synchronise en entier ; une "
+        "notice que le serveur ne liste plus est retirée une fois le compte lu égal à celui "
+        "du serveur."
+    ),
+    "imports.add.sru_format": "Format des notices",
+    "imports.format.dc": "Dublin Core",
+    "imports.format.marc21": "MARCXML — MARC 21",
+    "imports.format.unimarc": "MARCXML — UNIMARC",
+    "imports.add.sru_format_help": (
+        "Silene demande le schéma que l'explain annonce pour ce format, jamais un nom deviné."
+    ),
+    "imports.add.sru_id_index": "Index d'identifiant exact (facultatif)",
+    "imports.add.sru_id_index_help": (
+        "Un index CQL annoncé par l'explain, comme rec.id : avant de retirer une notice, "
+        "Silene la redemande avec lui. Laisser vide pour s'en tenir au compte."
+    ),
+    "imports.add.sru_acknowledge": (
+        "J'ai compris : SRU ne connaît ni public ni privé, Silene publie chaque notice que "
+        "cette base répond anonymement. Certains serveurs d'index répondent des notices que "
+        "leur catalogue masque (Koha avec Zebra : bogue 42952). J'ai vérifié ce que le "
+        "serveur répond, ou j'utilise plutôt l'entrepôt OAI-PMH du catalogue."
+    ),
     "imports.prefix.oai_dc": "oai_dc (Dublin Core, universel)",
     "imports.prefix.lido": "lido (LIDO, musées)",
     "imports.prefix.marcxml": "marcxml (MARC)",
@@ -551,7 +607,7 @@ FR: dict[str, str] = {
     ),
     "imports.removed": "Source supprimée.",
     "imports.error.label": (
-        "Un libellé est obligatoire, ainsi que l'adresse d'une source OAI-PMH ou Omeka S."
+        "Un libellé est obligatoire, ainsi que l'adresse d'une source OAI-PMH, Omeka S ou SRU."
     ),
     "imports.error.kind": "Type d'import inconnu.",
     "imports.error.profile": "Profil de collection inconnu.",
@@ -559,6 +615,8 @@ FR: dict[str, str] = {
     "imports.error.prefix": "Préfixe de métadonnées non pris en charge.",
     "imports.error.schedule": "Rythme inconnu.",
     "imports.error.not_found": "Cette source d'import n'existe pas (ou plus).",
+    "imports.error.sru_format": "Choisissez le format des notices de la source SRU.",
+    "imports.error.sru_index": "L'index d'identifiant est un nom d'index CQL, comme rec.id.",
     # Aide : le glossaire simple
     "help.title": "Aide et glossaire",
     "help.lead": "Les mots de cette console, en langage courant.",

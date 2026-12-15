@@ -24,7 +24,14 @@ from app.admin_ui.assistant.state import Found
 
 PROTOCOLS = ("es_rest", "solr_rest", "oai_pmh", "sru", "rest_json", "file", "sqlite_fts5")
 CREDENTIALS = ("anonymous_preferred", "anonymous_only", "basic_or_bearer", "none")
-REASONS = ("unknown", "auth_required", "unsupported_version", "not_supported", "expert")
+REASONS = (
+    "unknown",
+    "auth_required",
+    "unsupported_version",
+    "not_supported",
+    "expert",
+    "expert_sru",
+)
 
 
 @dataclass(frozen=True)
@@ -63,7 +70,7 @@ def clean_address(address: str) -> str:
 
 def _reason(found: Found) -> str:
     if found.route == "expert":
-        return "expert"
+        return "expert_sru" if found.product == "sru" else "expert"
     return found.reason if found.reason in REASONS else "unknown"
 
 

@@ -332,14 +332,44 @@ _SRU_NAMESPACES = (
 )
 
 
+_ZEEREX = "{http://explain.z3950.org/dtd/2.0/}"
+
+
+def _zeerex(record_data: ET.Element) -> ET.Element | None:
+    """The ZeeRex record an explain carries, packed as XML or as a string."""
+    for child in record_data:
+        return child
+    text = (record_data.text or "").strip()
+    if not text.startswith("<"):
+        return None
+    try:
+        return ET.fromstring(text)  # noqa: S314 - stdlib parser, no external entities
+    except ET.ParseError:
+        return None
+
+
 def detect_sru(resp: Response) -> Finding | None:
+    """An SRU explain that describes a server: a ZeeRex record with its serverInfo.
+
+    An ``explainResponse`` alone proves little (an empty one is what a
+    server answers that describes nothing): the record must be a ZeeRex
+    ``explain`` with ``serverInfo``. The version is the one the answer
+    states; the server behind it is never named (TST-03).
+    """
     root = _xml(resp)
     if root is None:
         return None
     for ns in _SRU_NAMESPACES:
-        if root.tag == f"{ns}explainResponse":
-            version = root.findtext(f"{ns}version")
-            return Finding("sru", "protocol_recognized", version or None)
+        if root.tag != f"{ns}explainResponse":
+            continue
+        data = root.find(f"{ns}record/{ns}recordData")
+        explain = _zeerex(data) if data is not None else None
+        if explain is None or explain.tag != f"{_ZEEREX}explain":
+            return None
+        if explain.find(f"{_ZEEREX}serverInfo") is None:
+            return None
+        version = (root.findtext(f"{ns}version") or "").strip()
+        return Finding("sru", "protocol_recognized", version or None)
     return None
 
 

@@ -77,6 +77,10 @@ def _retry_after(value: str | None) -> float:
     return max(0.0, min(seconds, MAX_WAIT_SECONDS))
 
 
+# The ``scope`` an error of each kind of source carries.
+_SCOPES = {"OAI-PMH": "oaipmh", "Omeka S": "omeka_s", "SRU": "sru"}
+
+
 def fetch(
     client: httpx.Client,
     url: str,
@@ -91,12 +95,12 @@ def fetch(
 ) -> bytes:
     """GET with a size cap, waiting out ``503``/``429`` ``Retry-After`` (bounded).
 
-    ``what`` names the source in errors (``OAI-PMH``, ``Omeka S``);
+    ``what`` names the source in errors (``OAI-PMH``, ``Omeka S``, ``SRU``);
     ``headers_out`` receives the answer's headers, lower-cased. With a
     ``deadline`` (a ``clock()`` value), a wait that would end past it is
     not waited: ``503 backend_unavailable`` at once.
     """
-    scope = "omeka_s" if what == "Omeka S" else "oaipmh"
+    scope = _SCOPES.get(what, "oaipmh")
     for attempt in range(MAX_RETRIES + 1):
         try:
             with client.stream("GET", url, params=params) as resp:

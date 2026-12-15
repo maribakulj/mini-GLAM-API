@@ -21,6 +21,88 @@ the old names are simply gone.
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
 
+### V1 conformity, lot L5: remaining profiles
+
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L5; decisions I-1 to I-8, I-36,
+I-40, I-49.
+
+- **Generic SRU client and Zebra harness (L5-a).** Spec V1 §2.3, §6.3,
+  CON-04, CON-06, TST-03, TST-14, TST-16. Tests:
+  `tests/security/test_v1_l5a_sru.py`, `tests/qualification/sru_zebra`
+  (the `SRU (Zebra 2.2.7)` job of `qualification.yml`).
+  - *Source.* New import kind `sru`: one SRU 1.1 / 1.2 database per
+    source (its address, the database being the collection), mirror mode
+    only, expert only. `metadata_prefix` names the record format (`dc`,
+    `marc21`, `unimarc`; required), `set_spec` an optional exact
+    identifier index the explain announces (`rec.id`). Created only with
+    `acknowledge: true` (API) or the imports page's checkbox:
+    `400 acknowledgement_required` otherwise; the text says SRU knows
+    neither public nor private, names Koha's Zebra (bug 42952) and points
+    to OAI-PMH. No database migration: the columns of a source carry it.
+  - *Client* (`app/sync/sru.py`). Reads the explain (SRU 1.2 asked, 1.1
+    accepted after a diagnostic 5; SRU 2.0 is
+    `unsupported_backend_version`; an explain without a ZeeRex record and
+    its `serverInfo` describes nothing), lists the database with
+    `cql.allRecords = 1` by `startRecord` pages within the explain's
+    `maximumRecords` (at most 100), bounded in pages (10,000), time (6 h)
+    and `Retry-After`, anonymous, without following a redirect, through
+    the same bounded fetch as OAI-PMH and Omeka S. The record schema is
+    the one the explain announces under the format's standard identifier,
+    never a guessed name; each record's schema and root namespace are
+    checked (`502 record_schema_mismatch`; Zebra answers MARCXML to an
+    unconfigured Dublin Core request without a diagnostic). Every SRU
+    diagnostic, surrogate ones included, becomes a `ConnectorError` kind
+    (1-2 unavailable, 3 access denied, 4 unsupported operation, 5
+    unsupported version, 6-50, 66-72, 80-96 and 235 a rejected request,
+    others an unusable answer); HTTP 401/403, 404 and 429 likewise. CQL
+    is built and escaped by Silene only (`\`, `"`, `*`, `?`, `^`; a
+    control character is refused). Records are mapped with the existing
+    Dublin Core and MARCXML importers (`dc_fields`,
+    `marcxml_record_to_doc`, extracted for it); `@sets` holds the
+    database's name.
+  - *Synchronisation.* Always full (`400 full_only` for an incremental).
+    The count read must equal `numberOfRecords`, which must not move
+    between pages; a record listed twice, an empty page or a position out
+    of sequence means the database moved: `409 source_changed`. A server
+    refusing `cql.allRecords` is level D: `409 enumeration_refused`, with
+    no other query invented. In every failure nothing is withdrawn.
+    Otherwise records no longer listed are withdrawn by difference, with
+    a tombstone only if they were served (I-7); with an identifier index
+    chosen, each is first asked for again (`index == "id"` in SRU 1.2,
+    `exact` in 1.1, 20 per request), after the index found a record the
+    run read, and only it (`409 id_index_unusable` otherwise: Zebra maps
+    `exact` to a search that finds nothing). A resumed run reads no page
+    again and keeps the version and schema it started with.
+  - *Registry and levels.* `sru` is `certified`: `modes: [mirror]`,
+    adapter `sru_v1`, anonymous only, `verified_public_surface` with the
+    acknowledgement, tested lines 1.1 and 1.2, range 1.1 ≤ v < 1.3: level
+    B as a protocol, C outside the range. The detector now needs a ZeeRex
+    explain with `serverInfo` (Zebra's empty explain and YAZ's HTML 404
+    joined the negative corpus) and the probe asks for version 1.2;
+    `docs/compatibility.md` is regenerated.
+  - *Assistant and console.* An SRU address in the simple assistant is
+    explained and linked to the expert Data imports page (SRU 2.0: the
+    support sheet, version not supported); the imports page has the SRU
+    kind, record format, identifier index and acknowledgement; mapping
+    samples read SRU sources; new error codes `enumeration_refused`,
+    `record_schema_mismatch`, `id_index_unusable` in the catalogue, in
+    French and English.
+  - *Qualification harness* (`scripts/qualification/sru_zebra/`). Zebra
+    2.2.7 and YAZ 5.34 from Ubuntu 24.04 packages at exact versions, no
+    Docker: `project.py` projects `silene-synthetic-v1` into two MARCXML
+    databases, `public` (220 public records) and `autre` (20 private
+    records and their canaries), without changing the dataset's
+    fingerprint; `install.sh` indexes them (shadow register) and starts
+    `zebrasrv` with and without an explain record; `stop.sh` stops it;
+    `record_fixtures.py` records `tests/fixtures/sru/zebra-2.2.7/`. The
+    suite (13 tests, about 20 s) runs SRU 1.2 and 1.1, Dublin Core and
+    MARCXML: detection, count equal to `numberOfRecords`, nothing of
+    `autre`, no canary on any surface or in the store, withdrawal with
+    and without the identifier index, no trace when never served, the
+    1.1 index check, schema mismatch, refused listing, unknown database.
+    The workflow job pins its actions by commit.
+  - *Deferred.* SRU direct mode, `scan` and SRU 2.0 (`app/TODO.md`).
+
 ### V1 conformity, lot L6: assistant and operations
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decisions I-7, I-9, I-31 to I-38.

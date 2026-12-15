@@ -67,6 +67,7 @@ SUPPORTED_KINDS: tuple[str, ...] = (
     "ead_file",
     "dc_xml_file",
     "omeka_s",
+    "sru",
 )
 
 # Sub-set that supports the OAI-PMH ``Identify`` verb. The admin API
@@ -74,8 +75,9 @@ SUPPORTED_KINDS: tuple[str, ...] = (
 OAIPMH_KINDS: frozenset[str] = frozenset({"oaipmh", "oaipmh_lido", "oaipmh_marcxml", "oaipmh_ead"})
 
 # Sources Silene reads at their address (a job pulls them), as opposed to
-# files uploaded to a source (I-15): OAI-PMH and the Omeka S REST API.
-PULLED_KINDS: frozenset[str] = OAIPMH_KINDS | {"omeka_s"}
+# files uploaded to a source (I-15): OAI-PMH, the Omeka S REST API and
+# one SRU database (lot L5-a).
+PULLED_KINDS: frozenset[str] = OAIPMH_KINDS | {"omeka_s", "sru"}
 
 # MARC flavors supported by :mod:`app.importers.marc`. Stored on the
 # ``metadata_prefix`` column for MARC kinds.
@@ -115,6 +117,11 @@ def normalize_metadata_prefix(kind: str, raw: str | None) -> str | None:
         if value.lower() not in SUPPORTED_CSV_ENCODINGS:
             raise ValueError(f"CSV encoding must be one of {sorted(SUPPORTED_CSV_ENCODINGS)}")
         return value.lower()
+    if kind == "sru":
+        # The record format read: explicit, never guessed (decision I-40).
+        from app.sync.sru import check_record_format
+
+        return check_record_format(value)
     if kind in {"lido_file", "ead_file", "dc_xml_file", "omeka_s"}:
         if value:
             raise ValueError(f"{kind} sources take no metadata_prefix")

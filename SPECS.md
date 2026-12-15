@@ -1388,7 +1388,11 @@ Le système doit toujours répondre avec un code métier stable.
 - `source_busy` (suppression d'une source dont un job n'est pas terminé, décision I-15)
 - `visibility_undeclared` (synchronisation refusée tant que la visibilité n'est pas déclarée)
 - `no_active_generation` (synchronisation incrémentale sans rien de publié pour la source)
-- `full_only` (une source Omeka S se synchronise en complet ou en reconstruction seulement : son API ne date pas les suppressions, lot L4-b)
+- `full_only` (une source Omeka S se synchronise en complet ou en reconstruction seulement : son API ne date pas les suppressions, lot L4-b ; de même une source SRU, qui ne liste ni changements ni suppressions, lot L5-a)
+- `acknowledgement_required` (400 : une source `sru` n'est créée qu'avec `acknowledge: true`. SRU ne connaît ni public ni privé et Silene publie tout ce que la base répond anonymement ; le texte nomme le Zebra de Koha, bogue 42952, et renvoie à l'OAI-PMH, décision I-40, lot L5-a)
+- `enumeration_refused` (409 : le serveur SRU refuse `cql.allRecords`, niveau D ; aucune autre requête n'est inventée et rien n'est retiré, décision I-40, lot L5-a)
+- `record_schema_mismatch` (502 : une notice SRU arrive dans un autre schéma ou un autre espace de noms que celui demandé ; le job échoue et rien n'est retiré, lot L5-a)
+- `id_index_unusable` (409 : l'index d'identifiant exact choisi pour une source SRU ne retrouve pas une notice que la lecture vient de lister, ou en rend d'autres ; rien n'est retiré, lot L5-a)
 - `source_changed` (la lecture d'une source Omeka S n'est pas cohérente : les pages lues ne totalisent pas le nombre annoncé par la dernière, ou les collections ou les classes ont changé pendant leur lecture ; ou plus de 100 000 notices publiées manquent à une lecture complète, au-delà de ce que Silene revérifie une à une. Rien n'est retiré ; l'opérateur relance la synchronisation, lot L4-b. Un item supprimé pendant la lecture décale les pages suivantes : avant tout retrait, chaque notice publiée que la lecture n'a pas vue est redemandée par identifiant, et seule celle que l'API ne montre plus anonymement est retirée)
 - `mirror_full` (le magasin atteint `mirror.max_records`)
 - `not_omeka_s` (l'adresse donnée à l'assistant Omeka S ne répond pas comme un site Omeka S d'une version prise en charge, détection confirmée ou probable exigée ; rien n'est créé, lot L4-d)
@@ -1452,15 +1456,15 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 
 ### 24.2 Correspondance HTTP
 
-- `400` → `invalid_parameter`, `missing_parameter`, `invalid_host`, `unsupported_operation`, `capability_check_failed`, `support_level_refused`, `full_only`
+- `400` → `invalid_parameter`, `missing_parameter`, `invalid_host`, `unsupported_operation`, `capability_check_failed`, `support_level_refused`, `full_only`, `acknowledgement_required`
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`
-- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`, `publication_in_service`, `other_sources_declared`, `sync_pending`, `level_c_not_measured`
+- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`, `publication_in_service`, `other_sources_declared`, `sync_pending`, `level_c_not_measured`, `enumeration_refused`, `id_index_unusable`
 - `413` → `payload_too_large`
 - `422` → `empty_generation`, `mapping_invalid`, `not_omeka_s`
 - `429` → `quota_exceeded`
-- `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`, `bad_resumption_token`, et `backend_unavailable` quand une source lue par un import ou un échantillon (OAI-PMH, Omeka S) ne répond pas ou répond de façon inexploitable : l'erreur est inscrite sur le job, ou rendue par l'API d'administration ; elle vaut `503` quand la source demande d'attendre au-delà de ce que Silene accepte (`Retry-After` répété ou dépassant le délai)
+- `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`, `bad_resumption_token`, `record_schema_mismatch`, et `backend_unavailable` quand une source lue par un import ou un échantillon (OAI-PMH, Omeka S, SRU) ne répond pas ou répond de façon inexploitable : l'erreur est inscrite sur le job, ou rendue par l'API d'administration ; elle vaut `503` quand la source demande d'attendre au-delà de ce que Silene accepte (`Retry-After` répété ou dépassant le délai)
 - `503` → `publication_changed` (`Retry-After: 1`), `backend_unavailable`, `backend_quota_exceeded`, `security_undetermined`, `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
 - `500` → `internal_error`, `store_corrupt`
 
@@ -1493,7 +1497,24 @@ Détection par :
 > Statut v1.0.0 : aucun adapter Solr n'est livré. Les règles de détection
 > ci-dessus sont conservées comme cahier des charges pour l'ajout futur.
 
-### 25.4 Règles
+### 25.4 SRU 1.1 / 1.2 *(miroir seulement, lot L5-a)*
+
+Détection par :
+
+- `?operation=explain&version=1.2` sous l'adresse de la base : une
+  réponse `explainResponse` SRU 1.x (ou 2.0) dont la notice est un
+  `explain` ZeeRex avec `serverInfo` ; un `explain` vide ou une page HTML
+  ne prouvent rien ;
+- classe `protocol_recognized`, version celle de la réponse ; le logiciel
+  derrière le protocole n'est jamais nommé (TST-03).
+
+Une source `sru` se crée dans la configuration experte avec un
+acquittement (décision I-40) ; l'assistant simple l'explique et renvoie
+à la page des imports. Plage prise en charge : 1.1 ≤ v < 1.3, lignes 1.1
+et 1.2 qualifiées sur Zebra 2.2.7 ; niveau B au plus (protocole). Le mode
+direct est reporté après la V1.
+
+### 25.5 Règles
 
 - si plusieurs détections réussissent, proposer un classement de confiance ;
 - si aucune détection ne réussit, permettre un mode manuel ;

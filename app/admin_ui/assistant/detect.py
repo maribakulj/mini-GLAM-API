@@ -31,6 +31,7 @@ from app.errors import AppError
 OMEKA = "omeka-s"
 OAI = "oai-pmh"
 EXPERT_PRODUCTS = frozenset({"elasticsearch", "opensearch", "solr"})
+SRU = "sru"
 _RANK = {"confirmed": 5, "unsupported": 4, "probable": 3, "protocol_recognized": 2}
 
 
@@ -76,7 +77,9 @@ def candidate_addresses(raw: str) -> list[str]:
     return urls
 
 
-def _route(product: str, detection_class: str) -> tuple[str, str | None]:
+def _route(
+    product: str, detection_class: str, version: str | None = None
+) -> tuple[str, str | None]:
     if product == OMEKA:
         if detection_class in {"confirmed", "probable"}:
             return "omeka", None
@@ -84,6 +87,12 @@ def _route(product: str, detection_class: str) -> tuple[str, str | None]:
     if product == OAI:
         return "oai", None
     if product in EXPERT_PRODUCTS:
+        return "expert", None
+    if product == SRU:
+        # Mirror only, created with an acknowledgement (decision I-40): the
+        # expert imports page, never the simple path. SRU 2.0 is outside.
+        if version not in {"1.1", "1.2"}:
+            return "sheet", "unsupported_version"
         return "expert", None
     return "sheet", "not_supported"
 
@@ -131,7 +140,7 @@ def find_source(
         why = "auth_required" if auth_required else "unknown"
         return Found(address=addresses[0], route="sheet", reason=why)
     _rank, product, detection_class, version, url = best
-    route, reason = _route(product, detection_class)
+    route, reason = _route(product, detection_class, version)
     return Found(
         address=url,
         route=route,

@@ -3,23 +3,61 @@ id: sru
 label: SRU 1.1 / 1.2 (generic)
 category: protocol
 signatures:
-  - probe_path: "?operation=explain"
+  - probe_path: "?operation=explain&version=1.2"
     detector: sru_explain
 interfaces:
   - protocol: sru
-    modes: [direct, mirror]
+    modes: [mirror]
     mode_preferred: mirror
-    credentials: anonymous_preferred
-    adapter: null
+    credentials: anonymous_only
+    adapter: sru_v1
 visibility:
-  strategy: public_api_scope
-  notes: What the server answers anonymously; CQL is always built by Silene.
+  strategy: verified_public_surface
+  notes: >-
+    SRU knows neither public nor private: Silene publishes what one database
+    answers anonymously, once the operator acknowledges it when creating the
+    source. Some index servers answer records their catalogue hides (Koha
+    with Zebra, bug 42952: suppressed records served by SRU); a catalogue
+    with an OAI-PMH provider that leaves them out should be read with it.
+    CQL is always built by Silene.
 mapping_profile: null
-source_configuration: An SRU base URL answering explain.
-authentication: Anonymous preferred.
-formats: [Dublin Core, MARCXML]
-limits: Mirror only when exhaustive extraction is reliable.
-sync_and_deletions: Full re-extraction; deletions found by difference.
+source_configuration: >-
+  The address of one SRU database (its path names the database: one source
+  per database, the database being the collection), the record format
+  (Dublin Core or MARCXML, asked for by the schema identifier the explain
+  announces) and, optionally, an exact identifier index the explain
+  announces. No credentials, query string or fragment.
+authentication: Anonymous only.
+formats: [Dublin Core, MARCXML (MARC 21, UNIMARC)]
+limits: >-
+  Mirror only (direct mode is deferred after V1). Paged with startRecord and
+  maximumRecords within the explain's maximumRecords; bounded pages, time
+  and Retry-After; no redirect followed. A server that refuses
+  cql.allRecords, or whose count does not match what was read, is level D
+  for that run: the job fails and nothing is withdrawn.
+sync_and_deletions: >-
+  Full re-extraction only (SRU lists no changes): withdrawal by difference
+  once the count read equals numberOfRecords, with a tombstone if the record
+  was served. With an exact identifier index chosen, each absent record is
+  first asked for again by identifier, the index being checked on a record
+  the run read.
 qualification:
-  status: none
-  note: Not implemented in this version; considered for the Koha profile (D-5).
+  status: certified
+  tested_versions:
+    - line: "1.2"
+      exact: "1.2"
+      qualified_on: 2026-12-15
+      ci: .github/workflows/qualification.yml (SRU (Zebra 2.2.7), tests/qualification/sru_zebra)
+      dataset: silene-synthetic-v1 (seed 20261214, CC0, SRU projection, 2 databases)
+    - line: "1.1"
+      exact: "1.1"
+      qualified_on: 2026-12-15
+      ci: .github/workflows/qualification.yml (SRU (Zebra 2.2.7), tests/qualification/sru_zebra)
+      dataset: silene-synthetic-v1 (seed 20261214, CC0, SRU projection, 2 databases)
+  supported_ranges:
+    - minimum: "1.1"
+      maximum_exclusive: "1.3"
+      justification: >-
+        Both protocol lines tested in CI against a real SRU server; SRU 2.0
+        changes the response namespace and parameters, so it is outside.
+fallback: null

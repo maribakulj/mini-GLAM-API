@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- DOM filter: MARCXML records in, MARCXML or Dublin Core out. -->
+<dom xmlns="http://indexdata.com/zebra-2.0">
+  <input syntax="xml">
+    <xmlreader level="1"/>
+  </input>
+  <extract name="index">
+    <xslt stylesheet="index.xsl"/>
+  </extract>
+  <retrieve name="marcxml" identifier="info:srw/schema/1/marcxml-v1.1"/>
+  <retrieve name="dc" identifier="info:srw/schema/1/dc-v1.1">
+    <xslt stylesheet="marc2dc.xsl"/>
+  </retrieve>
+</dom>

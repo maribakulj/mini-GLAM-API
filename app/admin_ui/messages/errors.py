@@ -204,6 +204,18 @@ EN: dict[str, str] = {
         "again."
     ),
     "errors.full_only": "This source is synchronised in full only.",
+    "errors.enumeration_refused": (
+        "The SRU server refuses to list all its records (cql.allRecords): Silene cannot read "
+        "this database reliably. Nothing was withdrawn; use the catalogue's OAI-PMH provider."
+    ),
+    "errors.record_schema_mismatch": (
+        "The SRU server returned records in another format than the one asked for. Nothing was "
+        "withdrawn: check the record format of the source."
+    ),
+    "errors.id_index_unusable": (
+        "The SRU server cannot find its own records by identifier. Nothing was withdrawn: "
+        "change the identifier setting of the source, or leave it empty."
+    ),
     "errors.run_required": "This source is synchronised by running it, not by sending a file.",
     "errors.upload_required": "This source is synchronised by sending its file again.",
     "errors.resync_required": (
@@ -559,6 +571,19 @@ FR: dict[str, str] = {
         "La source a changé pendant sa lecture. Rien n'a été retiré : relancez la synchronisation."
     ),
     "errors.full_only": "Cette source se synchronise seulement en entier.",
+    "errors.enumeration_refused": (
+        "Le serveur SRU refuse de lister toutes ses notices (cql.allRecords) : Silene ne peut "
+        "pas lire cette base de façon sûre. Rien n'a été retiré ; utilisez l'entrepôt OAI-PMH "
+        "du catalogue."
+    ),
+    "errors.record_schema_mismatch": (
+        "Le serveur SRU a renvoyé des notices dans un autre format que celui demandé. Rien n'a "
+        "été retiré : vérifiez le format des notices de la source."
+    ),
+    "errors.id_index_unusable": (
+        "Le serveur SRU ne retrouve pas ses propres notices par identifiant. Rien n'a été "
+        "retiré : changez le réglage d'identifiant de la source, ou laissez-le vide."
+    ),
     "errors.run_required": (
         "Cette source se synchronise en la lançant, pas en envoyant un fichier."
     ),

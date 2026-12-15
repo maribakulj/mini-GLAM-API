@@ -329,6 +329,9 @@ answers from that copy: the Omeka S site is only read, never changed.
         password is meant for publication, then the assistant goes on.
       - Elasticsearch, OpenSearch or Solr: the page explains that this
         source is set up in the expert configuration and links to it.
+      - An SRU server (1.1 or 1.2): the page explains that an SRU source
+        is set up on the expert *Data imports* page, with an
+        acknowledgement, and links to it (see below).
       - Anything else (software not recognised, a password asked, a
         version not tested): a plain message and a **support sheet** for
         the person who runs the source, to print or to download as text
@@ -403,6 +406,51 @@ too many items to check one by one) stops with an explicit error such as
 `source_changed` and changes nothing already published:
 run it again (*Run the copy*). Changing the information to show
 later copies the site again before the API answers.
+
+## Silene in front of an SRU server (expert)
+
+An SRU 1.1 or 1.2 server (a library catalogue's Z39.50/SRU interface,
+an index server) is read in mirror mode only, one database per source,
+from the expert *Data imports* page (`/admin/ui/imports`) or the admin
+API (lot L5-a, decision I-40). It is never on the simple path.
+
+1. **Prefer OAI-PMH when the catalogue has it.** SRU knows neither public
+   nor private: Silene publishes every record the database answers
+   without a password. Some index servers answer records their catalogue
+   hides: Koha's Zebra serves suppressed records and internal notes
+   (Koha bug 42952). A catalogue's OAI-PMH provider can leave them out.
+2. **Check what the server answers**, anonymously, in a browser:
+   `http://server:port/database?operation=explain&version=1.2` must show
+   the server's description (its record schemas and indexes);
+   `…?operation=searchRetrieve&version=1.2&query=cql.allRecords%3D1&maximumRecords=5`
+   the first records, as anyone would see them.
+3. **Create the source** on the *Data imports* page: kind *SRU 1.1 / 1.2
+   — one database*, the database's address (no password, no `?…`), the
+   record format (Dublin Core, MARCXML in MARC 21 or UNIMARC), and,
+   optionally, the exact identifier index the explain announces (such as
+   `rec.id`). Tick the acknowledgement: without it the source is refused.
+   With the admin API:
+
+   ```sh
+   curl -X POST http://127.0.0.1:8000/admin/v1/imports \
+     -H "x-api-key: $ADMIN_KEY" -H "content-type: application/json" \
+     -d '{"label": "Catalogue", "kind": "sru", "url": "http://sru.example.org:210/biblios",
+          "metadata_prefix": "marc21", "set_spec": "rec.id", "acknowledge": true}'
+   ```
+
+4. **Run it** (*Run now*, or `POST /admin/v1/imports/{id}/run`). Every run
+   is a full copy. It stops and changes nothing already published when
+   the server refuses to list everything (`enumeration_refused`: this
+   database cannot be read reliably), when the number of records read
+   differs from the number the server announces or a record comes twice
+   (`source_changed`: run it again), when a record arrives in another
+   format than asked (`record_schema_mismatch`), or when the identifier
+   index does not find the server's own records (`id_index_unusable`:
+   change it or leave it empty). Otherwise a record the server no longer
+   lists is withdrawn (a tombstone if it was served).
+
+Then map and publish the source as any other (*Mapping*, *Publication*).
+Searching an SRU server live (direct mode) is not offered in this version.
 
 ## Silene in front of Apache Solr
 

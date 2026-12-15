@@ -49,8 +49,9 @@ class _StrictModel(BaseModel):
 class CreateImportSourceRequest(_StrictModel):
     label: str = Field(..., min_length=1, max_length=128)
     # ``url`` is the OAI-PMH base URL of the oaipmh_* kinds, the
-    # installation URL of an Omeka S (its REST API is read anonymously);
-    # a ``*_file`` source needs none: its file is uploaded (decision I-15).
+    # installation URL of an Omeka S (its REST API is read anonymously),
+    # the address of one SRU database (its path names the database); a
+    # ``*_file`` source needs none: its file is uploaded (decision I-15).
     kind: Literal[
         "oaipmh",
         "oaipmh_lido",
@@ -63,14 +64,21 @@ class CreateImportSourceRequest(_StrictModel):
         "ead_file",
         "dc_xml_file",
         "omeka_s",
+        "sru",
     ] = "oaipmh"
     url: str | None = Field(default=None, min_length=1, max_length=2048)
     # For OAI-PMH kinds this is the metadataPrefix; for MARC kinds the
     # flavor (``marc21`` / ``unimarc``); for CSV the file encoding.
     # Omitted / empty means "use the kind's default" (``oai_dc``,
     # ``lido``, ``ead``, ``marc21``, UTF-8) — see normalize_metadata_prefix.
+    # An SRU source names its record format: ``dc``, ``marc21``, ``unimarc``.
     metadata_prefix: str | None = Field(default=None, max_length=64)
+    # The OAI-PMH set; for SRU, the exact identifier index (``rec.id``)
+    # used to ask again for a record before withdrawing it (optional).
     set_spec: str | None = Field(default=None, max_length=256)
+    # SRU only: the operator acknowledges that Silene publishes what the
+    # server answers anonymously (``verified_public_surface``, I-40).
+    acknowledge: bool = False
     schema_profile: Literal["library", "museum", "archive", "custom"] = "library"
     # Sprint 27: optional cadence for the background scheduler. ``None``
     # means manual-only (the default and only behaviour pre-Sprint-27).
@@ -87,6 +95,14 @@ class CreateImportSourceRequest(_StrictModel):
                 self.url = installation_url(self.url)
             except AppError as exc:
                 raise ValueError(exc.message) from None
+        if self.kind == "sru" and self.url:
+            from app.sync.sru import check_index, database_url
+
+            try:
+                self.url = database_url(self.url)
+            except AppError as exc:
+                raise ValueError(exc.message) from None
+            self.set_spec = check_index(self.set_spec)
         return self
 
 
@@ -166,6 +182,8 @@ def create_source(payload: CreateImportSourceRequest) -> ImportSourceResponse:
         raise AppError(
             "invalid_parameter", str(exc), {"field": "metadata_prefix"}, status_code=400
         ) from exc
+    if payload.kind == "sru" and not payload.acknowledge:
+        raise sru_acknowledgement_required()
     next_run_at = compute_next_run_at(payload.schedule) if payload.schedule else None
     src = container.store.add_import_source(
         label=payload.label,
@@ -178,6 +196,25 @@ def create_source(payload: CreateImportSourceRequest) -> ImportSourceResponse:
         next_run_at=next_run_at,
     )
     return _serialize_source(src)
+
+
+SRU_ACKNOWLEDGEMENT = (
+    "SRU knows neither public nor private: Silene publishes every record this "
+    "database answers anonymously. Some index servers answer records their "
+    "catalogue hides (Koha with Zebra: bug 42952, suppressed records served by "
+    "SRU). Check what the server answers, or use the catalogue's OAI-PMH "
+    "provider, which can leave hidden records out."
+)
+
+
+def sru_acknowledgement_required() -> AppError:
+    """``400 acknowledgement_required``: an SRU source is created knowingly (I-40)."""
+    return AppError(
+        "acknowledgement_required",
+        f"{SRU_ACKNOWLEDGEMENT} Create the source with acknowledge: true.",
+        {"field": "acknowledge", "kind": "sru"},
+        status_code=400,
+    )
 
 
 @router.get("/{source_id}", response_model=ImportSourceResponse)
@@ -252,6 +289,13 @@ def pull_params(src: Any) -> dict[str, Any]:
     """
     if src.kind == "omeka_s":
         return {"url": src.url, "connector": "omeka_s"}
+    if src.kind == "sru":
+        return {
+            "url": src.url,
+            "connector": "sru",
+            "record_format": src.metadata_prefix,
+            "id_index": src.set_spec or None,
+        }
     from app.importers import _marc_flavor
 
     parser, default_prefix = _PARSER_BY_KIND[src.kind]
@@ -275,8 +319,8 @@ def submit_source(src: Any, mode: str | None = None) -> Any:
     """Queue the synchronisation of pulled source ``src`` (API, UI, scheduler).
 
     OAI-PMH: ``mode`` ``None`` is incremental once something is published
-    from the source, else full. Omeka S: always full, its API telling
-    nothing of deletions (``400 full_only`` for an incremental). ``404``
+    from the source, else full. Omeka S and SRU: always full, neither
+    telling anything of deletions (``400 full_only`` for an incremental). ``404``
     when the source was deleted meanwhile, ``409 source_busy`` while it has
     a job (see :func:`ensure_source_idle`).
     """
@@ -285,6 +329,13 @@ def submit_source(src: Any, mode: str | None = None) -> Any:
         raise AppError(
             "full_only",
             "An Omeka S source is synchronised in full: its API lists no deletions",
+            {"source_id": src.id},
+            status_code=400,
+        )
+    if src.kind == "sru" and mode == "incremental":
+        raise AppError(
+            "full_only",
+            "An SRU source is synchronised in full: SRU lists no changes or deletions",
             {"source_id": src.id},
             status_code=400,
         )
@@ -300,7 +351,7 @@ def submit_source(src: Any, mode: str | None = None) -> Any:
         src = _current_source(src.id)
         ensure_source_idle(src.id)
         source_id = f"source-{src.id}"
-        if src.kind == "omeka_s":
+        if src.kind in {"omeka_s", "sru"}:
             job = jobs.submit(
                 "mirror_sync",
                 source_id,

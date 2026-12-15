@@ -121,6 +121,59 @@ def _looks_like_iiif_manifest(value: str) -> bool:
     return "/iiif/" in lower or lower.endswith("/manifest") or "manifest.json" in lower
 
 
+def dc_fields(dc_root: ET.Element) -> dict[str, Any]:
+    """The Silene fields of one Dublin Core element (``oai_dc:dc``, ``srw_dc:dc``...).
+
+    Shared by the OAI-PMH harvest and the SRU client (lot L5-a): the
+    same Dublin Core gives the same document whatever protocol carried
+    it. ``type`` is ``"record"`` when the element names none.
+    """
+    doc: dict[str, Any] = {}
+    identifiers = _all_texts(dc_root, "dc:identifier")
+    titles = _all_texts(dc_root, "dc:title")
+    descriptions = _all_texts(dc_root, "dc:description")
+    creators = _all_texts(dc_root, "dc:creator")
+    subjects = _all_texts(dc_root, "dc:subject")
+    dates = _all_texts(dc_root, "dc:date")
+    types = _all_texts(dc_root, "dc:type")
+    languages = _all_texts(dc_root, "dc:language")
+    publishers = _all_texts(dc_root, "dc:publisher")
+    rights = _all_texts(dc_root, "dc:rights")
+
+    if identifiers:
+        doc["id"] = identifiers[0]
+        # Extra identifiers kept verbatim for consumers that
+        # want the raw list (e.g. DOIs + URLs).
+        if len(identifiers) > 1:
+            doc["identifiers"] = identifiers
+        # Heuristic for IIIF manifest URL.
+        for cand in identifiers:
+            if _looks_like_iiif_manifest(cand):
+                doc["iiif_manifest"] = cand
+                break
+    if titles:
+        doc["title"] = titles[0]
+    if descriptions:
+        doc["description"] = "\n\n".join(descriptions)
+    if creators:
+        doc["creators"] = creators
+    if subjects:
+        doc["subject"] = subjects
+    if dates:
+        doc["date"] = dates[0]
+    if types:
+        doc["type"] = types[0]
+    else:
+        doc["type"] = "record"
+    if languages:
+        doc["language"] = languages[0]
+    if publishers:
+        doc["publisher"] = publishers[0]
+    if rights:
+        doc["rights"] = rights[0]
+    return doc
+
+
 def dc_record_to_doc(header: ET.Element, metadata: ET.Element | None) -> dict[str, Any] | None:
     """Turn one OAI-PMH ``<record>`` into a backend document.
 
@@ -149,48 +202,7 @@ def dc_record_to_doc(header: ET.Element, metadata: ET.Element | None) -> dict[st
                     dc_root = child
                     break
         if dc_root is not None:
-            identifiers = _all_texts(dc_root, "dc:identifier")
-            titles = _all_texts(dc_root, "dc:title")
-            descriptions = _all_texts(dc_root, "dc:description")
-            creators = _all_texts(dc_root, "dc:creator")
-            subjects = _all_texts(dc_root, "dc:subject")
-            dates = _all_texts(dc_root, "dc:date")
-            types = _all_texts(dc_root, "dc:type")
-            languages = _all_texts(dc_root, "dc:language")
-            publishers = _all_texts(dc_root, "dc:publisher")
-            rights = _all_texts(dc_root, "dc:rights")
-
-            if identifiers:
-                doc["id"] = identifiers[0]
-                # Extra identifiers kept verbatim for consumers that
-                # want the raw list (e.g. DOIs + URLs).
-                if len(identifiers) > 1:
-                    doc["identifiers"] = identifiers
-                # Heuristic for IIIF manifest URL.
-                for cand in identifiers:
-                    if _looks_like_iiif_manifest(cand):
-                        doc["iiif_manifest"] = cand
-                        break
-            if titles:
-                doc["title"] = titles[0]
-            if descriptions:
-                doc["description"] = "\n\n".join(descriptions)
-            if creators:
-                doc["creators"] = creators
-            if subjects:
-                doc["subject"] = subjects
-            if dates:
-                doc["date"] = dates[0]
-            if types:
-                doc["type"] = types[0]
-            else:
-                doc["type"] = "record"
-            if languages:
-                doc["language"] = languages[0]
-            if publishers:
-                doc["publisher"] = publishers[0]
-            if rights:
-                doc["rights"] = rights[0]
+            doc.update(dc_fields(dc_root))
 
     # Fall back to the OAI header identifier when no dc:identifier
     # was present — at least we have something stable to key on.

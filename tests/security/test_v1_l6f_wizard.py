@@ -657,7 +657,9 @@ ROUTED = {
     "solr-9.11-system-info.json": ("expert", None),
     "solr-10.1-system-info.json": ("expert", None),
     "solr-8.11-system-info.json": ("expert", None),
-    "sru-1.2-explain.xml": ("sheet", "not_supported"),
+    # Mirror only, with an acknowledgement: the expert imports page (I-40).
+    "sru-1.2-explain.xml": ("expert", None),
+    "sru-zebra-2.2.7-explain.xml": ("expert", None),
 }
 
 

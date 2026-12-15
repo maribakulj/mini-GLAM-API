@@ -44,6 +44,8 @@ POSITIVES = {
     # Recognised, then classified unsupported by its range (lot L2-S-b).
     "solr-8.11-system-info.json": ("solr_system_info", "solr", "confirmed", "8.11.4"),
     "sru-1.2-explain.xml": ("sru_explain", "sru", "protocol_recognized", "1.2"),
+    # Recorded from a real SRU server (lot L5-a); the software is never named.
+    "sru-zebra-2.2.7-explain.xml": ("sru_explain", "sru", "protocol_recognized", "1.2"),
 }
 
 

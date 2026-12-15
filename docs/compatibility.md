@@ -18,7 +18,7 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 | CSV, Dublin Core XML, MARC, LIDO and EAD files | file | Experimental | — | — | file (mirror) | file_scope |
 | Silene local store (SQLite FTS5) | local_store | Experimental | — | — | sqlite_fts5 (mirror) | harvest_scope |
 | OAI-PMH 2.0 repository (generic) | protocol | Experimental | — | — | oai_pmh (mirror) | harvest_scope |
-| SRU 1.1 / 1.2 (generic) | protocol | Not available yet | — | — | sru (direct/mirror) | public_api_scope |
+| SRU 1.1 / 1.2 (generic) | protocol | Qualified in CI | 1.2 (2026-12-15)<br>1.1 (2026-12-15) | 1.1 ≤ v < 1.3 | sru (mirror) | verified_public_surface |
 | Elasticsearch | search_engine | Qualified in CI | 7.17.29 (2026-12-14)<br>8.15.3 (2026-12-14) | 7.17 ≤ v < 8<br>8.15 ≤ v < 9 | es_rest (direct) | field_predicate |
 | OpenSearch | search_engine | Qualified in CI | 1.3.20 (2026-12-14)<br>2.19.8 (2026-12-14) | 1.3 ≤ v < 2<br>2.19 ≤ v < 3 | es_rest (direct) | field_predicate |
 | Apache Solr | search_engine | Qualified in CI | 9.11.0 (2026-12-15)<br>10.1.0 (2026-12-15) | 9.11 ≤ v < 10<br>10.1 ≤ v < 11 | solr_rest (direct) | field_predicate |
@@ -113,13 +113,15 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 
 ### SRU 1.1 / 1.2 (generic)
 
-- **Status:** Not available yet. Not implemented in this version; considered for the Koha profile (D-5).
-- **Source configuration:** An SRU base URL answering explain.
-- **Authentication:** Anonymous preferred.
-- **Formats:** Dublin Core, MARCXML
-- **Limits:** Mirror only when exhaustive extraction is reliable.
-- **Visibility:** public_api_scope — What the server answers anonymously; CQL is always built by Silene. Unknown visibility blocks publication.
-- **Synchronisation and deletions:** Full re-extraction; deletions found by difference.
+- **Status:** Qualified in CI
+- **Source configuration:** The address of one SRU database (its path names the database: one source per database, the database being the collection), the record format (Dublin Core or MARCXML, asked for by the schema identifier the explain announces) and, optionally, an exact identifier index the explain announces. No credentials, query string or fragment.
+- **Authentication:** Anonymous only.
+- **Formats:** Dublin Core, MARCXML (MARC 21, UNIMARC)
+- **Limits:** Mirror only (direct mode is deferred after V1). Paged with startRecord and maximumRecords within the explain's maximumRecords; bounded pages, time and Retry-After; no redirect followed. A server that refuses cql.allRecords, or whose count does not match what was read, is level D for that run: the job fails and nothing is withdrawn.
+- **Visibility:** verified_public_surface — SRU knows neither public nor private: Silene publishes what one database answers anonymously, once the operator acknowledges it when creating the source. Some index servers answer records their catalogue hides (Koha with Zebra, bug 42952: suppressed records served by SRU); a catalogue with an OAI-PMH provider that leaves them out should be read with it. CQL is always built by Silene. Unknown visibility blocks publication.
+- **Synchronisation and deletions:** Full re-extraction only (SRU lists no changes): withdrawal by difference once the count read equals numberOfRecords, with a tombstone if the record was served. With an exact identifier index chosen, each absent record is first asked for again by identifier, the index being checked on a record the run read.
+- **Qualified:** 1.2 on 2026-12-15 — .github/workflows/qualification.yml (SRU (Zebra 2.2.7), tests/qualification/sru_zebra); silene-synthetic-v1 (seed 20261214, CC0, SRU projection, 2 databases).
+- **Qualified:** 1.1 on 2026-12-15 — .github/workflows/qualification.yml (SRU (Zebra 2.2.7), tests/qualification/sru_zebra); silene-synthetic-v1 (seed 20261214, CC0, SRU projection, 2 databases).
 
 ### Elasticsearch
 

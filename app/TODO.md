@@ -27,3 +27,7 @@ what is *still* deliberately deferred.
   harvesting only some OAI-PMH sets or Omeka S item sets, as an option
   of the expert configuration, waits for the volume measurements of
   lot L8.
+- TODO: SRU direct mode (decision I-40). An SRU source is read in mirror
+  mode only (lot L5-a): searching an SRU server live, with CQL built by
+  Silene from public queries, waits until after V1. Also deferred: the
+  `scan` operation, and SRU 2.0 (outside the supported range).

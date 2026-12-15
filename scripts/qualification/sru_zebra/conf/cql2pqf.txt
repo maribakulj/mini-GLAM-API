@@ -1,0 +1,16 @@
+# CQL to Zebra attributes, for the indexes the explain announces.
+set.cql = info:srw/cql-context-set/1/cql-v1.2
+set.rec = info:srw/cql-context-set/2/rec-1.1
+set.dc = info:srw/cql-context-set/1/dc-v1.1
+index.cql.allRecords = 1=_ALLRECORDS 2=103
+index.cql.serverChoice = 1=any
+index.rec.id = 1=rec 4=3
+index.dc.title = 1=title
+relation.= = 2=3
+relation.scr = 2=3
+relation.eq = 2=3
+relation.exact = 2=3
+position.any = 3=3 6=1
+truncation.right = 5=1
+truncation.none = 5=100
+structure.* = 4=1

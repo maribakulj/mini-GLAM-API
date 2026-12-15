@@ -11,6 +11,8 @@ request only: it is never written to the store, logged or persisted.
   not waited: ``503 backend_unavailable``);
 * OAI-PMH: ``ListRecords`` pages until the sample is full, at most
   :data:`MAX_PAGES` pages;
+* SRU: the explain, then ``cql.allRecords`` pages until the sample is
+  full, with the record schema checks of a synchronisation;
 * Omeka S: the public items, by page, until the sample is full; then the
   public item sets and the classes these items refer to, asked for by id
   (never the whole list of item sets);
@@ -120,6 +122,36 @@ def _omeka(
     return out[:limit]
 
 
+def _sru(
+    client: httpx.Client,
+    params: dict[str, Any],
+    limit: int,
+    sleep: Callable[[float], None],
+    deadline: float,
+    clock: Callable[[], float],
+) -> list[tuple[str, dict[str, Any]]]:
+    """The first records of one SRU database, read as its synchronisation reads them."""
+    from app.sync import sru
+    from app.sync.harvest import NO_SET, SETS_FIELD
+
+    url = str(params["url"])
+    fmt = sru.check_record_format(params.get("record_format"))
+    database = sru.database_name(url)
+    kwargs: dict[str, Any] = {"sleep": sleep, "deadline": deadline, "clock": clock}
+    info = sru.explain(client, url, **kwargs)
+    out: list[tuple[str, dict[str, Any]]] = []
+    pages = sru.record_pages(
+        client, url, info, fmt, page_size=min(limit, sru.PAGE_SIZE), max_pages=MAX_PAGES, **kwargs
+    )
+    for page in pages:
+        for rid, doc in page.documents:
+            doc[SETS_FIELD] = [database or NO_SET]
+            out.append((rid, doc))
+        if len(out) >= limit:
+            break  # nothing more is requested
+    return out[:limit]
+
+
 def _file(params: dict[str, Any], limit: int) -> list[tuple[str, dict[str, Any]]]:
     """The first records of a file the assistant keeps until its copy (lot L6-f)."""
     from itertools import islice
@@ -161,6 +193,8 @@ def sample_source(
         reader = _omeka
     elif kind in OAIPMH_KINDS:
         reader = _oai
+    elif kind == "sru":
+        reader = _sru
     else:
         raise _unavailable(kind)
     if not params.get("url"):

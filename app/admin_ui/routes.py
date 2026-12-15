@@ -826,9 +826,37 @@ _ALLOWED_KINDS = {
     "ead_file",
     "dc_xml_file",
     "omeka_s",
+    "sru",
 }
 _MARC_FLAVORS = {"marc21", "unimarc"}
 _ALLOWED_SCHEDULES = {"hourly", "6h", "daily", "weekly"}
+
+
+def _sru_fields(
+    request: Request, data: dict[str, str], url: str
+) -> tuple[str, str | None] | Response:
+    """An SRU source's database address and identifier index (lot L5-a).
+
+    Refused unless the operator ticked the acknowledgement: Silene
+    publishes what the server answers anonymously (decision I-40).
+    """
+    from app.admin_api.imports import sru_acknowledgement_required
+    from app.sync.sru import check_index, database_url
+
+    if (data.get("sru_acknowledge") or "") != "1":
+        return _render_imports(
+            request, error=_error(request, sru_acknowledgement_required()), status_code=400
+        )
+    try:
+        index = check_index(data.get("sru_id_index"))
+    except ValueError:
+        return _render_imports(
+            request, error=_text_error(request, "imports.error.sru_index"), status_code=400
+        )
+    try:
+        return database_url(url), index
+    except AppError as exc:
+        return _render_imports(request, error=_error(request, exc), status_code=400)
 
 
 @router.post("/ui/imports/add", response_class=HTMLResponse)
@@ -848,7 +876,7 @@ async def imports_add(request: Request) -> Response:
     set_spec = (data.get("set_spec") or "").strip() or None
     schema_profile = (data.get("schema_profile") or "library").strip()
 
-    if not label or ((kind.startswith("oaipmh") or kind == "omeka_s") and not url):
+    if not label or ((kind.startswith("oaipmh") or kind in {"omeka_s", "sru"}) and not url):
         # A file source needs no path: its file is uploaded (I-15).
         return _render_imports(
             request, error=_text_error(request, "imports.error.label"), status_code=400
@@ -864,6 +892,11 @@ async def imports_add(request: Request) -> Response:
             url = installation_url(url)
         except AppError as exc:
             return _render_imports(request, error=_error(request, exc), status_code=400)
+    if kind == "sru":
+        sru_fields = _sru_fields(request, data, url)
+        if isinstance(sru_fields, Response):
+            return sru_fields
+        url, set_spec = sru_fields
     if schema_profile not in _ALLOWED_PROFILES:
         return _render_imports(
             request, error=_text_error(request, "imports.error.profile"), status_code=400
@@ -892,6 +925,12 @@ async def imports_add(request: Request) -> Response:
         metadata_prefix = flavor_hint
     elif kind == "oaipmh_ead":
         metadata_prefix = "ead"
+    elif kind == "sru":
+        metadata_prefix = (data.get("sru_format") or "").strip()
+        if metadata_prefix not in {"dc", "marc21", "unimarc"}:
+            return _render_imports(
+                request, error=_text_error(request, "imports.error.sru_format"), status_code=400
+            )
     elif kind in {"lido_file", "csv_file", "ead_file", "dc_xml_file", "omeka_s"}:
         metadata_prefix = ""
     elif metadata_prefix not in _ALLOWED_PREFIXES:

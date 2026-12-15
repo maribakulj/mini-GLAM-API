@@ -101,3 +101,72 @@ report as an artifact.
 Omeka S 4.1.1 answers `500` to `DELETE /api/items/{id}` for an item with
 media although the item is deleted (a Doctrine error while rendering the
 answer): the harness checks the deletion with a keyed `GET` (`404`).
+
+## SRU, on Zebra 2.2.7 (lot L5-a)
+
+```sh
+sudo apt-get install idzebra-2.0-utils=2.2.7-1.1build1 \
+    libidzebra-2.0-mod-dom=2.2.7-1.1build1 yaz=5.34.0-1build4   # Ubuntu 24.04
+export SILENE_QUAL_WORKDIR=/tmp/silene-qualification   # never inside the repository
+export SILENE_QUAL_DATASET=/tmp/silene-synthetic-v1.json
+scripts/qualification/sru_zebra/install.sh            # prints the URL (ports 8210 and 8211)
+set -a; . "$SILENE_QUAL_WORKDIR/sru-zebra/instance.env"; set +a
+python scripts/qualification/sru_zebra/record_fixtures.py \
+    --url "$SILENE_QUAL_SRU_URL" --bare-url "$SILENE_QUAL_SRU_BARE_URL"   # optional
+export SILENE_QUAL_REPORT=/tmp/qualification-report-sru-zebra-2.2.7.json
+pytest -m qualification --no-cov -p no:randomly tests/qualification/sru_zebra
+scripts/qualification/sru_zebra/stop.sh
+```
+
+The generic SRU client is qualified as a protocol, in SRU 1.1 and 1.2;
+Zebra is the server it runs against, never a profile (level B at most,
+decision I-40). No Docker, no download: the packages come from apt at
+exact versions, and the configuration is in `sru_zebra/conf/`.
+
+- `project.py` projects the dataset into two MARCXML databases of one
+  server: `public` (the 220 records with `public: true`) and `autre`
+  (the 20 private records, with their canaries). A public record's
+  private values and media are not projected; `internal_note`, the
+  non-approved field, goes to MARC 590, which the server serves (and
+  turns into `dc:source` in Dublin Core). The dataset's fingerprint does
+  not change.
+- `install.sh` checks the Zebra and YAZ versions, indexes both databases
+  into one register with a shadow register (the tests withdraw and
+  restore records while the server runs), and starts `zebrasrv` on
+  `127.0.0.1`: port 8210 answers a ZeeRex explain (SRU 1.2; `cql.allRecords`,
+  `rec.id`, schemas `marcxml` and `dc`, `maximumRecords` 50), port 8211
+  the same databases with an explain that describes nothing. It writes
+  `instance.env`. `stop.sh` stops the server it started (its pid file).
+- `record_fixtures.py` writes the server's answers into
+  `tests/fixtures/sru/zebra-2.2.7/` and the detection corpus
+  (`tests/fixtures/detection/`).
+
+Without `SILENE_QUAL_SRU_URL` every test is skipped. The suite checks,
+in SRU 1.2 and 1.1 (a transport rewrites the version Silene asks for),
+in Dublin Core and in MARCXML:
+
+- detection: `protocol_recognized` from the real explain, without naming
+  the software; nothing from the port whose explain describes nothing;
+- a full synchronisation reads exactly `numberOfRecords` records (220),
+  every record of `public` and none of `autre`, with their titles;
+- a crawl of the public surfaces and a dump of the store hold none of
+  `autre`'s canaries nor the `internal_note` ones, after a control
+  proving the server does serve them;
+- a record withdrawn from the index (`zebraidx delete`, then `commit`)
+  leaves after a full run, with a tombstone since it was served, by
+  difference and with the identifier index `rec.id`; restored, it comes
+  back; synchronised while the publication is closed, it leaves no trace;
+- the identifier index is checked before it is trusted: in SRU 1.1 the
+  exact relation is `exact`, which this server maps to a search that
+  silently finds nothing, so the run stops with `id_index_unusable` and
+  withdraws nothing;
+- a record in another schema than asked (`record_schema_mismatch`), a
+  refused listing (`enumeration_refused`, level D) and an unknown
+  database (`backend_rejected_request`) fail the run, withdrawing nothing.
+
+Observed on this server, and handled by the client: an explain without a
+`version` is answered in SRU 2.0; a `searchRetrieve` without
+`maximumRecords` returns no record; an unknown `recordSchema` gives a
+surrogate diagnostic (66) per record; `startRecord` past the end gives
+diagnostic 61; an unknown database answers HTTP 404 with an HTML page;
+`*` and `?` in a quoted term are masks unless escaped.

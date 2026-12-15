@@ -56,6 +56,10 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
 def _profile() -> tuple[str | None, str | None]:
     if env_str("QUAL_OMEKA_URL"):
         return "omeka-s", env_str("QUAL_OMEKA_VERSION") or None
+    if env_str("QUAL_SRU_URL"):
+        # The protocol is qualified; the server it ran against is a fact.
+        _FACTS.setdefault("server", f"Zebra {env_str('QUAL_SRU_VERSION') or '?'}")
+        return "sru", "1.1, 1.2"
     return None, None
 
 

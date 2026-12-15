@@ -126,6 +126,13 @@ EN: dict[str, str] = {
         "for a read-only access."
     ),
     "assistant.found.expert.link": "Open the expert configuration",
+    "assistant.found.expert_sru": (
+        "This address answers the SRU protocol (version {version}). SRU knows neither public "
+        "nor private: Silene publishes every record it answers anonymously, so an SRU source "
+        "is set up on the expert Data imports page, one database at a time, with an explicit "
+        "acknowledgement. If the catalogue also has an OAI-PMH provider, prefer it."
+    ),
+    "assistant.found.expert_sru.link": "Open the Data imports page",
     "assistant.found.sheet.unknown": (
         "Silene does not recognise the software at this address. The support sheet says "
         "what to ask the person who runs it."
@@ -157,6 +164,9 @@ EN: dict[str, str] = {
     ),
     "assistant.sheet.reason.not_supported": "The simple assistant does not read this software yet.",
     "assistant.sheet.reason.expert": "This search engine is set up in the expert configuration.",
+    "assistant.sheet.reason.expert_sru": (
+        "An SRU source is set up on the expert Data imports page, with an acknowledgement."
+    ),
     "assistant.sheet.address": "Address tried",
     "assistant.sheet.software": "Software recognised",
     "assistant.sheet.version": "Probable version",
@@ -523,6 +533,13 @@ FR: dict[str, str] = {
         "peut vous aider à demander un accès en lecture seule."
     ),
     "assistant.found.expert.link": "Ouvrir la configuration experte",
+    "assistant.found.expert_sru": (
+        "Cette adresse répond au protocole SRU (version {version}). SRU ne connaît ni public "
+        "ni privé : Silene publie chaque notice qu'il répond anonymement, donc une source SRU "
+        "se règle dans la page experte Imports de données, une base à la fois, avec une "
+        "confirmation explicite. Si le catalogue a aussi un entrepôt OAI-PMH, préférez-le."
+    ),
+    "assistant.found.expert_sru.link": "Ouvrir la page Imports de données",
     "assistant.found.sheet.unknown": (
         "Silene ne reconnaît pas le logiciel à cette adresse. La fiche d'assistance dit "
         "quoi demander à la personne qui le gère."
@@ -555,6 +572,9 @@ FR: dict[str, str] = {
     "assistant.sheet.reason.not_supported": "L'assistant simple ne lit pas encore ce logiciel.",
     "assistant.sheet.reason.expert": (
         "Ce moteur de recherche se règle dans la configuration experte."
+    ),
+    "assistant.sheet.reason.expert_sru": (
+        "Une source SRU se règle dans la page experte Imports de données, avec une confirmation."
     ),
     "assistant.sheet.address": "Adresse essayée",
     "assistant.sheet.software": "Logiciel reconnu",
