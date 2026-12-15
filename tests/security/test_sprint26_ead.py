@@ -5,10 +5,10 @@ Covers:
   → backend-doc mapping;
 - archdesc + multi-level ``<c>`` component hierarchy, parent_id
   pointers, <unitdate normal="…"> preference over text;
-- Flat-file ingest (happy, missing file, malformed XML) streaming
-  through bulk_index with chunking;
-- OAI-PMH path where one OAI record expands to many backend docs;
-- Dispatcher routing for ``ead_file`` + ``oaipmh_ead``;
+- Flat files read by app/sync (happy, malformed XML);
+- OAI-PMH path where one OAI record expands to many backend docs,
+  keyed under the record's identifier by the app/sync harvest;
+- Source kind routing for ``ead_file`` + ``oaipmh_ead``;
 - ArchiveFields sub-model keeps archive out of library/museum wire;
 - Mapper with ``schema_profile=archive`` emits nested
   ``archive.*`` sub-block via dotted mapping keys;
@@ -27,18 +27,20 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.importers import run_import
+from app.admin_api.imports import _FILE_FORMAT_BY_KIND, _PARSER_BY_KIND
+from app.errors import AppError
 from app.importers.ead import (
-    ingest_file,
     iter_ead_docs,
     oai_record_to_docs,
     parse_ead_bytes,
 )
+from app.sync.files import iter_file
+from app.sync.harvest import harvest_pages
+from app.sync.task import _oai_parser
 
 # ---------------------------------------------------------------------------
 # EAD XML factories — cover both the 2002 (no namespace) and EAD3 shapes
 # ---------------------------------------------------------------------------
-from tests._fakes import ListSink
 from tests._publication import showing
 
 
@@ -221,40 +223,19 @@ def test_ead_parse_empty_when_no_archdesc() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Flat-file ingest
+# Flat files read by app/sync
 # ---------------------------------------------------------------------------
 
 
-def test_ingest_file_streams_through_bulk_index(tmp_path: Path) -> None:
-    path = tmp_path / "fa.xml"
-    path.write_bytes(_ead_2002())
-    seen: list[list[dict]] = []
-
-    def _bulk(docs):
-        seen.append(list(docs))
-        return len(docs), 0
-
-    result = ingest_file(path=path, bulk_index=_bulk, chunk_size=2)
-    assert result.ingested == 3
-    assert result.failed == 0
-    assert result.error is None
-    assert [len(c) for c in seen] == [2, 1]
+def test_sync_reads_the_whole_finding_aid_of_a_file() -> None:
+    records = list(iter_file("ead", _ead_2002()))
+    assert [key for key, _doc in records] == ["FR-ARCH-42", "S-001", "F-001"]
 
 
-def test_ingest_file_missing(tmp_path: Path) -> None:
-    result = ingest_file(path=tmp_path / "nope.xml", bulk_index=lambda _d: (0, 0))
-    assert result.ingested == 0
-    assert result.error is not None
-    assert "EAD file not found" in result.error
-
-
-def test_ingest_file_malformed(tmp_path: Path) -> None:
-    path = tmp_path / "broken.xml"
-    path.write_text("<not really xml")
-    result = ingest_file(path=path, bulk_index=lambda _d: (0, 0))
-    assert result.ingested == 0
-    assert result.error is not None
-    assert "not valid XML" in result.error
+def test_sync_refuses_a_malformed_ead_file() -> None:
+    with pytest.raises(AppError) as exc_info:
+        list(iter_file("ead", b"<not really xml"))
+    assert "not valid XML" in exc_info.value.message
 
 
 # ---------------------------------------------------------------------------
@@ -287,68 +268,54 @@ def test_oai_record_to_docs_skips_deleted() -> None:
     assert oai_record_to_docs(header, None) == []
 
 
-def test_oaipmh_ead_ingest_streams_all_docs() -> None:
-    from app.importers.ead import oai_record_to_docs
-    from app.importers.oaipmh import ingest as oai_ingest
-
+def test_oaipmh_ead_harvest_streams_all_docs() -> None:
     envelope = _oai_ead_envelope([_ead_2002()])
     mock = _mock_client([envelope])
-    seen: list[dict] = []
+    try:
+        pages = list(
+            harvest_pages(
+                mock,
+                "https://example.org/oai",
+                metadata_prefix="ead",
+                parser=oai_record_to_docs,
+                sleep=lambda _s: None,
+            )
+        )
+    finally:
+        mock.close()
+    upserts = [pair for page in pages for pair in page.upserts]
+    # One OAI record → 3 EAD docs (archdesc + 2 components), the
+    # components keyed under the OAI identifier.
+    assert {doc["id"] for _key, doc in upserts} == {"FR-ARCH-42", "S-001", "F-001"}
+    assert [key for key, _doc in upserts] == ["oai:ex:1", "oai:ex:1#S-001", "oai:ex:1#F-001"]
 
-    def _bulk(docs):
-        seen.extend(docs)
-        return len(docs), 0
 
-    result = oai_ingest(
-        url="https://example.org/oai",
-        metadata_prefix="ead",
-        bulk_index=_bulk,
-        client=mock,
-        record_parser=oai_record_to_docs,
+# ---------------------------------------------------------------------------
+# Source kind routing (app/sync)
+# ---------------------------------------------------------------------------
+
+
+def test_ead_file_sources_are_read_as_ead() -> None:
+    records = list(iter_file(_FILE_FORMAT_BY_KIND["ead_file"], _ead_2002()))
+    assert {key for key, _doc in records} == {"FR-ARCH-42", "S-001", "F-001"}
+
+
+def test_oaipmh_ead_sources_harvest_ead_with_the_tree_parser() -> None:
+    parser, default_prefix = _PARSER_BY_KIND["oaipmh_ead"]
+    assert default_prefix == "ead"
+    assert _oai_parser(parser, "marc21") is oai_record_to_docs
+
+
+def test_an_oaipmh_ead_source_needs_its_url(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    resp = client.post(
+        "/admin/v1/imports",
+        json={"label": "no url", "kind": "oaipmh_ead"},
+        headers=admin_headers,
     )
-    # One OAI record → 3 EAD docs (archdesc + 2 components).
-    assert result.ingested == 3
-    assert {d["id"] for d in seen} == {"FR-ARCH-42", "S-001", "F-001"}
-
-
-# ---------------------------------------------------------------------------
-# Dispatcher
-# ---------------------------------------------------------------------------
-
-
-class _FakeSource:
-    def __init__(self, **kw):
-        self.kind = kw.pop("kind", "oaipmh")
-        self.url = kw.pop("url", None)
-        self.metadata_prefix = kw.pop("metadata_prefix", None)
-        self.set_spec = kw.pop("set_spec", None)
-
-
-def test_dispatcher_runs_ead_file(tmp_path: Path) -> None:
-    path = tmp_path / "fa.xml"
-    path.write_bytes(_ead_2002())
-    src = _FakeSource(kind="ead_file", url=str(path))
-    seen: list[dict] = []
-
-    def _bulk(docs):
-        seen.extend(docs)
-        return len(docs), 0
-
-    result = run_import(src, bulk_index=_bulk)
-    assert result.ingested == 3
-    assert {d["id"] for d in seen} == {"FR-ARCH-42", "S-001", "F-001"}
-
-
-def test_dispatcher_rejects_ead_file_missing_url() -> None:
-    src = _FakeSource(kind="ead_file", url=None)
-    result = run_import(src, bulk_index=lambda _d: (0, 0))
-    assert result.error == "EAD file source has no path"
-
-
-def test_dispatcher_rejects_oaipmh_ead_missing_url() -> None:
-    src = _FakeSource(kind="oaipmh_ead", url=None)
-    result = run_import(src, bulk_index=lambda _d: (0, 0))
-    assert result.error == "OAI-PMH (EAD) source has no URL"
+    assert resp.status_code == 422
+    assert "base URL" in resp.text
 
 
 # ---------------------------------------------------------------------------
@@ -547,16 +514,13 @@ def test_import_source_dispatch_ead_file_end_to_end(
         },
         headers=admin_headers,
     ).json()
-    # Imports are frozen (decision D-2): the source is dispatched to its
-    # parser directly, into a sink, never into the backend.
+    # The file is synchronised into Silene's own store (decision D-2)
+    # with the parser of its source's kind, as an upload job does.
     from app.dependencies import container
-    from app.importers import run_import, run_status
 
     source = container.store.get_import_source(created["id"])
-    sink = ListSink()
-    result = run_import(source, bulk_index=sink)
-    assert run_status(result) == "succeeded"
-    assert result.ingested == len(sink.docs) == 3
+    records = list(iter_file(_FILE_FORMAT_BY_KIND[source.kind], path.read_bytes()))
+    assert len(records) == 3
 
 
 def test_imports_api_identify_works_for_oaipmh_ead(

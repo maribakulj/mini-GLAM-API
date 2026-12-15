@@ -168,6 +168,40 @@ def test_a_repeated_resumption_token_stops_the_harvest() -> None:
     assert "resumption token" in exc.value.message
 
 
+class _EndlessRepository(Repository):
+    """Every page carries a fresh token: a harvest that would never end."""
+
+    def __init__(self) -> None:
+        super().__init__({})
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(dict(request.url.params))
+        n = len(self.requests)
+        return httpx.Response(200, content=_list_records([_record(f"oai:{n}", "x")], token=f"t{n}"))
+
+
+def test_an_endless_harvest_stops_at_its_page_limit() -> None:
+    repo = _EndlessRepository()
+    with repo.client() as client, pytest.raises(AppError) as exc:
+        list(harvest_pages(client, OAI_URL, sleep=lambda _s: None, max_pages=5))
+    assert exc.value.code == "backend_unavailable"
+    assert len(repo.requests) == 5
+
+
+def test_an_endless_harvest_stops_at_its_deadline() -> None:
+    repo = _EndlessRepository()
+    now = [0.0]
+
+    def clock() -> float:
+        now[0] += 100.0  # every page takes 100 s
+        return now[0]
+
+    with repo.client() as client, pytest.raises(AppError) as exc:
+        list(harvest_pages(client, OAI_URL, sleep=lambda _s: None, max_seconds=450, clock=clock))
+    assert "time limit" in exc.value.message
+    assert len(repo.requests) == 4
+
+
 def test_a_bad_resumption_token_asks_for_a_new_window() -> None:
     repo = Repository({"stale": _oai_error("badResumptionToken")})
     with repo.client() as client, pytest.raises(AppError) as exc:

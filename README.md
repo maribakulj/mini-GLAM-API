@@ -729,7 +729,7 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   - **OAI-PMH — EAD** (S26): archive finding aids over OAI. One
     OAI record expands to many backend documents (archdesc root
     + every component); each carries a `parent_id` pointer.
-  - **LIDO — flat XML file** (S24): absolute filesystem path, no
+  - **LIDO — flat XML file** (S24): uploaded to the source, no
     OAI envelope.
   - **MARC — binary `.mrc` (ISO 2709)** (S25): the raw MARC
     export format. Supports MARC21 and UNIMARC flavors without

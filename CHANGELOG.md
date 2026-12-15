@@ -124,6 +124,16 @@ Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.p
   (`public_id_collision`), on write and at activation: the first
   published keeps it, so a public id has one record at most. Request
   validation errors no longer echo the submitted values.
+- **Legacy import entry points removed.** `app.importers.run_import`,
+  `run_status`, `ImportDispatchResult` and the `ingest*` functions that
+  pushed documents to an engine through a `bulk_index` callable
+  (`oaipmh.ingest` with its `iter_records` loop, `lido.ingest_file`,
+  `ead.ingest_file`, `marc.ingest_marc_file`, `marc.ingest_marcxml_file`,
+  `csv_importer.ingest_csv_file`) are gone. The format parsers stay and
+  feed `app/sync`, which writes to Silene's own store; their tests now go
+  through `app.sync.harvest` and `app.sync.files`. The page and time
+  limits of a harvest (audit P3.9: 10 000 pages, 6 hours) moved to
+  `app.sync.harvest.harvest_pages`.
 - **Performance run and TST-16 (L3-f, decision I-14).** `python -m app.perf`
   loads a deterministic synthetic catalogue (250 000 records by default)
   into a fresh store, serves it with `uvicorn`, drives it at 5 requests/s

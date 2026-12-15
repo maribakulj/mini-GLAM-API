@@ -1,14 +1,14 @@
 """Sprint 22 regression tests: OAI-PMH Dublin Core importer.
 
 Covers:
-- OAI-PMH client (Identify, ListRecords) with resumption tokens,
-  OAI-level error responses, XML parse failures, and the
-  max-pages safety ceiling;
+- OAI-PMH client: Identify, and the ListRecords harvest app/sync uses
+  (resumption tokens, OAI-level error responses, HTTP errors, XML
+  parse failures);
 - Dublin Core → backend-doc mapping (titles, creators list,
   deleted-record skip, IIIF manifest heuristic);
 - SQLiteStore CRUD for import_sources;
-- /admin/v1/imports CRUD + /run with a stubbed bulk_index;
-- admin UI /admin/ui/imports page + add/run/delete actions.
+- /admin/v1/imports CRUD;
+- admin UI /admin/ui/imports page + add/delete actions.
 
 Everything goes through httpx.MockTransport — no network traffic.
 """
@@ -23,11 +23,11 @@ from fastapi.testclient import TestClient
 
 from app.dependencies import container
 from app.importers import oaipmh
+from app.sync.harvest import harvest_pages
 
 # ---------------------------------------------------------------------------
 # Fixtures: OAI-PMH response factories
 # ---------------------------------------------------------------------------
-from tests._fakes import ListSink
 
 
 def _dc_record_xml(identifier: str, *, title: str = "", creators=(), deleted: bool = False) -> str:
@@ -161,7 +161,7 @@ def test_dc_record_to_doc_skips_deleted_records() -> None:
 
 
 # ---------------------------------------------------------------------------
-# OAI-PMH client — identify + iter_records + resumption
+# OAI-PMH client — identify + the app/sync harvest + resumption
 # ---------------------------------------------------------------------------
 
 
@@ -173,121 +173,56 @@ def test_identify_returns_repo_summary() -> None:
     assert info["protocol_version"] == "2.0"
 
 
-def test_iter_records_follows_resumption_token() -> None:
+def _harvest_docs(client: httpx.Client) -> list[dict]:
+    """Every document the app/sync harvest reads, in order."""
+    pages = harvest_pages(client, "https://example.org/oai", sleep=lambda _s: None)
+    return [doc for page in pages for _key, doc in page.upserts]
+
+
+def test_harvest_follows_resumption_token() -> None:
     page1 = _list_records_xml(
         [_dc_record_xml("a", title="A"), _dc_record_xml("b", title="B")],
         resumption_token="cursor-2",
     )
     page2 = _list_records_xml([_dc_record_xml("c", title="C")])
     client = _mock_client([page1, page2])
-    docs = list(oaipmh.iter_records("https://example.org/oai", client=client))
+    docs = _harvest_docs(client)
     client.close()
     assert [d["id"] for d in docs] == ["a", "b", "c"]
 
 
-def test_iter_records_raises_on_oai_level_error() -> None:
+def test_harvest_raises_on_oai_level_error() -> None:
     client = _mock_client([_error_xml("badVerb", "Illegal verb")])
     try:
         with pytest.raises(Exception) as info:
-            list(oaipmh.iter_records("https://example.org/oai", client=client))
+            _harvest_docs(client)
         assert "badVerb" in str(info.value)
     finally:
         client.close()
 
 
-def test_iter_records_raises_on_http_error() -> None:
+def test_harvest_raises_on_http_error() -> None:
     def _handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(500, content=b"boom")
 
     client = httpx.Client(transport=httpx.MockTransport(_handler))
     try:
         with pytest.raises(Exception):
-            list(oaipmh.iter_records("https://example.org/oai", client=client))
+            _harvest_docs(client)
     finally:
         client.close()
 
 
-def test_iter_records_raises_on_malformed_xml() -> None:
+def test_harvest_raises_on_malformed_xml() -> None:
     def _handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"<not>valid<xml>")
 
     client = httpx.Client(transport=httpx.MockTransport(_handler))
     try:
         with pytest.raises(Exception):
-            list(oaipmh.iter_records("https://example.org/oai", client=client))
+            _harvest_docs(client)
     finally:
         client.close()
-
-
-def test_iter_records_max_pages_ceiling() -> None:
-    # Distinct tokens on every page (a repeated one aborts even earlier,
-    # see the audit 2026-12 P3.9 tests): only max_pages stops this loop.
-    call_count = {"n": 0}
-
-    def _handler(_request: httpx.Request) -> httpx.Response:
-        call_count["n"] += 1
-        page = _list_records_xml(
-            [_dc_record_xml(f"loop{call_count['n']}", title="loop")],
-            resumption_token=f"tok-{call_count['n']}",
-        )
-        return httpx.Response(200, content=page.encode("utf-8"))
-
-    client = httpx.Client(transport=httpx.MockTransport(_handler))
-    try:
-        with pytest.raises(Exception) as info:
-            list(oaipmh.iter_records("https://example.org/oai", client=client, max_pages=3))
-        assert "max_pages" in str(info.value.args) or "3" in str(info.value)
-    finally:
-        client.close()
-    assert call_count["n"] == 3
-
-
-# ---------------------------------------------------------------------------
-# ingest(): chunked bulk_index
-# ---------------------------------------------------------------------------
-
-
-def test_ingest_chunks_docs_through_bulk_index() -> None:
-    # 7 records, chunk_size=3 → 3 calls (3, 3, 1).
-    page = _list_records_xml([_dc_record_xml(f"r{i}", title=f"t{i}") for i in range(7)])
-    client = _mock_client([page])
-
-    batches: list[list[dict]] = []
-
-    def _bulk(docs):
-        batches.append(list(docs))
-        return len(docs), 0
-
-    try:
-        result = oaipmh.ingest(
-            url="https://example.org/oai",
-            bulk_index=_bulk,
-            chunk_size=3,
-            client=client,
-        )
-    finally:
-        client.close()
-    assert result.ingested == 7
-    assert result.failed == 0
-    assert result.error is None
-    assert [len(b) for b in batches] == [3, 3, 1]
-
-
-def test_ingest_captures_error_without_raising() -> None:
-    def _handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(500, content=b"oops")
-
-    client = httpx.Client(transport=httpx.MockTransport(_handler))
-
-    def _bulk(docs):
-        return len(docs), 0
-
-    try:
-        result = oaipmh.ingest(url="https://example.org/oai", bulk_index=_bulk, client=client)
-    finally:
-        client.close()
-    assert result.error is not None
-    assert result.ingested == 0
 
 
 # ---------------------------------------------------------------------------
@@ -392,25 +327,3 @@ def test_imports_ui_add_and_delete(client: TestClient, admin_ui_session: str) ->
     )
     assert resp.status_code == 200
     assert "Source removed." in resp.text
-
-
-# ---------------------------------------------------------------------------
-# End-to-end: OAI pages → FakeAdapter.stored
-# ---------------------------------------------------------------------------
-
-
-def test_ingest_end_to_end_hands_records_to_the_sink() -> None:
-    page = _list_records_xml(
-        [
-            _dc_record_xml("e2e-1", title="E2E one"),
-            _dc_record_xml("e2e-2", title="E2E two"),
-        ]
-    )
-    client = _mock_client([page])
-    sink = ListSink()
-    try:
-        result = oaipmh.ingest(url="https://example.org/oai", bulk_index=sink, client=client)
-    finally:
-        client.close()
-    assert result.ingested == 2
-    assert {d["id"] for d in sink.docs} == {"e2e-1", "e2e-2"}

@@ -4,7 +4,8 @@ Sprint 22 shipped OAI-PMH / Dublin Core.
 Sprint 24 adds OAI-PMH / LIDO and flat-file LIDO by discriminating
 on :data:`app.importers.SUPPORTED_KINDS`. The Pydantic payload
 validates the kind on the way in so storage never sees an unknown
-value; the per-kind dispatch then lives in :mod:`app.importers`.
+value. Running a source queues a ``mirror_sync`` job (:mod:`app.sync`)
+that parses it with :mod:`app.importers` into Silene's own store.
 """
 
 from __future__ import annotations

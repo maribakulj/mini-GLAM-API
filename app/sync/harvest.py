@@ -44,6 +44,11 @@ MAX_RETRIES = 5
 MAX_WAIT_SECONDS = 120.0
 DEFAULT_WAIT_SECONDS = 10.0
 DEFAULT_OVERLAP_SECONDS = 300
+# A repository is a third party: a hostile or broken one must not keep a
+# harvest (and its job) alive forever with endless pages of fresh tokens
+# (audit 2026-12, P3.9).
+MAX_PAGES = 10_000
+MAX_HARVEST_SECONDS = 6 * 3600.0
 
 
 @dataclass
@@ -186,9 +191,18 @@ def harvest_pages(
     token: str | None = None,
     parser: RecordParser | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    max_pages: int = MAX_PAGES,
+    max_seconds: float = MAX_HARVEST_SECONDS,
+    clock: Callable[[], float] = time.monotonic,
 ) -> Iterator[HarvestedPage]:
-    """``ListRecords`` page by page, from ``token`` when resuming."""
+    """``ListRecords`` page by page, from ``token`` when resuming.
+
+    At most ``max_pages`` pages and ``max_seconds`` per call: past either,
+    the harvest stops with an error instead of running forever (P3.9).
+    """
     parse = parser or dc_record_to_doc
+    deadline = clock() + max_seconds
+    pages = 0
     if token:
         params = {"verb": "ListRecords", "resumptionToken": token}
     else:
@@ -201,6 +215,14 @@ def harvest_pages(
             params["until"] = until
     seen: set[str] = {token} if token else set()
     while True:
+        if pages >= max_pages or clock() >= deadline:
+            raise AppError(
+                "backend_unavailable",
+                "The OAI-PMH harvest went past its page or time limit: harvest stopped",
+                {"scope": "oaipmh", "max_pages": max_pages, "max_seconds": max_seconds},
+                status_code=502,
+            )
+        pages += 1
         page = parse_page(_parse_response(fetch(client, url, params, sleep=sleep)), parse)
         if page.token and page.token in seen:
             raise AppError(

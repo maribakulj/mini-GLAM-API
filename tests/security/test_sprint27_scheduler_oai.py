@@ -4,8 +4,8 @@ Covers:
 - Migration 10: ``schedule`` + ``next_run_at`` columns on import_sources,
   plus ``list_due_import_sources`` + ``set_import_source_schedule``;
 - :func:`app.scheduler.compute_next_run_at` cadence math;
-- :class:`app.scheduler.Scheduler.run_pending` picks due rows, runs
-  them through ``run_import``, and rolls ``next_run_at`` forward;
+- :class:`app.scheduler.Scheduler.run_pending` picks due rows, queues
+  them as synchronisation jobs, and rolls ``next_run_at`` forward;
 - Sources without a cadence are never picked, even with next_run_at
   in the past;
 - Admin REST / UI accept the new ``schedule`` field, seed
