@@ -1294,7 +1294,18 @@ Le système doit toujours répondre avec un code métier stable.
 - `backend_quota_exceeded` (la source demande de ralentir)
 - `bad_gateway` (réponse de la source inexploitable)
 - `security_undetermined` (visibilité impossible à établir : publication bloquée)
+- `invalid_host` (en-tête `Host` hors de l'adresse publique déclarée et de `network.allowed_hosts` ; un nom de boucle locale n'est admis en plus que depuis un pair TCP de boucle locale, sans en-tête de relais, décision I-17 ; la valeur n'est ni renvoyée ni journalisée, lot L7-b)
 - `internal_error`
+
+La commande `silene update` (décision I-12, lot L7-b) rend ses refus
+sous des codes stables, en JSON avec `--json` : `update_insufficient_space`,
+`update_schema_newer`, `update_service_running`, `update_refused`,
+`backup_invalid` (rien n'a changé), `update_migration_failed` (données
+restaurées), `update_restore_failed` et `update_restore_marker_failed`
+(intervention humaine ; le second : sauvegarde restaurée, mais marqueur de
+suspension non écrit, décision I-19). Au démarrage qui suit une
+restauration manuelle, `restore_suspension_failed` refuse le démarrage
+quand la publication ne peut être suspendue (décision I-19).
 
 Les erreurs des connecteurs suivent une taxonomie fermée de sept sortes
 (`app/connectors/errors.py`, spec V1 §3.3) : accès refusé, non supporté,
@@ -1303,7 +1314,7 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 
 ### 24.2 Correspondance HTTP
 
-- `400` → `invalid_parameter`, `missing_parameter`, `unsupported_operation`, `capability_check_failed`, `support_level_refused`, `full_only`
+- `400` → `invalid_parameter`, `missing_parameter`, `invalid_host`, `unsupported_operation`, `capability_check_failed`, `support_level_refused`, `full_only`
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`

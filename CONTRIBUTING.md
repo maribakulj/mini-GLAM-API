@@ -92,4 +92,6 @@ problems as public issues or PRs.
 ## License
 
 By contributing, you agree that your contribution is licensed under the
-project's MIT license (see `LICENSE`).
+Apache License 2.0, the project's license (see `LICENSE`; SPDX
+`Apache-2.0`). Every declaration of the license (`pyproject.toml`, the
+installers, the OCI image label) names that same identifier.

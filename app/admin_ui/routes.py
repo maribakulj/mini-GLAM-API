@@ -12,7 +12,7 @@ import contextlib
 import os
 import traceback
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Request
@@ -52,6 +52,7 @@ from app.admin_ui.setup_service import (
     run_probe_search,
 )
 from app.auth.key_service import ApiKeyService
+from app.auth.session_cookie import session_cookie_secure
 from app.config.credential_binding import backend_origin, bind_backend_credentials
 from app.config.models import AppConfig, check_backend_url
 from app.connectors.detection import SOLR_SYSTEM_INFO_PATH, root_evidence
@@ -226,20 +227,24 @@ async def _enforce_csrf(request: Request) -> HTMLResponse | None:
     return None
 
 
-def _set_session_cookie(response: Response, token: str) -> None:
-    auth_cfg = container.config_manager.config.auth
-    samesite = (
-        auth_cfg.admin_cookie_samesite
-        if auth_cfg.admin_cookie_samesite in {"strict", "lax", "none"}
-        else "strict"
-    )
-    response.set_cookie(
-        SESSION_COOKIE,
-        token,
-        httponly=True,
-        secure=auth_cfg.admin_cookie_secure,
-        samesite=samesite,
-    )
+def _session_cookie_attributes(request: Request) -> tuple[bool, Literal["lax", "strict", "none"]]:
+    """``Secure`` and ``SameSite`` of the session cookie (SEC-14, decision I-28)."""
+    config = container.config_manager.config
+    samesite = config.auth.admin_cookie_samesite
+    if samesite not in {"strict", "lax", "none"}:
+        samesite = "strict"
+    return session_cookie_secure(request, config), samesite
+
+
+def _set_session_cookie(response: Response, request: Request, token: str) -> None:
+    secure, samesite = _session_cookie_attributes(request)
+    response.set_cookie(SESSION_COOKIE, token, httponly=True, secure=secure, samesite=samesite)
+
+
+def _clear_session_cookie(response: Response, request: Request) -> None:
+    """Expire the session cookie with the attributes it was set with."""
+    secure, samesite = _session_cookie_attributes(request)
+    response.delete_cookie(SESSION_COOKIE, httponly=True, secure=secure, samesite=samesite)
 
 
 @router.get("/login", response_class=HTMLResponse)
@@ -272,7 +277,7 @@ def setup_otp_exchange(token: str, request: Request) -> Response:
         )
     session = create_ui_session_for_key_id(key_id)
     response = RedirectResponse("/admin/ui/setup", status_code=303)
-    _set_session_cookie(response, session)
+    _set_session_cookie(response, request, session)
     return response
 
 
@@ -307,7 +312,7 @@ async def login_submit(request: Request) -> Response:
         )
 
     response = RedirectResponse("/admin/ui", status_code=303)
-    _set_session_cookie(response, token)
+    _set_session_cookie(response, request, token)
     return response
 
 
@@ -321,7 +326,7 @@ async def logout(request: Request) -> Response:
         return csrf_error
     clear_ui_session(request)
     response = RedirectResponse("/admin/login", status_code=303)
-    response.delete_cookie(SESSION_COOKIE)
+    _clear_session_cookie(response, request)
     return response
 
 
@@ -339,7 +344,7 @@ async def logout_everywhere(request: Request) -> Response:
         return csrf_error
     container.store.invalidate_sessions_for_key_id(key_id)
     response = RedirectResponse("/admin/login", status_code=303)
-    response.delete_cookie(SESSION_COOKIE)
+    _clear_session_cookie(response, request)
     return response
 
 
@@ -381,8 +386,15 @@ def dashboard(request: Request) -> Response:
         "assessment": record.as_dict() if record is not None else None,
         "override": cfg.publication.level_override,
     }
+    from app.network import service as network_service
+
     return _render(
-        "dashboard.html", request, status=status, release=_release_state(), support=support
+        "dashboard.html",
+        request,
+        status=status,
+        release=_release_state(),
+        support=support,
+        network=network_service.state(cfg),
     )
 
 
@@ -715,7 +727,7 @@ async def rotate_key(request: Request, key_id: str) -> Response:
     )
     # When rotating the key we used to sign in, kick ourselves out too.
     if get_ui_key_id(request) == key_id:
-        response.delete_cookie(SESSION_COOKIE)
+        _clear_session_cookie(response, request)
     return response
 
 
@@ -1080,6 +1092,8 @@ async def setup_language(request: Request) -> Response:
         max_age=365 * 24 * 3600,
         httponly=True,
         samesite="lax",
+        # HTTPS-only once the public address is https (spec V1 §4.2).
+        secure=container.config.network.public_scheme == "https",
     )
     return response
 

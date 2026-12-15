@@ -1,7 +1,10 @@
 # Example Kubernetes manifests for Silene.
 #
-# Ships a Deployment + Service + ConfigMap + Secret shell. Adjust the image
-# tag, namespace and replica count for your cluster. The Deployment uses:
+# Ships a Deployment + Service + ConfigMap + Secret shell. Set the image to
+# the release you deploy (better: its digest from the release notes,
+# ghcr.io/maribakulj/silene@sha256:..., checked with `cosign verify` as in
+# INSTALL.md, "Verifying a release"), and adjust the namespace and replica
+# count for your cluster. The Deployment uses:
 #   - /v1/livez   for liveness (public, constant body)
 #   - /v1/readyz  for readiness (anonymous: 503 while the backend is down or red)
 #   - non-root `silene` UID 1000 (matches the Dockerfile)
@@ -69,7 +72,12 @@ data:
       admin_cookie_samesite: strict
       admin_session_ttl_hours: 12
 
-    proxy:
+    network:
+      # The address the ingress publishes (links, Host check, HSTS).
+      # Once it is set, the kubelet probes, which send the pod IP as Host,
+      # get 400 invalid_host (decision I-17): uncomment the httpHeaders
+      # entries of both probes below, with this same host name.
+      # public_base_url: https://silene.example.org
       # Trust the in-cluster NGINX ingress hop IPs. Adjust to your topology.
       trusted_proxies:
         - 10.0.0.0/8
@@ -120,9 +128,11 @@ spec:
           type: RuntimeDefault
       containers:
         - name: silene
-          image: ghcr.io/maribakulj/mini-GLAM-API:latest  # override per release.
+          # The published image, by version (this file's release), never
+          # `latest`: a pod restart must not change the version it runs.
+          image: ghcr.io/maribakulj/silene:2.0.0
           imagePullPolicy: IfNotPresent
-          args: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+          args: ["silene", "run", "--host", "0.0.0.0", "--port", "8000"]
           env:
             - name: SILENE_ENV
               value: production
@@ -156,6 +166,10 @@ spec:
             httpGet:
               path: /v1/readyz
               port: http
+              # With network.public_base_url set (see the ConfigMap):
+              # httpHeaders:
+              #   - name: Host
+              #     value: silene.example.org
             initialDelaySeconds: 2
             periodSeconds: 5
             failureThreshold: 3
@@ -163,6 +177,10 @@ spec:
             httpGet:
               path: /v1/livez
               port: http
+              # With network.public_base_url set (see the ConfigMap):
+              # httpHeaders:
+              #   - name: Host
+              #     value: silene.example.org
             initialDelaySeconds: 10
             periodSeconds: 15
             failureThreshold: 3

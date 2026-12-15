@@ -63,15 +63,69 @@ roadmap in early sprints are now in the codebase:
 
 1. **Admin UI setup wizard** — 7 screens (backend, source, mapping,
    access, fields, keys, live test) at ``/admin/ui/setup``. Stable.
-2. **Desktop package** (``.msi`` / ``.pkg`` / ``.AppImage``) via
-   Briefcase + ``pywebview`` — launches the FastAPI runtime in a native
-   window. **Experimental**: the release artefacts are unsigned, and the
-   packaging matrix is only exercised by the ``desktop-package.yml``
-   workflow on an opt-in push. A regular ``silene run`` / Docker
-   deployment remains the production path.
+2. **Desktop previews** — *aperçu d'évaluation technique, non signé /
+   technical-evaluation preview, unsigned* (decision D-6): a Windows x64
+   MSI (per user) and a macOS arm64 ``.pkg``, built by Briefcase with
+   ``pywebview`` and their own Python runtime. Not the installation path
+   for a collection: ``silene run``, the server archive or Docker are.
+   Being unsigned, they trigger SmartScreen and Gatekeeper warnings; bypass
+   them only knowingly, for a file checked against the release's
+   ``SHA256SUMS`` ([INSTALL.md](./INSTALL.md#desktop-bundle-technical-evaluation-preview-unsigned),
+   [docs/first-launch.md](./docs/first-launch.md)). Each release run, and
+   each pull request touching the desktop app (``desktop-package.yml``),
+   installs them on a clean runner, runs ``silene selfcheck`` with no
+   Python on the ``PATH``, launches them headless and reaches the setup
+   assistant, then opens the real window on the one-time link
+   (``--webview-check``, decision I-28) before uninstalling. No Linux
+   desktop package: a Linux workstation uses the server archive in user
+   mode (decision I-26). Signing
+   (SignPath for Windows, Developer ID for macOS) happens in dedicated
+   jobs after a maintainer's approval, inactive until the accounts exist
+   ([docs/signing.md](./docs/signing.md)).
 3. **First-run UX** — ``silene start`` generates the admin key, opens
    the wizard via a one-time token, and persists runtime data under the
    OS-native user directory.
+4. **Linux server archive** (lot L7-a, decision D-6) —
+   ``silene-server-<version>-linux-<x86_64|aarch64>.tar.gz`` with a
+   ``SHA256SUMS`` file: its own Python runtime, frozen dependencies, a
+   hardened systemd unit and ``install.sh``, which asks before every
+   change, creates the ``silene`` account, ``/opt/silene/<version>`` and
+   ``/var/lib/silene``, installs offline, upgrades beside the installed
+   version and rolls back by switching ``/opt/silene/current``. Declared
+   for Ubuntu 22.04 and 24.04, Debian 12 and Rocky Linux 9; built and
+   tested by the ``server-archive`` workflow, released with its SBOM and
+   a keyless signature by ``release.yml``. See [INSTALL.md](./INSTALL.md),
+   *Linux server*. The same archive is the **Linux workstation** path
+   (decision I-26): extracted by an ordinary user, ``bin/silene start``
+   serves on loopback with the data in ``~/.local/share/silene``, without
+   root, Python or any write outside the home directory, tested on the
+   same four systems ([INSTALL.md](./INSTALL.md), *Linux workstation*).
+5. **Release chain** (lots L7-c, L7-e) — on a pushed ``v<version>`` tag,
+   the only publishing path, ``release.yml`` reruns lint, tests, the
+   real-backend suites and docker-e2e on the image it built, tests the
+   upgrade from the previous release's verified image and archive
+   (TST-19), then, once a maintainer approved the protected ``release``
+   environment, publishes the OCI image ``ghcr.io/maribakulj/silene``
+   (``linux/amd64`` and ``linux/arm64``, built natively), the server
+   archives, CycloneDX SBOMs, ``SHA256SUMS``, SLSA provenance and cosign
+   keyless signatures, as a draft release verified before it is
+   published. A failed run is resumed with *Re-run failed jobs*, which
+   never rewrites a published version. Pull requests and manual runs are
+   dry runs (nothing pushed, signed or published); ``make release-dry-run``
+   does the same locally. No release has been published yet: see
+   [INSTALL.md](./INSTALL.md), *Verifying a release*.
+
+Release artifacts (one set per version: the files are listed in
+``SHA256SUMS``, the image is signed by digest; each ships the Apache-2.0
+``LICENSE``, decision I-27):
+
+| Artifact | For | Declared, tested in CI on |
+| --- | --- | --- |
+| ``ghcr.io/maribakulj/silene:<version>`` (OCI image) | servers, Docker, Kubernetes | ``linux/amd64``, ``linux/arm64`` |
+| ``silene-server-<version>-linux-<arch>.tar.gz`` | Linux server (``install.sh``, systemd) and **Linux workstation** (user mode, ``bin/silene start``) | Ubuntu 22.04 and 24.04, Debian 12, Rocky Linux 9; x86_64, aarch64 |
+| ``silene_api-<version>-py3-none-any.whl``, sdist | ``pip install`` | Python 3.10 to 3.13 |
+| ``silene-<version>-preview-windows-x64.msi`` | Windows workstation, unsigned preview | ``windows-2025`` |
+| ``silene-<version>-preview-macos-arm64.pkg`` | macOS workstation, unsigned preview | ``macos-15`` (Apple silicon) |
 
 **Maturity honesty.** Silene is past prototype but not yet packaged as
 a shrink-wrapped appliance: the Python / Docker install path is
@@ -139,7 +193,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 | **Publication** | `unpublished` (fresh install: every public route answers `503 unpublished` without calling the backend) / `private` (keys with `preview`) / `partners` (any partner key) / `public` (anonymous callers get `anonymous_capabilities`) / `suspended` (emergency cut, one click) |
 | **Keys** | Admin keys never reach the public API; partner keys carry capabilities (`search`, `csv`, `oai`, `preview`) and an optional per-key quota, both editable on the admin *API keys* page (the wizard's first key gets `preview` when it publishes privately); an invalid key is always a `401`, `/v1/auth/whoami` included; optional HMAC pepper for stored hashes (`SILENE_API_KEY_PEPPER`) |
 | **Rate limiting** | Per-subject limiter for public traffic (in-memory by default, Redis opt-in via `SILENE_RATE_LIMIT_REDIS_URL`); dedicated per-IP limiter on `/admin/login` |
-| **Security headers** | `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` + CSP on `/admin`, HSTS in production, CORS off by default; `/docs` hidden in production |
+| **Security headers** | `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` + CSP on `/admin`, HSTS when the declared public address is https, `Host` checked against it (`400 invalid_host`), CORS off by default; `/docs` hidden in production |
 | **Admin UI** | Jinja2 autoescape, CSRF double-submit on every POST, rotate + revoke + sign-out-everywhere flows |
 | **Admin API** | Config CRUD, validation, test-query + `/admin/v1/debug/translate` (DSL preview), paginated `/admin/v1/usage`, `/admin/v1/storage/stats` |
 | **Observability** | Prometheus `/metrics` (always auth-gated: admin key or `SILENE_METRICS_TOKEN`), structured JSON logs with `request_id` / `key_id` / `trace_id` / `span_id` / `latency_ms`; opt-in OpenTelemetry via `SILENE_OTEL_ENDPOINT` |
@@ -238,6 +292,11 @@ The first `silene init` on a fresh machine will either honour `SILENE_BOOTSTRAP_
 | `silene check-backend` | Probe the configured backend: its health, product and version (fails on an unsupported version) |
 | `silene print-paths` | Show effective config / state-db / bootstrap-key paths |
 | `silene selfcheck --json` | Check what the mirror store needs: SQLite 3.37+ with FTS5, a local (not network-shared) `SILENE_HOME`, a free instance lock; exit 1 otherwise |
+| `silene update migrate [--label L] [--json]` | Back up (`SILENE_HOME/backups/auto-*.silene-backup`), then migrate the state database and mirror store; restore the backup on failure (decision I-12). `silene run`/`start` do the same at start. Service stopped |
+| `silene update restore --backup PATH [--json] [--rollback]` | Put a `.silene-backup` back (checksums verified, newer format refused). Service stopped. The publication is suspended at the next start (`restored_from_backup`, decision I-19) unless `--rollback` (the automatic rollback of `update apply`) |
+| `silene update mark-restored --archive NAME [--json]` | Leave the publication suspended at the next start after a restore made by other means (`install.sh --rollback` from a pre-upgrade copy; decision I-19) |
+| `silene update capabilities [--json]` | The update contract this version speaks (`silene-update`, version 2), read by `install.sh` before it hands an upgrade over; reads no data |
+| `silene update apply --new VERSION [...]` | Server archive upgrade, run as root by `install.sh --upgrade`: stop, migrate as the service user, switch `/opt/silene/current`, install the new systemd unit once the migration succeeded, check `/v1/livez`, roll back on failure (exit 0 updated, 1 migration failed, 2 rolled back, 3 needs a human, 4 refused). See INSTALL.md |
 
 Equivalent `make` targets (`make setup`, `make init`, `make dev` for the auto-reload loop, `make run` for a production-style local start, `make check-config`, `make check-backend`, `make print-paths`, `make test`) are provided for convenience.
 
@@ -259,6 +318,7 @@ auth:             # Admin bootstrap, cookie hardening, session TTL
 cors:             # off | allowlist | wide_open
 cache:            # Public response TTL + kill-switch
 rate_limit:       # Public + admin-login limits
+network:          # Public address, trusted reverse proxies, allowed Host names
 publication:      # What is public, to whom, and how each field may be used
 mapping:          # Public field → backend source rules
 query_fields:     # Public filter/sort/facet names → backend fields, date
@@ -551,10 +611,11 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 - **Bootstrap admin key** is never the legacy `admin-change-me`. If no key is provided via env or config, a random token is generated (dev only) and persisted at `data/bootstrap_admin.key` with `0600` perms. In production (`SILENE_ENV=production`) the service refuses to start if no explicit key is available.
 - **Secrets never leak to YAML.** `ConfigManager.save()` strips `auth.bootstrap_admin_key` before writing; in-memory config keeps the secret.
 - **Usage log never stores the raw API key.** The audit middleware resolves `x-api-key` to the public `key_id` label; anonymous or invalid-key traffic falls back to the client host.
-- **Admin session cookie** defaults to `Secure=true` + `SameSite=strict`, with a configurable TTL (default 12 h) enforced at the DB level and purged on read.
+- **Admin session cookie** defaults to `Secure=true` + `SameSite=strict` (SEC-14), with a configurable TTL (default 12 h) enforced at the DB level and purged on read. One exception (decision I-28): on the desktop launcher's own loopback server, a request from the machine itself (loopback `Host` and peer, no relay header), with no public address declared and `SameSite` `strict` or `lax`, gets the cookie without `Secure` (still `HttpOnly`), because WebKit may drop a `Secure` cookie on `http://127.0.0.1`. Only the launcher's in-memory flag enables it, never a variable or a configuration key; `silene run`, `silene start`, the server archive and the image always send `Secure`.
 - **Brute-force guard on `/admin/login`** — a dedicated per-IP rate limiter runs **before** credential verification (default 10 attempts / 5 min).
 - **SSRF hardening** — the backend `httpx.Client` is created with `follow_redirects=False`.
-- **Security headers** — `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` + CSP on `/admin`, HSTS when `SILENE_ENV=production`.
+- **Security headers** — `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` + CSP on `/admin`, HSTS (`max-age=31536000`) when `network.public_base_url` is https and the request arrived over https (decision I-18).
+- **Host and forwarded headers** — once `network.public_base_url` is declared, any other `Host` (beyond `network.allowed_hosts`) gets `400 invalid_host` and links are built on the declared address, never on `Host`; `localhost`, `127.0.0.1` and `::1` pass only from a loopback TCP peer without any relay header, `Via` included (decision I-17); `X-Forwarded-For`/`-Proto` are believed only from `network.trusted_proxies` (IP addresses or networks), `Forwarded` never. The block was called `proxy` before decision I-16; a `proxy:` key is refused at load.
 - **CORS off by default** (`cors.mode: off`); enable via `allowlist` (explicit origins) or `wide_open` (`*`, credentials disabled).
 - **Admin UI is autoescaped Jinja2.** `templates.env.autoescape = True` is asserted explicitly, and no route builds HTML via string concatenation.
 - **Key labels are regex-validated** (`^[a-zA-Z0-9_.-]{1,64}$`) at creation and on status-action routes.
@@ -659,8 +720,9 @@ All responses are JSON. Errors follow SPECS §19:
 > harvested (DP-2). Enabling it also requires `oai.repository_identifier`
 > (a domain-like name, used in `oai:<repository_identifier>:<id>`
 > identifiers) and `oai.admin_email`; `oai.repository_name` defaults to
-> `collection.label`. Behind a reverse proxy, set `oai.base_url` so
-> `<baseURL>` does not depend on the `Host` header. Resumption tokens are HMAC-signed, expire after
+> `collection.label`. `<baseURL>` is
+> `network.public_base_url` + `/v1/oai` (there is no `oai.base_url`,
+> decision I-16); never an unchecked `Host` header. Resumption tokens are HMAC-signed, expire after
 > 24 h (`expirationDate`) and only resume the list, verb and sort they
 > were issued for. Try
 > `GET /v1/oai?verb=Identify` or
@@ -941,6 +1003,13 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
 - `/admin/ui/help` — glossary of the technical terms used across the
   console, written for non-technical operators.
 - `/admin/ui/config` — editable configuration form.
+- `/admin/ui/network` — **network assistant** (lot L7-b, spec V1 §4.2):
+  declare the public address, the reverse proxy and extra host names;
+  copy the Caddy, nginx or Apache configuration generated for that name;
+  run the checks from the server (DNS, `/v1/livez` through the public
+  address, the answer coming from this Silene, the proxy's headers seen
+  as declared). The dashboard shows "Ready locally, external
+  publication not validated" until they pass. See INSTALL.md.
 - `/admin/ui/mapping` — mapping and allowlists overview.
 - `/admin/ui/keys` — create / suspend / revoke API keys.
 - `/admin/ui/usage` — recent activity (latest 100 rows).
@@ -974,7 +1043,7 @@ Environment overrides:
 | `SILENE_DISCOVERY_HOSTS` | Extra `host[:port]` entries the wizard's *Detect* button probes besides loopback (port 8983: probed as Solr) |
 | `SILENE_DISCOVERY_MAX_REQUESTS` / `_CONCURRENCY` / `_TIMEOUT` / `_DEADLINE` | Detection and discovery probe budget (defaults 16, 4, 2 s, 10 s) |
 | `SILENE_OAI_TOKEN_KEY` | Hex HMAC key for OAI-PMH resumption tokens; set the same value on every node of a multi-node deployment |
-| `SILENE_ENV` | `development` (default) or `production` — toggles HSTS and stricter bootstrap rules |
+| `SILENE_ENV` | `development` (default) or `production` — stricter bootstrap rules (HSTS follows `network.public_base_url`) |
 | `SILENE_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
 
 Run `silene print-paths` to inspect effective values.
@@ -1030,11 +1099,57 @@ proposed in spec V1 §15.1 (p95 ≤ 500 ms simple, ≤ 1 s with facets,
 as an artifact, labelled as a GitHub runner measurement: the reference
 workstation stays a human step. See `docs/perf/` for a recorded run.
 
-`scripts/docker-e2e.sh` runs the whole Docker journey: build the image,
-start it, configure and publish through the Admin API, search with a
-public key, restart, and — with `PREVIOUS_REF=origin/main` — first start
-the previous release on the same state volume so the new image migrates
-it in place. CI runs it in the `docker-e2e` job.
+`scripts/docker-e2e.sh` runs the whole Docker journey: build the image
+(or take `IMAGE`, already built), start it with its own `silene run`,
+configure and publish through the Admin API, search with a public key,
+restart, and — with `PREVIOUS_IMAGE` (verified with cosign when
+`PREVIOUS_IDENTITY` is set) or `PREVIOUS_REF=origin/main` —
+first start the previous release on the same state volume so the new
+image migrates it in place: a schema change must leave a verified
+automatic backup (I-10 manifest and checksums, the schema it holds), no
+change must leave none. CI runs it in the `docker-e2e` job; `release.yml`
+runs it on the release candidate image, from the previous release's
+image (TST-19).
+
+`scripts/release/` holds the release chain's steps (lots L7-c, L7-e):
+`plan.sh` (version, whether the run may publish, platform signing, the
+previous release of the reference repository), `check-environment.sh`
+(the `release` environment's protection), `registry-state.sh` and
+`github-release.sh` (idempotent image push; draft release, verified, then
+published), `previous-archive.sh` (TST-19's archive, verified with
+cosign), `signpath-artifact-configuration.xml` (reference copy of the
+SignPath configuration),
+`build-image.sh` (native BuildKit build to an OCI archive),
+`oci_merge.py` (platforms joined by digest into one index),
+`push-image.sh` (`skopeo --preserve-digests`, read back),
+`sbom.sh` (CycloneDX with syft), `bundle.py` (`SHA256SUMS` and its
+checks), `install-tools.sh` with `tools.lock` (syft, cosign and BuildKit
+pinned with their SHA-256), and `dry-run.sh` (`make release-dry-run`).
+`tests/security/test_v1_l7c_release.py` and
+`tests/security/test_v1_l7e_publication.py` pin the workflow's invariants
+(nothing published or signed without a pushed tag, secrets only in the
+`release` environment's jobs, permissions, pinned tools and actions,
+gates, draft then verify then publish, strict TST-19) and test the
+scripts against fakes of `gh`, `cosign`, `skopeo` and `docker`.
+
+`scripts/server-archive/` builds and tests the Linux server archive:
+`build.sh` (also `make server-archive`), `test-install.sh` (offline
+install in a container: dry run, install, `selfcheck` without Python in
+`PATH`, `/v1/livez`, uninstall) and `test-systemd.sh` (install, upgrade,
+rollback and uninstall under systemd). The `server-archive` workflow runs
+them for x86_64 and aarch64; `tests/security/test_v1_l7a_server_archive.py`
+pins the unit's hardening and the installer's guarantees.
+
+`scripts/desktop/` tests the desktop previews on the runner that built
+them (lot L7-d): `install-test-windows.ps1` (per-user MSI) and
+`install-test-macos.sh` (`.pkg`) install the package, run the installed
+app's `--selfcheck` with no Python on the `PATH`, launch it `--headless`
+and probe the assistant with `probe.sh` (sign-in page, admin key, setup
+wizard, `/v1/livez`) before stopping and uninstalling it.
+`tests/security/test_v1_l7d_desktop.py` pins the workflows (Briefcase
+targets, pinned runners, install test, preview names, no secret) and
+tests the launcher (selfcheck, headless, backup before migration, restore
+marker).
 
 The suite ships **~840 tests** (count grows with each sprint; run
 ``pytest`` locally for the current figure), organized as follows:
@@ -1080,12 +1195,15 @@ Silene/
 │   ├── logging/                     # structlog bootstrap + request_context
 │   ├── mappers/                     # SchemaMapper, defensive mode helpers
 │   ├── metrics/                     # Prometheus registry + counters/histograms
+│   ├── network/                     # public address, Host + forwarded-header edge, checks, proxy snippets
 │   ├── public_api/                  # /v1/* routes
 │   ├── query_policy/                # SecurityProfile enforcement + cache-key
 │   ├── rate_limit/                  # InMemoryRateLimiter (named constants)
 │   ├── schemas/                     # Pydantic response models (Record, SearchResponse)
 │   ├── storage/                     # SQLiteStore (keys, sessions, quotas, usage)
+│   ├── update/                      # backups, migration behind a backup, server-archive upgrade + rollback
 │   ├── cli.py                       # `silene` entry point
+│   ├── desktop.py                   # desktop launcher (window, --headless, --selfcheck)
 │   ├── dependencies.py              # DI container with threadsafe reload()
 │   ├── errors.py                    # AppError + JSON renderer
 │   ├── http_cache.py                # Cache-Control + ETag + 304 helper
@@ -1093,6 +1211,9 @@ Silene/
 │   └── runtime_paths.py             # path resolution + bootstrap-key precedence
 ├── examples/config.yaml             # annotated reference config
 ├── scripts/setup.sh                 # venv + editable install
+├── scripts/server-archive/          # Linux server archive: build, payload (install.sh, unit), tests
+├── scripts/desktop/                 # desktop previews: install tests (Windows, macOS), assistant probe
+├── packaging/desktop/silene/        # Briefcase entry package (`python -m silene` → app.desktop)
 ├── tests/                           # security + integration + unit (see above)
 ├── CHANGELOG.md
 ├── INSTALL.md
@@ -1135,9 +1256,9 @@ Silene/
   `docs/decisions-phase2.md`). Point-in-Time snapshots for OAI-PMH were
   considered and rejected (DP-1).
 - Native MCP server (SPECS explicitly lists this as future work).
-- **Signed** desktop installer. The unsigned Briefcase bundle is
-  available experimentally under *Current delivery*; signing +
-  notarisation are not in scope for V1.
+- **Signed** desktop installer. The unsigned Briefcase previews are
+  listed under *Current delivery*; signing and notarisation wait for the
+  certificates (docs/signing.md).
 
 Follow-ups for these are tracked in [CHANGELOG.md](./CHANGELOG.md) and the SPECS.
 
@@ -1145,4 +1266,12 @@ Follow-ups for these are tracked in [CHANGELOG.md](./CHANGELOG.md) and the SPECS
 
 ## License
 
-See [`LICENSE`](./LICENSE).
+Silene is licensed under the **Apache License 2.0** (SPDX `Apache-2.0`):
+see [`LICENSE`](./LICENSE), the text that grants the rights. Every
+artifact declares that same licence and ships the file: the wheel
+(`License-Expression: Apache-2.0`, `License-File: LICENSE`), the server
+archive (`LICENSE` at its root), the OCI image
+(`org.opencontainers.image.licenses=Apache-2.0`,
+`/usr/share/doc/silene/LICENSE`) and the desktop installers (decision
+I-27). Contributions come under the same licence
+([CONTRIBUTING.md](./CONTRIBUTING.md)).

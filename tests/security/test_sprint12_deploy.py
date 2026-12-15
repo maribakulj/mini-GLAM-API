@@ -4,7 +4,7 @@ Covers:
 
 - backend.auth supports basic / bearer / api_key and never leaks inline
   secrets to a round-tripped YAML config;
-- proxy.allowed_hosts drives a TrustedHostMiddleware whose rejection
+- network.allowed_hosts drives a TrustedHostMiddleware whose rejection
   surfaces a clean 400 (Starlette default) rather than a crash;
 - Pydantic ``extra='forbid'`` on AppConfig rejects unknown config keys
   so silent field renames cannot happen again;
@@ -107,7 +107,7 @@ def test_config_manager_strips_inline_backend_secrets_on_save(tmp_path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# proxy.allowed_hosts + TrustedHostMiddleware
+# network.allowed_hosts + TrustedHostMiddleware
 # ---------------------------------------------------------------------------
 
 
@@ -128,12 +128,12 @@ def test_trusted_host_middleware_rejects_bad_host() -> None:
     assert bad.status_code == 400
 
 
-def test_proxy_allowed_hosts_exposed_on_config() -> None:
+def test_network_allowed_hosts_exposed_on_config() -> None:
     cfg = AppConfig()
     # Default empty list; operator opts in.
-    assert cfg.proxy.allowed_hosts == []
-    cfg2 = AppConfig(proxy={"allowed_hosts": ["silene.example.org"]})  # type: ignore[arg-type]
-    assert cfg2.proxy.allowed_hosts == ["silene.example.org"]
+    assert cfg.network.allowed_hosts == []
+    cfg2 = AppConfig(network={"allowed_hosts": ["silene.example.org"]})  # type: ignore[arg-type]
+    assert cfg2.network.allowed_hosts == ["silene.example.org"]
 
 
 # ---------------------------------------------------------------------------

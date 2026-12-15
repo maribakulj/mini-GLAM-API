@@ -197,6 +197,39 @@ class Container:
         self._jobs: JobExecutor | None = None
         self._mirror: MirrorStore | None = None
         self._instance_lock: InstanceLock | None = None
+        # The desktop launcher's loopback bind address (decision I-28): set
+        # in memory by app.desktop only, never from the environment or the
+        # configuration. None for every other process.
+        self._desktop_loopback_bind: str | None = None
+
+    @property
+    def desktop_loopback_bind(self) -> str | None:
+        """The loopback address the desktop launcher serves on, else ``None`` (I-28)."""
+        return self._desktop_loopback_bind
+
+    def mark_desktop_launcher(self, host: str) -> None:
+        """Record that :mod:`app.desktop` serves this process on ``host`` (I-28).
+
+        Called by the launcher alone, before uvicorn starts, once it has
+        checked that ``host`` is a loopback literal; checked again here.
+        """
+        from app.auth.session_cookie import is_loopback_literal
+
+        if not is_loopback_literal(host):
+            raise ValueError(f"{host!r} is not a loopback address")
+        self._desktop_loopback_bind = host
+
+    def release_store(self) -> None:
+        """Close the mirror store and free the instance lock.
+
+        For the desktop launcher once its server has stopped (decision
+        I-29): nothing of this process keeps the home locked.
+        """
+        with self._reload_lock:
+            if self._mirror is not None and not self._mirror.closed:
+                self._mirror.close()
+            if self._instance_lock is not None:
+                self._instance_lock.release()
 
     @staticmethod
     def refuse_imports() -> None:

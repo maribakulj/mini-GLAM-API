@@ -4,7 +4,10 @@ version = "2.0.0"
 description = "Silene: safe, normalized API facade for GLAM search backends"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+# PEP 639: the SPDX identifier of the LICENSE file every artifact ships
+# (decision I-27); setuptools 77 or later writes License-Expression.
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{ name = "Silene Contributors" }]
 dependencies = [
   "fastapi>=0.115.0",
@@ -110,7 +113,7 @@ app = [
 ]
 
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 # ---------------------------------------------------------------------------
@@ -153,7 +156,7 @@ combine-as-imports = true
 
 [tool.mypy]
 python_version = "3.10"
-files = ["app"]
+files = ["app", "packaging"]
 strict_optional = true
 warn_unused_ignores = true
 warn_redundant_casts = true
@@ -174,18 +177,19 @@ ignore_missing_imports = true
 
 
 # ---------------------------------------------------------------------------
-# Briefcase desktop packaging (Sprint 17)
+# Briefcase desktop packaging (Sprint 17, lot L7-d)
 #
-# Produces a native installer per OS:
-#   macOS:    .pkg  (briefcase package macOS app)
-#   Windows:  .msi  (briefcase package windows MSI)
-#   Linux:    .AppImage / .deb (briefcase package linux -p AppImage)
+# Briefcase 0.4.8 (pinned in the workflows). Output format ``app``; the
+# installer is a packaging format of ``briefcase package``:
+#   Windows x64:   briefcase package windows app -p msi   (per-user MSI)
+#   macOS arm64:   briefcase package macOS app -p pkg     (/Applications)
+# No Linux desktop package: Linux is served by the server archive and
+# the OCI image (docs/plan-v1.md, "Écarts L7-d").
 #
-# The app entry point is ``app.desktop:main``, which starts uvicorn in
-# a daemon thread and opens the admin UI inside a pywebview window.
-# Run ``briefcase dev`` to iterate locally; ``briefcase create / build /
-# package`` to produce an installer. No code signing in this sprint —
-# the artefacts ship unsigned and the README flags it.
+# Briefcase runs ``python -m silene``: the ``silene`` source package
+# (packaging/desktop/silene, not in the wheel) hands over to
+# ``app.desktop:main``, the launcher ``silene-desktop`` also runs.
+# Unsigned technical-evaluation previews (decisions D-6, I-24, I-25).
 # ---------------------------------------------------------------------------
 
 [tool.briefcase]
@@ -193,9 +197,10 @@ project_name = "Silene"
 bundle = "org.silene"
 version = "2.0.0"
 url = "https://github.com/maribakulj/mini-GLAM-API"
-license.file = "LICENSE"
-author = "Silene Contributors"
-author_email = "silene@example.org"
+# PEP 639: the SPDX identifier of the LICENSE file the installers show.
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Silene Contributors", email = "silene@example.org" }]
 
 [tool.briefcase.app.silene]
 formal_name = "Silene"
@@ -206,7 +211,8 @@ and exposes a normalized public API plus a guided admin wizard.
 This desktop bundle runs the whole service on localhost inside a
 pywebview window; the admin UI opens automatically on launch.
 """
-sources = ["app"]
+# Briefcase requires a source package named after the app (``silene``).
+sources = ["app", "packaging/desktop/silene"]
 test_sources = ["tests"]
 requires = [
   "fastapi>=0.115.0",
@@ -220,32 +226,16 @@ requires = [
   "defusedxml>=0.7.1",
   "pywebview>=5.0"
 ]
+# Briefcase installs binary wheels only (--only-binary :all:), and
+# pywebview depends on proxy-tools, published as an sdist alone. The
+# desktop workflows build its wheel into build/desktop-wheels first
+# (scripts/desktop/build-wheels.sh); pip finds it there.
+requirement_installer_args = ["--find-links", "./build/desktop-wheels"]
 
 [tool.briefcase.app.silene.macOS]
 requires = ["std-nslog>=1.0.3"]
-
-[tool.briefcase.app.silene.linux]
-requires = []
-system_requires = [
-  "libgirepository1.0-dev",
-  "libcairo2-dev",
-  "libpango1.0-dev",
-  "libwebkit2gtk-4.1-dev",
-  "gir1.2-webkit2-4.1"
-]
-
-[tool.briefcase.app.silene.linux.system.debian]
-system_runtime_requires = [
-  "gir1.2-webkit2-4.1",
-  "libwebkit2gtk-4.1-0"
-]
-
-[tool.briefcase.app.silene.linux.appimage]
-manylinux = "manylinux_2_28"
-system_requires = [
-  "libwebkit2gtk-4.1-dev",
-  "gir1.2-webkit2-4.1"
-]
+# arm64 only: the preview is built and tested on an Apple silicon runner.
+universal_build = false
 
 [tool.briefcase.app.silene.windows]
 # Windowed build: no attached cmd console flashes behind the
@@ -254,4 +244,7 @@ system_requires = [
 # lost terminal output. Set SILENE_DESKTOP_CONSOLE=1 to reattach stdio
 # for development.
 console_app = false
+# Per-user install (%LOCALAPPDATA%\Programs), no elevation: the data
+# already live in the user profile (%APPDATA%\Silene).
+system_installer = false
 requires = []

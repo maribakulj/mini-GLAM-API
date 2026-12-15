@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Reference copy of the SignPath artifact configuration of the Windows
+  installer (lot L7-e; decision I-25; docs/signing.md).
+
+  SignPath keeps the configuration that applies in the SignPath project
+  (Project → Artifact configurations): this file is what it should
+  contain, versioned so that a change is reviewed like the workflow. When
+  the project is created, paste it there; keep both in step.
+
+  The `sign-windows` job of release.yml submits the GitHub artifact
+  `desktop-Windows` uploaded by the `desktop` gate. GitHub stores an
+  artifact as a ZIP archive, hence the <zip-file> root. It holds one MSI,
+  silene-<version>-preview-windows-x64.msi. SignPath signs every
+  executable the MSI installs (the Briefcase launcher Silene.exe and any
+  other .exe), re-packages the MSI, then signs the MSI itself, all with
+  Authenticode and a timestamp.
+
+  Not yet exercised: the SignPath project does not exist (BLOQUÉ (humain),
+  docs/plan-v1.md, L7). The paths inside the MSI follow its directory
+  table; check them against the artifact SignPath analyses the first time.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <msi-file path="silene-*-preview-windows-x64.msi">
+      <pe-file-set>
+        <include path="**/*.exe" max-matches="unbounded" />
+        <for-each>
+          <authenticode-sign />
+        </for-each>
+      </pe-file-set>
+      <authenticode-sign />
+    </msi-file>
+  </zip-file>
+</artifact-configuration>

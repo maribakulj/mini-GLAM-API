@@ -1,0 +1,150 @@
+name: Server archive
+
+# Linux server archive (lot L7-a, decision D-6, TST-23): build
+# silene-server-<v>-linux-<arch>.tar.gz for x86_64 and aarch64, install it
+# offline in containers of the declared systems, and under a real systemd
+# on the runner (install, upgrade, rollback, uninstall). The same
+# containers run it in user mode, the Linux workstation path (decision
+# I-26): extracted by an ordinary account, no root, no Python. Nothing is
+# published here: the archives are workflow artifacts, which release.yml
+# (lot L7-c) calls this workflow for, then sums, signs and releases.
+
+on:
+  pull_request:
+    paths:
+      - "scripts/server-archive/**"
+      - "scripts/desktop/probe.sh"
+      - "app/**"
+      - "pyproject.toml"
+      - "requirements.txt"
+      - ".github/workflows/server-archive.yml"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# github.workflow names the caller when release.yml calls this workflow.
+concurrency:
+  group: server-archive-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v6
+
+      # Pinned, not the runner's distro build: findings (SC2015...) differ
+      # between versions, and the local checks use this same one.
+      - name: ShellCheck
+        run: |
+          python3 -m venv "$RUNNER_TEMP/shellcheck"
+          "$RUNNER_TEMP/shellcheck/bin/pip" install --quiet shellcheck-py==0.11.0.1
+          "$RUNNER_TEMP/shellcheck/bin/shellcheck" --version
+          "$RUNNER_TEMP/shellcheck/bin/shellcheck" \
+            scripts/server-archive/*.sh scripts/server-archive/payload/*.sh \
+            scripts/server-archive/payload/bin/silene
+
+      - name: Cache the Python runtime
+        uses: actions/cache@v4
+        with:
+          path: build/server-archive/cache
+          key: pbs-${{ matrix.arch }}-${{ hashFiles('scripts/server-archive/runtime.lock') }}
+
+      - name: Build archive A (pyproject version) and B (upgrade target)
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)
+          scripts/server-archive/build.sh --arch "${{ matrix.arch }}"
+          scripts/server-archive/build.sh --arch "${{ matrix.arch }}" --version "${version}+ci2"
+          cat dist/server-archive/SHA256SUMS
+          (cd dist/server-archive && sha256sum -c SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-archive-${{ matrix.arch }}
+          path: dist/server-archive/
+          if-no-files-found: error
+          retention-days: 7
+
+  containers:
+    name: Offline install and user mode (${{ matrix.image }}, ${{ matrix.arch }})
+    needs: build
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+        image: ["ubuntu:22.04", "ubuntu:24.04", "debian:12", "rockylinux:9"]
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: server-archive-${{ matrix.arch }}
+          path: dist/server-archive
+
+      - name: Install without network (TST-23)
+        env:
+          IMAGE: ${{ matrix.image }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)
+          docker pull "$IMAGE"
+          docker run --rm --network none \
+            -v "$PWD/dist/server-archive:/dist:ro" \
+            -v "$PWD/scripts/server-archive:/t:ro" \
+            "$IMAGE" bash /t/test-install.sh "/dist/silene-server-${version}-linux-${ARCH}.tar.gz"
+
+      # Linux workstation (I-26): a fresh container, an ordinary account,
+      # no install.sh. The network only lets root install curl for probe.sh
+      # when the image has none; Silene itself downloads nothing.
+      - name: Workstation, user mode (I-26)
+        env:
+          IMAGE: ${{ matrix.image }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)
+          docker run --rm \
+            -v "$PWD/dist/server-archive:/dist:ro" \
+            -v "$PWD/scripts/server-archive:/t:ro" \
+            -v "$PWD/scripts/desktop:/d:ro" \
+            "$IMAGE" bash /t/test-user-mode.sh "/dist/silene-server-${version}-linux-${ARCH}.tar.gz"
+
+  systemd:
+    name: systemd install, upgrade, rollback (${{ matrix.arch }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: server-archive-${{ matrix.arch }}
+          path: dist/server-archive
+
+      - name: Install, upgrade, rollback and uninstall under systemd
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)
+          sudo bash scripts/server-archive/test-systemd.sh \
+            "dist/server-archive/silene-server-${version}-linux-${ARCH}.tar.gz" \
+            "dist/server-archive/silene-server-${version}+ci2-linux-${ARCH}.tar.gz"

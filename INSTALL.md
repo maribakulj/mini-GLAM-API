@@ -55,40 +55,110 @@ pauses a running synchronisation (resume it after the restart with
 `POST /admin/v1/jobs/<id>/resume`); one cut off by a crash resumes at
 its checkpoint, except an upload, whose file is removed: upload it again.
 
-## Desktop bundle (experimental, Sprint 17)
+## Desktop bundle: technical-evaluation preview, unsigned
 
-For non-technical operators, a packaged build is in preview. The
-runtime is identical (FastAPI + SQLite) but wraps into a native
-window:
+> **Aperçu d'évaluation technique, non signé / technical-evaluation
+> preview, unsigned** (decision D-6). The desktop installers are for
+> evaluating Silene on a workstation, not the normal installation path:
+> a regular `silene run`, the [Linux server archive](#linux-server-archive-and-systemd-service)
+> or the Docker image remain the way to serve a collection. They are not
+> signed: Windows SmartScreen and macOS Gatekeeper warn about them (see
+> below). Only install one you downloaded from the project's GitHub
+> release, after checking it against `SHA256SUMS` (*Verifying a release*).
 
-```bash
-# install the extra once
-python -m pip install -e ".[desktop]"
+| File | Platform | Tested in CI on |
+|---|---|---|
+| `silene-<v>-preview-windows-x64.msi` | Windows 10/11 x64 | GitHub runner `windows-2025` |
+| `silene-<v>-preview-macos-arm64.pkg` | macOS 11+ on Apple silicon | GitHub runner `macos-15` (arm64) |
 
-# launch in a pywebview window
-silene-desktop
+There is no Linux desktop package (decision I-26): a Linux workstation
+uses the server archive in user mode, without root and without
+installing anything ([Linux workstation](#linux-workstation-the-server-archive-in-user-mode)).
+`pip install ".[desktop]"` then `silene-desktop` still works from a
+checkout; without WebKitGTK or a display, run it with `--headless`.
+
+Each installer embeds its own Python runtime: nothing else is needed.
+Every release run builds them (`release.yml`, job `desktop`, a release
+gate, decision I-24) and, on the same clean runner, installs the package,
+runs `silene selfcheck` from the installed app with no Python on the
+`PATH`, launches it headless, signs in to the setup assistant on
+loopback (the session cookie must be `HttpOnly`, `SameSite=Strict` and
+not `Secure`, see below), stops it, then runs `--webview-check`: the real
+window (WebView2, WKWebView) follows the one-time link and must show the
+setup wizard's form; a window that cannot open fails the gate, it is
+never skipped. Then it uninstalls the app (`scripts/desktop/`). Pull requests
+touching the desktop app run the same test (`desktop-package.yml`). The
+`desktop` job reads no secret and signs nothing; once the signing
+services exist, the jobs `sign-windows` (SignPath) and `sign-macos`
+(Developer ID) sign them on a release tag after a maintainer's approval,
+and the signed installer goes through the same install test again before
+it is published ([docs/signing.md](./docs/signing.md)). Until then, every
+release says which installers are unsigned.
+
+**Windows (MSI, per user).** Installs for the current user only, without
+administrator rights, under `%LOCALAPPDATA%\Programs\Silene Contributors\Silene`,
+with a Start menu entry. Silent install, as the CI does:
+
+```powershell
+msiexec /i silene-<v>-preview-windows-x64.msi /qn ALLUSERS=2 MSIINSTALLPERUSER=1 /l*v install.log
+msiexec /x silene-<v>-preview-windows-x64.msi /qn          # uninstall
 ```
 
-The launcher auto-selects a loopback port, mints the same one-time
-magic link as `silene start`, and opens the wizard inside the
-native webview. Config and state live in the OS-native user data
-directory:
+SmartScreen: at the first double-click, *"Windows protected your PC"*;
+click **More info**, then **Run anyway**. Only do this for a file whose
+SHA-256 matches `SHA256SUMS` of the release.
+
+**macOS (.pkg, Apple silicon).** Installs `Silene.app` into
+`/Applications` (administrator password asked):
+`sudo installer -pkg silene-<v>-preview-macos-arm64.pkg -target /`.
+To uninstall: `sudo rm -rf /Applications/Silene.app`, then forget the
+package receipt (`pkgutil --pkgs | grep -i silene` gives its identifier,
+`sudo pkgutil --forget <identifier>`).
+
+Gatekeeper: opening the downloaded `.pkg` says Apple cannot check it for
+malicious software. Click **OK**, open **System Settings → Privacy &
+Security**, and click **Open Anyway** next to the Silene message, then
+confirm. The step-by-step version of both bypasses is in
+[docs/first-launch.md](./docs/first-launch.md); bypass a warning only
+knowingly, for a file you verified.
+
+**Data.** Config and state live in the OS-native user data directory,
+which an uninstall leaves in place (delete it by hand to remove
+everything):
 
 - Windows: `%APPDATA%\Silene`
 - macOS: `~/Library/Application Support/Silene`
-- Linux: `$XDG_DATA_HOME/silene` (or `~/.local/share/silene`)
+- Linux (`silene-desktop` from a checkout): `$XDG_DATA_HOME/silene` (or `~/.local/share/silene`)
 
-Binary installers (`.msi`, `.pkg`, AppImage) are produced by the
-`release.yml` GitHub Actions workflow on every release tag.
-**The artefacts are intentionally unsigned** (keeps the project
-free, no $99/year Apple fee, no $400+/year Authenticode EV cert).
-Windows SmartScreen and macOS Gatekeeper will warn at first launch;
-see [docs/first-launch.md](./docs/first-launch.md) for the 2-click
-bypass procedure.
+At each start, a schema migration pending after an update runs behind a
+backup in `backups/` (decision I-12, as `silene run`); if it fails, the
+backup is restored and the app refuses to start, saying why. A manual
+restore's marker suspends the publication at the next start (I-19).
 
-The launcher redirects its output to a log file under `SILENE_HOME`
-because the Windows build is windowed (no attached cmd console).
-Logs land at:
+**Launcher.** The app picks a loopback port, mints the same one-time
+magic link as `silene start`, and opens the wizard in its native window.
+Options of the installed executable (`Silene.exe`,
+`Silene.app/Contents/MacOS/Silene`) and of `silene-desktop`:
+
+| Option | Effect |
+|---|---|
+| `--selfcheck` | `silene selfcheck --json` (SQLite, FTS5, paths, instance lock) with the bundle's interpreter; exit 1 on failure |
+| `--headless`, or `SILENE_DESKTOP_HEADLESS=1` | serve on `127.0.0.1` without window, dialog or one-time link; sign in at `/admin/login` with the admin key (`data/bootstrap_admin.key`) |
+| `--port N` | this loopback port (refused if busy) instead of the first free one from 8765 |
+| `--webview-check` | open the real window on the one-time link, check through the web view that the setup wizard's form shows, print one JSON line (never the link: also in `launcher.log`), stop; exit 0, or 1 when the wizard did not show or no window could open. The line also carries, for diagnosis, the last error of each web-view call (`errors`, redacted), the window's events (`events`), and what the in-process server served (`server`: one-time link, wizard, stylesheet, with status and whether the session cookie came back; `server_round_trip`). The form seen in the window alone decides. The installers' CI gate (decision I-28); refused with `--headless` |
+
+Exit codes of the launcher:
+
+| Code | Meaning |
+|---|---|
+| `0` | stopped normally (window closed, `--selfcheck` or `--webview-check` passed) |
+| `1` | start refused: a migration failed (backup restored) or was refused, the server did not start (with `--headless` too: uvicorn's own exit code 3 never reaches the caller), or `--selfcheck` / `--webview-check` failed |
+| `2` | the `--port` asked for is busy |
+| `3` | windowed launch with neither a window nor a dialog: the server stopped, port and instance lock are free; the reason is on the terminal's stderr and in `launcher.log`, with `--headless` as the way to serve without a window (decision I-29) |
+
+The launcher writes its output to a log file under `SILENE_HOME`, because
+the Windows build is windowed (no attached console); `--selfcheck`
+prints its report there too:
 
 - Windows: `%APPDATA%\Silene\logs\launcher.log`
 - macOS: `~/Library/Application Support/Silene/logs/launcher.log`
@@ -97,10 +167,83 @@ Logs land at:
 Set `SILENE_DESKTOP_CONSOLE=1` to keep stdout/stderr attached to the
 terminal when running the launcher from a shell.
 
-If the embedded `pywebview` window fails to open (missing WebView2
-on Windows 10 < 1803, missing WebKitGTK on a minimal Linux) the
-launcher falls back to a native message box with the URL to paste
-into any browser — the server itself is unaffected.
+If the embedded `pywebview` window fails to open (missing WebView2 on
+Windows 10 < 1803, missing WebKitGTK on a minimal Linux) the launcher
+falls back to a native message box with the URL to paste into any
+browser; once the box is shown, the server keeps serving. On macOS the
+box is `osascript` reading its script on stdin (the link never appears
+in a process list): still running after 3 s means shown (a box nobody
+clicked stays on screen), exit 0 means clicked; an `osascript` that
+fails at once (no GUI session, a syntax error) means not shown, and the
+next paragraph applies. When no message box can be shown either (no
+display, no tkinter), nothing serves invisibly: the launcher stops the
+server, writes on the terminal's stderr that nothing is served, names
+`silene-desktop --headless` and where the admin key is (never the
+one-time link, which expires by itself after 5 minutes), and exits with
+code 3 (decision I-29). If the server itself does not start, no window
+opens: a message box points to `launcher.log`.
+
+**Session cookie on the desktop (decision I-28).** The admin session
+cookie is `Secure` everywhere (SEC-14), except on the desktop launcher's
+own loopback server: there it is sent without `Secure`, still `HttpOnly`
+and `SameSite=Strict`. On `http://127.0.0.1` the traffic never leaves
+the machine, and some WebKit versions (WKWebView, Safari) drop a
+`Secure` cookie there, which would send the window back to the sign-in
+page. The exception holds only when all of these do: the process was
+started by the launcher (an in-memory flag, which no `SILENE_*` variable
+and no configuration key can set), it listens on a loopback address
+(the launcher refuses any other), the request comes from the machine
+itself with a loopback `Host` and no relay header (I-17), no
+`network.public_base_url` is declared, and `auth.admin_cookie_samesite`
+is `strict` or `lax`. `silene run`, `silene start`, the server archive
+and the image are not concerned.
+
+Signing: the steps exist in `release.yml` and stay inactive without the
+certificates (decisions D-6, I-25, [docs/signing.md](./docs/signing.md)).
+
+## Linux workstation: the server archive in user mode
+
+There is no Linux desktop package (decision I-26). To evaluate Silene on
+a Linux workstation, use the [server archive](#linux-server-archive-and-systemd-service)
+without installing it: no root, no Python on the machine, nothing
+written outside your home directory. Tested in CI on Ubuntu 22.04 and
+24.04, Debian 12 and Rocky Linux 9, x86_64 and aarch64, by an ordinary
+account in a container (`scripts/server-archive/test-user-mode.sh`, in
+the `server-archive` workflow, a release gate).
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing     # next to the downloaded archive
+tar -xzf silene-server-<version>-linux-<arch>.tar.gz -C ~
+~/silene-server-<version>-linux-<arch>/bin/silene selfcheck --json   # "fts5": true
+~/silene-server-<version>-linux-<arch>/bin/silene start
+```
+
+`bin/silene start` creates the configuration and the admin key, opens
+your browser on a one-time link to the setup wizard (`--no-browser` to
+skip it; the link is printed only on a terminal) and serves on
+`http://127.0.0.1:8000` (`--port N` for another port). It says where
+the admin key is: sign in at `/admin/login` with it if the link has
+expired. Stop it with **Ctrl+C**.
+
+**Data.** Without `/etc/silene/silene.env` (no service installed),
+`bin/silene` keeps the data in `$XDG_DATA_HOME/silene`, by default
+`~/.local/share/silene` (configuration, state, admin key in
+`data/bootstrap_admin.key`, logs, backups), the same directory as
+`silene-desktop` on Linux; `SILENE_HOME` chooses another one. The
+extracted archive is never written to: a newer version is a new
+extraction that finds the same data (a pending schema migration runs
+behind a backup at start, decision I-12).
+
+**Remove.** Stop it, then delete the two directories:
+
+```bash
+rm -rf ~/silene-server-<version>-linux-<arch> ~/.local/share/silene
+```
+
+This path has no window and no one-click start: it is a command in a
+terminal (the gap with the specification is recorded in I-26). For a
+service that starts with the machine, install the archive as root
+(*Linux server* below).
 
 ## Admin access
 
@@ -315,39 +458,488 @@ python -m pip install --no-index --find-links /path/to/wheels -e .[dev]
 
 Then continue with `silene init` and `silene run`.
 
-## Deploying behind a reverse proxy
+## Linux server: archive and systemd service
 
-Silene is a plain ASGI app; put it behind nginx, Traefik, Caddy, or any TLS
-terminator. Two knobs must be aligned between the proxy and the app:
+The server archive installs Silene as a permanent systemd service
+(decision D-6, lot L7-a). It holds its own Python runtime
+(python-build-standalone 3.12) and the frozen dependencies: the server
+needs neither Python nor network access, and nothing is downloaded at
+install time (INS-10, TST-23).
 
-1. **Trusted-proxy list**: enables rewriting `request.client.host` and
-   `request.url.scheme` from `X-Forwarded-For` / `Forwarded` headers so that
-   rate limiting and audit logs attribute traffic to the real client, not
-   the proxy loopback.
-2. **HTTPS**: with `SILENE_ENV=production`, HSTS and secure cookies rely on the
-   request reaching the app as HTTPS. `ProxyHeadersMiddleware` needs to see
-   `X-Forwarded-Proto: https` from a trusted hop.
+- **Systems:** Ubuntu 22.04 and 24.04, Debian 12, Rocky Linux 9, on
+  x86_64 or aarch64 (glibc). Each is tested in CI by an install in a
+  container without network; Ubuntu 24.04 also under a real systemd
+  (install, upgrade, rollback, uninstall).
+- **Archive:** `silene-server-<version>-linux-<x86_64|aarch64>.tar.gz`,
+  with `SHA256SUMS`, Sigstore signatures and a CycloneDX SBOM beside it:
+  check them first (*Verifying a release*, below). `.deb`, `.rpm`,
+  Flatpak and Snap are out of V1.
+- **Root access** is needed once, for the account, the directories and
+  the service. The service itself runs as the unprivileged `silene` user.
 
-### Config
+### Install
 
-Add a `proxy` block to `config/silene.yaml`:
-
-```yaml
-proxy:
-  trusted_proxies:
-    - 127.0.0.1
-    - 10.0.0.0/8
-  allowed_hosts:
-    - silene.example.org
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+tar -xzf silene-server-<version>-linux-x86_64.tar.gz
+cd silene-server-<version>-linux-x86_64
+sudo ./install.sh --dry-run        # the list of changes, nothing done
+sudo ./install.sh --enable         # asks, installs, enables and starts
 ```
 
-- `trusted_proxies` gates the `X-Forwarded-*` rewrite. Use `["*"]`
-  only when the app is guaranteed unreachable except through the proxy.
-- `allowed_hosts` is applied by `TrustedHostMiddleware`: any request
-  whose `Host` header does not match is rejected with `400` before the
-  handler runs. Leave empty for local dev; pin it in production to the
-  names the service is actually advertised under (wildcards supported,
-  e.g. `*.example.org`).
+`install.sh` prints every change it is about to make and asks before
+the first one (`--yes` accepts them for an unattended install; without
+a terminal and without `--yes`, it stops and changes nothing). It also
+checks every file of the archive against `MANIFEST.sha256`, then:
+
+| Path | Content |
+|---|---|
+| user and group `silene` | system account, no login shell (`nologin`) |
+| `/opt/silene/<version>/` | the archive, owned by root, read-only for the service |
+| `/opt/silene/current`, `/opt/silene/previous` | symlinks to the version in service and the one before it |
+| `/var/lib/silene/` | `SILENE_HOME`: configuration, keys, databases, backups (`silene`, 0750) |
+| `/etc/silene/silene.env` | service settings (root:silene, 0640), never overwritten by an upgrade |
+| `/etc/systemd/system/silene.service` | the unit, replaced on each upgrade |
+
+It generates the admin key in `/var/lib/silene/data/bootstrap_admin.key`
+(0600, never printed), runs `silene selfcheck`, `silene init` and
+`silene migrate` as `silene`, and starts the service only with
+`--enable`. Running it again with the same version is harmless.
+
+**First sign-in.** Silene listens on `127.0.0.1:8000` only. From your
+computer, open a tunnel (`ssh -L 8000:127.0.0.1:8000 <server>`), browse
+to `http://127.0.0.1:8000/admin/login` and sign in with the key shown by
+`sudo cat /var/lib/silene/data/bootstrap_admin.key`. The setup wizard
+follows; the public API stays unpublished until you publish. To serve a
+public name over HTTPS, see *Deploying behind a reverse proxy* below.
+
+**Service.**
+
+```bash
+sudo systemctl status silene
+sudo journalctl -u silene -f
+sudo systemctl restart silene               # after editing /etc/silene/silene.env
+sudo -u silene /opt/silene/current/bin/silene selfcheck   # service stopped: the lock is free
+```
+
+`/etc/silene/silene.env` holds `SILENE_HOME`, `SILENE_ENV=production`,
+`SILENE_LISTEN_HOST` and `SILENE_LISTEN_PORT` (read by the unit only)
+and any other `SILENE_*` variable. Keep `SILENE_HOME=/var/lib/silene`:
+the unit allows writes there only. Local changes to the unit go in a
+drop-in (`sudo systemctl edit silene`), which upgrades keep. The unit is
+hardened: `ProtectSystem=strict`, `ReadWritePaths=/var/lib/silene`,
+`ProtectHome`, `PrivateTmp`, `PrivateDevices`, `NoNewPrivileges`, no
+capabilities, a `@system-service` system call filter, and
+`Restart=on-failure`. `bin/silene` runs as root only for
+`update apply`; any other command must run as `silene`
+(`sudo -u silene …`), so that root never creates files the service
+cannot read.
+
+**Rocky Linux 9 and SELinux.** With SELinux enabled, `install.sh`
+restores the default labels of `/opt/silene`, `/var/lib/silene` and
+`/etc/silene` (`restorecon`). No policy module is shipped: the service
+is expected to run in the unconfined service domain, like other
+programs under `/opt`. This is not tested in CI (containers run without
+SELinux): check `ps -eZ | grep silene` and `ausearch -m avc` after the
+first start. The firewall is not touched: the port is on the loopback.
+
+### Upgrade and rollback
+
+Extract the new archive and run its `install.sh` (`--upgrade` makes it
+fail when nothing is installed yet):
+
+- **Service running:** the new version is copied beside the installed
+  one and its `silene update apply` takes over (see *Server archive:
+  `install.sh --upgrade`* below): backup, migration, switch of
+  `current`, start, health check, automatic return to the previous
+  version when the new one does not answer. Its JSON report is kept in
+  `/var/lib/silene/backups/upgrade-<time>-<from>-to-<to>.json`.
+- **Service stopped** (or an archive whose `silene update capabilities`
+  does not announce the update contract this `install.sh` speaks): the data
+  is copied to `/var/lib/silene/backups/pre-upgrade-<time>-<from>-to-<to>`
+  (the space is checked first; 7 copies kept), `current` is switched,
+  `silene selfcheck` and `silene migrate` run as `silene`; if they fail,
+  the copy is put back and `current` switched back.
+
+Going back on purpose is a symlink switch plus, when the upgrade copied
+or migrated the data, that copy put back:
+
+```bash
+sudo /opt/silene/current/install.sh --rollback
+```
+
+The plan says which copy comes back: the one of the most recent upgrade
+between the two versions, the `update apply` report or the pre-upgrade
+copy, whichever is newer. A newer report without a backup (that upgrade
+migrated nothing) puts nothing back: an older copy would predate the
+data in service. Data written since the upgrade is lost with an `update
+apply` backup, or kept aside in `/var/lib/silene/backups/rolled-back-*`
+with a pre-upgrade copy. Either way the publication is left suspended at
+the next start (decision I-19): `silene update restore` records it for a
+backup, `silene update mark-restored` of the previous version (as
+`silene`, once the copy is back) for a pre-upgrade copy; when that record
+cannot be written, the rollback stops before switching, service stopped.
+Resume the publication from the console once you have checked what came
+back. A previous version too old to record it is named in the plan.
+
+### Uninstall
+
+```bash
+sudo /opt/silene/current/uninstall.sh          # keeps /var/lib/silene, /etc/silene and the account
+sudo /opt/silene/current/uninstall.sh --purge  # deletes them too
+```
+
+Without `--purge`, the configuration, the admin and API keys, the mirror
+and the backups stay; installing the archive again reuses them. API
+keys stop working while Silene is removed. Before `--purge`, keep a copy
+if needed: `sudo tar -C / -czf silene-data.tar.gz var/lib/silene etc/silene`.
+
+### Build the archive
+
+```bash
+make server-archive        # = scripts/server-archive/build.sh
+```
+
+The build runs on the target architecture (x86_64, or aarch64 on an ARM
+machine), downloads the python-build-standalone release pinned with its
+SHA-256 in `scripts/server-archive/runtime.lock`, installs
+`requirements.txt` with `--require-hashes` (binary wheels only) and the
+project wheel, removes pip, and writes
+`dist/server-archive/silene-server-<version>-linux-<arch>.tar.gz` and
+`SHA256SUMS`. File order, owners and dates are fixed
+(`SOURCE_DATE_EPOCH`, last commit by default). The `server-archive`
+workflow builds both architectures and runs the install tests; it
+publishes nothing.
+
+## Verifying a release
+
+Each release (lots L7-c, L7-e) comes from the `release.yml` workflow, run
+on the pushed tag `v<version>` after lint, tests, the real-backend suites
+(Elasticsearch, OpenSearch, Solr), docker-e2e on the very image published,
+the server archive and desktop install tests and, once a previous release
+exists, the upgrade from that release's published image and archive,
+both verified with cosign (TST-19: a missing one stops the release). A
+maintainer then approves the protected `release` environment; the GitHub
+release is created as a draft, its files downloaded again and verified,
+and only then published, so a release is complete or absent
+([docs/signing.md](./docs/signing.md)). Nothing in it is signed with a
+stored key: the
+signatures are *keyless* (Sigstore), bound to the workflow identity
+`https://github.com/maribakulj/mini-GLAM-API/.github/workflows/release.yml@refs/tags/v<version>`
+and logged in the public Rekor transparency log. Install
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+3 or later (the release signs with 3.1.6, whose bundles are in the
+Sigstore bundle format) to check them.
+
+**Release assets.**
+
+| File | What it is |
+|---|---|
+| `silene-server-<v>-linux-<x86_64\|aarch64>.tar.gz` | the server archives |
+| `silene-server-<v>-linux-<arch>.cdx.json` | CycloneDX SBOM of each archive (runtime, every package) |
+| `silene-image-<v>-linux-<amd64\|arm64>.cdx.json` | CycloneDX SBOM of each platform of the image |
+| `silene_api-<v>-*.whl`, `silene_api-<v>.tar.gz` | wheel and sdist |
+| `silene-<v>-preview-windows-x64.msi`, `silene-<v>-preview-macos-arm64.pkg` | desktop installers: unsigned technical-evaluation previews (see *Desktop bundle*) |
+| `SHA256SUMS` | SHA-256 of every file above |
+| `SHA256SUMS.sigstore.json`, `silene-server-*.tar.gz.sigstore.json` | Sigstore bundles: signature, certificate, transparency log entry |
+
+**Files.** Check the signature of `SHA256SUMS`, then the files against it:
+
+```bash
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/maribakulj/mini-GLAM-API/.github/workflows/release.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-trigger push \
+  SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing     # only the files you downloaded
+```
+
+A server archive also carries its own bundle
+(`cosign verify-blob --bundle silene-server-<v>-linux-x86_64.tar.gz.sigstore.json ...`,
+same options). To pin one release rather than any tag, replace the
+regular expression by `--certificate-identity
+https://github.com/maribakulj/mini-GLAM-API/.github/workflows/release.yml@refs/tags/v<version>`.
+`--certificate-github-workflow-trigger push` is part of the check: a
+release is only ever published by a tag push (decision I-20), and a
+manual run of the workflow on a tag carries the same identity, so the
+trigger is what tells them apart.
+
+**Image.** `ghcr.io/maribakulj/silene:<version>` (and `latest` for the
+highest final version published: a fix for an older line, `v1.4.3`
+after `v2.0.0`, leaves `latest` on `v2.0.0`; the GitHub release follows
+the same rule) is one index for `linux/amd64` and `linux/arm64`. The
+signature covers the index and each platform:
+
+```bash
+cosign verify ghcr.io/maribakulj/silene:<version> \
+  --certificate-identity-regexp '^https://github.com/maribakulj/mini-GLAM-API/.github/workflows/release.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-trigger push
+# The SBOM of one platform, as a signed attestation:
+cosign verify-attestation --type cyclonedx ghcr.io/maribakulj/silene:<version> \
+  --certificate-identity-regexp '^https://github.com/maribakulj/mini-GLAM-API/.github/workflows/release.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-trigger push > /dev/null
+```
+
+Deploy by digest (`ghcr.io/maribakulj/silene@sha256:...`, given in the
+release notes) rather than by tag; `deploy/k8s/silene.yaml` names the
+version of its release, never `latest`.
+
+**Provenance.** A SLSA build provenance attestation (GitHub artifact
+attestations) covers the image index and every file of `SHA256SUMS`:
+
+```bash
+gh attestation verify silene-server-<v>-linux-x86_64.tar.gz --repo maribakulj/mini-GLAM-API
+gh attestation verify oci://ghcr.io/maribakulj/silene:<version> --repo maribakulj/mini-GLAM-API
+```
+
+**SBOM.** The `.cdx.json` files are CycloneDX JSON (1.6 or later, made
+by syft 1.57.2): feed them to a vulnerability scanner (`grype sbom:<file>`,
+Dependency-Track...). They list the Python runtime and every package the
+archive or the image ships.
+
+**Desktop installers** are unsigned technical-evaluation previews until
+the signing services of [docs/signing.md](./docs/signing.md) are set up;
+the release notes say, for each installer, whether it is signed.
+`SHA256SUMS` and its signature cover them either way. Each was installed,
+self-checked with no Python on the `PATH`, launched and probed on a
+clean runner before the release (*Desktop bundle*), and again once
+signed. A signed one can also be checked on its platform:
+
+```powershell
+Get-AuthenticodeSignature .\silene-<v>-preview-windows-x64.msi   # Status: Valid
+```
+
+```bash
+pkgutil --check-signature silene-<v>-preview-macos-arm64.pkg        # Developer ID Installer
+spctl --assess --type install -v silene-<v>-preview-macos-arm64.pkg # accepted, Notarized Developer ID
+```
+
+### Release dry run
+
+`make release-dry-run` (`scripts/release/dry-run.sh`) does locally, for
+this machine's architecture only, what the release workflow checks: the
+pinned syft (`scripts/release/tools.lock`, SHA-256 checked), the image
+(native BuildKit build, OCI archive, `silene selfcheck` in it), the
+server archive, both SBOMs, the image index merged by digest and pushed
+to a throwaway registry on `127.0.0.1:5000`, then `build/release/bundle`
+with its `SHA256SUMS`, verified. `ARGS=--e2e` adds docker-e2e on the
+image; `ARGS=--no-registry` skips the registry. It needs Docker (buildx),
+skopeo, curl and the network; it signs and publishes nothing. In CI, a
+pull request touching the release chain (or the desktop app, whose
+installers are release gates, decision I-24) runs the whole `release.yml`
+as a dry run, and so does a manual run (`workflow_dispatch`): it has no
+input and never publishes (decision I-20). The tag push is the only way
+to publish.
+
+**Dispatch before tagging.** Before pushing a release tag, run
+`release.yml` by `workflow_dispatch` on the commit to tag (Actions →
+Release → Run workflow, or `gh workflow run release.yml --ref <branch>`),
+and push the tag only if that run is green: its runners are pinned
+(`ubuntu-24.04`, `windows-2025`, `macos-15`), so the tag run builds on the
+same systems. Then push `v<version>` (matching `pyproject.toml`); after
+the gates, approve the `release` environment when the run asks
+(docs/signing.md, *The `release` environment*).
+
+### Re-running a release
+
+A version keeps one content (decision I-20): a tag is never moved nor
+reused, and nothing rebuilds a published version.
+
+- **A job of the tag run failed** (a transient outage, a registry or API
+  error): use **Re-run failed jobs** on that same run. GitHub reuses the
+  artifacts of the jobs that passed and the same commit; `publish` asks
+  for a new approval and picks up where it stopped: an image already in
+  the registry with the verified digest is not pushed again, a draft left
+  for the tag is deleted and recreated. A version already present with
+  another digest, or a release already published for the tag, stops the
+  job.
+- **`plan` failed on the `release` environment** (missing, no reviewer,
+  unrestricted): fix it, then **Re-run all jobs** on that run.
+- **The re-run cannot finish** (a fix is needed in the tree, the run's
+  artifacts expired after 7 days, GitHub refuses to re-run a run older
+  than 30 days): publish a new version (`v<version+1>`, after the dispatch
+  above). Leave the failed tag in place; a draft it left can be deleted by
+  hand.
+
+TST-19 reads the previous release of `maribakulj/mini-GLAM-API` and
+`ghcr.io/maribakulj/silene`: once the first release is out, make its GHCR
+package public, or the next release fails at TST-19.
+
+## Deploying behind a reverse proxy
+
+Silene does not terminate TLS (decision I-13): Caddy, nginx or Apache
+httpd holds the certificate and forwards to Silene on the loopback
+(`127.0.0.1:8000` with the server archive). Silene never opens a port,
+obtains a certificate or changes the firewall itself (spec V1 §4.2).
+
+### Network assistant
+
+Console → **Network** (`/admin/ui/network`, FR/EN). Reach the console
+through an SSH tunnel (`ssh -L 8000:127.0.0.1:8000 server`, then
+`http://127.0.0.1:8000/admin`): the snippets below keep `/admin` off the
+public address.
+
+1. **Declare** the public address (`https://collections.example.org`,
+   scheme and name only, no path), whether a reverse proxy sits in front
+   and its address as Silene sees it (`127.0.0.1` when it runs on the
+   same server, or its IP or network), and optional extra host names.
+   The declaration applies at once, without a restart. A declaration
+   that would refuse the address you are using to reach the console is
+   refused.
+2. **Copy** the proxy configuration generated for that name (Caddy,
+   nginx, Apache); the listening address it forwards to can be changed
+   on the page.
+3. **Run the checks**, from the server itself: the name resolves; `GET
+   <public address>/v1/livez` answers 200; the answer comes from this
+   Silene (the request carries a signed token valid 60 s, and only this
+   installation answers with what it saw); Silene saw the declared scheme
+   and, behind a proxy, a request coming from the declared proxy. Every
+   check says passed, failed (with the reason) or not run. Until all
+   pass the dashboard shows "Ready locally, external publication not
+   validated"; after, "Public address checked from this server". The last
+   report is kept in `SILENE_HOME/data/network_check.json`.
+
+### What the declaration enforces
+
+```yaml
+network:            # called `proxy` before decision I-16: a `proxy:` key no longer loads
+  public_base_url: https://collections.example.org
+  trusted_proxies: [127.0.0.1]        # IP addresses or CIDR networks
+  allowed_hosts: []                   # optional extra names, *.example.org allowed
+```
+
+- **Host.** Once `public_base_url` is set, only its host and
+  `allowed_hosts` are answered from anywhere; any other `Host` gets
+  `400 invalid_host` (JSON error, the value is neither echoed nor
+  logged). A loopback name (`localhost`, `127.0.0.1`, `::1`) is answered
+  besides only when the TCP peer, read before any `X-Forwarded-For`
+  rewrite, is the loopback (`::ffff:127.0.0.1` included) and the request
+  carries none of `Forwarded`, `Via`, `X-Forwarded-For`, `X-Forwarded-Host`,
+  `X-Forwarded-Proto`, `X-Real-IP` (decision I-17): the health check of
+  `update apply`, the container's `HEALTHCHECK` and an SSH tunnel pass; a
+  proxy on the same server relaying an outside `Host: localhost` does
+  not. A name listed in `allowed_hosts`, `localhost` included, is
+  answered from any peer. Without `public_base_url`, a non-empty
+  `allowed_hosts` alone is enforced; both empty answer any Host
+  (workstation only).
+- **Docker published port.** A port published with `docker run -p
+  8000:8000` reaches Silene from the bridge gateway (`172.17.0.1`), not
+  from the loopback: `http://localhost:8000` on the host is refused once
+  an address is declared. Go through the public address, or list
+  `localhost` in `network.allowed_hosts`. The network assistant refuses a
+  declaration that would cut off the console you are using that way.
+- **Kubernetes probes.** The kubelet sends the pod IP as `Host`, refused
+  once an address is declared: give both probes
+  `httpHeaders: [{name: Host, value: <public host>}]` (commented in
+  `deploy/k8s/silene.yaml` next to `public_base_url`).
+- **Links.** The OAI-PMH `baseURL` (`public_base_url` + `/v1/oai`) and
+  `<request>`, and the links the console shows, are built on
+  `public_base_url`, never on the request's `Host`; `oai.base_url` no
+  longer exists (decision I-16) and is refused at load. With nothing
+  declared they use a checked `Host` or the listening socket.
+- **Forwarded headers.** `X-Forwarded-For` (every header line, in order,
+  read right to left: the right-most address that is not a trusted proxy
+  is the client) and
+  `X-Forwarded-Proto` are applied only when the TCP peer is in
+  `trusted_proxies`; from anyone else they are ignored. `Forwarded`
+  (RFC 7239) and `X-Forwarded-Host` are never read. `silene run` starts
+  uvicorn with `proxy_headers=False`, so uvicorn no longer trusts
+  `127.0.0.1` on its own; `["*"]` trusts every peer and is only safe when
+  nothing but the proxy can reach Silene. Entries that are not an IP
+  address or network (a host name) are refused at load.
+- **HTTPS.** An `https` public address requires `trusted_proxies` (the
+  proxy terminating TLS) and `auth.admin_cookie_secure: true`; Silene then
+  marks its language cookie `Secure` too and sends
+  `Strict-Transport-Security: max-age=31536000` on the requests that
+  arrived over HTTPS, as the trusted proxy reports it with
+  `X-Forwarded-Proto: https` (decision I-18; RFC 6797 forbids it over
+  plain HTTP, so the loopback health check never gets it). HSTS is not
+  tied to `SILENE_ENV=production`, and a plain-HTTP address never gets
+  it. Once browsers have seen it, going back to an `http` address locks
+  returning visitors out for a year: the network page warns about it.
+- **`includeSubDomains`, `preload`.** Silene pins only the published
+  name. Pinning every subdomain, or entering the preload lists, is the
+  institution's decision for its whole domain: make it at the proxy, and
+  have the proxy *replace* Silene's header rather than add a second one
+  (browsers read only the first). Caddy, inside `reverse_proxy`:
+  `header_down Strict-Transport-Security "max-age=31536000;
+  includeSubDomains"`; nginx: `proxy_hide_header
+  Strict-Transport-Security;` then `add_header Strict-Transport-Security
+  "max-age=31536000; includeSubDomains" always;`; Apache: `Header unset
+  Strict-Transport-Security` then `Header always set
+  Strict-Transport-Security "max-age=31536000; includeSubDomains"`.
+
+### Example: Caddy (certificate obtained automatically)
+
+```caddyfile
+collections.example.org {
+    @console path /admin /admin/* /admin-static/*
+    respond @console 404
+    # Caddy sets X-Forwarded-For / X-Forwarded-Proto itself.
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+### Example: nginx
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name collections.example.org;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    ssl_certificate     /etc/ssl/certs/collections.example.org.pem;
+    ssl_certificate_key /etc/ssl/private/collections.example.org.key;
+    server_name collections.example.org;
+
+    location ^~ /admin { return 404; }
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        # Replace, never append: what the client sent proves nothing.
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Forwarded "";
+        proxy_set_header X-Forwarded-Host "";
+    }
+}
+```
+
+### Example: Apache httpd
+
+```apache
+# Modules: proxy, proxy_http, headers, ssl
+<VirtualHost *:80>
+    ServerName collections.example.org
+    Redirect permanent / https://collections.example.org/
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName collections.example.org
+    SSLEngine on
+    SSLCertificateFile    /etc/ssl/certs/collections.example.org.pem
+    SSLCertificateKeyFile /etc/ssl/private/collections.example.org.key
+    ProxyPreserveHost On
+    RequestHeader set X-Forwarded-Proto "https"
+    RequestHeader unset Forwarded
+    <LocationMatch "^/admin">
+        Require all denied
+    </LocationMatch>
+    ProxyPass        / http://127.0.0.1:8000/
+    ProxyPassReverse / http://127.0.0.1:8000/
+</VirtualHost>
+```
+
+The assistant generates the same three for the declared name and
+listening address.
 
 ### Backend authentication
 
@@ -398,40 +990,6 @@ public rate limit by the worker count. Silene therefore:
 Set `SILENE_RATE_LIMIT_REDIS_URL=redis://...` to share state across
 workers, or keep the default single-worker run.
 
-### Example: nginx
-
-```nginx
-upstream silene {
-  server 127.0.0.1:8000;
-}
-
-server {
-  listen 443 ssl http2;
-  server_name silene.example.org;
-
-  ssl_certificate     /etc/ssl/silene.crt;
-  ssl_certificate_key /etc/ssl/silene.key;
-
-  # Force HTTPS; Silene emits HSTS with SILENE_ENV=production.
-  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-
-  location / {
-    proxy_pass http://silene;
-    proxy_set_header Host              $host;
-    proxy_set_header X-Forwarded-Proto https;
-    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Host  $host;
-    proxy_read_timeout 30s;
-  }
-}
-
-server {
-  listen 80;
-  server_name silene.example.org;
-  return 301 https://$host$request_uri;
-}
-```
-
 ### Example: Traefik (static labels)
 
 ```yaml
@@ -441,7 +999,8 @@ labels:
   - traefik.http.routers.silene.entrypoints=websecure
   - traefik.http.routers.silene.tls=true
   - traefik.http.services.silene.loadbalancer.server.port=8000
-  # Ensure Traefik forwards the standard X-Forwarded-* headers (default on).
+  # Ensure Traefik forwards the standard X-Forwarded-* headers (default on),
+  # and list Traefik's address in network.trusted_proxies.
 ```
 
 ### Sanity check
@@ -451,6 +1010,9 @@ After deploying, from an external client:
 ```bash
 # Public liveness should be reachable without a key.
 curl -sfI https://silene.example.org/v1/livez
+
+# Any other Host is refused.
+curl -s -H 'Host: evil.example' http://127.0.0.1:8000/v1/livez   # expect invalid_host
 
 # /metrics should refuse anonymous scrapes in prod.
 curl -sI https://silene.example.org/metrics               # expect 401
@@ -463,4 +1025,145 @@ curl -sI https://silene.example.org/docs                  # expect 404
 
 Audit logs (look for `"route":"/v1/..."` entries) should carry the real
 client IP in their `subject` / rate-limit bucket. If they still report the
-proxy IP, `proxy.trusted_proxies` is not picking up the hop.
+proxy IP, `network.trusted_proxies` is not picking up the hop.
+
+## Updating and rolling back (decision I-12)
+
+Nothing is downloaded by Silene (no signed update channel in V1): you
+bring the new version. Whenever a database schema must change, the data
+is backed up first, then migrated, and the backup is restored if the
+migration fails.
+
+- **At start.** `silene run` and `silene start` (hence the systemd unit
+  and the container image, whose command is now `silene run`) check the
+  state database and the mirror store before serving. Nothing to
+  migrate: nothing is written. Otherwise: a backup, then the migrations;
+  on failure the backup is restored and the start stops with
+  `update_migration_failed` and the backup's path. A database newer than
+  the running version is refused (`update_schema_newer`): install the
+  newer version again, or restore a backup made by this one.
+- **Backups.** `SILENE_HOME/backups/auto-<time>-<label>.silene-backup`
+  (0600, directory 0700), the 7 most recent automatic ones kept. A zip
+  with `manifest.json` (format, Silene version, date, SHA-256 of each
+  member, `contains_secrets: false`, schema versions), the state
+  database and the mirror store (copied hot with SQLite's backup API)
+  and `config/silene.yaml` redacted (decision I-10). Secrets
+  (`SILENE_HOME/secrets`, the key files in `SILENE_HOME/data`) are never
+  in it and an update never touches them; keys survive as hashes in the
+  state database. Refused before anything is written when the disk lacks
+  room for twice the databases and configuration plus the largest
+  database and 16 MiB (`update_insufficient_space`).
+- **Commands** (service stopped; they hold the instance lock, and refuse
+  with `update_service_running` otherwise):
+
+  ```bash
+  silene update migrate [--label from-1.0] [--json]   # backup, migrate, restore on failure
+  silene update restore --backup <path> [--json]      # put a backup back
+  silene update mark-restored --archive <name> [--json]  # suspend the publication at the next start
+  silene update capabilities [--json]                 # the update contract (read by install.sh)
+  ```
+
+  None of them validates the whole configuration: they read
+  `storage.sqlite_path` from the raw YAML (the default otherwise), so a
+  configuration the installed version refuses (a block renamed since)
+  does not stop a migration or a restore. A file that is not YAML, or not
+  a mapping, is refused as JSON (`update_config_unreadable`, exit 4).
+  With `--json`, `migrate` prints `{"status": "backup_taken", "backup":
+  ...}` once its backup exists and before the first migration, then its
+  outcome.
+
+  `restore` checks every member's SHA-256 and refuses a newer format; it
+  replaces the databases, sets aside (never deletes) one the backup did
+  not hold as `<name>.rolled-back-<time>`, and rewrites the configuration
+  only if it changed since the backup (an unchanged file keeps any
+  secret written in it by hand). A file that cannot be put back (disk
+  full, permissions) is reported as `update_restore_failed` with its
+  cause, never a traceback. Exit codes: 0 done, 1 migration failed and
+  data restored, 3 restore failed too (restore by hand before starting
+  any version), 4 refused, nothing changed (a publication marker that
+  cannot be written included: nothing is restored without it).
+- **Publication after a restore** (decision I-19). A restore you run
+  leaves the publication suspended, whatever the mode and the age of the
+  backup: the configuration it brings back may predate an emergency
+  unpublication, and its mirror may hold records a later synchronisation
+  had withdrawn. `silene update restore` writes
+  `SILENE_HOME/data/restore_pending.json` (0600: archive, date of the
+  backup, date of the restore) before it touches any file, and reports `"publication":
+  "suspended_at_next_start"`; at the next start, before the scheduler and
+  before any request, a serving publication is suspended with the reason
+  `restored_from_backup: <archive>` and the marker deleted. If that
+  suspension fails, Silene does not start (the marker stays). Check what
+  came back, then resume from the console; resuming is refused
+  (`409 visibility_stale`) while a harvested source's visibility check is
+  expired: run a full synchronisation first. `--rollback` (passed by
+  `update apply` when it restores the backup it took minutes earlier,
+  service stopped) writes no marker and reports `"unchanged"`.
+  `install.sh --rollback` restores an `update apply` backup without
+  `--rollback`, and marks a pre-upgrade copy with `silene update
+  mark-restored`: suspended at the next start either way.
+
+### Server archive: `install.sh --upgrade`
+
+The server archive installs each version in `/opt/silene/<version>`,
+points `/opt/silene/current` at the one in service and keeps the data in
+`/var/lib/silene`. On upgrade, `install.sh` copies the new version beside
+the others and hands over, as root, to the new version's:
+
+```bash
+/opt/silene/<new>/bin/silene update apply --install-root /opt/silene --new <new> \
+    --home /var/lib/silene --service silene.service --user silene --group silene \
+    --health-url http://127.0.0.1:8000/v1/livez [--health-timeout 60] \
+    --unit-file /opt/silene/<new>/systemd/silene.service \
+    --unit-path /etc/systemd/system/silene.service
+```
+
+1. `systemctl stop silene.service`;
+2. as `silene`, `silene update migrate --json` (backup, migrations,
+   restore on failure). Its outcome is read strictly: only an error that
+   guarantees the data is as before (`update_migration_failed`, which
+   restored its backup, or a refusal before any change) restarts the
+   previous version (exit 1). Anything else (killed by a signal or the
+   OOM killer, a traceback, no JSON, an unknown code) restores the backup
+   `migrate` announced before migrating, then restarts the previous
+   version (exit 1); without an announced backup, the service stays
+   stopped (exit 3);
+3. the new unit replaces the old one in `--unit-path` (atomic rename,
+   `daemon-reload`) only now that the data suits the new version;
+   `current` is switched with one atomic rename, the service started,
+   and `/v1/livez` polled for `--health-timeout` seconds;
+4. it does not start or does not answer: stop, `silene update restore
+   --rollback` of that backup as `silene` (the publication is left as it
+   was, decision I-19), the old unit put back, `current` switched back,
+   service started and checked (exit 2).
+
+**Health check.** A service listening on a wildcard address is probed
+over the loopback (`0.0.0.0` → `127.0.0.1`, `::` → `[::1]`), an IPv6
+literal in brackets; the loopback exception (decision I-17) admits it.
+On another address, the probe names the declared public host in `Host`
+(`network.public_base_url`, or the first name of
+`network.allowed_hosts`), read from the raw configuration, so that the
+`Host` check admits it once an address is declared.
+
+It prints one JSON line (`status`, `previous`, `new`, `serving`, `backup`,
+`detail`). Exit codes: 0 updated, 1 migration failed (data restored,
+previous version serving), 2 rolled back (new version did not start or
+did not answer, previous version serving), 3 the automatic rollback
+failed, the migration's outcome is unknown, or the previous version does
+not answer (manual intervention), 4 refused, nothing changed.
+`install.sh` reads the exit code together with the report's `status`
+(`updated`, `migration_failed`, `rolled_back`, `rollback_failed`,
+`failed`): any other pair (a Python that died with exit 1 and no report,
+137 when killed, an argparse error's 2) is reported as an unknown state
+to check by hand, never as "data restored". To go back later by hand: stop the service, run
+`sudo -u silene /opt/silene/current/bin/silene update restore --backup
+<path from the report>`, point `current` back, start the service, then
+resume the publication from the console (it was suspended at start,
+decision I-19).
+
+`install.sh` hands over only to a version that says it speaks this
+contract: it runs `<new>/bin/silene update capabilities --json` (as root,
+offline, reading no data) and checks for contract `silene-update`
+version 2 (`--unit-file`/`--unit-path`, `mark-restored`) with an `apply`
+command. It checks the archive against its `MANIFEST.sha256` before
+that probe runs anything from it. Any other answer (an archive older
+than L7-b exits with a usage error) takes the offline path.

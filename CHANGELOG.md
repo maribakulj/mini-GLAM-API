@@ -21,6 +21,530 @@ the old names are simply gone.
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
 
+### V1 conformity, lot L7: distribution
+
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13, I-19, I-20 to I-30.
+
+- **Linux server archive (L7-a).** Decision D-6, I-12, INS-10, TST-23.
+  Tests: `tests/security/test_v1_l7a_server_archive.py`, the
+  `server-archive` workflow.
+  - *Build.* `scripts/server-archive/build.sh` (`make server-archive`)
+    writes `dist/server-archive/silene-server-<v>-linux-<x86_64|aarch64>.tar.gz`
+    and `SHA256SUMS`: CPython 3.12.16 from python-build-standalone
+    `20261211` (`install_only_stripped`, SHA-256 pinned per architecture
+    in `scripts/server-archive/runtime.lock`), `requirements.txt` with
+    `--require-hashes` and binary wheels only, the project wheel, pip
+    removed, hash-based bytecode; `BUILDINFO` and `MANIFEST.sha256`
+    inside; sorted entries, fixed owners and `SOURCE_DATE_EPOCH` dates.
+    Native builds only (aarch64 on an ARM runner).
+  - *Install.* `install.sh` (bash, root) shows the plan and asks
+    (`--yes`, `--dry-run`); checks the manifest; creates the `silene`
+    system account (`nologin`), `/opt/silene/<v>` (root, read-only),
+    `/var/lib/silene` (0750), `/etc/silene/silene.env` (root:silene
+    0640, kept by upgrades), a random admin key (0600, never printed)
+    and `/etc/systemd/system/silene.service`; runs `silene selfcheck`,
+    `init` and `migrate` as `silene`; starts only with `--enable`;
+    restores SELinux labels when enabled; never uses the network. The
+    unit runs `silene run` on `127.0.0.1:8000` as `silene` with
+    `ProtectSystem=strict`, `ReadWritePaths=/var/lib/silene`,
+    `NoNewPrivileges`, `PrivateTmp`, `ProtectHome`, `PrivateDevices`,
+    no capabilities, a `@system-service` syscall filter and
+    `Restart=on-failure` (`systemd-analyze security`: 1.4).
+    `bin/silene` runs the bundled Python only (`-I -B`), reads
+    `/etc/silene/silene.env` when `SILENE_HOME` is unset, and refuses to
+    run as root on the service's data (except `update apply`).
+  - *Upgrade and rollback.* With the service running and a new version
+    that has `silene update apply` (L7-b), `install.sh` copies it beside
+    the installed one and hands over to it, keeping its report in
+    `/var/lib/silene/backups/upgrade-*.json`; otherwise it copies the
+    data to `backups/pre-upgrade-*` (space checked, 7 kept), switches
+    `/opt/silene/current` (atomic rename; `previous` kept), runs
+    `selfcheck` and `migrate`, and puts everything back on failure.
+    `install.sh --rollback` switches back and restores the backup or
+    copy of that upgrade. `uninstall.sh` keeps `/var/lib/silene`,
+    `/etc/silene` and the account unless `--purge`.
+  - *CI.* `.github/workflows/server-archive.yml` (pull requests on the
+    relevant paths, `workflow_dispatch`; never publishes): build on
+    `ubuntu-24.04` and `ubuntu-24.04-arm`; offline install
+    (`--network none`) in `ubuntu:22.04`, `ubuntu:24.04`, `debian:12` and
+    `rockylinux:9` for both architectures (`test-install.sh`:
+    `selfcheck` with no Python in `PATH`, `/v1/livez`, uninstall); real
+    systemd on the runners (`test-systemd.sh`: enable, hardening,
+    upgrade, rollback, offline upgrade, uninstall and reinstall, purge).
+
+- **Network assistant and assisted update (L7-b).** Decisions I-12,
+  I-13, spec V1 §4.2. Tests: `tests/security/test_v1_l7b_network.py`,
+  `tests/security/test_v1_l7b_update.py`.
+  - *Network.* `network.public_base_url` (`scheme://host[:port]`, no
+    path) is the address links are built on: the OAI-PMH `baseURL` and
+    the console's links never reflect the
+    request's `Host` (with nothing declared: a checked `Host` or the
+    listening socket). Once declared, any `Host` but its host and
+    `network.allowed_hosts` gets `400 invalid_host`
+    (new code; the value is neither echoed nor logged). A new edge
+    middleware (`app/network/`) reads `network` on every request, so
+    changes apply without a restart; it replaces Starlette's
+    `TrustedHostMiddleware` and uvicorn's `ProxyHeadersMiddleware`:
+    `X-Forwarded-For` (right to left) and `X-Forwarded-Proto` are
+    applied only from `network.trusted_proxies`, now IP addresses or
+    networks only (a name is refused at load); `Forwarded` is never
+    read; `silene run`/`start` pass `proxy_headers=False` to uvicorn,
+    which trusted `127.0.0.1` on its own. HSTS is sent when the
+    declared address is https, no longer on `SILENE_ENV=production`;
+    an https address requires `trusted_proxies` (Silene does not
+    terminate TLS) and `auth.admin_cookie_secure: true`, and the
+    language cookie becomes `Secure` too.
+  - *Assistant.* `/admin/ui/network` (FR/EN, CSRF): declaration
+    applied at once, refused if it would lock out the address in use;
+    Caddy, nginx and Apache configurations generated for the name, the
+    console kept off the public address; checks run from the server
+    (DNS, `GET <address>/v1/livez`, the answer from this Silene through
+    a signed probe token, the declared scheme and proxy seen), each
+    passed, failed with its reason, or not run. The dashboard shows
+    "Ready locally, external publication not validated" until they pass.
+  - *Update.* `silene run`/`start` (the systemd unit; the container,
+    whose command becomes `silene run`) back up, then migrate the state
+    database and the mirror store when a schema must change, and restore
+    the backup on failure; a newer schema is refused. Backups are
+    `SILENE_HOME/backups/auto-*.silene-backup` (I-10 format: manifest
+    with checksums, `contains_secrets: false`, databases copied with
+    SQLite's backup API, configuration redacted; 7 kept), refused when
+    space is short. New `silene update migrate|restore|apply`; `apply`
+    is what `install.sh --upgrade` runs: stop, migrate as the service
+    user, switch `/opt/silene/current`, check `/v1/livez`, and restore
+    plus switch back when the new version does not answer (exit codes
+    0 to 4, JSON report).
+
+- **Decisions I-16 to I-19 applied (L7-b).** Tests:
+  `tests/security/test_v1_l7b_network.py`,
+  `tests/security/test_v1_l7b_update.py`,
+  `tests/security/test_v1_l7a_server_archive.py`,
+  `tests/security/test_oai_xsd.py`.
+  - *`network` block (I-16).* `proxy` becomes `network` (same three
+    fields; `ProxyConfig` → `NetworkConfig`, `AppConfig.network`,
+    messages `network.*`). A configuration with a `proxy:` key fails to
+    load with a message naming `network`; `oai.base_url` is removed and
+    refused with a message pointing to `network.public_base_url`: the
+    OAI-PMH `baseURL` is the public origin followed by `/v1/oai`.
+    `examples/config.yaml`, `deploy/k8s/silene.yaml`, README and INSTALL
+    follow.
+  - *Loopback names (I-17).* Once an address is declared, `localhost`,
+    `127.0.0.1` and `::1` are no longer always answered: only when the
+    raw TCP peer (before any `X-Forwarded-For` rewrite) is the loopback
+    (`::ffff:127.0.0.1` included) and the request carries none of
+    `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`,
+    `X-Forwarded-Proto`, `X-Real-IP`, so a proxy on the same server can
+    no longer relay an outside `Host: localhost` past the check. A name
+    listed in `network.allowed_hosts` stays unconditional. One pure
+    predicate (`app/network/address.py`) serves the edge middleware and
+    the assistant's lockout guard, which now refuses a declaration that
+    would cut off a console reached through a published Docker port.
+    The Kubernetes probes get a commented `Host` header.
+  - *HSTS (I-18).* Sent only when the declared address is https and the
+    request's effective scheme is https (a trusted proxy's
+    `X-Forwarded-Proto: https`): never over plain HTTP, so not to the
+    loopback health check. The network page warns (FR/EN) that going
+    back to HTTP locks returning visitors out for a year; INSTALL shows
+    how to add `includeSubDomains` or `preload` at the proxy, replacing
+    Silene's header.
+  - *Publication after a restore (I-19).* `silene update restore`
+    writes `SILENE_HOME/data/restore_pending.json` (0600: archive,
+    backup and restore dates) and reports `"publication":
+    "suspended_at_next_start"`; at the next start, before the scheduler
+    and any request, a serving publication is suspended with the reason
+    `restored_from_backup: <archive>`, then the marker is deleted; a
+    failed suspension refuses the start and keeps the marker. A
+    configuration restored from before an emergency suspension no longer
+    republishes. `--rollback` (passed by `update apply` for its own
+    backup) writes nothing and reports `"unchanged"`; the restore inside
+    a failed migration writes nothing either. This replaces the I-10
+    rule on a stale mirror.
+  - *Update contract.* New `silene update capabilities [--json]`
+    (contract `silene-update`, version 1: `apply` arguments and exit
+    codes, `restore --rollback`; reads no data, allowed as root by the
+    launcher). `install.sh` hands an upgrade to `update apply` only when
+    the new version announces that contract, instead of searching
+    `app/cli.py` for a function name; anything else takes the offline
+    path. `install.sh --rollback` notes that a restored backup leaves the
+    publication suspended.
+  - *ShellCheck.* The server-archive workflow runs a pinned ShellCheck
+    (`shellcheck-py==0.11.0.1` in a virtual environment) instead of the
+    runner's distro build, which flagged SC2015; the one
+    `A && B || die` of `install.sh` became an explicit `if`.
+
+- **Release chain (L7-c).** Decisions D-6, I-12; spec V1 INS-02, SEC-19,
+  TST-19. Tests: `tests/security/test_v1_l7c_release.py`; the workflow
+  itself only runs in GitHub Actions. Nothing has been published: no tag
+  was pushed.
+  - *Workflow.* `.github/workflows/release.yml` is rewritten. Triggers: a
+    pushed `v*.*.*` tag; `workflow_dispatch` with `dry_run` (ticked by
+    default); pull requests touching the chain (workflows, `Dockerfile`,
+    `requirements.txt`, `pyproject.toml`, `scripts/docker-e2e.sh`,
+    `scripts/release/`, `scripts/server-archive/`), which run it as a dry
+    run. `plan` (`scripts/release/plan.sh`) fails on a tag that does not
+    match `pyproject.toml` and sets `publish` to true only for a pushed
+    tag, or a dispatch on it with `dry_run` unticked. Gates, all run on
+    every event: `ci` (the whole `ci.yml`, now also `workflow_call`, with
+    its real-backend matrix; its own docker-e2e skipped by the
+    `skip-docker-e2e` input), `image`, `docker-e2e`, `image-index`,
+    `server-archive` (the whole `server-archive.yml`, now also
+    `workflow_call`), `archive-upgrade`, `wheel`, `desktop`, `bundle`.
+    Only `publish-image` and `github-release` need `publish`, a `v` tag
+    and the `maribakulj` owner; they alone hold write permissions
+    (`packages`, `id-token`, `attestations`, `contents` for the release);
+    every other job reads only. `ci.yml` and `server-archive.yml` declare
+    `contents: read` and a concurrency group that names the calling
+    workflow, so a call never cancels the workflow's own run.
+  - *Image.* `linux/amd64` on `ubuntu-24.04` and `linux/arm64` on
+    `ubuntu-24.04-arm`, built natively (no QEMU) by a BuildKit pinned by
+    digest (`scripts/release/build-image.sh`): one OCI archive per
+    platform, OCI labels, timestamps clamped to `SOURCE_DATE_EPOCH`, no
+    BuildKit attestation; `silene selfcheck` in each. `oci_merge.py`
+    joins them by digest into one OCI index (blobs copied unchanged and
+    checked), which `push-image.sh` pushes with `skopeo copy --all
+    --preserve-digests` and reads back by digest: on every run to a
+    throwaway registry service, and on a tag the same index to
+    `ghcr.io/<owner>/silene:<version>` (`latest` for a final release),
+    refused if its digest differs from the verified one. The tag drops
+    the `v` (`2.0.0`).
+  - *SBOM, sums, provenance, signatures.* CycloneDX JSON by syft 1.57.2
+    for each image platform and each server archive (`sbom.sh`; an
+    archive is unpacked first). `bundle.py` writes `SHA256SUMS` over the
+    archives, SBOMs, wheel, sdist and desktop installers, and refuses a
+    bundle with a wrong sum, a file not listed, a name that is not a
+    plain file name, an archive without its SBOM, or an SBOM that is not
+    CycloneDX 1.4+ listing `silene-api`. On a tag: cosign 3.1.6 keyless
+    `sign --recursive` of the image index, `attest --type cyclonedx` of
+    each platform's SBOM, `sign-blob --bundle` of `SHA256SUMS` and each
+    server archive (`*.sigstore.json`), each verified against the
+    workflow identity; `actions/attest-build-provenance` for the image
+    (pushed to the registry) and every file of `SHA256SUMS`; the release
+    notes add the image digest.
+  - *TST-19.* `plan` finds the newest final tag `vX.Y.Z` older than the
+    release (any, off a tag). `docker-e2e` starts that release's image
+    (built from its tag, with a warning, if it cannot be pulled), then
+    the candidate on the same volume; `archive-upgrade` downloads that
+    release's x86_64 archive, checks it against its `SHA256SUMS` and runs
+    `test-systemd.sh` from it (assisted update, rollback). With no earlier
+    release (today), or a release without a server archive, each says so
+    in a `TST-19 skipped` warning; a tag without a GitHub release fails.
+  - *docker-e2e.* The current image starts with its own `silene run`
+    instead of `uvicorn`, so the start backs up before migrating (I-12):
+    after an upgrade that changes the state schema, the script requires
+    exactly one new `auto-*.silene-backup` that passes `verify()`, with
+    `contains_secrets: false`, `reason: pre-update` and the previous
+    schema, and the `Data migrated` line; with no schema change, no new
+    backup. New `IMAGE` (an image already built: the release candidate)
+    and `PREVIOUS_IMAGE` (a published previous release).
+  - *Platform signing.* The `desktop` job signs only when
+    `SIGN_MACOS`/`SIGN_WINDOWS` are true: a publishing tag run whose
+    `APPLE_CERTIFICATE_P12` / `WINDOWS_CERTIFICATE_PFX` secret exists
+    (`secrets` cannot appear in `if:`). macOS: temporary keychain, notary
+    profile, `briefcase package --identity`; Windows: `signtool sign`
+    then `verify /pa`. Otherwise the unsigned packaging runs, with a
+    notice. Secrets pass through `env:` only. Not run yet: no certificate.
+  - *Pinning.* syft, cosign (version and SHA-256 per architecture) and
+    BuildKit (digest) in `scripts/release/tools.lock`, installed by
+    `install-tools.sh`; the registry service by digest; `build==1.6.1`,
+    `briefcase==0.4.8` (also in `desktop-package.yml`); third-party and
+    attestation actions by commit SHA, `actions/*` by major version as in
+    the other workflows. The two ShellCheck findings of the old
+    `release.yml` (SC2035, SC2086) are gone with it.
+  - *Local.* `make release-dry-run` (`scripts/release/dry-run.sh`
+    [`--e2e`] [`--no-registry`]): this machine's architecture, image,
+    archive, SBOMs, index pushed to a throwaway registry, verified bundle
+    under `build/release`; signs and publishes nothing.
+  - *Fixed.* A backup's manifest recorded the state database's schema as
+    `0` (its `user_version`); it now records the highest version of its
+    `schema_version` table (the mirror keeps `user_version`).
+  - *Docs.* INSTALL, *Verifying a release* (cosign `verify-blob` and
+    `verify`, `sha256sum -c`, `gh attestation verify`, SBOM) and *Release
+    dry run*; `docs/signing.md` rewritten (keyless part, secrets of each
+    platform, how the steps are gated); README.
+
+- **Desktop preview installers (L7-d).** Decisions D-6, I-12, I-19,
+  I-24, I-25. Tests: `tests/security/test_v1_l7d_desktop.py`; the
+  installers themselves are only built and tested in GitHub Actions.
+  - *Fixed (CI).* `briefcase create windows MSI` failed (`Invalid format
+    'MSI'`): with Briefcase 0.4.8 the output format is `app` and MSI is a
+    packaging format, `briefcase package windows app -p msi`. The macOS
+    build failed on the configuration: the app `silene` had no source
+    package `silene` (`sources = ["app"]`); a thin
+    `packaging/desktop/silene` package (not in the wheel) now hands over
+    to `app.desktop:main`. `briefcase package macOS app` without `-p pkg`
+    would have produced a `.dmg`; the signed path gets `-p pkg` too.
+    `briefcase create linux -p AppImage` was invalid (`-p` belongs to
+    `package`), and the AppImage itself does not build (see below).
+  - *Configuration.* `[tool.briefcase]`: PEP 639 `license = "Apache-2.0"`
+    and `license-files = ["LICENSE"]` (the old `license.file` table was
+    deprecated), `authors` instead of `author`/`author_email`; Windows
+    `system_installer = false` (per-user MSI, no elevation, under
+    `%LOCALAPPDATA%\Programs`); macOS `universal_build = false` (arm64).
+    Briefcase installs wheels only; pywebview's `proxy-tools` exists only
+    as an sdist, so `scripts/desktop/build-wheels.sh` builds its wheel
+    (pinned 0.1.0) into `build/desktop-wheels` before `create`, and
+    `requirement_installer_args` hands that directory to pip.
+  - *No Linux desktop package.* Briefcase 0.4.8 calls AppImage
+    unreliable, its AppImage template does not even render here
+    (`host_arch` missing), and its manylinux base (AlmaLinux) has neither
+    the Debian package names nor WebKitGTK 4.1 the configuration asked
+    for. The Linux matrix entry, the `linux` sections of
+    `[tool.briefcase]` and the AppImage of the release bundle are
+    removed; Linux is the server archive and the OCI image.
+  - *Install test (release gate, I-24).* After packaging, on the same
+    runner with the build tree moved away: `scripts/desktop/install-test-windows.ps1`
+    (`msiexec /i /qn ALLUSERS=2 MSIINSTALLPERUSER=1 /l*v`, per user;
+    files checked under `%LOCALAPPDATA%\Programs`, none under Program
+    Files) and `install-test-macos.sh` (`sudo installer -pkg … -target /`,
+    receipt and files checked). Then, with a `PATH` where no `python`,
+    `python3`, `py` or `pip` resolves (and no `PYTHON*` variable):
+    `--selfcheck` must exit 0 with `"fts5": true`; a headless launch on
+    `127.0.0.1:8765`; the assistant probed with curl (sign-in page,
+    sign-in with the admin key read from its file, setup wizard form,
+    `/v1/livez`; `probe.sh`); stop (SIGTERM on macOS, graceful shutdown
+    checked); uninstall (`msiexec /x`; bundle removed and receipt
+    forgotten), the user data kept. Logs uploaded as
+    `install-test-logs-<OS>`.
+  - *Workflows.* `desktop-package.yml` runs on pull requests touching the
+    desktop app (`app/desktop.py`, `packaging/desktop/`,
+    `scripts/desktop/`, `pyproject.toml`…) and on demand, reads no secret
+    and signs nothing; `release.yml`'s `desktop` job runs the same steps
+    and its pull-request paths now include the desktop files. Runners
+    pinned (I-24): `windows-2025`, `macos-15`, and `ubuntu-24.04` in
+    `ci.yml` too (a gate `release.yml` calls). Artefacts:
+    `silene-<v>-preview-windows-x64.msi`,
+    `silene-<v>-preview-macos-arm64.pkg`; the bundle requires both. The
+    signing steps of L7-c are unchanged and still gated by their secrets
+    (I-25 moves them out of `desktop` in a later step).
+  - *Launcher.* `app/desktop.py` backs up before migrating at start, like
+    `silene run` (I-12): a failed migration is restored and the start
+    refused with the reason (dialog, or stderr when headless); a running
+    instance refuses it. The server is `app.main:app` with its lifespan,
+    so a restore marker (I-19) suspends the publication before the first
+    request; `proxy_headers=False` as in `silene run`. A server that does
+    not start (lifespan refused) no longer opens a window on a dead
+    address. New options: `--selfcheck` (`silene selfcheck --json`),
+    `--headless` or `SILENE_DESKTOP_HEADLESS=1` (no window, dialog or
+    one-time link), `--port` (refused when busy).
+  - *Docs.* INSTALL, *Desktop bundle* rewritten (technical-evaluation
+    preview, unsigned; tested runners; per-user MSI; SmartScreen and
+    Gatekeeper bypass, knowingly; data kept on uninstall; options) and
+    *Release dry run* (dispatch before tagging, I-24); README;
+    `docs/signing.md`; `docs/first-launch.md`; plan, *Écarts L7-d*.
+
+- **Conformant publication chain (L7-e, part 1).** Decisions I-20, I-21,
+  I-22, I-23, I-25, applied in the order of I-30. Tests:
+  `tests/security/test_v1_l7e_publication.py` (new; the scripts run
+  against fakes of `gh`, `cosign`, `skopeo`, `docker` and GitHub's
+  documented answers in `tests/fixtures/github/`),
+  `test_v1_l7c_release.py` and `test_v1_l7d_desktop.py` rewritten where
+  the decisions name them. The signed and publishing paths have not run:
+  they need the `release` environment, the signing accounts and a tag.
+  - *No secret in `desktop` (I-25, I-30).* The `desktop` gate always
+    builds and tests unsigned installers and reads no secret: the
+    `SIGN_MACOS`/`SIGN_WINDOWS` variables, the macOS keychain, notary and
+    `--identity` steps and the Windows Authenticode step with its PFX
+    certificate secrets are gone from it. It exposes the `artifact-id` of
+    the Windows installer it uploaded.
+  - *Protected `release` environment (I-22).* `publish-image` and
+    `github-release` become one `publish` job (`contents`, `packages`,
+    `id-token`, `attestations` in write). `publish`, `sign-windows` and
+    `sign-macos` alone carry `environment: release`; no other job reads a
+    secret, and `publish` reads only `GITHUB_TOKEN`. On a publishing run,
+    `plan` (now with `actions: read`) runs
+    `scripts/release/check-environment.sh` before any job names the
+    environment: it fails, naming the setting, when the environment is
+    missing, has no required reviewer, or does not restrict its
+    deployments. A `gates` job succeeds only when every gate did; the
+    signing jobs and `publish` start after it. The run summary announces
+    the approvals.
+  - *Transient draft (I-21).* `scripts/release/github-release.sh`
+    replaces `softprops/action-gh-release`: the release is created as a
+    draft with its files, downloaded again by its id into an empty
+    directory and checked (same file list and bytes as the bundle, every
+    Sigstore bundle verified with the identity pinned on the tag,
+    `sha256sum --strict -c SHA256SUMS`), then published by the same job
+    as its last step, pre-release per the version, *latest* for a final
+    version only.
+  - *Tag push only, idempotent re-run (I-20).* The `dry_run` input is
+    removed: `workflow_dispatch` has no input and never publishes, and
+    `plan.sh` no longer reads `DRY_RUN` (publish only for a pushed tag).
+    `publish` and the signing jobs require `github.event_name == 'push'`.
+    Re-running the failed jobs of a tag run is idempotent: a published
+    release for the tag stops `publish` before anything is pushed
+    (`preflight`); `scripts/release/registry-state.sh` skips the push of a
+    version already in the registry with the verified digest and refuses
+    another digest; drafts left by a failed attempt are deleted and
+    recreated. The image and blob signatures are verified against this
+    very tag's identity.
+  - *Strict TST-19 (I-23).* `plan.sh` finds the previous release among the
+    published final releases of the reference repository
+    (`maribakulj/mini-GLAM-API`, image `ghcr.io/maribakulj/silene`), not
+    among git tags or the run owner's releases, and outputs it with its
+    signing identity; TST-19 is skipped only before the first release.
+    `docker-e2e.sh` pulls `PREVIOUS_IMAGE` in three spaced attempts, then
+    fails with the likely causes, and with the new `PREVIOUS_IDENTITY`
+    verifies it with `cosign verify` by registry digest before running
+    that digest; `release.yml` no longer sets `PREVIOUS_REF` (kept for
+    `ci.yml`'s upgrade from `main`). `scripts/release/previous-archive.sh`
+    downloads the previous archive, `SHA256SUMS` and its Sigstore bundle,
+    verifies the signature then the sum, and fails when any is missing.
+  - *Signing jobs (I-25).* `sign-windows` (Ubuntu) submits the
+    `desktop-Windows` artifact the gate tested to SignPath
+    (`SignPath/github-action-submit-signing-request` pinned by commit,
+    v3.2; organization, project and policy in variables,
+    `SIGNPATH_API_TOKEN` in the environment), checks that an Authenticode
+    signature came back and uploads the signed MSI; it runs only when
+    `vars.SIGNPATH_PROJECT_SLUG` is set. `sign-macos` (macOS, when
+    `vars.MACOS_SIGNING == 'developer-id'`) builds the app again, then
+    imports the Developer ID certificates, packages with `--identity`
+    and the new `--installer-identity` (`APPLE_INSTALLER_IDENTITY`),
+    notarizes, and checks the signature, the stapled ticket and
+    Gatekeeper. `install-test-windows-signed` (Authenticode `Valid` and
+    timestamped) and `install-test-macos-signed` rerun the L7-d install
+    test on the signed installers, with no secret. `publish` swaps the
+    signed installers in under the same names, recomputes and verifies
+    `SHA256SUMS`, then attests and signs; the release notes say for each
+    installer whether it is signed. `plan` freezes the choice
+    (`sign_windows`, `sign_macos`) and refuses inconsistent variables.
+    Reference copy of the SignPath artifact configuration:
+    `scripts/release/signpath-artifact-configuration.xml`.
+  - *Docs.* `docs/signing.md` rewritten (no signing secret at repository
+    level, the `release` environment and its approvals, the publish
+    sequence, SignPath for Windows, Developer ID in `sign-macos`,
+    variables); INSTALL, *Verifying a release* (approval, draft, signed
+    installers), *Release dry run* (dispatch before tagging) and the new
+    *Re-running a release*; README; plan, *Écarts L7-e*.
+
+- **Linux workstation, licence, desktop cookie and display (L7-e, part
+  2).** Decisions I-26, I-27, I-28, I-29. Tests:
+  `tests/security/test_v1_l7e_desktop.py` and
+  `tests/security/test_v1_l7e_workstation_license.py` (new);
+  `test_v1_l7d_desktop.py`, `test_v1_l0bis.py`,
+  `test_sprint21_windows_polish.py` and `test_v1_l7a_server_archive.py`
+  adjusted to the stoppable server and the new script.
+  - *Linux workstation (I-26).* No Linux desktop package: the
+    workstation path is the server archive in user mode. The
+    `server-archive` workflow (a release gate) runs the new
+    `scripts/server-archive/test-user-mode.sh` in the same containers as
+    the offline install (Ubuntu 22.04 and 24.04, Debian 12, Rocky Linux
+    9; x86_64 and aarch64): an ordinary account extracts the archive in
+    its home, `bin/silene selfcheck --json` with no Python on the `PATH`
+    reports `"fts5": true`, `bin/silene start --no-browser --port 8765`
+    serves and `scripts/desktop/probe.sh` signs in with the key file
+    `start` names, Ctrl+C stops it, and nothing under `/etc`, `/opt` or
+    `/var/lib` nor in the extracted archive has changed. The test found
+    one gap, fixed: without `/etc/silene/silene.env`, `bin/silene` used
+    the current directory as `SILENE_HOME` (the lock file and the data
+    landed in the extracted archive); it now uses
+    `${XDG_DATA_HOME:-~/.local/share}/silene`, like `silene-desktop` on
+    Linux. INSTALL, *Linux workstation*; first-launch (Linux); README
+    (artifact table); the site's Linux card.
+  - *Apache-2.0 everywhere (I-27).* `LICENSE` grants the rights;
+    `[project]` now declares `license = "Apache-2.0"` and
+    `license-files = ["LICENSE"]` (PEP 639, `setuptools>=77` in
+    `[build-system]`; the lockfiles are unchanged), the image label
+    `org.opencontainers.image.licenses` says `Apache-2.0`, the image
+    carries `/usr/share/doc/silene/LICENSE` (checked by `docker-e2e.sh`
+    with the installed package's `License-Expression`), the server
+    archive carries `LICENSE` at its root, and the `wheel` job of
+    `release.yml` checks `License-Expression: Apache-2.0`,
+    `License-File: LICENSE` and the file in the wheel. CONTRIBUTING,
+    the site and the README *License* section name the Apache License
+    2.0. The dated audit is not rewritten.
+  - *Desktop session cookie (I-28).* `app/auth/session_cookie.py`
+    decides the `Secure` attribute of the admin session cookie
+    wherever it is set or cleared (sign-in, one-time link, sign-out,
+    rotation): it is left out only when the process is the desktop
+    launcher's (an in-memory flag on the container that `app.desktop`
+    alone sets, before uvicorn starts, never read from a variable or the
+    configuration), the server listens on and was reached on a loopback
+    address, the request passes I-17's loopback exception (loopback
+    `Host` and raw peer, no relay header), no `network.public_base_url`
+    is declared and `SameSite` is `strict` or `lax`. `launch` refuses a
+    host that is not a loopback literal (`0.0.0.0`, `localhost`…).
+    `probe.sh --desktop` (macOS) and the Windows install test check the
+    sign-in's `Set-Cookie` (`HttpOnly`, `SameSite=Strict`, no `Secure`);
+    without `--desktop`, `probe.sh` requires `Secure`. New launcher
+    option `--webview-check`: the real window on the one-time link,
+    checked by `evaluate_js` (page path, the wizard's form), one JSON
+    line that never holds the link, exit 0 or 1; it runs in the install
+    tests of the `desktop` gate and `desktop-package.yml`
+    (`macos-15`, `windows-2025`), and a window that cannot open fails
+    it.
+  - *No window, no dialog (I-29).* The windowed launcher's uvicorn now
+    runs as a `uvicorn.Server` it can stop. When neither the window nor
+    a dialog can be shown, it logs `desktop_no_display`, writes on
+    `sys.__stderr__` that nothing is served, with
+    `silene-desktop --headless` and where the admin key is (never the
+    link), stops the server, frees the instance lock and exits with
+    `3` (`EXIT_NO_DISPLAY`). macOS: the `osascript` dialog counts as
+    shown once started, and stays on screen past 10 s; Windows: a
+    `MessageBoxW` that returns 0 is a failure. Exit codes 1, 2 and 3 in
+    INSTALL and first-launch.
+- **L7 review fixes.** The independent review of lot L7, item by item.
+  Tests: `tests/security/test_v1_l7_review_update.py`,
+  `test_v1_l7_review_install_sh.py` (install.sh sourced and run with its
+  privileged steps stubbed), `test_v1_l7_review_release.py`, additions
+  to the L7-b network, L7-d and L7-e desktop tests;
+  `scripts/server-archive/test-systemd.sh` now runs a pending migration,
+  a new version that cannot start and both rollbacks under systemd.
+  - *Assisted update.* `update apply` reads `update migrate` strictly:
+    only the codes that guarantee unchanged data restart the previous
+    version; a migrate killed or crashing after announcing its backup
+    (`{"status": "backup_taken"}`, printed before the first step) is
+    restored by `apply`, without one the service stays stopped (exit
+    3). The new systemd unit is installed by `apply` once the migration
+    succeeded (`--unit-file`, `--unit-path`; atomic rename,
+    `daemon-reload`), the old one put back before the previous version
+    restarts; a new version whose start fails (Type=exec) is rolled back
+    like an unhealthy one (`start_failed`). The health check brackets
+    IPv6 literals, probes a wildcard listener over the loopback, names
+    the declared public host in `Host` off the loopback, and never
+    raises. Contract `silene-update` version 2.
+  - *Restore.* `update migrate` and `update restore` read only
+    `storage.sqlite_path` from the raw YAML (a leftover `proxy:` block no
+    longer crashes them); an unreadable file is a JSON
+    `update_config_unreadable`. `update restore` writes the publication
+    marker before any file (a marker it cannot write restores nothing,
+    exit 4) and reports a placement error as `update_restore_failed`.
+    New `update mark-restored`.
+  - *install.sh.* `--rollback` takes the most recent upgrade between the
+    two versions, report or copy: a newer report without a backup puts
+    nothing back, never an older copy; a pre-upgrade copy put back is
+    marked with the previous version's `update mark-restored` (I-19),
+    and the rollback stops when the mark fails. The exit code of `update
+    apply` is read with its report's `status`: any other pair is an
+    unknown state, never "data restored". The archive is checked against
+    its manifest before its CLI runs as root; old copies are pruned as
+    `silene`; the functions can be sourced (tests).
+  - *Network.* `Via` is a relay header (the loopback exception no longer
+    admits a request relayed by Apache or Varnish); every
+    `X-Forwarded-For` line is read, in order, right to left.
+  - *Desktop.* The headless launcher maps a server that did not start to
+    exit 1 (uvicorn's own 3 collided with "no display"). The macOS
+    dialog reads its script on stdin (the link never in `ps`), with
+    AppleScript quoting; an `osascript` that fails at once is not shown
+    (I-29 applies). `--webview-check` bounds each web-view call, reports
+    the last error of `evaluate_js` and the window's events, falls back
+    to `run_js` (same DOM check, no bridge), and adds what the
+    in-process server served (one-time link, wizard with the session
+    cookie, stylesheet, loopback) as evidence, not as a verdict.
+  - *Release chain.* `latest` (image and GitHub release) follows the
+    highest published final version (`github-release.sh latest`), not the
+    last one published. Every `cosign verify`/`verify-blob` (workflow,
+    scripts, INSTALL) pins `--certificate-github-workflow-trigger push`.
+    Every action of `release.yml` is pinned by commit; Briefcase and its
+    dependencies are installed by hash
+    (`scripts/desktop/briefcase-requirements.txt`), the proxy-tools sdist
+    built by hash without build isolation. The `wheel` job installs `build` and its
+    dependencies by hash (`scripts/release/build-requirements.txt`), without
+    an unpinned `pip` upgrade. `docs/signing.md`: the tag
+    ruleset and the protection of `main` the maintainer must set.
+  - *Kubernetes.* `deploy/k8s/silene.yaml` runs
+    `ghcr.io/maribakulj/silene:<this version>`, not
+    `mini-GLAM-API:latest`.
+
 ### V1 conformity, lot L2-S: Solr
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L2-S; decision D-7. Tests:

@@ -23,14 +23,29 @@ réviser. La [spécification V1](./specs/silene-v1.md) reste une proposition
 | D-1 | FTS5 seul moteur détenu par Silene ; ES, OS et Solr en lecture directe seulement | L3 | — |
 | D-2 | Gel immédiat de l'écriture vers ES/OS, puis reciblage vers le magasin FTS5 | L2-0, L3 | — |
 | D-5 | Omeka S 4.2.1 et 4.1.1, Koha 25.11, AtoM 2.10.2 et CollectiveAccess 2.0.12 en CI ; PMB 8.1 sans instance | L4, L5 | Instance PMB ; AtoM et CA si le harnais échoue |
-| D-6 | Linux livré sans budget ; Windows et macOS en préversions non signées | L7 | Signature Windows, notarisation Apple, tags de release |
+| D-6 | Linux livré sans budget (archive serveur, OCI ; poste Linux par l'archive, I-26) ; Windows et macOS en préversions non signées | L7 | Signature Windows, notarisation Apple, tags de release |
 | D-7 | L2 sans Solr → L3 → L4 → L2-S (Solr 9.11 et 10.1) → L7 → L6 → L5 → L8 | tous | — |
 | D-8 | Vérification de version désactivée par défaut, activable dans l'UI | L2-0 | — |
 | DP-9 | Miroir : filigrane bas exact ; direct : documenter, **sans marge** | L2-0, L3 | — |
 | DP-10 | Avertir sans bloquer | L2 | — |
 | DP-11 | Jeton ou clé admin toujours exigés pour `/metrics` | L2-0 | — |
 | DP-12 | Instantané par requête et revalidation finale | L2 | — |
-| I-1 à I-14 | Arbitrages implicites (registre, niveaux, jobs, sauvegarde, etc.) | L2–L8 | Panel, audit externe, corpus réel |
+| I-1 à I-15 | Arbitrages implicites (registre, niveaux, jobs, sauvegarde, etc.) | L2–L8 | Panel, audit externe, corpus réel |
+| I-16 | Bloc `network` à la place de `proxy` ; `oai.base_url` retiré | L7-b | — |
+| I-17 | Noms de boucle locale admis seulement d'un pair local, sans en-tête de relais | L7-b | — |
+| I-18 | HSTS `max-age=31536000` sans `includeSubDomains` ni `preload`, sur les seules réponses HTTPS | L7-b | — |
+| I-19 | Restauration manuelle : publication suspendue au démarrage suivant ; retour arrière d'une mise à jour exempté | L7-b | — |
+| I-20 | `workflow_dispatch` toujours à blanc ; seule la relance des jobs échoués du run du tag republie, de façon idempotente | L7-c | — |
+| I-21 | Release créée en brouillon, fichiers relus et vérifiés, puis publiée par le même job | L7-c | Releases immuables (réglage du dépôt) |
+| I-22 | Environnement protégé `release` sur tout job qui signe ou publie ; protection vérifiée par `plan` | L7-c | Créer l'environnement (relecteur, tags `v*`) |
+| I-23 | TST-19 échoue si l'image ou l'archive de la release précédente manque ; signature de la release précédente vérifiée | L7-c | Paquet GHCR public |
+| I-24 | Installateurs de bureau gardés comme portes ; runners épinglés ; tag seulement après un essai à blanc vert | L7-c, L7-d | — |
+| I-25 | Windows : SignPath Foundation dans un job après approbation, `signtool` et PFX retirés ; Trusted Signing en repli | L7-c | Candidature SignPath, compte Apple |
+| I-26 | Pas de paquet de bureau Linux en V1 : poste Linux par l'archive serveur en mode utilisateur, testée ; D-6 amendée | L7-e | Écart de spec (pas de démarrage en un clic sous Linux), avec la validation de la spec |
+| I-27 | `LICENSE` (Apache-2.0) fait foi ; toutes les déclarations alignées, `LICENSE` dans l'image | L7-e | Confirmation du mainteneur, non bloquante |
+| I-28 | Cookie admin sans `Secure` dans le seul lanceur de bureau, sur la boucle locale, pour une requête locale sans adresse publique ; aller-retour réel dans la vue web en CI | L7-e | — |
+| I-29 | Lanceur fenêtré sans fenêtre ni dialogue : arrêt, raison sur stderr et au journal, code 3 | L7-e | — |
+| I-30 | I-20 à I-29 appliquées dans un sous-lot L7-e avant de cocher L7 ; secrets sortis de `desktop` d'abord | L7-e | Aucun secret de signature au niveau du dépôt ; aucun tag avant L7-e |
 
 ---
 
@@ -343,6 +358,10 @@ l'écart (INS-02, TST-01) ?
 | (c) Livrer Windows et macOS non signés comme parcours normal | Contraire à INS-02 (« ne pas demander de contourner SmartScreen/Gatekeeper ») |
 
 **Retenu : (b).**
+
+> Amendée par I-26 : pas de paquet de bureau Linux en V1 ; le poste
+> Linux passe par l'archive serveur en mode utilisateur. Précisée par
+> I-25 pour la place des secrets de signature.
 
 - **Livré sans budget.**
   - *Linux poste :* AppImage x86_64 (existant).
@@ -933,16 +952,1220 @@ Arbitrage du sous-agent Opus de la boucle (décembre 2026).
 **Réviser si** les pilotes jugent l'arrêt pendant une resynchronisation
 trop long : servir l'ancienne projection pour les seuls ajouts.
 
+### I-16 — Bloc de configuration réseau (L7-b)
+
+Arbitrages I-16 à I-19 : agent d'analyse mandaté, 15 décembre 2026,
+sur les points laissés ouverts par le sous-lot L7-b (« Écarts L7-b » du
+[plan](./plan-v1.md)).
+
+**Question.** L'adresse publique, les proxies de confiance et les hôtes
+admis restent-ils dans le bloc `proxy`, où L7-b a ajouté
+`public_base_url`, ou passent-ils dans un bloc `network` ?
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder `proxy` | Aucun renommage. Mais deux champs sur trois (adresse publique, hôtes admis) ne concernent pas un proxy : une publication HTTP directe, sans proxy, déclare son adresse dans un bloc `proxy`. Le nom trompe l'exploitant. |
+| **(b) Renommer le bloc `network`, mêmes trois champs** | Le nom suit §4.2 (« publication réseau »), l'assistant (`/admin/ui/network`) et le module (`app/network/`). Rupture de configuration, sans coût : rien n'est déployé (AGENTS.md). |
+| (c) Sortir `public_base_url` au premier niveau, garder `proxy` pour le reste | Deux endroits pour une même déclaration, que l'assistant écrit d'un seul geste. |
+
+**Retenu : (b),** et `oai.base_url` disparaît. Le `baseURL` OAI devient
+`network.public_base_url` suivi du chemin de la route. Sans adresse
+déclarée, il reprend le repli de `app/network/links.py` (socket
+d'écoute).
+
+**Raisons.**
+- Le projet n'a jamais été déployé : la cohérence prime sur la
+  compatibilité.
+- Une seule adresse publique doit exister. `oai.base_url` pouvait nommer
+  un hôte que la validation `Host` refuse : les moissonneurs recevraient
+  alors `400 invalid_host`. Il pouvait aussi diverger des liens de la
+  console. L'adresse publique étant une origine sans chemin (L7-b), il
+  n'ajoutait rien.
+- Une configuration ancienne échoue au chargement avec un message
+  explicite, sans migration silencieuse.
+
+**Conséquences dans le code.**
+- `ProxyConfig` devient `NetworkConfig`, et `AppConfig.proxy` devient
+  `AppConfig.network`. Messages d'erreur en `network.*`, paramètre de
+  `EdgeMiddleware`, et tous les usages : `network_routes`, `routes.py`,
+  `landing`, `links`, `service`, `probe`, `snippets`, commentaires de
+  `cli.py`.
+- Une clé `proxy:` est refusée au chargement par un message qui nomme
+  `network` (I-16). `oai.base_url` est refusé de même, avec un message
+  qui renvoie à `network.public_base_url`. La route OAI ne passe plus que
+  par `public_origin`.
+- À mettre à jour : `examples/config.yaml`, `deploy/k8s/silene.yaml`,
+  README, INSTALL, CHANGELOG, SPECS, les tests (dont `test_oai_xsd` et
+  `test_audit_2026_12`), et la ligne correspondante des « Écarts L7-b ».
+
+**Réviser si** une release a déjà diffusé des configurations `proxy:`
+avant l'application : il faudrait alors une migration au chargement.
+Réviser aussi si la publication sous un préfixe de chemin entre en
+périmètre : le `baseURL` OAI suivrait le chemin de `public_base_url`,
+toujours depuis ce bloc.
+
+### I-17 — Noms de boucle locale une fois l'adresse publique déclarée (L7-b)
+
+**Question.** Une fois `public_base_url` déclarée, `localhost`,
+`127.0.0.1` et `::1` doivent-ils toujours être admis comme `Host` ?
+
+**Analyse.**
+- *Rebinding DNS contre un navigateur local.* Le navigateur envoie le nom
+  de l'attaquant dans `Host`, jamais `localhost` : la requête est refusée
+  dans tous les cas. L'exception n'ouvre pas ce vecteur.
+- *Proxy qui relaie le `Host` du client.* Les configurations générées
+  relaient le `Host` du client : nginx par `proxy_set_header Host $host`,
+  Apache par `ProxyPreserveHost On`. Elles le font aussi pour
+  `Host: localhost` envoyé de l'extérieur, dès que leur bloc est le
+  serveur par défaut. Si le proxy tourne sur la même machine, Silene
+  voit un pair `127.0.0.1`. La validation `Host` (SEC-15) se contourne
+  alors en écrivant `localhost`.
+  - L'effet actuel est faible : les liens sont bâtis sur l'adresse
+    déclarée, et `/admin` est fermé par chemin au proxy.
+  - Mais la garde n'en est plus une. Tout code futur qui lirait `Host`
+    (redirections de Starlette, `url_for`) hériterait du trou.
+- *Exposition de la console.* `Host` n'est pas un contrôle d'accès.
+  L'exception n'élargit pas l'accès à la console, qui repose sur
+  l'authentification et sur le blocage par chemin au proxy. Aucune règle
+  ne doit jamais tenir `Host: localhost` pour une preuve d'accès local.
+- *Exploitation.* Le contrôle de santé de `update apply`, le
+  `HEALTHCHECK` du conteneur et un tunnel SSH vers une installation
+  native arrivent tous d'un pair de boucle locale, sans en-tête de
+  relais.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Toujours admis (implémentation L7-b) | Validation `Host` contournable derrière un proxy local |
+| (b) Jamais : l'exploitant liste ces noms lui-même | Casse le contrôle de santé de `update apply` et le `HEALTHCHECK` dès qu'une adresse est déclarée |
+| (c) Seulement si le pair TCP est de boucle locale | Un proxy sur la même machine reste un contournement |
+| **(d) Seulement si le pair TCP, lu avant toute réécriture `X-Forwarded-For`, est une adresse de boucle locale et que la requête ne porte aucun en-tête de relais** (`Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Real-IP`) | Ferme le relais par proxy et garde les trois usages. Ne couvre pas un port Docker publié, vu depuis la passerelle du pont |
+
+**Retenu : (d).**
+- Un nom listé explicitement dans `network.allowed_hosts`, `localhost`
+  compris, reste admis sans condition : c'est un choix explicite de
+  l'exploitant.
+- Sans adresse déclarée, rien ne change.
+
+**Raisons.** Une garde que n'importe qui contourne en écrivant
+`localhost` ne remplit pas SEC-15. Tous les usages légitimes recensés
+viennent de la machine elle-même et sans relais. Le cas Docker se règle
+par une déclaration explicite plutôt que par une exception implicite.
+
+**Conséquences dans le code.**
+- `effective_allowed_hosts()` ne contient plus `LOOPBACK_HOSTS`.
+- Une fonction pure dans `app/network/address.py` décide de l'exception :
+  nom de boucle locale, pair `is_loopback` (IPv4 projetée `::ffff:127.0.0.1`
+  comprise), aucun en-tête de relais.
+- `EdgeMiddleware` l'applique avec le pair brut `scope["client"]`, capté
+  avant la réécriture.
+- `service.refuse_lockout` applique le même prédicat (hôte, pair brut,
+  en-têtes). Il refuse ainsi une déclaration qui couperait une console
+  jointe par un port Docker publié. Son message propose d'ajouter le nom
+  aux hôtes supplémentaires.
+- Tests :
+  - `localhost` venant de `127.0.0.1` ou de `::1` sans relais : 200 ;
+  - venant d'un pair distant ou de `testclient` : 400 ;
+  - venant de `127.0.0.1` avec `X-Forwarded-For` : 400 ;
+  - `allowed_hosts: [localhost]` : 200 depuis tout pair.
+- INSTALL et manifeste k8s :
+  - un port Docker publié n'est pas de boucle locale : passer par
+    l'adresse publique, ou lister le nom dans `network.allowed_hosts` ;
+  - les sondes kubelet envoient `Host` = IP du pod, déjà refusé dès
+    qu'une adresse est déclarée. Le manifeste doit ajouter
+    `httpHeaders: [{name: Host, value: <hôte public>}]` aux sondes, en
+    commentaire à côté de `public_base_url`.
+
+**Réviser si** un déploiement documenté doit sonder Silene depuis un pair
+non local sans pouvoir fixer `Host`, ou si Silene termine un jour TLS
+lui-même.
+
+### I-18 — HSTS (L7-b)
+
+**Question.** Garder `Strict-Transport-Security: max-age=31536000` sans
+`includeSubDomains` ni `preload`, envoyé dès que l'adresse déclarée est
+https ?
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| **(a) `max-age=31536000` seul** | Épingle HTTPS sur le seul nom publié, pour un an |
+| (b) Ajouter `includeSubDomains` | Si l'adresse est l'apex de l'établissement (`https://musee.example`), HTTPS est imposé à tous ses sous-domaines : intranet, anciens sites HTTP. Cette décision dépasse Silene |
+| (c) Ajouter `preload` | Exige (b) et une inscription aux listes des navigateurs, presque irréversible : c'est une décision institutionnelle |
+| (d) `max-age` court ou progressif | L'en-tête n'est retenu que sur une connexion HTTPS valide : une erreur de déclaration avant que TLS fonctionne n'a pas d'effet. Un délai court rouvre plus souvent la fenêtre de première visite |
+| (e) Laisser HSTS au proxy | Dispersé entre Caddy, nginx, Apache et Traefik, et absent dès que l'exploitant écrit sa propre configuration |
+
+**Retenu : (a),** avec deux précisions.
+- L'en-tête n'est émis qu'en réponse à une requête dont le schéma
+  effectif est https, c'est-à-dire après `X-Forwarded-Proto` d'un proxy
+  de confiance. La RFC 6797 (§7.2) interdit l'en-tête sur un transport
+  non sûr. Le contrôle de santé en HTTP sur la boucle locale ne le reçoit
+  plus.
+- `includeSubDomains` et `preload` restent un choix de l'établissement,
+  fait à son proxy ou à son domaine. Le proxy doit alors remplacer
+  l'en-tête de Silene, pas en ajouter un second : le navigateur ne lit
+  que le premier.
+
+**Raisons.** Un an est la valeur usuelle. Elle ne risque rien tant que
+TLS ne fonctionne pas. Silene ne contrôle ni les sous-domaines ni la
+liste de préchargement.
+
+**Conséquences dans le code.**
+- Dans `EdgeMiddleware`, HSTS exige
+  `cfg.public_scheme == "https"` et `scope["scheme"] in {"https", "wss"}`
+  après réécriture.
+- Le test HSTS passe par un pair de confiance avec
+  `X-Forwarded-Proto: https`. Sans cet en-tête, pas de HSTS.
+- Sur la page réseau, quand l'adresse est https, un avertissement en FR
+  et en EN signale que revenir à HTTP bloquera pendant un an les
+  visiteurs déjà venus.
+- INSTALL.md indique comment ajouter `includeSubDomains` ou `preload` au
+  proxy, en remplaçant l'en-tête de Silene.
+
+**Réviser si** des établissements demandent à régler HSTS depuis Silene
+(il faudrait un champ `network.hsts_include_subdomains`), ou si Silene
+termine TLS lui-même.
+
+### I-19 — Restauration et republication (L7-b)
+
+**Question.** I-10 voulait qu'un miroir restauré plus vieux que
+`visibility_max_age_hours` le soit en `suspended`. L7-b ne l'applique
+pas et s'en remet à la garde de I-15. Cela suffit-il à OPS-04 (« aucune
+republication automatique si la visibilité a expiré ») ?
+
+**Analyse.**
+- *Sur la lettre d'OPS-04, I-15 suffit.*
+  - La garde répond 503 sur toutes les surfaces publiques et sur l'OAI
+    dès la première requête.
+  - En mode miroir, l'ordonnanceur démarre avec l'application. Son
+    premier passage, avant tout import dû, appelle `maintain`, donc
+    `suspend(visibility_stale)`.
+  - La reprise est manuelle, et refusée tant que la source reste périmée.
+  - Un `full` qui aurait abouti avant ce passage aurait remplacé la
+    génération par une génération vérifiée.
+  - Rien de non vérifié n'est donc servi : la règle de I-10 fait doublon
+    pour ce cas.
+- *Deux élargissements silencieux échappent à I-15.*
+  1. La configuration est réécrite si elle a changé depuis la sauvegarde.
+     Une dépublication d'urgence (SEC-05) ou un resserrement de politique
+     postérieur à la sauvegarde est alors annulé, et le statut redevient
+     publié. C'est contraire à I-11 : un retour arrière n'élargit jamais
+     l'exposition en silence.
+  2. Un miroir restauré encore dans le délai fait revenir les notices
+     qu'un `full` avait retirées après la sauvegarde (devenues privées à
+     la source), jusqu'au `full` suivant. De même pour une source fichier
+     retéléversée depuis : un instantané acquitté n'a pas d'horloge.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) I-15 seul (L7-b) | Lettre d'OPS-04 tenue ; les cas 1 et 2 restent ouverts |
+| (b) Règle littérale de I-10 | Doublon de I-15, ne ferme ni 1 ni 2 |
+| **(c) Une restauration demandée par l'exploitant laisse toujours la publication suspendue, quels que soient le mode et l'âge** | Ferme 1 et 2 ; une reprise manuelle après chaque restauration manuelle |
+| (d) Périmer d'office les horloges de visibilité restaurées | Force un `full`, mais laisse les sources fichiers et le cas 1 ouverts |
+
+**Retenu : (c).** Cette décision remplace la puce de I-10 sur le miroir
+périmé.
+- *Raison de la suspension :* `restored_from_backup`.
+- *Reprise :* manuelle, par le service de publication, et refusée tant
+  qu'une source moissonnée est périmée (I-15).
+- *Exemption :* le retour arrière automatique d'une mise à jour. Il
+  restaure la sauvegarde que la même mise à jour a prise quelques
+  minutes plus tôt, service arrêté. I-15 y suffit.
+
+**Raisons.**
+- Une restauration manuelle remet en service un état dont l'exploitant
+  ne voit pas l'écart avec le présent. Seul un humain peut juger que
+  l'exposition qui revient est voulue.
+- Suspendre sans condition est plus simple et plus sûr que de calculer
+  ce qui a changé depuis.
+- Le retour arrière automatique reste sans effet sur le public, sinon
+  chaque mise à jour échouée deviendrait une panne publique.
+- Risque résiduel : le retour arrière d'une nouvelle version muette, qui
+  aurait tourné le temps du contrôle de santé.
+
+**Conséquences dans le code.**
+- `backup.restore()` reste une opération sur les fichiers.
+- `silene update restore` (manuel) écrit, après une restauration
+  réussie, un marqueur `SILENE_HOME/data/restore_pending.json` (0600 :
+  archive, date de la sauvegarde, date de restauration).
+  - Il ne l'écrit pas avec un drapeau explicite de retour arrière
+    (`--rollback`), que `app/update/install.py` passe pour la sauvegarde
+    de sa propre mise à jour.
+  - `migrate._restore_after`, qui restaure dans le même processus,
+    n'écrit rien.
+- Au démarrage, dans le lifespan, avant l'ordonnanceur et avant toute
+  requête servie, si le marqueur existe :
+  - quel que soit le mode, si le statut est dans `SERVING_STATUSES`,
+    appel de `service.suspend("restored_from_backup: <archive>")` ;
+  - puis suppression du marqueur.
+  - Si la suspension échoue, Silene refuse de démarrer avec une erreur
+    explicite, et le marqueur reste.
+- La sortie JSON de `update restore` porte `"publication":
+  "suspended_at_next_start"`, ou `"unchanged"` avec `--rollback`.
+- Tests :
+  - restauration manuelle, puis démarrage : suspendu, avec sa raison ;
+  - reprise acceptée sur un miroir frais, `409 visibility_stale` sur un
+    miroir périmé ;
+  - une configuration restaurée qui annulerait une suspension reste
+    suspendue ;
+  - `--rollback` : statut inchangé.
+- INSTALL (restauration) et « Écarts L7-b » sont mis à jour.
+
+**Réviser si** L6 livre la restauration sur une installation vierge et
+les révisions de configuration (I-11). La suspension s'inscrit alors
+comme une révision au moment de la restauration, sans marqueur. Réviser
+aussi si les pilotes jugent la reprise après restauration trop lourde :
+on exempterait alors une archive postérieure au dernier `full` et au
+dernier changement de configuration.
+
+### I-20 — Relance publiante par `workflow_dispatch` (L7-c)
+
+Arbitrages I-20 à I-25 : agent d'analyse mandaté, 15 décembre 2026,
+sur les points laissés ouverts par le sous-lot L7-c (« Écarts L7-c » du
+[plan](./plan-v1.md)). Ils se lisent ensemble : I-22 place le contrôle
+humain, I-20 et I-21 rendent la publication idempotente et complète,
+I-25 place la signature des installateurs après ce contrôle.
+
+**Question.** Un lancement manuel sur un tag `v*` avec `dry_run` décoché
+publie, pour relancer une release échouée. Le garder, le restreindre ou
+le retirer ?
+
+**Analyse.**
+- Une relance manuelle reconstruit tout. La construction n'est pas
+  reproductible à l'octet (`python:3.12-slim` non épinglé, « Écarts
+  L7-c ») : la même version peut donner un autre digest d'image et
+  d'autres archives. Publier ensuite, c'est réécrire
+  `ghcr.io/…/silene:<v>` et les fichiers d'une release déjà téléchargée,
+  ou échouer à mi-chemin.
+- Une version publiée doit désigner un seul contenu : c'est ce que
+  promettent `SHA256SUMS`, les signatures et le déploiement par digest
+  (INSTALL).
+- GitHub relance déjà les jobs échoués d'un run (« Re-run failed jobs ») :
+  même événement `push`, même commit, mêmes artefacts des jobs réussis,
+  même identité OIDC. Cette relance ne change pas le contenu.
+- Un second chemin de publication est un second chemin à protéger
+  (I-22).
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder (implémentation L7-c) | Deux chemins de publication ; le contenu d'une version publiée peut changer |
+| (b) Restreindre : publiant seulement si rien n'est publié pour la version | Garde-fou utile, mais toujours une reconstruction et un second chemin |
+| **(c) Retirer : `workflow_dispatch` est toujours un essai à blanc ; seule la relance des jobs échoués du run du tag republie, et elle est idempotente** | Un seul chemin ; une version garde un seul contenu |
+
+**Retenu : (c).** Une release que la relance ne peut pas finir (correctif
+nécessaire, artefacts expirés après 7 jours, relance refusée par GitHub
+après 30 jours) se refait sous une nouvelle version. Un tag n'est jamais
+déplacé ni réutilisé.
+
+**Raisons.** Stabilité du contrat : une version, un contenu. La relance
+de GitHub couvre le seul besoin réel (panne passagère) sans rien
+reconstruire.
+
+**Conséquences.**
+- `release.yml` : l'entrée `dry_run` disparaît. `workflow_dispatch`
+  reste, sans entrée, toujours à blanc.
+- `plan.sh` : `publish=true` seulement pour `GITHUB_EVENT_NAME=push` sur
+  un tag ; `DRY_RUN` n'est plus lu. Le job publiant (I-22) ajoute
+  `github.event_name == 'push'` à son `if`.
+- Idempotence de la relance, dans le job publiant :
+  - si `<image>:<v>` existe déjà au registre avec le digest vérifié par
+    `image-index`, pas de nouveau push et la suite continue ; avec un
+    autre digest, échec (« version déjà publiée avec un autre contenu ») ;
+  - un brouillon de release laissé pour ce tag par une tentative
+    échouée (I-21) est supprimé puis recréé ; une release déjà publiée
+    pour ce tag fait échouer le job.
+- Tests (`test_v1_l7c_release.py`) : `workflow_dispatch` sans entrée ;
+  `plan.sh` rend `publish=false` pour `workflow_dispatch` sur un tag,
+  quel que soit `DRY_RUN` ; le `if` du job publiant exige `push`.
+- Docs : INSTALL (« Release dry run » et procédure de relance : relancer
+  les jobs échoués, sinon nouvelle version), docs/signing.md,
+  CHANGELOG, « Écarts L7-c ».
+
+**Réviser si** la construction devient reproductible à l'octet et
+vérifiée en CI (une reconstruction donnerait le même contenu), ou si
+GitHub cesse de garder les artefacts d'un run pour ses relances.
+
+### I-21 — Release GitHub : brouillon ou finale (L7-c)
+
+**Question.** La release GitHub est créée finale. Faut-il la créer en
+brouillon ?
+
+**Analyse.**
+- Un brouillon laissé au mainteneur serait un contrôle humain *après*
+  coup : l'image est déjà poussée (et `latest` déplacé) avant la release.
+  Il ne retiendrait pas l'artefact le plus utilisé. Le contrôle humain
+  doit précéder toute publication : c'est I-22.
+- Créer la release finale puis y téléverser les fichiers (fonctionnement
+  actuel de l'action) la montre un temps sans ses fichiers, ou avec une
+  partie seulement si un téléversement échoue.
+- Les releases immuables de GitHub (réglage du dépôt) verrouillent les
+  fichiers et le tag d'une release publiée, ce que veut I-20. Elles
+  refusent tout ajout après publication : il faut créer en brouillon,
+  téléverser, puis publier.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Finale directe (implémentation L7-c) | Release visible incomplète ; incompatible avec les releases immuables |
+| (b) Brouillon laissé au mainteneur | Second geste humain après I-22 ; image publique et release absente entre-temps, état mixte qui peut durer |
+| **(c) Brouillon transitoire : créé en brouillon, fichiers téléversés, relus et vérifiés, puis publié par le même job** | Release complète ou absente ; compatible avec les releases immuables |
+
+**Retenu : (c).** L'état final est une release publiée, `prerelease`
+selon le plan, marquée « latest » pour une version finale seulement.
+
+**Raisons.** Ce qu'on publie doit être exactement ce qu'on a vérifié, et
+d'un bloc. Le contrôle humain est déjà en amont (I-22) ; en ajouter un en
+aval ne protège rien.
+
+**Conséquences.**
+- Création en brouillon (`draft: true`). Puis, dans le même job :
+  - téléchargement des fichiers du brouillon, par l'identifiant de la
+    release créée, dans un répertoire vide ;
+  - `cosign verify-blob` de `SHA256SUMS`, `sha256sum --strict -c
+    SHA256SUMS`, et liste des fichiers identique à `release/` (ni
+    manquant ni en trop) ;
+  - enfin publication (`gh release edit <tag> --draft=false`, avec
+    `--prerelease` selon le plan et `--latest` pour une version finale
+    seulement).
+- Un échec avant la dernière étape laisse un brouillon et rien de public
+  côté release ; la relance suit I-20.
+- Tests : `draft: true` à la création, vérification avant publication,
+  publication en dernière étape.
+- Docs : docs/signing.md (séquence), CHANGELOG, « Écarts L7-c ».
+- **BLOQUÉ (humain)** : activer les releases immuables dans les réglages
+  du dépôt. Sans elles, la séquence fonctionne, mais un compte en
+  écriture peut encore remplacer un fichier publié.
+
+**Réviser si** GitHub permet de créer une release et ses fichiers d'une
+seule opération.
+
+### I-22 — Environnement protégé `release` (L7-c)
+
+**Question.** `publish-image` et `github-release` n'ont pas
+d'environnement GitHub protégé. Faut-il en ajouter un (`release`, avec
+relecteurs requis) ?
+
+**Analyse.**
+- Aujourd'hui, quiconque a le droit d'écriture et pousse un tag
+  `v<version>` publie : image, signatures sous l'identité du workflow,
+  release. Les portes vérifient la qualité, pas l'intention.
+- Les secrets de signature (I-25) seraient des secrets de dépôt. Tout
+  workflow poussé sur n'importe quelle branche par un compte en écriture
+  pourrait les lire.
+- Un environnement avec relecteur requis suspend chaque job qui le nomme
+  jusqu'à approbation. Ses secrets ne vont qu'à ces jobs, et une règle de
+  déploiement limite les réfs admises (tags `v*`). C'est gratuit sur un
+  dépôt public.
+- Piège : un job qui nomme un environnement inexistant le crée, sans
+  protection. Le run passerait alors sans relecture, en silence.
+- Coût : une approbation par moment d'attente (les jobs qui attendent en
+  même temps s'approuvent ensemble).
+- L'identité des certificats Fulcio
+  (`…/release.yml@refs/tags/v<version>`) vient du workflow et de la réf,
+  pas de l'environnement : la vérification d'INSTALL ne change pas (à
+  confirmer sur la première release).
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Pas d'environnement (implémentation L7-c) | Publication sur simple tag ; secrets de signature au niveau du dépôt |
+| (b) Environnement sans relecteur, règle de tags seule | Isole les secrets, sans contrôle humain |
+| **(c) Environnement `release` : relecteur requis, tags `v*` seulement, secrets de signature dedans, sur tout job qui signe ou publie ; sa protection vérifiée par `plan` avant toute construction d'un run publiant** | Contrôle humain après les portes, avant toute publication ; jamais d'environnement créé sans protection |
+
+**Retenu : (c).**
+
+**Raisons.** Une publication est irréversible : les signatures sont dans
+un journal public, l'image et les fichiers sont copiés dès leur sortie.
+Un geste humain explicite après des portes vertes est le contrôle le moins
+coûteux, et il protège aussi les secrets de signature.
+
+**Conséquences.**
+- `publish-image` et `github-release` fusionnent en un seul job
+  `publish` : image, signatures, attestations, puis release (I-21), avec
+  `environment: release` et l'union de leurs permissions (`contents`,
+  `packages`, `id-token`, `attestations` en écriture). Deux jobs
+  successifs demanderaient deux approbations pour une même release.
+- Les jobs de signature des installateurs (I-25) portent aussi
+  `environment: release`. Ils partent ensemble, après les portes : une
+  approbation pour eux, une pour `publish`. Sans signature configurée,
+  une seule.
+- `plan`, sur un run publiant seulement, lit l'environnement `release`
+  par l'API (jeton du job ; permission de lecture à confirmer en CI,
+  `actions: read`). Il échoue, avec un message qui nomme le réglage :
+  - si l'environnement n'existe pas ;
+  - s'il n'a pas de règle `required_reviewers` avec au moins un
+    relecteur ;
+  - si sa politique de déploiement n'est pas restreinte.
+  Aucun job ne nomme ainsi l'environnement avant cette vérification.
+  Le contrôle vit dans un script testable sur des réponses JSON
+  enregistrées.
+- Le résumé du run annonce l'attente d'approbation.
+- Tests : `environment: release` sur `publish` et les jobs de signature,
+  nulle part ailleurs ; aucun `secrets.` hors de ces jobs, sauf
+  `GITHUB_TOKEN` ; le script de contrôle refuse un environnement absent,
+  sans relecteur ou sans restriction, et accepte un environnement
+  conforme.
+- Docs : docs/signing.md (réglage de l'environnement, approbations),
+  INSTALL (procédure de release), CHANGELOG, « Écarts L7-c ».
+- **BLOQUÉ (humain)** : créer l'environnement `release` (Settings →
+  Environments) :
+  - relecteur requis : le mainteneur, avec « Prevent self-review »
+    décoché tant qu'il est seul ;
+  - « Deployment branches and tags » : tags `v*` seulement ;
+  - y placer les secrets de signature (I-25).
+
+  Sans cela, un run de tag échoue à `plan` sans rien publier ; une fois
+  l'environnement réglé, « Re-run all jobs » sur ce run suffit (I-20).
+
+**Réviser si** un second mainteneur rejoint le projet (activer alors
+« Prevent self-review »), ou si la publication passe par un service
+externe.
+
+### I-23 — TST-19 sans image précédente au registre (L7-c)
+
+**Question.** Si l'image de la release précédente manque au registre,
+TST-19 la construit depuis son tag, avec un avertissement. Garder ce
+repli ou échouer ?
+
+**Analyse.**
+- TST-19 doit partir de ce que les exploitants ont réellement installé :
+  l'image publiée. Une image reconstruite depuis le tag n'est pas
+  celle-là (base non épinglée, dates). Elle teste le code de migration,
+  pas la mise à jour réelle.
+- Toute release de cette chaîne publie l'image avant la release GitHub
+  (I-22). Une release précédente sans image ne peut donc venir que d'une
+  panne du registre, d'un paquet supprimé ou d'un paquet resté privé.
+  Les deux derniers cas privent aussi les exploitants de l'image : la
+  release suivante ne doit pas les masquer.
+- L'archive serveur est dans le même cas : toute release de la chaîne la
+  porte. Son absence n'est plus un « saut annoncé » légitime.
+- AGENTS.md : une erreur explicite plutôt qu'un repli silencieux. Un
+  avertissement dans un run vert en est presque un.
+- Le jeu de données d'une release précédente est le meilleur endroit
+  pour exercer, à chaque release, la vérification documentée dans
+  INSTALL (« Verifying a release »).
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder la reconstruction avec avertissement (implémentation L7-c) | Release verte sans le test qu'exige TST-19 |
+| **(b) Échouer après quelques tentatives bornées ; même règle pour l'archive serveur ; signature de la release précédente vérifiée** | TST-19 porte toujours sur les artefacts publiés ; un paquet privé ou supprimé arrête la release |
+| (c) Échouer seulement sur un run publiant | Essais à blanc verts trompeurs ; la panne se découvre au tag |
+
+**Retenu : (b).** Le seul saut admis reste l'absence de toute release
+finale antérieure (premier tag), annoncée par `TST-19 skipped`. La release
+précédente se lit dans le dépôt de référence
+(`maribakulj/mini-GLAM-API`, `ghcr.io/maribakulj/silene`), pas chez le
+propriétaire du run : un fork hérite des tags, pas des releases.
+
+**Raisons.** TST-19 protège les exploitants existants : il doit porter
+sur ce qu'ils ont. Un artefact publié devenu introuvable est un défaut de
+la distribution, à corriger avant d'en publier un autre.
+
+**Conséquences.**
+- `docker-e2e` :
+  - `docker pull` en trois tentatives espacées, puis échec. Le message
+    nomme les causes possibles : registre indisponible, paquet privé (le
+    rendre public), image supprimée ;
+  - avant usage, `cosign verify` de l'image par son digest, identité
+    épinglée sur `…/release.yml@refs/tags/<tag précédent>` ;
+  - plus de `PREVIOUS_REF` dans `release.yml`. `docker-e2e.sh` le garde
+    pour `ci.yml`, dont la montée depuis `main` n'est pas TST-19.
+- `archive-upgrade` : archive absente des fichiers de la release
+  précédente → échec. `SHA256SUMS` y est vérifié par `cosign verify-blob`
+  (bundle `SHA256SUMS.sigstore.json`) avant `sha256sum`.
+- `plan.sh` sort le dépôt et l'image de référence de TST-19, distincts de
+  l'image publiée par le run.
+- Tests : plus de chemin « TST-19 from source » ni de `PREVIOUS_REF`
+  dans `release.yml` ; archive absente → `exit 1` ; étapes cosign
+  présentes avec l'identité épinglée sur le tag précédent.
+- Docs : INSTALL, CHANGELOG, « Écarts L7-c ».
+- **BLOQUÉ (humain)** : rendre public le paquet GHCR après la première
+  publication (déjà listé). C'est désormais une condition de la deuxième
+  release.
+
+**Réviser si** l'image change de registre, ou si une release est publiée
+hors de cette chaîne.
+
+### I-24 — Installateurs de bureau comme portes de la release (L7-c, L7-d)
+
+**Question.** Les installateurs de bureau (pas encore testés : L7-d) sont
+des portes : une construction de bureau cassée bloque une release serveur
+et OCI. Garder ces portes ou découpler ?
+
+**Analyse.**
+- *Pour découpler :* une préversion (D-6) ne devrait pas retenir un
+  correctif de sécurité du serveur ou de l'image.
+- *Pour garder :*
+  - une release est un ensemble : un `SHA256SUMS`, une signature, une
+    liste de fichiers que voient l'exploitant et
+    `GET /admin/v1/releases`. Une liste qui varierait selon les jobs
+    réussis casse ce contrat, et taire l'absence serait un repli
+    silencieux ;
+  - l'AppImage n'est pas une préversion : D-6 la livre (Linux poste) ;
+  - TST-01 et le §14 de la spécification veulent les OS déclarés testés
+    avant la release.
+- Les deux causes réalistes de casse s'évitent avant le tag :
+  - la dérive des runners `*-latest` ;
+  - un changement de l'arbre que seule la chaîne de release construit
+    (ni `ci.yml` ni les PR hors chaîne ne construisent le bureau).
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| **(a) Garder les installateurs comme portes ; runners épinglés ; tag seulement sur un commit dont l'essai à blanc est vert** | Un ensemble complet par version ; casse découverte avant le tag |
+| (b) Découpler : serveur et OCI d'un côté, installateurs publiés à part | Deux ensembles signés, deux listes de fichiers, `releases` à revoir |
+| (c) Portes souples : un installateur en échec est omis, la release le dit | Liste de fichiers variable d'une version à l'autre |
+
+**Retenu : (a).**
+
+> I-26 retire l'AppImage : l'argument du poste Linux tombe. La décision
+> tient par le contrat de l'ensemble et par TST-01 ; aucun runner Ubuntu
+> de bureau n'est à épingler.
+
+**Raisons.** La stabilité du contrat de release prime. Le risque de
+retard se traite à la source (épinglage, essai à blanc avant le tag),
+pas en publiant des ensembles incomplets.
+
+**Conséquences.**
+- `desktop` reste dans les `needs` de `bundle`. Les tests de L7-d
+  (installation sur runner vierge, lancement, `selfcheck` sans Python,
+  assistant joignable) deviennent des portes au même titre, dans
+  `release.yml`.
+- Runners épinglés par version au lieu de `*-latest`, dans `release.yml`
+  et `desktop-package.yml` (par exemple `macos-15`, `windows-2025`, et
+  pour l'AppImage la version d'Ubuntu déclarée). La version épinglée est
+  celle que déclarent INSTALL et D-6 ; en changer passe par une PR, qui
+  lance l'essai à blanc.
+- Le filtre `paths` des PR de `release.yml` couvre aussi les fichiers
+  propres au bureau (`app/desktop.py`, ressources Briefcase,
+  `desktop-package.yml`).
+- Procédure documentée : avant de pousser un tag, lancer `release.yml`
+  en `workflow_dispatch` sur le commit à étiqueter, et ne pousser le tag
+  que si ce run est vert.
+- Tests : aucun runner `*-latest` dans ces deux workflows ; `desktop`
+  dans les `needs` de `bundle` (existant) ; filtre `paths`.
+- Docs : INSTALL (procédure de release), CHANGELOG, « Écarts L7-c ».
+
+**Réviser si** une release est retardée par le seul bureau alors que
+l'essai à blanc du même commit était vert (signe d'instabilité) : on
+étudierait alors (b).
+
+### I-25 — Forme de la signature Windows et place des signatures de plateforme (L7-c)
+
+**Question.** L'étape Windows signe par `signtool` avec un PFX en secret.
+Depuis 2023, la clé d'un certificat de signature de code doit rester sur
+un matériel (jeton, HSM, service cloud). Quelle forme donner dès
+maintenant à l'étape, en attendant le certificat ?
+
+**Analyse.**
+- Un PFX exportable n'est plus délivré : l'étape actuelle ne peut servir
+  à aucun certificat obtenu aujourd'hui. C'est du code mort, présenté
+  comme une solution dans docs/signing.md.
+- Deux services remplacent le fichier, tous deux nommés par D-6.
+  - *SignPath Foundation :* gratuit pour l'open source, sur candidature.
+    Le run soumet un artefact (`actions/upload-artifact`) par l'action de
+    SignPath. SignPath vérifie l'origine (dépôt, runner hébergé par
+    GitHub, réf), signe selon une politique (le MSI et les exécutables
+    qu'il contient), horodate et rend le fichier signé. Le dépôt ne garde
+    qu'un jeton d'API. Le certificat est celui de SignPath Foundation :
+    l'éditeur affiché est à vérifier dans ses conditions.
+  - *Azure Trusted Signing :* payant (abonnement mensuel), conditions
+    d'admissibilité de l'identité à vérifier. Il signe sur le runner
+    Windows par son action, avec une authentification fédérée OIDC, sans
+    secret long.
+- D-6 ne prévoit aucun budget : SignPath est la seule voie sans dépense.
+- La signature doit suivre l'approbation (I-22) et porter sur
+  l'installateur testé par les portes, sans le reconstruire. SignPath s'y
+  prête : il signe un artefact déjà produit.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder `signtool` et PFX (implémentation L7-c) | Ne sert à aucun certificat actuel ; secret dans le job `desktop`, hors de tout contrôle humain |
+| (b) Deux implémentations (SignPath et Trusted Signing) choisies par une variable | Deux chemins jamais exécutés |
+| **(c) SignPath Foundation seulement, dans un job `sign-windows` après approbation ; Trusted Signing en repli si la candidature échoue** | Une voie sans budget, sans clé dans le dépôt, sur l'artefact testé |
+| (d) Trusted Signing seulement | Dépense que D-6 n'a pas décidée |
+
+**Retenu : (c),** avec des règles communes aux signatures de plateforme
+(Windows et macOS) :
+- la porte `desktop` construit toujours les installateurs non signés, sur
+  tout run, et ne reçoit aucun secret ;
+- la signature n'a lieu que sur un run publiant, après toutes les
+  portes, dans un job qui porte `environment: release` (I-22). Les
+  secrets sont dans l'environnement, jamais au niveau du dépôt ;
+- l'installateur publié est celui qui a passé le test d'installation
+  (L7-d). Quand il est signé, ce test tourne aussi sur la version
+  signée, avant `publish` ;
+- un job de signature activé qui échoue arrête la release : jamais de
+  repli silencieux vers un installateur non signé. Non activé,
+  l'installateur part non signé, et les notes de release le disent pour
+  chaque fichier ;
+- *macOS :* Apple admet encore un `.p12` exportable, la forme reste
+  (trousseau temporaire, profil notarytool, `briefcase package
+  --identity`). Elle passe du job `desktop` à un job `sign-macos` (runner
+  macOS, `environment: release`) qui empaquette l'application construite
+  par la porte, transmise en artefact. Si Briefcase ne peut empaqueter
+  sans reconstruire, la reconstruction a lieu dans ce job, et le test
+  d'installation tourne sur le `.pkg` signé avant `publish`.
+
+Cette décision précise D-6 : « il suffit d'ajouter les secrets » devient
+« secrets dans l'environnement `release` et variable d'activation ».
+
+**Raisons.** Une étape de signature qui ne peut servir trompe
+l'exploitant et le mainteneur. Un service qui signe un artefact déjà
+testé, sans clé dans le dépôt et après un contrôle humain, est la forme
+la plus sûre, et la seule sans budget.
+
+**Conséquences.**
+- `release.yml` :
+  - retirer l'étape `signtool`, `SIGN_WINDOWS` et les secrets
+    `WINDOWS_CERTIFICATE_*` ;
+  - sortir de `desktop` les étapes de signature macOS et `SIGN_MACOS` :
+    `desktop` empaquette toujours non signé et expose l'`artifact-id` de
+    son téléversement ;
+  - nouveau job `sign-windows` (`ubuntu-24.04`, `environment: release`).
+    Il ne tourne que si le run publie, sur `push`, et si
+    `vars.SIGNPATH_PROJECT_SLUG` est défini (variable de dépôt non
+    secrète, lisible dans le `if:` d'un job). Il appelle l'action
+    SignPath épinglée par SHA : organisation, projet et politique en
+    `vars`, `SIGNPATH_API_TOKEN` en secret d'environnement, `artifact-id`
+    de `desktop-Windows`, attente du résultat. Puis il vérifie la
+    signature Authenticode et téléverse le MSI signé ;
+  - le test d'installation de L7-d tourne sur le MSI signé (runner
+    Windows, sans secret) ;
+  - nouveau job `sign-macos`, même place, activé par
+    `vars.MACOS_SIGNING == 'developer-id'` ;
+  - `publish` (I-22) remplace dans l'ensemble les installateurs signés,
+    recalcule `SHA256SUMS` (`bundle.py sums` puis `verify`), puis atteste
+    et signe : provenance et cosign couvrent l'installateur publié.
+- Copie de référence de la configuration d'artefact SignPath (MSI et
+  exécutables qu'il contient) versionnée sous `scripts/release/`,
+  citée par docs/signing.md.
+- Tests :
+  - plus de `signtool`, de `.pfx` ni de `WINDOWS_CERTIFICATE_*` ;
+  - `desktop` sans aucun secret ;
+  - action SignPath épinglée par SHA ;
+  - jobs de signature conditionnés à la publication, à `push` et à leur
+    variable ;
+  - `publish` recalcule et vérifie les sommes après remplacement ;
+  - `test_platform_signing_is_secret_gated` et
+    `test_no_secret_outside_publication_and_signing` réécrits.
+- Docs : docs/signing.md (section Windows réécrite pour SignPath, tableau,
+  place des secrets macOS, variables d'activation, approbations), INSTALL
+  (état de signature des installateurs), CHANGELOG, « Écarts L7-c ».
+- **BLOQUÉ (humain)** :
+  - candidature SignPath Foundation. Une fois acceptée : projet SignPath
+    (GitHub comme système de construction de confiance, configuration
+    d'artefact, politique limitée aux tags `v*` si elle le permet),
+    `SIGNPATH_API_TOKEN` dans l'environnement `release`, variables
+    `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG` et
+    `SIGNPATH_SIGNING_POLICY_SLUG` ;
+  - macOS : compte Apple Developer, secrets `APPLE_*` dans
+    l'environnement `release`, variable `MACOS_SIGNING=developer-id`.
+
+**Réviser si** SignPath refuse la candidature, ou si ses conditions
+(éditeur affiché, politique) ne conviennent pas. Trusted Signing
+remplace alors le job `sign-windows` : action Azure, fédération OIDC,
+runner Windows, même place et mêmes règles. Réviser aussi si Apple impose
+à son tour une clé matérielle.
+
+### I-26 — Poste Linux sans paquet de bureau (L7-d)
+
+Arbitrages I-26 à I-30 : agent d'analyse mandaté, 15 décembre 2026,
+sur les points laissés ouverts par le sous-lot L7-d (« Écarts L7-d » du
+[plan](./plan-v1.md)). I-30 place leur application, avec celle de I-20
+à I-25, avant la clôture de L7.
+
+**Question.** L7-d a retiré l'AppImage : elle ne se construit pas avec
+Briefcase 0.4.8. D-6 (« Linux poste : AppImage ») et I-24 la citent
+encore. Faut-il amender D-6, adopter un autre format de bureau Linux, ou
+reporter ?
+
+**Analyse.**
+- *AppImage :* Briefcase la déclare lui-même peu fiable. Son modèle ne se
+  génère pas (`host_arch` absent), et sa base manylinux n'a pas
+  WebKitGTK 4.1. La réparer, ce serait maintenir un modèle Briefcase
+  dérivé.
+- *Flatpak* (`briefcase … linux flatpak`) :
+  - pour : le runtime GNOME porte WebKitGTK, et l'installation par
+    `--user` ne demande pas de droits d'administrateur ;
+  - contre : le runtime se télécharge depuis Flathub à l'installation,
+    ce qui est contraire à TST-23 (hors ligne) ;
+  - contre : Flatpak est absent par défaut d'Ubuntu ;
+  - contre : le bac à sable déplace `SILENE_HOME` et filtre l'accès aux
+    fichiers sources (I-8) ;
+  - contre : sans Flathub (relecture externe), pas de mise à jour.
+
+  Ce serait une quatrième chaîne d'empaquetage, pour un format que D-6
+  avait écarté.
+- *`linux system` (.deb, .rpm) :* L7-d l'a construit localement avec
+  succès.
+  - Il s'installe en root, ce qui est contraire à INS-03 pour un poste.
+  - Il faut une construction par distribution déclarée : quatre.
+  - Il dépend du Python de la distribution, en tension avec INS-01.
+  - Des mises à jour demanderaient un dépôt et sa clé, ce que D-6
+    écartait.
+- *Ce qui existe déjà :* l'archive serveur embarque son runtime et son
+  environnement figé, et elle est testée sur quatre distributions sans
+  Python hôte. Son lanceur `bin/silene` tourne sans root et sans
+  installation quand `/etc/silene/silene.env` est absent. `silene start`
+  sert alors sur `127.0.0.1` et ouvre le navigateur sur un lien à usage
+  unique (INS-04). Ce chemin n'est ni documenté ni testé.
+- La spécification (§ modes, poste local) demande pour Linux un
+  « paquet/format adapté » et un « démarrage en un clic ». L'archive en
+  mode utilisateur tient le premier, pas le second : il faut une commande
+  dans un terminal.
+- Reporter sans amender laisserait D-6 promettre un artefact absent de
+  la release. Le contrat serait faux.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| **(a) Amender D-6 : pas de paquet de bureau Linux en V1 ; le poste Linux passe par l'archive serveur en mode utilisateur, documentée et testée** | Aucune chaîne nouvelle ; INS-01, INS-03 et INS-04 tenus ; sous Linux, ni fenêtre ni démarrage en un clic |
+| (b) Flatpak | Runtime téléchargé à l'installation, bac à sable, dépendance à Flathub ; chaîne nouvelle |
+| (c) `.deb` et `.rpm` par distribution | Installation en root, quatre constructions, Python de la distribution |
+| (d) Reporter sans amender | D-6 et I-24 décrivent un artefact qui n'existe pas |
+
+**Retenu : (a).**
+
+**Raisons.**
+- Stabilité du contrat : D-6 doit dire ce qu'une release contient.
+- Sécurité : évaluer Silene ne demande ni root ni téléchargement
+  implicite.
+- Simplicité : le chemin existe déjà, il ne lui manque que d'être
+  documenté et testé.
+
+**Conséquences.**
+- D-6 est amendée :
+  - « Linux poste » devient l'archive serveur sans installation (mode
+    utilisateur) ;
+  - la ligne « AppImage : Ubuntu 22.04 et 24.04 » des OS déclarés
+    disparaît. Le poste Linux est déclaré sur les OS et architectures où
+    le mode utilisateur est testé.
+- I-24 perd son argument « l'AppImage n'est pas une préversion ». La
+  décision tient par le contrat de l'ensemble et par TST-01. Il n'y a
+  plus de runner Ubuntu de bureau à épingler.
+- Code : rien dans `app/`, sauf si le test révèle un écart. Le mode
+  utilisateur, c'est `bin/silene start` sans `/etc/silene/silene.env`,
+  avec le `SILENE_HOME` par défaut de l'utilisateur.
+- Tests, dans `server-archive.yml` (porte de la release), sur les
+  conteneurs déjà utilisés (Ubuntu 22.04 et 24.04, Debian 12, Rocky 9) :
+  - l'archive est extraite par un utilisateur non root dans son
+    répertoire, sans Python dans le `PATH` ;
+  - `bin/silene selfcheck --json` réussit (`"fts5": true`) ;
+  - `bin/silene start --no-browser --port 8765` sert, et `probe.sh`
+    passe, avec la clé lue dans le fichier que nomme `start` ;
+  - arrêt, puis rien d'écrit sous `/etc`, `/opt` ni `/var/lib`.
+- Test statique : aucune mention d'AppImage dans les workflows, et pas
+  de section `linux` dans `[tool.briefcase]` (existant).
+- Docs :
+  - INSTALL : section « Linux workstation » (extraction, `bin/silene
+    start`, emplacement des données, arrêt par Ctrl+C, suppression) ;
+  - docs/first-launch.md (Linux), README (tableau des artefacts),
+    CHANGELOG ;
+  - plan : « Écarts L7-d » renvoie à I-26.
+- L'écart à la spécification (pas de démarrage en un clic sous Linux)
+  se tranche avec la validation de la spécification V1 par le
+  mainteneur. Il ne bloque pas la boucle.
+
+**Réviser si** Briefcase rend fiable un format Linux de bureau (AppImage
+réparée, ou Flatpak sans runtime à télécharger), ou si le panel (L8)
+montre que des utilisateurs Linux non techniques échouent en mode
+utilisateur.
+
+### I-27 — Licence du projet (L7-d)
+
+**Question.** `[project].license` déclare MIT, alors que le fichier
+`LICENSE` est l'Apache License 2.0. Les installateurs déclarent
+Apache-2.0. Qu'est-ce qui fait foi, et que faut-il changer ?
+
+**Analyse.**
+- `LICENSE` est l'Apache-2.0 depuis le commit initial (11 mars 2026).
+  `license = { text = "MIT" }` est arrivé le même jour.
+- D'autres déclarations disent aussi MIT :
+  - le label OCI `org.opencontainers.image.licenses=MIT`
+    (`scripts/release/build-image.sh`), recopié dans le SBOM de l'image ;
+  - CONTRIBUTING (« MIT license (see `LICENSE`) ») ;
+  - `docs/site/index.html`.
+- Seul `[tool.briefcase]` déclare Apache-2.0.
+- Le texte qui accorde les droits est le fichier `LICENSE`. Les
+  artefacts le distribuent (archive serveur, installateurs), et
+  AGENTS.md ordonne de le préserver. Les métadonnées ne font que le
+  déclarer. Aujourd'hui, elles se contredisent d'un artefact à l'autre
+  d'une même release (roue MIT, MSI Apache-2.0), jusque dans le SBOM et
+  la provenance signés.
+- Remplacer `LICENSE` par MIT serait un changement de licence. Le §17
+  de la spécification le réserve au mainteneur, et AGENTS.md l'interdit.
+  Aligner les déclarations sur le fichier n'en change pas : ce qui fait
+  foi reste ce qui a toujours été distribué.
+- Contributeurs à ce jour : le mainteneur (deux identités, une même
+  adresse), l'agent et dependabot. Aucun tiers n'a contribué en se
+  fiant à « MIT ». Le §5 de l'Apache-2.0 couvre les contributions
+  entrantes.
+- `license = "Apache-2.0"` avec `license-files` (PEP 639) exige
+  setuptools 77 ou plus ; le dépôt demande `setuptools>=68`.
+- L'image OCI ne contient pas `LICENSE`, alors que le §4(a) de
+  l'Apache-2.0 demande d'en remettre une copie avec toute
+  redistribution.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| **(a) `LICENSE` fait foi ; toutes les déclarations s'alignent sur Apache-2.0** | Le texte distribué ne change pas ; métadonnées, label et SBOM deviennent cohérents |
+| (b) MIT fait foi : remplacer `LICENSE` | Changement de licence ; contraire à AGENTS.md ; réservé au mainteneur |
+| (c) Laisser l'écart | Déclarations contradictoires dans des artefacts signés |
+
+**Retenu : (a).**
+
+**Raisons.** Une release ne peut pas déclarer deux licences, et seul le
+fichier engage. L'aligner ne change aucun droit accordé.
+
+**Conséquences.**
+- Code et construction :
+  - `pyproject.toml`, `[project]` : `license = "Apache-2.0"` et
+    `license-files = ["LICENSE"]` ;
+  - `[build-system]` : `setuptools>=77` ;
+  - `scripts/release/build-image.sh` : label
+    `org.opencontainers.image.licenses=Apache-2.0` ;
+  - `Dockerfile` : `LICENSE` copié dans l'image ;
+  - pas de fichier `NOTICE` : l'Apache-2.0 n'en exige un que si le
+    projet en a déjà un.
+- Docs : CONTRIBUTING (contributions sous Apache License 2.0, voir
+  `LICENSE`), `docs/site/index.html`, README (section License, qui nomme
+  la licence), CHANGELOG. L'audit (`docs/audit/conformite-v1.md`) est une
+  photo datée : il n'est pas réécrit.
+- Tests :
+  - un test lit toutes les déclarations (`[project].license`,
+    `[tool.briefcase].license`, label OCI, CONTRIBUTING, site) et exige
+    `Apache-2.0`, avec un `LICENSE` qui commence par « Apache License »
+    et nomme la version 2.0 ;
+  - dans le job `wheel`, les métadonnées de la roue construite portent
+    `License-Expression: Apache-2.0` et `License-File: LICENSE` ;
+  - `LICENSE` est présent dans l'image (test du Dockerfile ou
+    docker-e2e) et dans l'archive serveur (existant).
+- **Confirmation du mainteneur, non bloquante :** que `LICENSE`
+  (Apache-2.0) fait foi. L'alignement s'applique sans attendre. S'il
+  voulait MIT, ce serait un changement de licence de son seul ressort :
+  il remplacerait `LICENSE`, et toutes les déclarations suivraient.
+
+**Réviser si** le mainteneur choisit une autre licence.
+
+### I-28 — Cookie de session admin du lanceur de bureau (L7-d)
+
+**Question.** Le cookie de session admin est `Secure` par défaut. Le
+lanceur de bureau sert sur `http://127.0.0.1:<port>`, dans WebView2
+(Windows), dans WKWebView (macOS) ou dans le navigateur de
+l'utilisateur. Le garder `Secure`, ôter `Secure` pour la seule liaison
+de boucle locale du bureau, ou autre chose ?
+
+**Analyse.**
+- `Secure` dit une seule chose au navigateur : n'envoyer le cookie que
+  sur un canal sûr.
+  - Sur `http://127.0.0.1`, le trafic ne quitte pas la machine.
+  - Chromium (donc WebView2), Firefox et curl traitent déjà la boucle
+    locale comme sûre : ils gardent et renvoient le cookie. C'est
+    pourquoi le test de L7-d, en curl, passe.
+- WebKit (WKWebView du `.pkg`, Safari) a varié selon les versions sur ce
+  point, et rien ne le teste.
+  - S'il refuse le cookie, l'échange du lien à usage unique pose un
+    cookie aussitôt jeté, puis redirige.
+  - La fenêtre retombe alors sur la page de connexion, sans erreur.
+  - Le parcours principal du poste macOS serait cassé, en silence.
+- SEC-14 exige `Secure` « sous HTTPS ». I-13 l'impose dès qu'une
+  adresse publique https est déclarée (validation de la configuration).
+- Le risque d'ôter `Secure` tient à la portée d'un cookie : elle vient
+  de l'URL que voit le navigateur, pas de l'en-tête `Host`.
+  - Si la réponse arrive au navigateur par une autre origine (proxy sur
+    la même machine, écoute hors de la boucle locale), un cookie sans
+    `Secure` pour `musee.example` repartirait en clair en HTTP.
+  - La requête seule ne permet pas de le savoir : un nginx par défaut
+    (`proxy_pass http://127.0.0.1:…`) n'ajoute aucun en-tête de relais
+    et envoie `Host: 127.0.0.1:…`.
+  - La décision doit donc reposer d'abord sur des faits du processus.
+- Ces faits existent :
+  - le lanceur écoute toujours sur `127.0.0.1` (constante `LOOPBACK`,
+    aucune option `--host`) ;
+  - il sert `app.main:app` dans son propre processus. Un drapeau en
+    mémoire, posé par lui seul, est donc un fait vérifiable. Une variable
+    `SILENE_*` n'en est pas un : un serveur pourrait la poser.
+- Écrire `admin_cookie_secure: false` dans la configuration du poste ne
+  convient pas : la valeur persiste et voyage avec la configuration vers
+  un serveur (sauvegarde, restauration, I-11).
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder `Secure` | Sûr partout ; connexion peut-être cassée dans WKWebView et Safari, et rien ne le dirait avant un test réel |
+| (b) Écrire `admin_cookie_secure: false` dans la configuration du poste | Persiste et voyage avec la configuration |
+| (c) `Secure` selon le schéma de chaque requête | Un serveur en HTTP hors boucle locale émet des cookies en clair au lieu d'échouer visiblement |
+| **(d) `Secure` omis par le seul lanceur de bureau, en mémoire, sur sa liaison de boucle locale, pour une requête locale (I-17), sans adresse publique déclarée** | Parcours du poste fiable sur tous les moteurs web ; serveur, archive et image inchangés |
+
+**Retenu : (d).** `Secure` n'est omis que si toutes ces conditions
+tiennent :
+1. le processus a été lancé par `app.desktop` : drapeau en mémoire, posé
+   avant le démarrage d'uvicorn, jamais lu d'une variable d'environnement
+   ni de la configuration ;
+2. l'écoute se fait sur un littéral de boucle locale : le lanceur refuse
+   tout autre hôte ;
+3. `loopback_exception` (I-17) est vraie pour la requête : `Host` de
+   boucle locale, pair TCP brut de boucle locale, aucun en-tête de
+   relais ;
+4. aucune `network.public_base_url` n'est déclarée ;
+5. `auth.admin_cookie_samesite` vaut `strict` ou `lax` : `none` exige
+   `Secure`.
+
+Sinon, `Secure` est posé. `HttpOnly` et `SameSite` ne changent pas.
+`admin_cookie_secure` garde son sens et son défaut `true` pour tout le
+reste : `silene run`, `silene start`, l'archive serveur et l'image ne
+sont pas concernés.
+
+**Raisons.**
+- Sur la boucle locale, `Secure` ne protège rien et peut casser le
+  parcours.
+- Les gardes ancrent l'exception sur des faits du processus, puis sur
+  la requête. Hors de ce cas exact, le comportement sûr par défaut
+  reste en place.
+
+**Conséquences.**
+- Code :
+  - une fonction de service (par exemple `session_cookie_secure(request,
+    config)` sous `app/auth/`) décide de l'attribut ;
+  - `_set_session_cookie` (route mince) l'appelle, comme tout endroit
+    qui pose ou efface le cookie de session ;
+  - le drapeau vit dans le conteneur, en mémoire. `app.desktop.launch`
+    le pose, en fenêtre comme en `--headless`, après avoir vérifié
+    l'hôte ;
+  - `launch(host=…)` refuse un hôte qui n'est pas un littéral de boucle
+    locale ;
+  - le journal du lanceur note l'exception (I-28) au démarrage.
+- Tests (pytest) :
+  - sans drapeau : `Secure` (défaut inchangé) ;
+  - drapeau, requête locale sans relais, sans adresse publique : ni
+    `Secure`, mais `HttpOnly` et `SameSite=Strict` ;
+  - drapeau avec chacun des en-têtes de relais, avec un pair hors boucle
+    locale, avec un `Host` hors boucle locale, avec une adresse publique
+    déclarée ou avec `samesite: none` : `Secure` ;
+  - aucune variable `SILENE_*` ni clé de configuration n'active le
+    drapeau ;
+  - `launch` refuse `0.0.0.0` et toute adresse hors boucle locale.
+- CI d'installation (`scripts/desktop/`, porte de la release) :
+  - `probe.sh` lit le `Set-Cookie` de la connexion (303) de
+    l'application installée : `HttpOnly`, `SameSite=Strict`, pas de
+    `Secure` ;
+  - aller-retour réel dans la vue web, par une nouvelle option du
+    lanceur, `--webview-check`. Elle ouvre la vraie fenêtre sur le lien
+    à usage unique et attend le chargement. Par `evaluate_js`, elle lit
+    le chemin de la page et vérifie la présence du formulaire de
+    l'assistant. Elle écrit une ligne JSON qui ne contient jamais le
+    lien, ferme la fenêtre et sort avec le code 0 ou 1, dans un délai
+    borné ;
+  - `--webview-check` tourne après l'installation, sur `macos-15`
+    (WKWebView) et `windows-2025` (WebView2), comme porte ;
+  - une fenêtre impossible à ouvrir fait échouer l'étape, jamais un
+    saut silencieux. Si l'impossibilité est structurelle (runner sans
+    session graphique), le sous-lot la prouve dans ses « Écarts ».
+    INSTALL déclare alors la limite par OS (« connexion dans la fenêtre
+    intégrée non testée en CI »), et cette décision est révisée.
+- Docs : INSTALL et docs/first-launch.md (cookie du poste de bureau :
+  sans `Secure` sur la boucle locale seulement, et pourquoi), README
+  (sécurité, SEC-14), CHANGELOG, plan.
+
+**Réviser si** le lanceur doit un jour écouter hors de la boucle
+locale, ou si `--webview-check` passe avec `Secure` sur toutes les vues
+web visées et que Safari l'accepte aussi : revenir alors à (a).
+
+### I-29 — Lanceur fenêtré sans fenêtre ni dialogue (L7-d)
+
+**Question.** Sans pywebview utilisable ni tkinter, le lanceur fenêtré
+reste bloqué une fois le dialogue de repli en échec. Quel comportement
+attendre ?
+
+**Analyse.**
+- Aujourd'hui, l'échec du dialogue mène à `server_thread.join()` sans
+  fin :
+  - le processus sert, invisible ;
+  - la sortie va dans `launcher.log` (stdout et stderr redirigés), donc
+    même un terminal n'affiche rien ;
+  - le verrou d'instance reste pris, et le lancement suivant est refusé
+    (« instance déjà lancée ») ;
+  - il ne reste qu'à tuer le processus.
+
+  C'est un repli silencieux, contraire à AGENTS.md.
+- Les cas réels :
+  - `silene-desktop` depuis une copie du dépôt sous Linux, sans
+    WebKitGTK ni tkinter, ou sans affichage ;
+  - Windows sans runtime WebView2, si `MessageBoxW` échoue.
+- Le dialogue macOS lance `osascript` avec un délai de 10 s. Un
+  utilisateur qui ne clique pas à temps provoque `TimeoutExpired`, que
+  le code compte comme un échec alors que le dialogue a été montré.
+  Avec la règle retenue, cela arrêterait une application bien démarrée.
+- Basculer d'office en `--headless` servirait encore sans rien montrer,
+  et sans lien à usage unique. Une option doit garder un seul
+  comportement.
+- Ouvrir le navigateur du système ajoute un chemin, inutile là où il
+  n'y a pas d'affichage, c'est-à-dire précisément ici.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder | Processus invisible, verrou pris, aucune explication |
+| (b) Basculer d'office en `--headless` | Sert sans rien montrer : même défaut, avec un message au journal |
+| **(c) Sans surface visible : arrêt ; raison sur la sortie d'erreur d'origine et au journal ; code de sortie dédié ; `--headless` nommé comme moyen de servir sans fenêtre** | Erreur explicite ; port et verrou libérés |
+| (d) Ouvrir le navigateur du système avant d'abandonner | Chemin nouveau, sans effet sans affichage |
+
+**Retenu : (c).**
+- *Surface visible :* une fenêtre pywebview ouverte, ou un dialogue
+  montré. Pour `osascript`, le dialogue compte comme montré dès que le
+  processus a démarré : un délai dépassé n'est pas un échec.
+- *Sans surface :*
+  - journal `desktop_no_display` ;
+  - sur `sys.__stderr__`, quand il existe, un message qui dit que rien
+    n'est servi et donne la commande `silene-desktop --headless`, avec
+    l'endroit où lire la clé d'administration ;
+  - le message ne contient jamais le lien à usage unique, qui expire de
+    lui-même (5 minutes) ;
+  - le serveur s'arrête et le verrou est libéré ;
+  - code de sortie `3` (`EXIT_NO_DISPLAY`), à côté de `1` (démarrage
+    refusé) et `2` (port occupé).
+- Un dialogue montré puis fermé ne change pas : le serveur continue,
+  puisque le dialogue a donné l'adresse.
+
+**Raisons.** Mieux vaut une erreur explicite qu'un repli silencieux. Un
+processus invisible qui garde le verrou est le pire état pour un
+utilisateur non technique.
+
+**Conséquences.**
+- Code : `app/desktop.py` (repli par dialogue, `show_native_dialog`
+  pour macOS, nouveau code de sortie, arrêt du serveur avant de
+  rendre la main).
+- Tests (pytest) :
+  - pywebview absent et dialogue en échec : `launch` rend `3` dans un
+    délai borné, le port est libre ensuite, la sortie d'erreur nomme
+    `--headless`, et ni la sortie d'erreur ni le journal ne contiennent
+    le lien ;
+  - `webview.start` qui lève et dialogue en échec : même résultat ;
+  - délai d'`osascript` dépassé : compté comme montré ;
+  - dialogue montré : le serveur continue (existant).
+- Docs : INSTALL et docs/first-launch.md (codes de sortie 1, 2 et 3 ;
+  Linux depuis une copie sans WebKitGTK → `--headless`), CHANGELOG,
+  plan.
+
+**Réviser si** un contrôle depuis l'interface (INS-06, zone de
+notification) ou un repli par le navigateur du système est ajouté :
+étudier alors (d).
+
+### I-30 — Signature hors de `desktop` avant la clôture de L7 (L7-d)
+
+**Question.** I-25 n'est pas appliquée : le job `desktop` reçoit encore
+des secrets de signature sur un tag publiant. Faut-il l'appliquer dans
+L7, avant la clôture du lot ?
+
+**Analyse.**
+- État de `release.yml` à `c0d86de` :
+  - `desktop`, une porte qui tourne sur tout run et sur les deux OS,
+    lit `secrets.APPLE_*` et `secrets.WINDOWS_CERTIFICATE_*` ;
+    `SIGN_MACOS` et `SIGN_WINDOWS` s'activent sur un tag publiant dès
+    que ces secrets existent ;
+  - I-20 à I-23 ne sont pas appliquées non plus : entrée `dry_run`,
+    `draft: false`, `PREVIOUS_REF`, `publish-image` et `github-release`
+    séparés, sans environnement. Seule I-24 l'est (L7-d).
+- Aucun secret n'existe aujourd'hui : le risque est latent. Il devient
+  réel dès qu'un humain crée des secrets au niveau du dépôt. Un job sans
+  approbation, qui exécute du code de construction tiers (Briefcase,
+  pip), les recevrait. Et l'étape `signtool` avec un PFX ne peut de
+  toute façon servir à aucun certificat actuel.
+- Ces décisions dépendent les unes des autres :
+  - les secrets ne vivent dans l'environnement `release` (I-22) que
+    pour les jobs qui le nomment (I-25) ;
+  - la vérification de cet environnement par `plan` (I-22) doit
+    précéder tout job qui le nomme.
+- Clore L7 avec une chaîne qui contredit ses décisions rendrait le
+  contrat faux. Le premier tag, geste humain, partirait de cette
+  chaîne.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Clore L7 ; appliquer I-25 après la candidature SignPath | `desktop` garde ses secrets ; la chaîne contredit I-22 et I-25 au premier tag |
+| **(b) Sous-lot L7-e : I-20 à I-25 appliquées avant de cocher L7, les secrets sortis de `desktop` en premier** | Une seule chaîne, conforme, avant tout tag |
+| (c) Retirer seulement les étapes de signature de `desktop` ; reporter les jobs de signature | Ferme le risque, mais laisse la place de la signature et le test de l'installateur signé à refaire plus tard |
+
+**Retenu : (b).** I-25 s'applique dans L7, avant sa clôture. I-20 à
+I-23 aussi, puisqu'elles sont dans le même état, ainsi que I-26 à I-29.
+
+**Raisons.** Une chaîne de publication doit être conforme avant le
+premier tag, pas après. Retirer les secrets de `desktop` ne coûte rien
+et ferme le risque latent avant qu'un humain ne le rende réel.
+
+**Conséquences.**
+- Plan : nouveau sous-lot **L7-e**, « Chaîne de publication conforme
+  (I-20 à I-25) et suites de L7-d (I-26 à I-30) ». L7 n'est coché que
+  quand L7-e est vert. Ordre interne :
+  1. `desktop` sans aucune expression `secrets.` ni étape de signature ;
+  2. vérification de l'environnement par `plan`, et job `publish`
+     fusionné (I-22) ;
+  3. brouillon transitoire (I-21), relance (I-20), TST-19 strict
+     (I-23) ;
+  4. `sign-windows` et `sign-macos`, et test d'installation sur
+     l'installateur signé (I-25) ;
+  5. I-26 à I-29.
+- Tests :
+  - aucune expression `secrets.` dans `desktop` ni dans aucune porte ;
+  - plus de `signtool`, de `.pfx` ni de `WINDOWS_CERTIFICATE_*`
+    (I-25) ;
+  - `test_no_secret_outside_publication_and_signing` réécrit en
+    conséquence.
+- Les chemins signés ne tournent pas tant que les comptes manquent. Ils
+  sont vérifiés de façon statique (tests, actionlint), et les « Écarts
+  L7-e » le déclarent. Le premier run signé vient après la mise en place
+  humaine (I-25).
+- docs/signing.md : dès maintenant, un avertissement « aucun secret de
+  signature au niveau du dépôt » ; après L7-e, la procédure par
+  l'environnement `release`.
+- **BLOQUÉ (humain)** : ne créer aucun secret de signature (`APPLE_*`,
+  `WINDOWS_CERTIFICATE_*`, `SIGNPATH_*`) au niveau du dépôt, ni avant
+  ni après L7-e. Ils vont seulement dans l'environnement `release`, une
+  fois L7-e fusionné. Ne pousser aucun tag avant cette fusion.
+
+**Réviser si** L7-e montre qu'une des décisions I-20 à I-25 est
+inapplicable telle quelle (par exemple, si le jeton du job ne peut pas
+lire l'environnement depuis `plan`). Cet écart revient seul à
+l'arbitrage, sans retenir les autres décisions.
+
 ---
 
 ## Ce qui reste bloqué sur un humain
 
 | Besoin | Lot | Effet tant qu'il manque |
 |---|---|---|
-| Certificat Windows (candidature SignPath ou budget Trusted Signing) | L7 | MSI en préversion non signée |
-| Apple Developer ID (99 USD par an) | L7 | `.pkg` en préversion non signée |
+| Certificat Windows : candidature SignPath Foundation, puis projet SignPath, jeton dans l'environnement `release` et variables d'activation (I-25) ; repli Trusted Signing | L7 | MSI en préversion non signée |
+| Apple Developer ID (99 USD par an), secrets dans l'environnement `release` et variable d'activation (I-25) | L7 | `.pkg` en préversion non signée |
+| Secrets de signature dans l'environnement `release` seulement, jamais au niveau du dépôt, et pas avant la fusion de L7-e ; aucun tag avant cette fusion (I-30) | L7-e | Créés plus tôt ou au niveau du dépôt, ils iraient au job `desktop`, sans approbation |
+| Confirmer que `LICENSE` (Apache-2.0) fait foi (I-27) | L7-e | Aucun : les déclarations s'alignent sur `LICENSE` ; changer de licence resterait au mainteneur |
+| Environnement `release` : relecteur requis, tags `v*` seulement (I-22) | L7-c | Tout run de tag échoue à `plan`, rien n'est publié |
+| Releases immuables activées dans les réglages du dépôt (I-21) | L7-c | Les fichiers d'une release publiée restent modifiables par un compte en écriture |
+| Paquet GHCR rendu public après la première publication (I-23) | L7-c | TST-19 de la release suivante échoue |
 | Instance PMB 8.1 ou export d'entrepôt | L5 | PMB en générique B, profil C |
 | Instance AtoM ou CA si le harnais CI échoue deux fois | L5 | Générique B, profil C |
 | Utilisateur non technique observé (critère L4), panel d'au moins 10 personnes, lecteur d'écran | L4, L6, L8 | Critères marqués BLOQUÉ (humain) ; le reste du lot avance |
 | Corpus réel par profil, poste de référence, audit de sécurité indépendant | L8 | Recette incomplète ; releases `1.0.0-rc.N` seulement |
-| Fusion des PR, tags de release, validation de la spec V1 et du libellé AGENTS.md sur le chemin d'écriture | tous | La boucle prépare, ne fusionne ni ne publie |
+| Fusion des PR, tags de release, validation de la spec V1 (dont l'écart du poste Linux sans démarrage en un clic, I-26) et du libellé AGENTS.md sur le chemin d'écriture | tous | La boucle prépare, ne fusionne ni ne publie |

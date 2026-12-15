@@ -299,10 +299,25 @@ def test_c6_admin_routes_block_framing_and_set_csp(client, admin_headers) -> Non
     assert "default-src 'self'" in csp
 
 
-def test_c6_hsts_enabled_in_production(monkeypatch: pytest.MonkeyPatch, client) -> None:
-    monkeypatch.setenv("SILENE_ENV", "production")
-    response = client.get("/v1/livez")
+def test_c6_hsts_enabled_when_https_is_declared(monkeypatch: pytest.MonkeyPatch, client) -> None:
+    # Lot L7-b: HSTS follows the declared public address, not SILENE_ENV,
+    # and only over https as the trusted proxy reports it (decision I-18).
+    from fastapi.testclient import TestClient
+
+    from app.config.models import NetworkConfig
+    from app.dependencies import container
+    from app.main import app
+
+    container.config_manager.config.network = NetworkConfig(
+        public_base_url="https://silene.example.org", trusted_proxies=["127.0.0.1"]
+    )
+    proxied = TestClient(app, client=("127.0.0.1", 50000))
+    response = proxied.get(
+        "/v1/livez", headers={"host": "silene.example.org", "x-forwarded-proto": "https"}
+    )
     assert "max-age=" in response.headers.get("Strict-Transport-Security", "")
+    plain = client.get("/v1/livez", headers={"host": "silene.example.org"})
+    assert "Strict-Transport-Security" not in plain.headers
 
 
 def test_c6_hsts_absent_outside_production(client) -> None:

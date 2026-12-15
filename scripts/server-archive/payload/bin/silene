@@ -1,0 +1,54 @@
+#!/bin/sh
+# Silene launcher of the Linux server archive (lot L7-a).
+#
+# Runs the Python bundled in this archive, never the host's: the host
+# needs no Python at all (INS-01, TST-23). `-I` isolates it from
+# PYTHON* variables, the user site and the current directory; `-B` keeps
+# it from writing bytecode into the read-only install tree.
+#
+# When SILENE_HOME is not set, the service settings of
+# /etc/silene/silene.env apply, so that
+#   sudo -u silene /opt/silene/current/bin/silene <command>
+# works on the service's data. Without them (an archive a user extracted
+# to evaluate Silene on a workstation), the data go to
+# ${XDG_DATA_HOME:-~/.local/share}/silene. Running as root on a home owned by
+# another user is refused: files created as root there would lock the
+# service out.
+set -eu
+
+self=$(readlink -f -- "$0")
+root=$(dirname -- "$(dirname -- "$self")")
+
+if [ -z "${SILENE_HOME:-}" ] && [ -r /etc/silene/silene.env ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . /etc/silene/silene.env
+  set +a
+fi
+
+# Workstation (user mode, decision I-26): the archive extracted by a user,
+# no service settings. The data go to the user's data directory, as the
+# desktop launcher's on Linux, never to the current directory nor into
+# the extracted archive. With no HOME (env -i), nothing is assumed.
+if [ -z "${SILENE_HOME:-}" ] && [ -n "${HOME:-}" ]; then
+  case "${XDG_DATA_HOME:-}" in
+    /*) SILENE_HOME=$XDG_DATA_HOME/silene ;;
+    *) SILENE_HOME=$HOME/.local/share/silene ;;
+  esac
+  export SILENE_HOME
+fi
+
+# `silene update apply` (install.sh, L7-b) runs as root on purpose: it
+# drives systemd and runs every data step as the service user.
+# `silene update capabilities` reads no data: install.sh asks it, as
+# root, which update contract this version speaks.
+if [ "$(id -u)" = 0 ] && [ -n "${SILENE_HOME:-}" ] && [ -d "$SILENE_HOME" ] \
+  && [ "$(stat -c %u -- "$SILENE_HOME")" != 0 ] \
+  && ! { [ "${1:-}" = update ] && { [ "${2:-}" = apply ] || [ "${2:-}" = capabilities ]; }; }; then
+  owner=$(stat -c %U -- "$SILENE_HOME")
+  echo "silene: $SILENE_HOME belongs to '$owner'; run as that user:" >&2
+  echo "  sudo -u $owner $0 $*" >&2
+  exit 2
+fi
+
+exec "$root/python/bin/python3" -I -B -m app.cli "$@"

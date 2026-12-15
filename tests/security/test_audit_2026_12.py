@@ -396,7 +396,8 @@ from app.main import app
 from app.dependencies import container
 from tests._fakes import FakeAdapter
 container.adapter = FakeAdapter()
-c = TestClient(app)
+# The proxy hop: an address, as trusted_proxies requires (lot L7-b).
+c = TestClient(app, client=("10.0.0.2", 50000))
 for _ in range(3):
     assert c.get("/v1/search?q=x", headers={"x-api-key": "bad",
                  "x-forwarded-for": "6.6.6.6"}).status_code == 401
@@ -416,7 +417,7 @@ def test_p21_lockout_uses_forwarded_client_ip(tmp_path):
 
     config = tmp_path / "silene.yaml"
     config.write_text(
-        "proxy:\n  trusted_proxies: ['testclient']\n"
+        "network:\n  trusted_proxies: ['10.0.0.2']\n"
         "auth:\n  public_401_lockout_threshold: 3\n"
         "publication:\n  status: partners\n  scope:\n    visibility:\n"
         "      strategy: verified_public_surface\n      evidence: synthetic test index\n"

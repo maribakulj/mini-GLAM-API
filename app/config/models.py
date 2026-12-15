@@ -2,12 +2,22 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Literal
+from collections.abc import Iterable
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.env import env_str
+from app.network.address import (
+    check_allowed_host,
+    check_trusted_proxy,
+    host_allowed,
+    loopback_exception,
+    parse_public_base_url,
+    public_host,
+    public_scheme,
+)
 from app.publication.models import (
     FIELD_USES,
     FILTER_PARAM_FIELDS,
@@ -335,19 +345,78 @@ class AuthConfig(BaseModel):
     public_401_lockout_window_seconds: int = 300
 
 
-class ProxyConfig(BaseModel):
+class NetworkConfig(BaseModel):
+    """Network publication of a server install (spec V1 §4.2, I-13, I-16).
+
+    Edited by the network assistant (``/admin/ui/network``) or by hand.
+    """
+
     model_config = _StrictModel
 
-    # Trust X-Forwarded-* / Forwarded headers only from explicit hop IPs.
-    # Leave empty (the default) to disable proxy-header rewriting entirely;
-    # set to ["*"] only when the service is guaranteed to be reachable solely
-    # through the reverse proxy. Accepts individual IPs or CIDR-like strings.
+    # The address the public reaches Silene at: ``scheme://host[:port]``,
+    # no path. Once set, every generated link (OAI-PMH baseURL, links shown
+    # by the console) is built on it, never on the request's Host header;
+    # only its host and ``allowed_hosts`` are answered, plus a loopback
+    # name from the machine itself without relay headers (I-17);
+    # ``400 invalid_host`` otherwise. HSTS is sent when it is https and
+    # the request arrived over https (I-18). Silene does not terminate TLS
+    # (I-13): https requires a reverse proxy declared in ``trusted_proxies``.
+    public_base_url: str | None = None
+    # Trust X-Forwarded-For / X-Forwarded-Proto only from these hops: IP
+    # addresses or networks (CIDR). Empty (the default) ignores them from
+    # everyone; ["*"] only when nothing but the proxy can reach Silene.
+    # ``Forwarded`` (RFC 7239) is never read.
     trusted_proxies: list[str] = Field(default_factory=list)
-    # Host names the app will answer to.  Starlette's TrustedHostMiddleware
-    # compares the ``Host`` header against this list (wildcards allowed,
-    # e.g. ``*.example.org``).  Empty disables the check — fine for local
-    # dev, risky in production behind a shared proxy.
+    # Further host names answered from any peer (wildcards allowed, e.g.
+    # ``*.example.org``; ``localhost`` too, for a published Docker port).
+    # Empty with no ``public_base_url``: any Host is answered, fine on a
+    # workstation only.
     allowed_hosts: list[str] = Field(default_factory=list)
+
+    @field_validator("public_base_url")
+    @classmethod
+    def _check_public_base_url(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        return parse_public_base_url(value)
+
+    @field_validator("trusted_proxies")
+    @classmethod
+    def _check_trusted_proxies(cls, value: list[str]) -> list[str]:
+        checked = [check_trusted_proxy(v) for v in value if v.strip()]
+        if "*" in checked and len(checked) > 1:
+            raise ValueError("network.trusted_proxies: '*' trusts every peer and stands alone")
+        return list(dict.fromkeys(checked))
+
+    @field_validator("allowed_hosts")
+    @classmethod
+    def _check_allowed_hosts(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(check_allowed_host(v) for v in value if v.strip()))
+
+    @property
+    def public_scheme(self) -> str | None:
+        return public_scheme(self.public_base_url) if self.public_base_url else None
+
+    def effective_allowed_hosts(self) -> list[str]:
+        """The ``Host`` values answered from any peer; empty means every one."""
+        if not self.public_base_url:
+            return list(self.allowed_hosts)
+        names = [public_host(self.public_base_url), *self.allowed_hosts]
+        return list(dict.fromkeys(names))
+
+    def admits_host(
+        self, host_header: str | None, peer: str | None, header_names: Iterable[str]
+    ) -> bool:
+        """Whether a request with this ``Host``, raw TCP peer and headers is answered.
+
+        ``peer`` is the TCP peer before any ``X-Forwarded-For`` rewrite.
+        The loopback exception (I-17) applies only once a public address
+        is declared: without one, nothing changes.
+        """
+        allowed = self.effective_allowed_hosts()
+        if not allowed or host_allowed(host_header, allowed):
+            return True
+        return bool(self.public_base_url) and loopback_exception(host_header, peer, header_names)
 
 
 class CorsConfig(BaseModel):
@@ -446,12 +515,6 @@ class OaiConfig(BaseModel):
     repository_name: str | None = Field(default=None, max_length=200)
     repository_identifier: str | None = None
     admin_email: str | None = None
-    # Public base URL announced in Identify ``<baseURL>`` and in every
-    # ``<request>``. ``None`` → rebuilt from the request's scheme and Host
-    # header, which a reverse proxy or a spoofed Host can change; set it
-    # behind a proxy so harvesters always see one stable URL (review,
-    # finding 16).
-    base_url: str | None = None
     # Decision DP-9. Over a search engine read directly, an incremental
     # harvest is complete only if the indexer stamps each record when it
     # becomes visible (or refreshes before stamping): Silene cannot see a
@@ -460,27 +523,17 @@ class OaiConfig(BaseModel):
     # acknowledge that; the mirror (lot L3) will not need it.
     direct_completeness_acknowledged: bool = False
 
-    @field_validator("base_url")
+    @model_validator(mode="before")
     @classmethod
-    def _check_base_url(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        try:
-            parts = urlsplit(value)
-        except ValueError:
-            parts = None
-        if (
-            parts is None
-            or parts.scheme not in {"http", "https"}
-            or not parts.hostname
-            or parts.username is not None
-            or parts.query
-            or parts.fragment
-        ):
+    def _refuse_base_url(cls, data: Any) -> Any:
+        # Decision I-16: one public address, declared once.
+        if isinstance(data, dict) and "base_url" in data:
             raise ValueError(
-                "oai.base_url must be an http(s) URL without credentials, query or fragment"
+                "oai.base_url was removed (decision I-16): the OAI-PMH baseURL is "
+                "network.public_base_url followed by /v1/oai. Delete oai.base_url and "
+                "declare the public address in network.public_base_url"
             )
-        return value
+        return data
 
     @field_validator("repository_identifier")
     @classmethod
@@ -600,6 +653,18 @@ def search_fields_from_mapping(mapping: dict[str, FieldMapping]) -> list[str]:
 class AppConfig(BaseModel):
     model_config = _StrictModel
 
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_proxy_block(cls, data: Any) -> Any:
+        # Decision I-16: no silent migration of a renamed block.
+        if isinstance(data, dict) and "proxy" in data:
+            raise ValueError(
+                "the 'proxy' block was renamed 'network' (decision I-16): rename the "
+                "key to network (public_base_url, trusted_proxies and allowed_hosts "
+                "keep their names)"
+            )
+        return data
+
     backend: BackendConfig = Field(default_factory=BackendConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
     # Sprint 23: selects the default mapping heuristic and which
@@ -621,7 +686,7 @@ class AppConfig(BaseModel):
         }
     )
     auth: AuthConfig = Field(default_factory=AuthConfig)
-    proxy: ProxyConfig = Field(default_factory=ProxyConfig)
+    network: NetworkConfig = Field(default_factory=NetworkConfig)
     cors: CorsConfig = Field(default_factory=CorsConfig)
     cache: CacheConfig = Field(default_factory=CacheConfig)
     rate_limit: RateLimitConfig = Field(default_factory=RateLimitConfig)
@@ -779,6 +844,7 @@ class AppConfig(BaseModel):
                 "auth.admin_cookie_samesite='none' requires admin_cookie_secure=true; "
                 "set both or pick 'lax'/'strict'"
             )
+        self._validate_network()
         self._validate_publication_fields()
         # Required/recommended mapping rules must declare a source (or sources
         # for first_non_empty, or a constant/template) — otherwise they can
@@ -795,6 +861,22 @@ class AppConfig(BaseModel):
                         "no source/sources/constant/template"
                     )
         return self
+
+    def _validate_network(self) -> None:
+        """An https public address needs its proxy and secure cookies (I-13)."""
+        if self.network.public_scheme != "https":
+            return
+        if not self.network.trusted_proxies:
+            raise ValueError(
+                "network.public_base_url is https, but Silene does not terminate TLS "
+                "(decision I-13): declare the reverse proxy that does in "
+                "network.trusted_proxies"
+            )
+        if not self.auth.admin_cookie_secure:
+            raise ValueError(
+                "network.public_base_url is https: auth.admin_cookie_secure must be true "
+                "so the console session cookie never travels in clear"
+            )
 
     def _validate_publication_fields(self) -> None:
         """Every approved use must be one Silene can honour (spec V1 §8.2)."""

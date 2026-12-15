@@ -65,6 +65,9 @@ def reset_container(tmp_path, monkeypatch) -> None:
 
     container.adapter = FakeAdapter()
     container.support_assessment = None
+    # The desktop launcher's in-memory flag (decision I-28) never leaks
+    # from a launcher test into the next one.
+    monkeypatch.setattr(container, "_desktop_loopback_bind", None)
     # A configuration that serves records is checked against its index
     # before it applies (lot L1). A new backend is reached through
     # ``capability_check.build_adapter``: tests that are not about that

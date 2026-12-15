@@ -1,33 +1,57 @@
 #!/usr/bin/env bash
-# End-to-end Docker journey (phase 2, R2.19).
+# End-to-end Docker journey (phase 2, R2.19; TST-19 in lots L7-c, L7-e).
 #
 #   build → start → configure → publish → search → restart → migrate
 #
+# 0. With PREVIOUS_IMAGE set: pulls it (three attempts, then a failure that
+#    names the likely causes) and, with PREVIOUS_IDENTITY, verifies its
+#    cosign signature by digest before anything else (decision I-23).
 # 1. Starts (or reuses) an Elasticsearch and seeds a small heritage index.
-# 2. With PREVIOUS_REF set (e.g. origin/main): builds that version, starts it
-#    on a fresh state volume and creates a public API key, then stops it.
-# 3. Builds the current tree and starts it on the SAME volume: the state
-#    database is migrated in place.
+# 2. With PREVIOUS_IMAGE or PREVIOUS_REF set: starts that version on a fresh
+#    state volume and creates a public API key, then stops it.
+# 3. Starts the current image on the SAME volume with its own command,
+#    `silene run` (decision I-12): when the previous version left an older
+#    state schema, the data must be backed up before the migration, so the
+#    script checks the automatic backup (I-10 manifest, checksums, the
+#    schema it holds) and the "Data migrated" line; with no schema change,
+#    that nothing was backed up.
 # 4. Configures and publishes through the Admin API, searches and fetches
 #    a record with the public key (created by the previous version when
-#    PREVIOUS_REF is set), checks that key is not an admin key.
+#    there is one), checks that key is not an admin key.
 # 5. Restarts the container and checks configuration, key and search
 #    survive.
 #
 # Every container uses the host network. Variables:
-#   BACKEND_URL    Elasticsearch to use (default http://127.0.0.1:9200);
-#                  started from ES_IMAGE when nothing answers there.
-#   ES_IMAGE       default docker.elastic.co/elasticsearch/elasticsearch:8.15.3
-#   PREVIOUS_REF   git ref of the previous release; empty skips migration.
-#   API_PORT       default 8000.
-#   E2E_BUILD_CA   PEM file trusted during image builds (TLS-intercepting
-#                  proxies); the shipped Dockerfile is not modified.
+#   BACKEND_URL     Elasticsearch to use (default http://127.0.0.1:9200);
+#                   started from ES_IMAGE when nothing answers there.
+#   ES_IMAGE        default docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+#   IMAGE           the current image, already built (release.yml loads the
+#                   release candidate); empty builds the working tree.
+#   PREVIOUS_IMAGE  image of the previous release (pulled when absent, in
+#                   three spaced attempts, then a failure); takes
+#                   precedence over PREVIOUS_REF. release.yml (TST-19)
+#                   sets it, never PREVIOUS_REF.
+#   PREVIOUS_IDENTITY  with PREVIOUS_IMAGE: the certificate identity of its
+#                   keyless signature (release.yml@refs/tags/<previous
+#                   tag>); the image is verified with `cosign verify` by
+#                   its registry digest, then run by that digest. Needs
+#                   cosign.
+#   PREVIOUS_REF    git ref of the previous version, built from source
+#                   (ci.yml: the upgrade from main, not TST-19); empty (and
+#                   no PREVIOUS_IMAGE) skips the migration.
+#   API_PORT        default 8000.
+#   E2E_BUILD_CA    PEM file trusted during image builds (TLS-intercepting
+#                   proxies); the shipped Dockerfile is not modified.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKEND_URL="${BACKEND_URL:-http://127.0.0.1:9200}"
 ES_IMAGE="${ES_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:8.15.3}"
 PREVIOUS_REF="${PREVIOUS_REF:-}"
+PREVIOUS_IMAGE="${PREVIOUS_IMAGE:-}"
+PREVIOUS_IDENTITY="${PREVIOUS_IDENTITY:-}"
+OIDC_ISSUER="https://token.actions.githubusercontent.com"
+IMAGE="${IMAGE:-}"
 API_PORT="${API_PORT:-8000}"
 API="http://127.0.0.1:${API_PORT}"
 ADMIN_KEY="e2e-admin-key-0123456789abcdefghij"
@@ -48,7 +72,9 @@ cleanup() {
     done
   fi
   docker rm -f "${RUN_ID}-api" "${RUN_ID}-prev" >/dev/null 2>&1 || true
-  [ -n "$STARTED_ES" ] && docker rm -f "$STARTED_ES" >/dev/null 2>&1 || true
+  if [ -n "$STARTED_ES" ]; then
+    docker rm -f "$STARTED_ES" >/dev/null 2>&1 || true
+  fi
   docker volume rm -f "$VOLUME" >/dev/null 2>&1 || true
   if [ -d "$WORK/previous" ]; then
     git -C "$ROOT" worktree remove --force "$WORK/previous" >/dev/null 2>&1 || true
@@ -81,14 +107,34 @@ build() {  # context dir, tag
   docker build -q -f "$dockerfile" "${extra[@]}" -t "$tag" "$context" >/dev/null
 }
 
-start_api() {  # name, image
-  docker run -d --name "$1" --network host \
+start_api() {  # name, image, command...
+  local name="$1" image="$2"
+  shift 2
+  docker run -d --name "$name" --network host \
     -v "$VOLUME:/var/lib/silene" \
     -e SILENE_BOOTSTRAP_ADMIN_KEY="$ADMIN_KEY" \
     -e SILENE_ENV=development \
-    "$2" uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" >/dev/null
+    "$image" "$@" >/dev/null
   wait_for "$API/v1/livez" 60
 }
+
+in_volume() {  # image, python code: run it on the state volume, no network
+  docker run --rm --network none -v "$VOLUME:/var/lib/silene" "$1" python -c "$2"
+}
+
+# Schema version of the state database on the volume (0: none yet).
+STATE_SCHEMA_PY="
+import sqlite3
+from app.update.backup import Layout
+path = Layout.current().state_db
+if not path.exists():
+    print(0)
+else:
+    c = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
+    print(c.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] or 0)"
+COUNT_BACKUPS_PY="
+from app.update.backup import Layout
+print(len(list(Layout.current().backups_dir.glob('auto-*.silene-backup'))))"
 
 admin() {  # method, path, [json body]
   if [ $# -ge 3 ]; then
@@ -102,6 +148,41 @@ admin() {  # method, path, [json body]
 json() {  # python expression on `d` (parsed stdin)
   python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"
 }
+
+# --- 0. previous image: pulled and verified before anything starts -------
+# I-23: what operators installed, or nothing: a missing image is an error.
+pull_previous() {
+  local attempt
+  for attempt in 1 2 3; do
+    if docker pull -q "$PREVIOUS_IMAGE" >/dev/null; then
+      return 0
+    fi
+    if [ "$attempt" -lt 3 ]; then
+      log "pull of $PREVIOUS_IMAGE failed (attempt $attempt of 3), retrying in $((attempt * 15)) s"
+      sleep "$((attempt * 15))"
+    fi
+  done
+  fail "previous image $PREVIOUS_IMAGE cannot be pulled after 3 attempts: the registry is unavailable, the package is private (make it public), or the image was deleted"
+}
+
+if [ -n "$PREVIOUS_IMAGE" ]; then
+  log "previous image $PREVIOUS_IMAGE"
+  if ! docker image inspect "$PREVIOUS_IMAGE" >/dev/null 2>&1; then
+    pull_previous
+  fi
+  if [ -n "$PREVIOUS_IDENTITY" ]; then
+    command -v cosign >/dev/null || fail "cosign is required to verify $PREVIOUS_IMAGE"
+    repo="${PREVIOUS_IMAGE%:*}"
+    digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$PREVIOUS_IMAGE" \
+      | grep -F "$repo@sha256:" | head -n 1 || true)"
+    [ -n "$digest" ] || fail "$PREVIOUS_IMAGE has no registry digest: pull it from its registry"
+    log "verify the signature of $digest ($PREVIOUS_IDENTITY)"
+    cosign verify "$digest" --certificate-identity "$PREVIOUS_IDENTITY" \
+      --certificate-oidc-issuer "$OIDC_ISSUER" --certificate-github-workflow-trigger push >/dev/null \
+      || fail "the signature of $digest does not verify for $PREVIOUS_IDENTITY"
+    PREVIOUS_IMAGE="$digest"  # run exactly what was verified
+  fi
+fi
 
 # --- 1. backend and heritage corpus --------------------------------------
 log "backend"
@@ -141,26 +222,79 @@ docker volume create "$VOLUME" >/dev/null
 
 # --- 2. previous version: create state + a public key -------------------
 PUBLIC_KEY=""
-if [ -n "$PREVIOUS_REF" ]; then
-  log "previous version ($PREVIOUS_REF)"
-  git -C "$ROOT" worktree add --detach "$WORK/previous" "$PREVIOUS_REF" >/dev/null 2>&1
-fi
-if [ -n "$PREVIOUS_REF" ] && [ ! -f "$WORK/previous/app/env.py" ]; then
-  # A ref from before the rename to Silene: it had no installation to
-  # carry over (EGG-API was never deployed), so there is nothing to migrate.
-  log "skipped: $PREVIOUS_REF predates the Silene rename"
-  PREVIOUS_REF=""
+PREVIOUS=""
+if [ -n "$PREVIOUS_IMAGE" ]; then
+  log "previous version (image $PREVIOUS_IMAGE)"
+  PREVIOUS="$PREVIOUS_IMAGE"
 elif [ -n "$PREVIOUS_REF" ]; then
-  build "$WORK/previous" silene:e2e-previous
-  start_api "${RUN_ID}-prev" silene:e2e-previous
+  log "previous version ($PREVIOUS_REF)"
+  git -C "$ROOT" worktree add --detach "$WORK/previous" "$PREVIOUS_REF" >/dev/null 2>&1 \
+    || fail "cannot check out $PREVIOUS_REF"
+  if [ ! -f "$WORK/previous/app/env.py" ]; then
+    # A ref from before the rename to Silene: it had no installation to
+    # carry over (EGG-API was never deployed), so there is nothing to migrate.
+    log "skipped: $PREVIOUS_REF predates the Silene rename"
+    PREVIOUS_REF=""
+  else
+    build "$WORK/previous" silene:e2e-previous
+    PREVIOUS=silene:e2e-previous
+  fi
+fi
+if [ -n "$PREVIOUS" ]; then
+  # Started as every earlier version can be: the lifespan creates the state.
+  start_api "${RUN_ID}-prev" "$PREVIOUS" uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT"
   PUBLIC_KEY="$(admin POST /admin/v1/keys '{"key_id": "partner"}' | json 'd["key"]')"
   docker rm -f "${RUN_ID}-prev" >/dev/null
 fi
 
 # --- 3. current version on the same volume ------------------------------
-log "build and start current version"
-build "$ROOT" silene:e2e
-start_api "${RUN_ID}-api" silene:e2e
+if [ -n "$IMAGE" ]; then
+  log "current version (image $IMAGE)"
+  docker image inspect "$IMAGE" >/dev/null 2>&1 || fail "image $IMAGE is not in the local engine"
+  CURRENT="$IMAGE"
+else
+  log "build current version"
+  build "$ROOT" silene:e2e
+  CURRENT=silene:e2e
+fi
+# I-27: the image carries the license it declares.
+license_text="$(docker run --rm --network none "$CURRENT" cat /usr/share/doc/silene/LICENSE)" \
+  || fail "no /usr/share/doc/silene/LICENSE in $CURRENT"
+case "$license_text" in
+  *"Apache License"*"Version 2.0"*) ;;
+  *) fail "/usr/share/doc/silene/LICENSE in $CURRENT is not the Apache License 2.0" ;;
+esac
+[ "$(docker run --rm --network none "$CURRENT" python -c "
+import importlib.metadata as m; print(m.metadata('silene-api')['License-Expression'])")" = Apache-2.0 ] \
+  || fail "the installed package does not declare License-Expression: Apache-2.0"
+log "license: Apache-2.0 (LICENSE in the image, package metadata)"
+EXPECTED="$(in_volume "$CURRENT" "
+from app.storage.migrations import MIGRATIONS; print(max(m.version for m in MIGRATIONS))")"
+BEFORE_SCHEMA="$(in_volume "$CURRENT" "$STATE_SCHEMA_PY")"
+BEFORE_BACKUPS="$(in_volume "$CURRENT" "$COUNT_BACKUPS_PY")"
+log "start current version with silene run (state schema $BEFORE_SCHEMA, this version writes $EXPECTED)"
+start_api "${RUN_ID}-api" "$CURRENT" silene run --host 127.0.0.1 --port "$API_PORT"
+
+# I-12: a schema change is backed up first; no change writes no backup.
+if [ "$BEFORE_SCHEMA" -gt 0 ] && [ "$BEFORE_SCHEMA" -lt "$EXPECTED" ]; then
+  log "backup before migration ($BEFORE_SCHEMA -> $EXPECTED)"
+  docker logs "${RUN_ID}-api" 2>&1 | grep "Data migrated" >/dev/null || fail "no 'Data migrated' line at start"
+  docker exec "${RUN_ID}-api" python -c "
+import sys
+from app.update.backup import STATE_MEMBER, Layout, verify
+backups = sorted(Layout.current().backups_dir.glob('auto-*.silene-backup'))
+if len(backups) != $BEFORE_BACKUPS + 1:
+    sys.exit(f'expected one new automatic backup, found {len(backups)} (before: $BEFORE_BACKUPS)')
+manifest = verify(backups[-1])  # every member against its SHA-256
+assert manifest['contains_secrets'] is False, manifest
+assert manifest.get('reason') == 'pre-update', manifest
+assert manifest['schema_versions'].get(STATE_MEMBER) == $BEFORE_SCHEMA, manifest['schema_versions']
+print(backups[-1].name, manifest['schema_versions'])" || fail "no valid backup before the migration"
+else
+  [ "$(in_volume "$CURRENT" "$COUNT_BACKUPS_PY")" = "$BEFORE_BACKUPS" ] \
+    || fail "a backup was written although no schema changed"
+  log "no schema to migrate: no backup written, as expected"
+fi
 
 # --- 4. configure, publish, search --------------------------------------
 log "unpublished until published"
@@ -219,7 +353,5 @@ path = get_state_db_path(ConfigManager().load().storage.sqlite_path)
 print(path, file=__import__('sys').stderr)
 c = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
 print(c.execute('SELECT MAX(version) FROM schema_version').fetchone()[0])")"
-EXPECTED="$(docker exec "${RUN_ID}-api" python -c "
-from app.storage.migrations import MIGRATIONS; print(max(m.version for m in MIGRATIONS))")"
 [ "$SCHEMA" = "$EXPECTED" ] || fail "state schema at $SCHEMA, expected $EXPECTED"
-log "OK (state schema version $SCHEMA${PREVIOUS_REF:+, migrated from $PREVIOUS_REF})"
+log "OK (state schema version $SCHEMA${PREVIOUS:+, upgraded from $PREVIOUS (schema $BEFORE_SCHEMA)})"
