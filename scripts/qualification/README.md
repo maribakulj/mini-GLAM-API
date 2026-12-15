@@ -259,7 +259,7 @@ server, turned on through KTD's `koha-sites.conf` template:
   `instance.env` lists the variables the tests read.
 - `koha/record_fixtures.py` writes `tests/fixtures/koha-25.11.11/<flavour>/`:
   OAI-PMH answers by set and by case, two errors, the OPAC home page
-  (CSRF token redacted) and SRU answers, each answer checked to name only
+  (CSRF tokens redacted) and SRU answers, each answer checked to name only
   dataset records.
 
 The preflight suite (`tests/qualification/koha`, skipped without

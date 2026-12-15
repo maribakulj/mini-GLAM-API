@@ -18,7 +18,9 @@ runs in the ``Koha 25.11.11 (marc21)`` and ``(unimarc)`` jobs of
 * the SQL, the OAI configuration and the harness's pins (images by
   digest, commits) are what the plan asks;
 * the id map keeps only the dataset's records and refuses a missing,
-  duplicated or misplaced one.
+  duplicated or misplaced one;
+* the fixtures recorded by the jobs (``tests/fixtures/koha-25.11.11/``)
+  name only dataset records and carry no CSRF token.
 """
 
 from __future__ import annotations
@@ -370,3 +372,33 @@ def test_the_workflow_runs_both_flavours_in_parallel() -> None:
     text = json.dumps(job)
     assert "tests/qualification/koha" in text and "record_fixtures.py" in text
     assert "upload-artifact" in text
+
+
+@pytest.mark.parametrize("flavour", FLAVOURS)
+def test_the_recorded_fixtures_name_only_dataset_records(flavour: str) -> None:
+    # tests/fixtures/koha-25.11.11/, from the jobs' artifacts: each file is
+    # in the manifest, names only dataset records, and the OPAC page's
+    # CSRF tokens (meta and forms) are redacted.
+    folder = ROOT / "tests" / "fixtures" / "koha-25.11.11" / flavour
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["flavour"] == flavour and manifest["koha_version"] == "25.11.11"
+    assert manifest["fingerprint_sha256"] == dataset()["fingerprint_sha256"]
+    on_disk = {p.name for p in folder.iterdir()} - {"manifest.json"}
+    assert on_disk == set(manifest["files"])
+    numbers = {
+        str(number)
+        for state in ("live", "deleted")
+        for number in manifest["biblionumbers"][state].values()
+    }
+    archive = manifest["archive_id"]
+    for name in on_disk:
+        if not name.startswith("oai-"):
+            continue
+        body = (folder / name).read_text(encoding="utf-8")
+        for identifier in re.findall(r"<identifier>([^<]+)</identifier>", body):
+            prefix, _, number = identifier.rpartition(":")
+            assert prefix == archive and number in numbers, (name, identifier)
+    opac = (folder / "opac-main.html").read_text(encoding="utf-8")
+    assert "_25.1111000" in opac
+    tokens = re.findall(r'name="csrf[-_]token" (?:content|value)="([^"]*)"', opac)
+    assert tokens and set(tokens) == {"REDACTED"}

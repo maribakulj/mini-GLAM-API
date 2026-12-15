@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?xml-stylesheet type='text/xsl' href='/opac-tmpl/xslt/OAI.xslt'?><OAI-PMH xsi:schemaLocation='http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.openarchives.org/OAI/2.0/'><responseDate>2026-12-15T20:16:18Z</responseDate><request verb='GetRecord' identifier='KOHA-OAI-TEST:0' metadataPrefix='marc21'>http://127.0.0.1:8080/opac/oai.pl</request><error code='idDoesNotExist'>There is no biblio record with this identifier</error></OAI-PMH>

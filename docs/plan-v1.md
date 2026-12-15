@@ -488,7 +488,7 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
     - le registre passe `sru` à `certified`, donc B : `modes: [mirror]`, plage 1.1 ≤ v < 1.3, lignes 1.1 et 1.2 (I-40) ;
     - une URL SRU dans l'assistant simple mène à l'explication et à la configuration experte (I-36, I-40).
   - Preuve CI : job `SRU (Zebra 2.2.7)` de `qualification.yml`, moins de 5 min.
-- [ ] **L5-b** Harnais Koha 25.11 et projection Koha du jeu. Décisions : I-46, I-48, I-49.
+- [x] **L5-b** (4be9e55) Harnais Koha 25.11 et projection Koha du jeu. Décisions : I-46, I-48, I-49.
   - Harnais `scripts/qualification/koha/` : KTD épinglé (digest de l'image, commits de KTD et de `koha-misc4dev`), Koha au tag `v25.11.11-1`.
   - Deux tentatives au plus (I-48) : KTD, puis KTD corrigé ou `koha-common=25.11.11-1` depuis le dépôt officiel (clé épinglée), sans binaire en cache ni republié. Une limite de tirage ou un digest purgé ne compte pas comme échec (I-48, I-49).
   - Images tierces par digest, trois tentatives de tirage, `docker login` seulement si `DOCKERHUB_TOKEN` existe (I-49).

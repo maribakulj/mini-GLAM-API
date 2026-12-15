@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?xml-stylesheet type='text/xsl' href='/opac-tmpl/xslt/OAI.xslt'?><OAI-PMH xsi:schemaLocation='http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd' xmlns='http://www.openarchives.org/OAI/2.0/' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'><responseDate>2026-12-15T20:17:26Z</responseDate><request verb='GetRecord' metadataPrefix='marc21' identifier='KOHA-OAI-TEST:21648'>http://127.0.0.1:8080/opac/oai.pl</request><GetRecord><record><header><identifier>KOHA-OAI-TEST:21648</identifier><datestamp>2026-12-15T20:16:28Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'>
+
+  <leader>00639nam a2200229   4500</leader>
+  <controlfield tag='001'>21648</controlfield>
+  <controlfield tag='005'>20261215201628.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0001</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='090'>
+    <subfield code='a'>21648</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='100' ind2=' '>
+    <subfield code='a'>20261214d1647    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='101' ind1='0'>
+    <subfield code='a'>fre</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Atlas nautique de Sorelande n° 1</subfield>
+    <subfield code='f'>Lamarcq, Eulalie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1647</subfield>
+  </datafield>
+  <datafield tag='330' ind1=' ' ind2=' '>
+    <subfield code='a'>Notice synthétique 1 : document botanique conservé à Valbrume.</subfield>
+  </datafield>
+  <datafield ind1='1' tag='371' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>cartographie</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>musique</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='608' ind2=' '>
+    <subfield code='a'>MovingImage</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Lamarcq, Eulalie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='995' ind1=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23148</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0001-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record></GetRecord></OAI-PMH>

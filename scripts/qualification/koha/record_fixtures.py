@@ -17,8 +17,9 @@ Only the dataset's records are recorded (D-5): every request names a set
 of the projection or a dataset record, and every OAI identifier and SRU
 record of an answer is checked against ``koha-ids.json``; an answer naming
 anything else (koha-testing-docker's sample data) stops the recording.
-``ListSets`` keeps the projection's sets only. The OPAC page's CSRF token
-is replaced by ``REDACTED``; everything else is byte for byte.
+``ListSets`` keeps the projection's sets only. The OPAC page's CSRF tokens
+(meta and forms) are replaced by ``REDACTED``; everything else is byte for
+byte.
 """
 
 from __future__ import annotations
@@ -38,7 +39,11 @@ OAI_ID = re.compile(r"<identifier>([^<]+)</identifier>")
 TOKEN = re.compile(r"<resumptionToken[^>]*>([^<]+)</resumptionToken>")
 SET_BLOCK = re.compile(r"<set>.*?</set>", re.S)
 SET_SPEC = re.compile(r"<setSpec>([^<]+)</setSpec>")
-CSRF = re.compile(r'(<meta name="csrf-token" content=")[^"]*(")')
+# The session's CSRF token: in the page's meta and in each form.
+CSRF = re.compile(
+    r'(<meta name="csrf-token" content="|<input type="hidden" name="csrf_token" value=")'
+    r'[^"]*(")'
+)
 
 
 def read_env(path: Path) -> dict[str, str]:
@@ -212,7 +217,7 @@ class Recorder:
             body.encode("utf-8"),
             request="/cgi-bin/koha/opac-main.pl",
             asset_suffix=suffix,
-            redacted=["csrf-token"],
+            redacted=["csrf-token", "csrf_token"],
         )
 
     def record_sru(self) -> None:

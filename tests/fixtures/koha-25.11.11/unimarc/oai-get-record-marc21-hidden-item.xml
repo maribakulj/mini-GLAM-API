@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?xml-stylesheet type='text/xsl' href='/opac-tmpl/xslt/OAI.xslt'?><OAI-PMH xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.openarchives.org/OAI/2.0/' xsi:schemaLocation='http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd'><responseDate>2026-12-15T20:17:26Z</responseDate><request identifier='KOHA-OAI-TEST:21653' metadataPrefix='marc21' verb='GetRecord'>http://127.0.0.1:8080/opac/oai.pl</request><GetRecord><record><header><identifier>KOHA-OAI-TEST:21653</identifier><datestamp>2026-12-15T20:16:28Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim'>
+
+  <leader>00622nam a2200229   4500</leader>
+  <controlfield tag='001'>21653</controlfield>
+  <controlfield tag='005'>20261215201628.0</controlfield>
+  <datafield ind1=' ' tag='035' ind2=' '>
+    <subfield code='a'>silene-v1-0006</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21653</subfield>
+  </datafield>
+  <datafield tag='100' ind1=' ' ind2=' '>
+    <subfield code='a'>20261214d1786    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='101' ind1='0'>
+    <subfield code='a'>lat</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Registre paroissial de Pierrefonte n° 6</subfield>
+    <subfield code='f'>Lamarcq, Firmin</subfield>
+  </datafield>
+  <datafield tag='210' ind1=' ' ind2=' '>
+    <subfield code='d'>1786</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='330'>
+    <subfield code='a'>Notice synthétique 6 : document paroissial conservé à Marzelle.</subfield>
+  </datafield>
+  <datafield ind1='1' tag='371' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>généalogie</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>minéralogie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='608'>
+    <subfield code='a'>MovingImage</subfield>
+  </datafield>
+  <datafield ind2='1' ind1=' ' tag='700'>
+    <subfield code='a'>Lamarcq, Firmin</subfield>
+  </datafield>
+  <datafield tag='942' ind1=' ' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23153</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0006-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+    <subfield code='u'>Vue publique 6</subfield>
+  </datafield>
+</record></metadata></record></GetRecord></OAI-PMH>
