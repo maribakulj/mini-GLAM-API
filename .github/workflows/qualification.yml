@@ -91,13 +91,10 @@ jobs:
           echo "SILENE_QUAL_OMEKA_IDS=$SILENE_QUAL_OMEKA_DIR/omeka-ids.json" >> "$GITHUB_ENV"
 
       - name: Qualification tests
-        run: |
-          if [ ! -d tests/qualification/omeka_s ]; then
-            echo "::notice::tests/qualification/omeka_s does not exist yet (lot L4-e)"
-            exit 0
-          fi
-          # Exit code 5 means "no tests collected": tolerated until L4-e.
-          pytest -m qualification --no-cov tests/qualification/omeka_s || [ $? -eq 5 ]
+        env:
+          # The instance is thrown away: TST-16 may delete items at the source.
+          SILENE_QUAL_DESTRUCTIVE: "1"
+        run: pytest -m qualification --no-cov -p no:randomly tests/qualification/omeka_s
 
       - name: Upload the report
         if: always()

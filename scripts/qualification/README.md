@@ -62,3 +62,42 @@ scripts/qualification/omeka_s/stop.sh 4.2.1
   `tests/fixtures/omeka_s/<version>/`, filtered to the dataset's records.
 
 Both versions install and run on PHP 8.3.
+
+## Qualification suite (lot L4-e)
+
+```sh
+set -a; . "$SILENE_QUAL_WORKDIR/omeka-4.2.1/instance.env"; set +a
+export SILENE_QUAL_DATASET=/tmp/silene-synthetic-v1.json
+export SILENE_QUAL_OMEKA_IDS="$SILENE_QUAL_WORKDIR/omeka-4.2.1/omeka-ids.json"
+export SILENE_QUAL_REPORT=/tmp/qualification-report-omeka_s-4.2.1.json
+pytest -m qualification --no-cov -p no:randomly tests/qualification/omeka_s
+```
+
+Without `SILENE_QUAL_OMEKA_URL` every test is skipped. The suite checks:
+
+- detection (`confirmed`, the installed version);
+- a full synchronisation: exactly the public items stored, each with its
+  public title, and no `SILENECANARY` anywhere in the store;
+- TST-07/TST-21: a crawl of every public surface (search in JSON,
+  JSON-LD and CSV, facets and their filters, every record, manifests,
+  suggestions, OAI-PMH lists and records, headers included) finds no
+  canary, after a control proving Omeka's own anonymous API does show
+  some (`internal_note`, and `o:title` when the first title is private);
+- TST-08: items made private at the source leave search and records and
+  become `deleted` in OAI-PMH after a full synchronisation, then come
+  back once public again (the items are restored in any case);
+- TST-16, only with `SILENE_QUAL_DESTRUCTIVE=1`: items deleted at the
+  source leave the store with a tombstone, are re-created by
+  `populate.py` (which rewrites `omeka-ids.json`) and served under their
+  new ids;
+- a paused synchronisation resumes from its checkpoint page.
+
+`SILENE_QUAL_REPORT` receives a JSON report: version, dataset
+fingerprints, each test's outcome, facts (counts, pages, duration),
+`qualified` (at least one test passed, none failed) and the CI run URL.
+The workflow runs TST-16 (its instance is thrown away) and uploads the
+report as an artifact.
+
+Omeka S 4.1.1 answers `500` to `DELETE /api/items/{id}` for an item with
+media although the item is deleted (a Doctrine error while rendering the
+answer): the harness checks the deletion with a keyed `GET` (`404`).

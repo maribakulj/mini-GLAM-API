@@ -46,6 +46,13 @@ MAP-02, MAP-04). Tests: `tests/security/test_v1_l4_omeka.py`,
   them, fixtures recorded from both instances
   (`tests/fixtures/omeka_s/`) and the `qualification` workflow that
   runs the qualification suite against both versions.
+- **Qualification suite (L4-e).** `tests/qualification/omeka_s`, run
+  by the `qualification` workflow against Omeka S 4.2.1 and 4.1.1:
+  detection, a full synchronisation storing exactly the public items,
+  a canary sweep of every public surface and of the store (TST-07,
+  TST-21), a visibility toggle at the source (TST-08), deletions at the
+  source (TST-16, `SILENE_QUAL_DESTRUCTIVE=1`) and a resumed
+  synchronisation; a JSON report per version (`SILENE_QUAL_REPORT`).
 - **Mapping proposal by sample (L4-c, MAP-01, MAP-02).** `app/mapping/`:
   `POST /admin/v1/imports/{id}/proposal?limit=` reads a bounded sample
   of an OAI-PMH or Omeka S source (100 records, up to 500) the way a
