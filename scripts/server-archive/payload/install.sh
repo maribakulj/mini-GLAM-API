@@ -236,11 +236,13 @@ prune_backups() {
 
 # The `update apply` contract this installer speaks: `silene update
 # capabilities --json` must announce it (contract "silene-update",
-# version 2: `--unit-file`/`--unit-path`, `mark-restored`). Asking the CLI itself, rather than looking for a function
+# version 3: `--unit-file`/`--unit-path`, `mark-restored`, a restore that
+# suspends the publication in its own journalled switch, decision I-33).
+# Asking the CLI itself, rather than looking for a function
 # name in its source, works whatever the build ships (bytecode only, a
 # renamed module) and refuses a contract this script does not know. An
 # archive without the command (L7-a) exits non-zero: the offline path.
-UPDATE_CONTRACT_VERSION=2
+UPDATE_CONTRACT_VERSION=3
 
 has_update_apply() {  # version dir [command...] -> it speaks our contract (and has those commands)
   local caps
@@ -620,7 +622,7 @@ pick_rollback() {  # previous current -> sets RB_KIND (backup|copy|none) and RB_
   fi
 }
 
-mark_restored() {  # version, copy: the publication stays suspended at the next start (I-19)
+mark_restored() {  # version, copy: a suspended configuration revision (I-19, I-33)
   as_silene "$PREFIX/$1/bin/silene" update mark-restored --archive "${2##*/}" \
     --created-at "$(stamp_of "$2")" --json >/dev/null
 }
@@ -640,16 +642,16 @@ do_rollback() {
     backup)
       PLAN+=("restore the backup taken before the upgrade ($RB_PATH) with 'silene update restore' of $CURRENT, as $SERVICE_USER")
       NOTES+=("changes made since the upgrade (configuration, keys, imports) are lost; that backup is kept")
-      NOTES+=("a restored backup leaves the publication suspended at the next start: check it, then resume it from the console (decision I-19)")
+      NOTES+=("a restored backup leaves the publication suspended: check it, then resume it from the console (decisions I-19, I-33)")
       ;;
     copy)
       PLAN+=("put back the data copied before the upgrade ($RB_PATH); the current data is moved to $BACKUP_DIR/rolled-back-$stamp-$CURRENT")
       NOTES+=("changes made since the upgrade (configuration, keys, imports) are in that rolled-back copy, not in service")
       if has_update_apply "$PREFIX/$previous" mark-restored; then
         mark=1
-        PLAN+=("leave the publication suspended at the next start ('silene update mark-restored' of $previous, as $SERVICE_USER; decision I-19)")
+        PLAN+=("leave the publication suspended ('silene update mark-restored' of $previous, as $SERVICE_USER; decisions I-19, I-33)")
       else
-        NOTES+=("$previous cannot record a restore: the publication is NOT suspended at its next start; check it before the service serves (decision I-19)")
+        NOTES+=("$previous cannot record a restore: the publication is NOT suspended; check it before the service serves (decision I-19)")
       fi
       ;;
     *)
@@ -668,7 +670,7 @@ do_rollback() {
   elif [ "$RB_KIND" = copy ]; then
     restore_data "$RB_PATH" "rolled-back-$stamp-$CURRENT"
     # After the copy is in place: restore_data moves the data directory,
-    # a marker written before would go with it.
+    # a revision written before would go with it.
     if [ "$mark" = 1 ]; then
       mark_restored "$previous" "$RB_PATH" \
         || die "the data copied before the upgrade is back, but the restore could not be recorded: the service is stopped and $CURRENT is still current. Fix the cause, then run --rollback again or suspend the publication by hand (decision I-19)"

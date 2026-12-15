@@ -151,6 +151,10 @@ spec:
               value: /etc/silene/seed/silene.yaml
             - name: SILENE_LOG_LEVEL
               value: INFO
+            # The kubelet starts a container that exits again: the console
+            # may offer "restart now" (a prepared restore, decision I-33).
+            - name: SILENE_SUPERVISOR
+              value: container
             - name: SILENE_BOOTSTRAP_ADMIN_KEY
               valueFrom:
                 secretKeyRef:

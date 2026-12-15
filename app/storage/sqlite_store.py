@@ -125,6 +125,10 @@ class SQLiteStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         _ensure_private_db(self.db_path)
         self._local = threading.local()
+        # Every connection this store opened, whatever the thread: closed
+        # together when the desktop launcher restarts its server (I-33).
+        self._opened: list[sqlite3.Connection] = []
+        self._opened_lock = threading.Lock()
         if pepper is None:
             env = env_str("API_KEY_PEPPER", "").strip()
             pepper = env.encode() if env else None
@@ -145,7 +149,23 @@ class SQLiteStore:
         conn.row_factory = sqlite3.Row
         self._local.conn = conn
         self._local.db_path = self.db_path
+        with self._opened_lock:
+            self._opened = [c for c in self._opened if c is not cached]
+            self._opened.append(conn)
         return conn
+
+    def close_all(self) -> None:
+        """Close every connection of this store, in every thread.
+
+        For a process about to have its databases replaced (the desktop
+        launcher's restart, decision I-33): no handle stays open on them.
+        """
+        with self._opened_lock:
+            opened, self._opened = self._opened, []
+        for conn in opened:
+            with contextlib.suppress(sqlite3.Error):
+                conn.close()
+        self._local = threading.local()
 
     def close(self) -> None:
         """Close the current thread's cached connection, if any."""

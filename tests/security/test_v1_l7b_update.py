@@ -27,7 +27,7 @@ from app.errors import AppError
 from app.storage.sqlite_store import SQLiteStore
 from app.store.environment import LOCK_FILE, InstanceLock
 from app.store.mirror import MirrorStore
-from app.update import backup, install
+from app.update import backup, install, restore
 from app.update.migrate import Step, migrate_with_backup
 
 REPO = Path(__file__).resolve().parents[2]
@@ -126,11 +126,11 @@ def test_backup_is_consistent_redacted_and_restorable(home: Path) -> None:
     conn.commit()
     conn.close()
     layout.mirror_db.unlink()
-    report = backup.restore(archive, layout)
-    assert report.restored == ["state.sqlite3", "mirror.sqlite3"]
+    outcome = restore.restore_now(archive, home, rollback=True)
+    assert outcome.status == "restored"
     assert 99 not in _state_versions(layout.state_db)
     assert layout.mirror_db.exists()
-    assert report.config_restored is False
+    # The file on disk, unchanged since the backup, is kept as is.
     assert SECRET in layout.config.read_text()
 
 
@@ -140,11 +140,12 @@ def test_restore_rewrites_a_changed_config_and_sets_aside_new_databases(home: Pa
     archive = backup.create(layout, label="t")
     layout.config.write_text("schema_profile: museum\n")
     MirrorStore(layout.mirror_db).close()
-    report = backup.restore(archive, layout)
-    assert report.config_restored is True
+    outcome = restore.restore_now(archive, home, rollback=True)
     assert "museum" not in layout.config.read_text()
     assert not layout.mirror_db.exists()
-    assert len(report.set_aside) == 1 and ".rolled-back-" in report.set_aside[0]
+    replaced = restore.Paths(home).root / str(outcome.replaced)
+    assert (replaced / "db" / "mirror.sqlite3").exists()
+    assert (replaced / "config" / "silene.yaml").read_text() == "schema_profile: museum\n"
 
 
 def test_tampered_or_newer_backups_are_refused(home: Path) -> None:
@@ -157,7 +158,7 @@ def test_tampered_or_newer_backups_are_refused(home: Path) -> None:
             data = src.read(name)
             dst.writestr(name, data + b"x" if name == "state.sqlite3" else data)
     with pytest.raises(AppError) as err:
-        backup.restore(tampered, layout)
+        restore.restore_now(tampered, home)
     assert err.value.code == "backup_invalid"
 
     newer = home / "newer.silene-backup"
@@ -270,10 +271,10 @@ def test_a_failed_restore_is_reported_loudly(home: Path, monkeypatch: pytest.Mon
     def fail(path: Path) -> None:
         raise RuntimeError("boom")
 
-    def broken_restore(*_a: object) -> None:
+    def broken_restore(*_a: object, **_k: object) -> None:
         raise OSError("disk gone")
 
-    monkeypatch.setattr(backup, "restore", broken_restore)
+    monkeypatch.setattr(restore, "restore_now", broken_restore)
     with pytest.raises(AppError) as err:
         migrate_with_backup(layout, steps=[_fake_step(layout.state_db, fail)])
     assert err.value.code == "update_restore_failed"
@@ -379,15 +380,14 @@ def test_cli_migrate_and_restore(home: Path) -> None:
     assert restored.returncode == 0, restored.stderr
     payload = json.loads(restored.stdout)
     assert payload["status"] == "restored"
-    assert payload["publication"] == "suspended_at_next_start"
+    # Nothing was published: the switch keeps the status (I-19, I-33).
+    assert payload["publication"] == "unpublished"
     assert 16 not in _state_versions(_layout(home).state_db)
-    # Decision I-19: a manual restore leaves a private marker for the next start.
-    marker = home / "data" / "restore_pending.json"
-    assert oct(marker.stat().st_mode & 0o777) == "0o600"
-    recorded = json.loads(marker.read_text())
-    assert recorded["archive"] == Path(outcome["backup"]).name
-    assert recorded["backup_created_at"] and recorded["restored_at"]
-    marker.unlink()
+    assert not (home / "data" / "restore_pending.json").exists()
+    last = json.loads((home / "restore" / "last.json").read_text())
+    assert last["archive"] == Path(outcome["backup"]).name
+    # The pre-restore backup, taken before anything was replaced.
+    assert list((home / "backups").glob("auto-pre-restore-*.silene-backup"))
 
     again = _silene(home, "update", "migrate")
     assert again.returncode == 0 and '"migrated"' in again.stdout
@@ -399,28 +399,7 @@ def test_cli_restore_with_rollback_leaves_the_publication_alone(home: Path) -> N
     restored = _silene(home, "update", "restore", "--backup", str(archive), "--rollback", "--json")
     assert restored.returncode == 0, restored.stderr
     assert json.loads(restored.stdout)["publication"] == "unchanged"
-    assert not (home / "data" / "restore_pending.json").exists()
-
-
-def test_cli_restore_reports_a_marker_it_could_not_write(
-    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    from app import cli
-    from app.update import restore_marker
-
-    _make_home(home)
-    archive = backup.create(_layout(home), label="t")
-
-    def refuse(*_a: Any, **_k: Any) -> Path:
-        raise PermissionError("read-only")
-
-    monkeypatch.setattr(restore_marker, "write", refuse)
-    code = cli.cmd_update_restore(
-        argparse.Namespace(backup=str(archive), json=True, rollback=False)
-    )
-    # The marker comes first (review of L7): without it, nothing is restored.
-    assert code == cli.EXIT_UPDATE_REFUSED
-    assert json.loads(capsys.readouterr().out)["code"] == "update_restore_marker_failed"
+    assert not list((home / "backups").glob("auto-pre-restore-*"))
 
 
 def test_cli_migrate_failure_exit_codes(home: Path) -> None:
@@ -573,7 +552,7 @@ def test_unhealthy_new_version_is_rolled_back(tmp_path: Path, home: Path) -> Non
     # The data is back at the previous version's schema.
     assert 16 not in _state_versions(_layout(home).state_db)
     # Its own backup, minutes old: the automatic rollback does not suspend (I-19).
-    assert not (home / "data" / "restore_pending.json").exists()
+    assert yaml.safe_load(_layout(home).config.read_text()).get("publication") is None
 
 
 def test_rollback_failures_ask_for_a_human(tmp_path: Path, home: Path) -> None:
@@ -726,13 +705,15 @@ def test_system_runner_health_check(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Publication after a manual restore (decision I-19)
+# Publication after a manual restore (decisions I-19, I-33): the suspension
+# is a configuration revision written in the switch itself, before any
+# database opens. The start-to-first-request path, and the resume against
+# the visibility clock, run on real processes in test_v1_l6c_clean_install.
 # ---------------------------------------------------------------------------
 
 
 @pytest.fixture
 def restore_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """SILENE_HOME for the marker; the container keeps its own test state."""
     home = tmp_path / "restore-home"
     (home / "data").mkdir(parents=True)
     monkeypatch.setenv("SILENE_HOME", str(home))
@@ -749,69 +730,14 @@ def _start() -> None:
         client.get("/v1/livez")
 
 
-def _pending(home: Path, name: str = "auto-x-t.silene-backup") -> Path:
-    from app.update import restore_marker
-
-    return restore_marker.write(
-        home, archive=Path(name), backup_created_at="2026-12-01T00:00:00+00:00"
-    )
-
-
-def test_start_after_a_manual_restore_suspends_the_publication(restore_home: Path) -> None:
-    from fastapi.testclient import TestClient
-
-    from app.dependencies import container
-    from app.main import app
-
-    marker = _pending(restore_home)
-    assert container.config_manager.config.publication.status == "public"
-    with TestClient(app) as client:
-        # Suspended before the first request is served.
-        assert client.get("/v1/search", params={"q": "x"}).status_code == 503
-    pub = container.config_manager.config.publication
-    assert pub.status == "suspended"
-    assert pub.resume_status == "public"
-    assert pub.suspension_reason == "restored_from_backup: auto-x-t.silene-backup"
-    assert not marker.exists()
-
-
-def test_start_after_a_manual_restore_leaves_an_unpublished_status(restore_home: Path) -> None:
-    from app.dependencies import container
-
-    container.config_manager.config.publication.status = "unpublished"
-    marker = _pending(restore_home)
-    _start()
-    assert container.config_manager.config.publication.status == "unpublished"
-    assert not marker.exists()
-
-
-def test_a_failed_suspension_refuses_to_start_and_keeps_the_marker(
-    restore_home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from app.dependencies import container
-    from app.publication import service
-
-    def broken(*_a: Any, **_k: Any) -> None:
-        raise OSError("read-only configuration")
-
-    monkeypatch.setattr(service, "suspend", broken)
-    marker = _pending(restore_home)
+def test_a_start_without_the_pre_start_refuses_a_prepared_restore(restore_home: Path) -> None:
+    """``uvicorn`` alone never serves the state a prepared restore replaces."""
+    paths = restore.Paths(restore_home)
+    paths.root.mkdir()
+    paths.pending.write_text(json.dumps({"archive": "manual-x.silene-backup", "staged": "s"}))
     with pytest.raises(RuntimeError, match="Silene cannot start") as err:
         _start()
-    assert "restore_suspension_failed" in str(err.value)
-    assert marker.exists()
-    assert container.config_manager.config.publication.status == "public"
-
-
-def test_an_unreadable_marker_still_suspends(restore_home: Path) -> None:
-    from app.dependencies import container
-    from app.update import restore_marker
-
-    restore_marker.marker_path(restore_home).write_text("{not json")
-    _start()
-    pub = container.config_manager.config.publication
-    assert pub.status == "suspended"
-    assert pub.suspension_reason == "restored_from_backup: unknown"
+    assert "restore_not_applied" in str(err.value) and "silene run" in str(err.value)
 
 
 def test_a_restored_config_never_undoes_a_suspension(
@@ -820,8 +746,6 @@ def test_a_restored_config_never_undoes_a_suspension(
     """The backup says public; an emergency suspension came after it."""
     from app import cli
     from app.config.manager import ConfigManager
-    from app.dependencies import container
-    from app.update import restore_marker
     from tests._publication import published
 
     data_dir = restore_home / "data"
@@ -834,21 +758,19 @@ def test_a_restored_config_never_undoes_a_suspension(
     layout.config.write_text(yaml.safe_dump(public))
     archive = backup.create(layout, label="before-emergency")
     suspended = published(status="suspended", resume_status="public").model_dump(mode="json")
+    suspended["publication"]["revision"] = public["publication"]["revision"] + 3
     layout.config.write_text(yaml.safe_dump(suspended))
 
     code = cli.cmd_update_restore(
         argparse.Namespace(backup=str(archive), json=True, rollback=False)
     )
     assert code == 0
-    restored = ConfigManager(restore_home, require_existing=True).config
-    assert restored.publication.status == "public"  # the file went back...
-    assert restore_marker.read(restore_home) is not None
-
-    container.config = restored  # ...and the next start loads it
-    _start()
-    pub = container.config_manager.config.publication
+    pub = ConfigManager(restore_home, require_existing=True).config.publication
     assert pub.status == "suspended"
+    assert pub.resume_status == "public"
     assert pub.suspension_reason == f"restored_from_backup: {archive.name}"
+    # Past the revision the restore replaced (I-32).
+    assert pub.revision == suspended["publication"]["revision"] + 1
 
 
 def _harvested_generation(checked_at: str) -> None:
@@ -885,7 +807,6 @@ def test_resume_after_a_restore_follows_the_visibility_clock(
 
     from app.adapters.factory import build_adapter
     from app.dependencies import container
-    from app.main import apply_pending_restore
     from app.publication import service
 
     monkeypatch.setenv("SILENE_MIRROR_DB_PATH", str(tmp_path / "mirror.sqlite3"))
@@ -896,8 +817,8 @@ def test_resume_after_a_restore_follows_the_visibility_clock(
     try:
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
         _harvested_generation(now if fresh else "2000-01-01T00:00:00.000Z")
-        _pending(restore_home)
-        apply_pending_restore()
+        # What the restore switch writes: suspended, its reason (I-33).
+        service.suspend(reason=f"{restore.REASON_PREFIX}: manual-x.silene-backup")
         assert container.config_manager.config.publication.status == "suspended"
         if fresh:
             service.resume()

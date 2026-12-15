@@ -351,9 +351,18 @@ def test_silene_start_and_run_never_set_the_flag(
     from app import cli
 
     flags: list[str | None] = []
-    monkeypatch.setattr(
-        cli.uvicorn, "run", lambda *a, **k: flags.append(container.desktop_loopback_bind)
-    )
+
+    class Server:
+        started = True
+        should_exit = False
+
+        def __init__(self, _config: object) -> None:
+            flags.append(container.desktop_loopback_bind)
+
+        def run(self) -> None:
+            return None
+
+    monkeypatch.setattr(cli.uvicorn, "Server", Server)
     cli.cmd_start(argparse.Namespace(host="127.0.0.1", port=8000, no_browser=True))
     cli.cmd_run(argparse.Namespace(host="127.0.0.1", port=8000, reload=False))
     assert flags == [None, None]

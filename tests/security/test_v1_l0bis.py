@@ -388,6 +388,17 @@ def test_access_log_redacts_one_time_sign_in_tokens() -> None:
     assert "/admin/setup-otp/***" in record.getMessage()
 
 
+class _NoServer:
+    """``uvicorn.Server`` stubbed: started, stopped at once (``silene run``/``start``)."""
+
+    def __init__(self, _config: object) -> None:
+        self.started = True
+        self.should_exit = False
+
+    def run(self) -> None:
+        return None
+
+
 def test_silene_start_does_not_print_the_admin_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -396,7 +407,7 @@ def test_silene_start_does_not_print_the_admin_key(
     from app import cli
     from app.runtime_paths import get_bootstrap_admin_key
 
-    monkeypatch.setattr(cli.uvicorn, "run", lambda *a, **k: None)
+    monkeypatch.setattr(cli.uvicorn, "Server", _NoServer)
     args = argparse.Namespace(host="127.0.0.1", port=8000, no_browser=True)
     assert cli.cmd_start(args) in (0, None)
     printed = capsys.readouterr().out
@@ -571,7 +582,7 @@ def test_review_silene_start_keeps_the_link_off_captured_stdout(
 
     from app import cli
 
-    monkeypatch.setattr(cli.uvicorn, "run", lambda *a, **k: None)
+    monkeypatch.setattr(cli.uvicorn, "Server", _NoServer)
     cli.cmd_start(argparse.Namespace(host="127.0.0.1", port=8000, no_browser=True))
     assert "/admin/setup-otp/" not in capsys.readouterr().out
 

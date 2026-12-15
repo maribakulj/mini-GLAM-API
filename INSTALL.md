@@ -133,8 +133,10 @@ everything):
 
 At each start, a schema migration pending after an update runs behind a
 backup in `backups/` (decision I-12, as `silene run`); if it fails, the
-backup is restored and the app refuses to start, saying why. A manual
-restore's marker suspends the publication at the next start (I-19).
+backup is restored and the app refuses to start, saying why. A restore
+prepared from the console's Maintenance page is switched in first,
+before any database opens; *Restart Silene now* restarts the app in its
+own window to apply it (decision I-33).
 
 **Launcher.** The app picks a loopback port, mints the same one-time
 magic link as `silene start`, and opens the wizard in its native window.
@@ -445,6 +447,10 @@ cores (see the *Development* section of the README).
   it set is refused, with a message naming `SILENE_CONFIG_SEED`
 - `SILENE_STATE_DB_PATH`
 - `SILENE_BOOTSTRAP_ADMIN_KEY`
+- `SILENE_SUPERVISOR` — `systemd` or `container` when something starts
+  Silene again after it exits: the console then offers *Restart Silene
+  now* (exit 75) to apply a prepared restore (decision I-33). Set by the
+  server archive's unit, `docker-compose.yml` and `deploy/k8s/silene.yaml`
 - `SILENE_METRICS_TOKEN` — bearer token for scraping `/metrics`; without it only the admin key opens `/metrics`, in every environment (example scrape job: `ops/prometheus/prometheus.yml`)
 
 ## Configuration revisions, seed and rollback
@@ -501,14 +507,17 @@ SILENE_HOME/secrets/backend_password.<n>   # written with revision n, never over
 (`/var/lib/silene`) on the named volume `silene-home` and mounts
 `examples/config.docker.yaml` read-only as the seed
 (`SILENE_CONFIG_SEED=/etc/silene/seed.yaml`). Editing that file after the
-first start changes nothing until you import it.
+first start changes nothing until you import it. `restart: unless-stopped`
+and `SILENE_SUPERVISOR=container` let the console restart Silene to apply
+a restore it prepared.
 
 **Kubernetes.** `deploy/k8s/silene.yaml` mounts a persistent volume on
 the whole `SILENE_HOME` (`/var/lib/silene`: databases, revisions,
 secrets, backups, logs) and the `silene-seed` ConfigMap read-only under
 `/etc/silene/seed/` (`SILENE_CONFIG_SEED=/etc/silene/seed/silene.yaml`);
 the root filesystem stays read-only. Updating the ConfigMap is reported,
-then imported from the console or the API.
+then imported from the console or the API. `SILENE_SUPERVISOR=container`:
+the kubelet starts the container again after "restart now".
 
 ## Stop/restart
 
@@ -647,13 +656,14 @@ copy, whichever is newer. A newer report without a backup (that upgrade
 migrated nothing) puts nothing back: an older copy would predate the
 data in service. Data written since the upgrade is lost with an `update
 apply` backup, or kept aside in `/var/lib/silene/backups/rolled-back-*`
-with a pre-upgrade copy. Either way the publication is left suspended at
-the next start (decision I-19): `silene update restore` records it for a
-backup, `silene update mark-restored` of the previous version (as
-`silene`, once the copy is back) for a pre-upgrade copy; when that record
-cannot be written, the rollback stops before switching, service stopped.
-Resume the publication from the console once you have checked what came
-back. A previous version too old to record it is named in the plan.
+with a pre-upgrade copy. Either way the publication is left suspended
+(decisions I-19, I-33): `silene update restore` writes the suspended
+configuration revision in its own switch for a backup, `silene update
+mark-restored` of the previous version (as `silene`, once the copy is
+back) for a pre-upgrade copy; when that revision cannot be written, the
+rollback stops before switching, service stopped. Resume the
+publication from the console once you have checked what came back. A
+previous version too old to write it is named in the plan.
 
 ### Uninstall
 
@@ -1115,71 +1125,132 @@ migration fails.
   `update_migration_failed` and the backup's path. A database newer than
   the running version is refused (`update_schema_newer`): install the
   newer version again, or restore a backup made by this one.
-- **Backups.** `SILENE_HOME/backups/auto-<time>-<label>.silene-backup`
-  (0600, directory 0700), the 7 most recent automatic ones kept. A zip
-  with `manifest.json` (format, Silene version, date, SHA-256 of each
-  member, `contains_secrets: false`, schema versions), the state
-  database and the mirror store (copied hot with SQLite's backup API)
-  and the active configuration revision (member `config/silene.yaml`,
-  its number in the manifest) redacted (decision I-10). Secrets
-  (`SILENE_HOME/secrets`, the key files in `SILENE_HOME/data`) are never
-  in it and an update never touches them; keys survive as hashes in the
-  state database. Refused before anything is written when the disk lacks
-  room for twice the databases and configuration plus the largest
-  database and 16 MiB (`update_insufficient_space`).
-- **Commands** (service stopped; they hold the instance lock, and refuse
-  with `update_service_running` otherwise):
+- **Backups** (format 2, decisions I-10, I-34).
+  `SILENE_HOME/backups/manual-<time>[-<label>].silene-backup` (yours) and
+  `auto-<time>-<label>.silene-backup` (before a migration or a restore),
+  0600 in a 0700 directory. A zip with `manifest.json` (format, Silene
+  version, date, kind, installation identity, SHA-256 of each member,
+  `contains_secrets: false`, schema versions, the publication status and
+  revision, the OAI identity, the names of the secrets left out), the
+  state database and the mirror store (copied hot with SQLite's backup
+  API, the service running or not) and every configuration revision kept
+  up to the active one (`config/revisions/<n>/`), read under the
+  revisions' lock. Secrets (`SILENE_HOME/secrets`, the key files in
+  `SILENE_HOME/data`: bootstrap key, OAI token key, CSRF key) are never
+  in it; an inline secret is redacted. API keys survive as hashes in the
+  state database: an installation that hashes them with
+  `SILENE_API_KEY_PEPPER` needs the same value wherever the backup is
+  restored. Format 1 archives (earlier versions) are still read.
+  Refused before anything is written when the disk lacks room for twice
+  the databases and configuration plus the largest database and 16 MiB
+  (`update_insufficient_space` before a migration,
+  `backup_insufficient_space` for a manual backup,
+  `restore_insufficient_space` before a restore).
+- **Retention** (decision I-34). The 7 most recent automatic backups are
+  kept. Manual backups are never deleted by Silene: download them, then
+  delete them (console, `DELETE /admin/v1/backups/{name}`, `silene
+  backup delete`). The console and `GET /admin/v1/backups` advise
+  (`conseil`) above 10 manual backups or when the free space is below the
+  largest backup, and raise an `incident` when the backup taken before a
+  migration would no longer fit: free space before the next update.
+  To erase a backup for good (a request to erase personal data it
+  holds), delete the file wherever it was copied: Silene keeps no other
+  copy, except the state a restore replaced (`restore/replaced-*`, the
+  most recent only: delete it too).
+- **Commands.**
 
   ```bash
+  silene backup create [--label L] [--without-mirror] [--json]  # a manual backup, running or not
+  silene backup list [--json]                  # backups and retention advice
+  silene backup verify <name|path> [--json]    # every member against its checksum
+  silene backup restore [<name|path>] [--cancel] [--json]
+  silene backup delete <name> [--json]
   silene update migrate [--label from-1.0] [--json]   # backup, migrate, restore on failure
-  silene update restore --backup <path> [--json]      # put a backup back
-  silene update mark-restored --archive <name> [--json]  # suspend the publication at the next start
+  silene update restore --backup <path> [--json]      # backup restore, service stopped
+  silene update mark-restored --archive <name> [--json]  # suspend after a restore made by hand
   silene update capabilities [--json]                 # the update contract (read by install.sh)
   ```
 
-  None of them validates the whole configuration: they read
-  `storage.sqlite_path` from the raw YAML (the default otherwise), so a
-  configuration the installed version refuses (a block renamed since)
-  does not stop a migration or a restore. A file that is not YAML, or not
-  a mapping, is refused as JSON (`update_config_unreadable`, exit 4).
-  With `--json`, `migrate` prints `{"status": "backup_taken", "backup":
-  ...}` once its backup exists and before the first migration, then its
-  outcome.
-
-  `restore` checks every member's SHA-256 and refuses a newer format; it
-  replaces the databases, sets aside (never deletes) one the backup did
-  not hold as `<name>.rolled-back-<time>`. The archived configuration
-  comes back as a new revision (origin `restore`; its publication
-  revision moves forward, never back). A backup taken before the
-  revisions existed (by an older version, or just before the first start
-  of this one) puts `config/silene.yaml` back for the version that reads
-  it and sets the revisions aside as `.rolled-back-<time>` (the
-  `.imported` file itself when unchanged, which keeps any secret written
-  in it by hand). A file that cannot be put back (disk
-  full, permissions) is reported as `update_restore_failed` with its
-  cause, never a traceback. Exit codes: 0 done, 1 migration failed and
-  data restored, 3 restore failed too (restore by hand before starting
-  any version), 4 refused, nothing changed (a publication marker that
-  cannot be written included: nothing is restored without it).
-- **Publication after a restore** (decision I-19). A restore you run
-  leaves the publication suspended, whatever the mode and the age of the
-  backup: the configuration it brings back may predate an emergency
+  The `update` commands and a `backup restore` with the service stopped
+  hold the instance lock and refuse with `update_service_running` while
+  a server runs on the home. None of them validates the whole
+  configuration: they read `storage.sqlite_path` from the raw YAML (the
+  default otherwise), so a configuration the installed version refuses
+  (a block renamed since) does not stop a migration. A file that is not
+  YAML, or not a mapping, is refused as JSON (`update_config_unreadable`,
+  exit 4). With `--json`, `migrate` prints `{"status": "backup_taken",
+  "backup": ...}` once its backup exists and before the first migration,
+  then its outcome.
+- **Restore** (decision I-33). Every restore checks the archive (each
+  member's SHA-256, no member the manifest does not list, a newer format
+  or schema refused, the configuration valid for this version), backs
+  the present state up (`auto-pre-restore-<time>`, unless the
+  installation is blank), and stages the archive under
+  `SILENE_HOME/restore/`, all before anything Silene serves changes. It
+  is then switched in by one journalled step: the databases, the
+  configuration revisions and their pointer, and the secrets the
+  restored revisions cannot use are moved aside to
+  `restore/replaced-<time>-<id>`, the archive's put in their place, and a
+  new configuration revision written, numbered past both the archive's
+  and the replaced ones, its publication suspended (reason
+  `restored_from_backup: <archive>`) and its publication revision past
+  the replaced one (it never goes back). An archive older than the
+  revisions brings its configuration file back as revision 1 of the
+  restored history. A crash at any step is finished (the switch had
+  committed) or undone and tried once more at the next start;
+  interrupted twice, the restore is abandoned, the previous state kept
+  whole, and an incident says so (`restore/failed.json`, the console and
+  `GET /admin/v1/restore`; acknowledge it with `DELETE
+  /admin/v1/restore`). A target on another filesystem than
+  `SILENE_HOME` (`SILENE_STATE_DB_PATH` elsewhere) is refused
+  (`restore_cross_device`): the switch needs atomic renames.
+  - *Service stopped*: `silene backup restore <name|path>` (or `silene
+    update restore --backup <path>`) prepares and switches at once.
+  - *From the console* (Maintenance, *Restore*, confirmed) or `POST
+    /admin/v1/restore`: prepared while serving, switched in at the next
+    start by `silene run`, `silene start` or the desktop app, before any
+    database opens. A server started otherwise (`uvicorn` alone) refuses
+    to start while a restore is prepared (`restore_not_applied`).
+    *Restart Silene now* is offered only when something starts Silene
+    again: the server archive's systemd unit (`SILENE_SUPERVISOR=systemd`,
+    `RestartForceExitStatus=75`), a container whose restart policy brings
+    it back (`SILENE_SUPERVISOR=container`: the compose file's `restart:
+    unless-stopped`, Kubernetes), the desktop app (it restarts in its own
+    window). Otherwise the page shows the commands: stop Silene, start it
+    again. `silene backup restore --cancel` or *Cancel this restore* drops
+    a prepared restore before it is applied.
+  - *From another installation*: copy the archive into the backups
+    folder the Maintenance page shows (or send it with `POST
+    /admin/v1/backups/upload`), then restore it. API keys, public
+    identifiers and the OAI identity come back. The source's secrets do
+    not: the dashboard, the wizard and the Maintenance page list the
+    **credentials to re-enter**, and publishing is refused with
+    `credentials_missing` until they are. The OAI resumption-token key is
+    the new installation's (open harvests start again); set
+    `SILENE_OAI_TOKEN_KEY` to the same value on both to keep them.
+  - An encrypted backup (a passphrase that would let secrets travel with
+    it) is not in V1 (`app/TODO.md`).
+- **Publication after a restore** (decision I-19). A restore leaves the
+  publication suspended, whatever the mode and the age of the backup:
+  the configuration it brings back may predate an emergency
   unpublication, and its mirror may hold records a later synchronisation
-  had withdrawn. `silene update restore` writes
-  `SILENE_HOME/data/restore_pending.json` (0600: archive, date of the
-  backup, date of the restore) before it touches any file, and reports `"publication":
-  "suspended_at_next_start"`; at the next start, before the scheduler and
-  before any request, a serving publication is suspended with the reason
-  `restored_from_backup: <archive>` and the marker deleted. If that
-  suspension fails, Silene does not start (the marker stays). Check what
-  came back, then resume from the console; resuming is refused
+  had withdrawn. The suspension is the revision written by the switch
+  itself, so the first request after the restore already finds it. Check
+  what came back, then resume from the console; resuming is refused
   (`409 visibility_stale`) while a harvested source's visibility check is
   expired: run a full synchronisation first. `--rollback` (passed by
   `update apply` when it restores the backup it took minutes earlier,
-  service stopped) writes no marker and reports `"unchanged"`.
+  service stopped) takes no pre-restore backup, writes no revision (the
+  archive's active one comes back as it was) and reports `"unchanged"`.
   `install.sh --rollback` restores an `update apply` backup without
   `--rollback`, and marks a pre-upgrade copy with `silene update
-  mark-restored`: suspended at the next start either way.
+  mark-restored`: suspended either way.
+- **Exit codes.** `silene update restore`: 0 done, 3 the restore was
+  abandoned (the previous state kept; read the incident), 4 refused,
+  nothing changed. `silene update migrate`: 0 done, 1 migration failed
+  and data restored, 3 restore failed too (restore by hand before
+  starting any version), 4 refused. `silene backup …`: 0 done, 2
+  refused, 1 a restore abandoned.
 
 ### Server archive: `install.sh --upgrade`
 
@@ -1236,13 +1307,14 @@ not answer (manual intervention), 4 refused, nothing changed.
 to check by hand, never as "data restored". To go back later by hand: stop the service, run
 `sudo -u silene /opt/silene/current/bin/silene update restore --backup
 <path from the report>`, point `current` back, start the service, then
-resume the publication from the console (it was suspended at start,
-decision I-19).
+resume the publication from the console (the restore suspended it,
+decisions I-19, I-33).
 
 `install.sh` hands over only to a version that says it speaks this
 contract: it runs `<new>/bin/silene update capabilities --json` (as root,
 offline, reading no data) and checks for contract `silene-update`
-version 2 (`--unit-file`/`--unit-path`, `mark-restored`) with an `apply`
+version 3 (`--unit-file`/`--unit-path`, `mark-restored`, a restore that
+suspends in its own switch) with an `apply`
 command. It checks the archive against its `MANIFEST.sha256` before
 that probe runs anything from it. Any other answer (an archive older
 than L7-b exits with a usage error) takes the offline path.

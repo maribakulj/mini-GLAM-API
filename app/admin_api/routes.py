@@ -234,11 +234,15 @@ def status() -> dict[str, object]:
     except AppError as exc:
         backend = {"error": {"code": exc.code, "message": exc.message}}
     backend["index_ready"] = container.adapter.ready()
+    from app.maintenance.credentials import missing_credentials
+
     body: dict[str, object] = {
         "status": "ok",
         "sources": container.adapter.list_sources(),
         "mapping": mapping,
         "backend": backend,
+        # A restored backup holds no secret: "credentials to re-enter" (I-10).
+        "credentials": {"missing": missing_credentials(cfg)},
     }
     if cfg.mirror_mode:
         body["mirror"] = _mirror_status(cfg)

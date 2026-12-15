@@ -390,11 +390,20 @@ def dashboard(request: Request) -> Response:
         "assessment": record.as_dict() if record is not None else None,
         "override": cfg.publication.level_override,
     }
+    from app.maintenance.credentials import missing_credentials
     from app.network import service as network_service
+    from app.runtime_paths import get_home_dir
+    from app.update import restore
 
+    try:
+        restore_state = restore.state(get_home_dir())
+    except AppError:
+        restore_state = None
     return _render(
         "dashboard.html",
         request,
+        credentials_missing=missing_credentials(cfg),
+        restore=restore_state,
         status=status,
         release=_release_state(),
         support=support,
@@ -1037,9 +1046,12 @@ def setup_landing(request: Request) -> Response:
     _, step = _setup_service().load(key_id)
     row = container.store.load_setup_draft(key_id)
     cfg = container.config_manager.config
+    from app.maintenance.credentials import missing_credentials
+
     return _render(
         "setup/landing.html",
         request,
+        credentials_missing=missing_credentials(cfg),
         draft_exists=row is not None,
         current_step=step,
         has_active_config=bool(cfg.backend.url),

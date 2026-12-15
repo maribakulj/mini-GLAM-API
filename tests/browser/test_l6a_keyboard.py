@@ -26,6 +26,7 @@ NAVIGATION = (
     "/admin/ui/setup",
     "/admin/ui/config",
     "/admin/ui/config/history",
+    "/admin/ui/maintenance",
     "/admin/ui/network",
     "/admin/ui/mapping",
     "/admin/ui/keys",

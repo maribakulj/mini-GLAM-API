@@ -1,6 +1,13 @@
 {% extends "base.html" %}
 {% block content %}
 <h2>Setup wizard</h2>
+{% if credentials_missing %}
+<div class="panel" id="setup-credentials">
+  <h3>{{ t('credentials.missing.title') }}</h3>
+  <p class="warning" role="status">{{ t('credentials.missing.lead') }}</p>
+  <p><a href="/admin/ui/setup/backend">{{ t('credentials.missing.action') }}</a></p>
+</div>
+{% endif %}
 <p class="help">
   Walk through three guided steps to connect a backend, pick a source,
   and propose a field mapping. Nothing is saved to the active config

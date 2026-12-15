@@ -23,7 +23,7 @@ proposal under review; `SPECS.md` stays the specification in force.
 
 ### V1 conformity, lot L6: assistant and operations
 
-Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decision I-9.
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decisions I-9, I-31 to I-34.
 
 - **README no longer reads as Elasticsearch-only.** The introduction
   names the sources Silene reads today (Omeka S, OAI-PMH, files,
@@ -154,6 +154,76 @@ Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decision I-9.
     end-to-end journey checks that the previous version's configuration
     becomes the active revision and that the active revision survives a
     restart.
+- **Backups and restores (L6-c).** Spec V1 OPS-04, TST-19, §13;
+  decisions I-10, I-12, I-19, I-33, I-34. Tests:
+  `tests/security/test_v1_l6c_backup.py`,
+  `tests/security/test_v1_l6c_restore_crash.py`,
+  `tests/security/test_v1_l6c_clean_install.py`, the browser suite;
+  `scripts/docker-e2e.sh`, `scripts/server-archive/test-systemd.sh`.
+  - *Format 2.* A `.silene-backup` holds the state database, the mirror
+    store (both copied hot) and every configuration revision kept up to
+    the active one (`config/revisions/<n>/`, read under the revisions'
+    lock), each member under its SHA-256; the manifest adds the kind
+    (`manual`, `automatic`), the installation identity
+    (`data/installation_id`), the publication status and revision, the
+    OAI identity and the names of the secrets left out. No secret, ever
+    (a canary written as a secret is in no member); a changed byte, a
+    member the manifest does not list, a manifest claiming secrets, a
+    newer format or schema are refused before anything changes. Format 1
+    archives are still restored (their configuration file becomes
+    revision 1 of the restored history).
+  - *Restore as one journalled switch (I-33).* Checked, the present
+    state backed up (`auto-pre-restore-*`), the archive staged under
+    `SILENE_HOME/restore/`, then switched in: databases, revisions and
+    pointer, and the secrets the restored revisions cannot use moved
+    aside, the archive's put in place, and a `suspended` revision
+    (`restored_from_backup: <archive>`) written in the same switch,
+    numbered max(archive, replaced) + 1, its publication revision past
+    the replaced one. A crash is finished (committed) or undone and
+    retried once at the next start; twice, the restore is abandoned, the
+    previous state kept, an incident raised (`restore/failed.json`). A
+    real process killed at each of the switch's 62 write points
+    (creations, writes, fsyncs, renames, replaces, deletions and the
+    named steps journal, revision, out, in, pointer, committed, done)
+    always ends restored, whole, after the next start; killed in two
+    attempts, it ends with the previous state, whole.
+  - *Prepared while serving, applied at the next start.* The console and
+    `POST /admin/v1/restore` prepare it; `silene run`, `silene start` and
+    the desktop app apply it before any database opens; a server started
+    otherwise refuses to start (`restore_not_applied`). "Restart now"
+    (`POST /admin/v1/restart`, exit 75) is offered only when something
+    starts Silene again: `SILENE_SUPERVISOR=systemd` (the server
+    archive's unit, with `RestartForceExitStatus=75`),
+    `SILENE_SUPERVISOR=container` (compose `restart: unless-stopped`,
+    Kubernetes), the desktop app (in-process restart). The I-19 marker
+    `data/restore_pending.json` and `app/update/restore_marker.py` are
+    gone: `silene update restore` and `silene update mark-restored` write
+    the suspended revision themselves. Update contract version 3.
+  - *Surfaces.* `silene backup create|list|verify|restore|delete`; `GET
+    /admin/v1/backups`, `POST` (a job), `/upload` (raw body, kept once it
+    verifies), `/{name}`, `/download`, `/verify`, `DELETE`; `GET|POST|DELETE
+    /admin/v1/restore`; the console's *Maintenance* page
+    (`/admin/ui/maintenance`, French and English, axe and keyboard
+    checked).
+  - *Retention (I-34).* Manual backups (`manual-*`) are never deleted by
+    Silene; their creation is refused when the disk lacks room
+    (`backup_insufficient_space`). Indicators for the dashboard (lot
+    L6-d): `conseil` above 10 manual backups or when the free space is
+    below the largest backup, `incident` when the pre-migration backup
+    would no longer fit or a restore was abandoned.
+  - *Credentials to re-enter (I-10).* A source whose secret is missing
+    (as after a restore on another installation) is listed by `GET
+    /admin/v1/status`, the dashboard, the wizard and the Maintenance
+    page; publishing it is refused with `409 credentials_missing`.
+  - *Acceptance.* Installation A is served and backed up hot while keys
+    are written (integrity checked); a blank installation B restores it:
+    API keys, public identifiers and the OAI identity are A's, the
+    publication is suspended before the first request; a fresh mirror
+    resumes, a stale one is refused (`visibility_stale`); a restore
+    prepared from B's API is applied by "restart now" (exit 75). The
+    Docker journey restores a container's backup into a fresh volume and
+    applies a prepared restore through Docker's restart policy; the
+    systemd journey does the same through `RestartForceExitStatus=75`.
 
 ### V1 conformity, lot L7: distribution
 

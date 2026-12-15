@@ -845,8 +845,19 @@ def test_snippets_for_plain_http() -> None:
 def test_cli_run_disables_uvicorn_proxy_headers(monkeypatch: pytest.MonkeyPatch) -> None:
     from app import cli
 
-    calls: list[dict[str, Any]] = []
-    monkeypatch.setattr(cli.uvicorn, "run", lambda *a, **kw: calls.append(kw))
+    calls: list[Any] = []
+
+    class Server:
+        started = True
+        should_exit = False
+
+        def __init__(self, config: Any) -> None:
+            calls.append(config)
+
+        def run(self) -> None:
+            return None
+
+    monkeypatch.setattr(cli.uvicorn, "Server", Server)
     monkeypatch.setattr(cli, "prepare_storage", lambda: None)
-    cli.cmd_run(argparse.Namespace(host="127.0.0.1", port=8000, reload=False))
-    assert calls[0]["proxy_headers"] is False
+    assert cli.cmd_run(argparse.Namespace(host="127.0.0.1", port=8000, reload=False)) == 0
+    assert calls[0].proxy_headers is False

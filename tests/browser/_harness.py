@@ -1,14 +1,17 @@
-"""What the browser tests share: languages, pages, contexts, the seeded draft (L6-a)."""
+"""What the browser tests share: languages, pages, contexts, the seeded draft and backup (L6-a, L6-c)."""
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 from app.admin_ui.setup_service import WIZARD_STEPS, SetupDraft, propose_mapping
 from app.runtime_paths import DEFAULT_STATE_DB_RELATIVE
 from app.storage.sqlite_store import SQLiteStore
-from tests._uvicorn import UVICORN_ADMIN_KEY
+from tests._uvicorn import ROOT, UVICORN_ADMIN_KEY
 
 LANGS = ("fr", "en")
 # ``ensure_admin_key``: the key the bootstrap admin signs in with.
@@ -22,6 +25,7 @@ SIGNED_IN_PAGES = (
     "/admin/ui",
     "/admin/ui/config",
     "/admin/ui/config/history",
+    "/admin/ui/maintenance",
     "/admin/ui/network",
     "/admin/ui/mapping",
     "/admin/ui/keys",
@@ -80,3 +84,19 @@ def seed_wizard_draft(home: Path) -> None:
     )
     store = SQLiteStore(home / DEFAULT_STATE_DB_RELATIVE)
     store.save_setup_draft(BOOTSTRAP_KEY_ID, draft.to_json(), WIZARD_STEPS[-1])
+
+
+def seed_backup(home: Path) -> None:
+    """One manual backup, so that the Maintenance page shows its table and buttons."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SILENE_")}
+    env["SILENE_HOME"] = str(home)
+    done = subprocess.run(
+        [sys.executable, "-m", "app", "backup", "create", "--label", "browser", "--json"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr

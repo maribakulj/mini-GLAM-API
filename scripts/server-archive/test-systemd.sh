@@ -9,7 +9,10 @@
 # workflow), port 8000 free, curl installed.
 #
 #  1. install A with --enable: unit enabled and active, process run by
-#     silene, hardening in place, /v1/livez answers;
+#     silene, hardening in place, /v1/livez answers; when A has the
+#     console restore (L6-c): a backup, a restore prepared from the admin
+#     API, "restart now" (exit 75, started again by systemd), the restore
+#     switched in before anything opened (decision I-33);
 #  2. with a migration pending (the last state migration forgotten, as
 #     a newer schema would leave it): upgrade to a B that cannot start
 #     (a drop-in refuses it), so that `update apply` takes its
@@ -18,8 +21,8 @@
 #  3. upgrade to B with the service running (assisted update when B has
 #     `silene update apply`, offline path otherwise), migration pending
 #     again: the data survives, a backup is taken;
-#  4. --rollback: A again, with the data of before the upgrade, and the
-#     restore marker consumed by A's start (decision I-19);
+#  4. --rollback: A again, with the data of before the upgrade, and no
+#     restore left pending (decisions I-19, I-33);
 #  5. upgrade to B with the service stopped (offline path), then
 #     --rollback: the pre-upgrade copy comes back, marked as restored;
 #  6. uninstall keeps the data, a reinstall reuses it, --purge removes it.
@@ -74,8 +77,31 @@ admin() {  # method path [json]
 has_key() { admin GET "/admin/v1/keys/$1" >/dev/null 2>&1; }
 
 state_db=/var/lib/silene/data/silene_state.sqlite3
-marker=/var/lib/silene/data/restore_pending.json
 dropin=/etc/systemd/system/silene.service.d
+
+no_restore_pending() {  # what $1 left: nothing waits for the next start
+  # The marker of the versions before the journalled restore (I-19), and
+  # the prepared restore or interrupted switch of the later ones (I-33).
+  local path
+  for path in /var/lib/silene/data/restore_pending.json /var/lib/silene/restore/pending.json \
+    /var/lib/silene/restore/switch.json; do
+    [ ! -e "$path" ] || fail "$1: $path is still there"
+  done
+}
+
+as_silene_cli() { runuser -u silene -- env SILENE_HOME=/var/lib/silene /opt/silene/current/bin/silene "$@"; }
+
+main_pid() { systemctl show -p MainPID --value silene; }
+
+json_field() {  # dotted.path < json -> the value (Python's str)
+  /opt/silene/current/python/bin/python3 -I -c '
+import json, sys
+value = json.load(sys.stdin)
+for part in sys.argv[1].split("."):
+    value = value[part]
+print(value)
+' "$1"
+}
 
 pend_migration() {  # forget the last state migration: the next version migrates it again
   runuser -u silene -- /opt/silene/current/python/bin/python3 -I -c '
@@ -103,6 +129,34 @@ echo "systemd-analyze security: $exposure"
 awk -v e="$exposure" 'BEGIN { exit !(e != "" && e + 0 < 3.0) }' || fail "exposure level $exposure"
 admin POST /admin/v1/keys '{"key_id": "before-upgrade"}' >/dev/null
 has_key before-upgrade || fail "key before-upgrade not created"
+
+if admin GET /admin/v1/restore >/dev/null 2>&1; then
+  step "1b. backup, restore prepared from the console, restart by systemd (I-33)"
+  created=$(as_silene_cli backup create --label ci --json)
+  echo "$created"
+  name=$(printf '%s' "$created" | json_field name)
+  [ -n "$name" ] || fail "silene backup create named no backup"
+  admin POST /admin/v1/keys '{"key_id": "after-backup"}' >/dev/null
+  admin POST /admin/v1/restore "{\"backup\": \"$name\"}" | tee "$work/prepared.json"
+  echo
+  [ "$(json_field restart.available <"$work/prepared.json")" = True ] \
+    || fail "the console does not offer \"restart now\" under systemd"
+  ls /var/lib/silene/backups/auto-pre-restore-*.silene-backup >/dev/null \
+    || fail "no auto-pre-restore backup before the restore was staged"
+  before=$(main_pid)
+  admin POST /admin/v1/restart >/dev/null
+  for _ in $(seq 1 60); do
+    now=$(main_pid)
+    if [ "$now" != 0 ] && [ "$now" != "$before" ]; then break; fi
+    sleep 1
+  done
+  [ "$(main_pid)" != "$before" ] || fail "systemd did not start Silene again after exit 75"
+  expect_state "$version_a" active
+  no_restore_pending "the restart"
+  [ -e /var/lib/silene/restore/last.json ] || fail "the restore was not switched in"
+  has_key before-upgrade || fail "key before-upgrade lost by the restore"
+  if has_key after-backup; then fail "the restore kept a key created after its backup"; fi
+fi
 
 assisted=no
 if "$src_b/bin/silene" update capabilities --json >/dev/null 2>&1; then assisted=yes; fi
@@ -133,7 +187,7 @@ if [ "$assisted" = yes ]; then
   expect_state "$version_a" active
   grep -q "/opt/silene/current/bin/silene run" /etc/systemd/system/silene.service \
     || fail "the unit of $version_a is not back"
-  [ ! -e "$marker" ] || fail "an automatic rollback must not suspend the publication (I-19)"
+  no_restore_pending "the automatic rollback"
   has_key before-upgrade || fail "key before-upgrade lost by the automatic rollback"
 fi
 
@@ -161,8 +215,8 @@ admin POST /admin/v1/keys '{"key_id": "after-upgrade"}' >/dev/null
 step "4. rollback to $version_a"
 /opt/silene/current/install.sh --rollback --yes
 expect_state "$version_a" active
-# A restore by hand leaves the publication suspended: A's start consumed the marker.
-[ ! -e "$marker" ] || fail "the restore marker was not consumed at the start of $version_a"
+# A restore by hand leaves the publication suspended; nothing waits for a start.
+no_restore_pending "the rollback to $version_a"
 [ "$(readlink /opt/silene/previous)" = "$version_b" ] || fail "previous is not $version_b"
 has_key before-upgrade || fail "key before-upgrade lost by the rollback"
 if has_key after-upgrade; then fail "the rollback kept the data written after the upgrade"; fi
@@ -176,10 +230,10 @@ expect_state "$version_b" active
 has_key before-upgrade || fail "key before-upgrade lost by the offline upgrade"
 admin POST /admin/v1/keys '{"key_id": "after-offline-upgrade"}' >/dev/null
 /opt/silene/current/install.sh --rollback --yes | tee "$work/rollback.log"
-grep -q "leave the publication suspended at the next start" "$work/rollback.log" \
+grep -q "leave the publication suspended" "$work/rollback.log" \
   || fail "the rollback from a copy does not mark the restore (I-19)"
 expect_state "$version_a" active
-[ ! -e "$marker" ] || fail "the restore marker was not consumed at the start of $version_a"
+no_restore_pending "the second rollback to $version_a"
 has_key before-upgrade || fail "key before-upgrade lost by the second rollback"
 if has_key after-offline-upgrade; then fail "the rollback did not put the pre-upgrade copy back"; fi
 

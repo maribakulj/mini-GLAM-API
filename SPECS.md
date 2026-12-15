@@ -1301,11 +1301,21 @@ La commande `silene update` (décision I-12, lot L7-b) rend ses refus
 sous des codes stables, en JSON avec `--json` : `update_insufficient_space`,
 `update_schema_newer`, `update_service_running`, `update_refused`,
 `backup_invalid` (rien n'a changé), `update_migration_failed` (données
-restaurées), `update_restore_failed` et `update_restore_marker_failed`
-(intervention humaine ; le second : sauvegarde restaurée, mais marqueur de
-suspension non écrit, décision I-19). Au démarrage qui suit une
-restauration manuelle, `restore_suspension_failed` refuse le démarrage
-quand la publication ne peut être suspendue (décision I-19).
+restaurées), `update_restore_failed` (intervention humaine).
+
+Les sauvegardes et restaurations (`silene backup`, `/admin/v1/backups`,
+`/admin/v1/restore`, décisions I-10, I-33, I-34, lot L6-c) ajoutent :
+`backup_not_found`, `backup_insufficient_space` et
+`restore_insufficient_space` (507, rien n'est écrit), `backup_schema_newer`,
+`backup_config_invalid`, `backup_without_configuration`, `backup_in_use`,
+`restore_pending` (une restauration est déjà préparée),
+`restore_cross_device`, `restore_staging_failed` (rien de ce que Silene sert
+n'a changé), `restore_failed` (bascule abandonnée, état précédent gardé),
+`restore_not_applied` (démarrage refusé hors `silene run`/`start`/lanceur
+tant qu'une restauration préparée attend), `restart_unavailable` (aucun
+superviseur ne relancerait Silene) et `credentials_missing` (409 : les
+identifiants de la source manquent, comme après une restauration sur une
+autre installation).
 
 Les erreurs des connecteurs suivent une taxonomie fermée de sept sortes
 (`app/connectors/errors.py`, spec V1 §3.3) : accès refusé, non supporté,

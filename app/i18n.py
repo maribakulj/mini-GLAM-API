@@ -537,6 +537,7 @@ EN: dict[str, str] = {
     "admin.dashboard.network.link": "Network assistant",
     # Configuration history (lot L6-b, OPS-01, decisions I-31 and I-32)
     "admin.nav.history": "History",
+    "admin.nav.maintenance": "Maintenance",
     "history.title": "Configuration history",
     "history.lead": (
         "Each change of the configuration is a revision, kept with its date, its "
@@ -601,6 +602,136 @@ EN: dict[str, str] = {
     ),
     "history.error.revision_unreadable": "This revision is not valid for this version.",
     "history.error.invalid": "The confirmation sent is not valid: try again.",
+    "maintenance.title": "Maintenance: backups and restores",
+    "maintenance.lead": (
+        "A backup holds the configuration revisions, the state (keys as fingerprints, "
+        "sources, jobs) and, unless left out, the mirror. It never holds a secret: the "
+        "source's credentials are asked again after a restore on another installation."
+    ),
+    "maintenance.created": "Backup started (job {job}); it appears below once written.",
+    "maintenance.verified": "{name}: every part matches its checksum.",
+    "maintenance.deleted": "{name} was deleted.",
+    "maintenance.unreadable": "unreadable",
+    "maintenance.kind.manual": "Manual",
+    "maintenance.kind.automatic": "Automatic",
+    "maintenance.kind.pre_restore": "before a restore",
+    "maintenance.col.name": "Backup",
+    "maintenance.col.kind": "Kind",
+    "maintenance.col.date": "Date (UTC)",
+    "maintenance.col.size": "Size",
+    "maintenance.col.actions": "Actions",
+    "maintenance.download": "Download",
+    "maintenance.download.label": "Download {name}",
+    "maintenance.verify": "Verify",
+    "maintenance.verify.label": "Verify {name}",
+    "maintenance.delete": "Delete",
+    "maintenance.delete.label": "Delete {name}",
+    "maintenance.restore.action": "Restore",
+    "maintenance.restore.label": "Restore {name}",
+    "maintenance.backups.title": "Backups",
+    "maintenance.backups.caption": "Backups of this installation, newest first",
+    "maintenance.backups.none": "No backup yet.",
+    "maintenance.backups.directory": (
+        "Backups are kept in this folder; to restore an archive made elsewhere, copy it "
+        "there (its name starting with manual-):"
+    ),
+    "maintenance.create.title": "Back up now",
+    "maintenance.create.lead": (
+        "Silene keeps on serving meanwhile. A manual backup is never deleted by Silene: "
+        "download it, keep it elsewhere, and delete it here when you no longer need it."
+    ),
+    "maintenance.create.label": "A word in its name (optional)",
+    "maintenance.create.mirror": "Include the published records (mirror)",
+    "maintenance.create.submit": "Back up now",
+    "maintenance.restore.title": "Restore",
+    "maintenance.restore.none": "No restore is prepared.",
+    "maintenance.restore.pending": (
+        "The restore of {name} (prepared {date}) is applied when Silene starts again. "
+        "The publication will then be suspended until you resume it."
+    ),
+    "maintenance.restore.undo": "The present state was backed up first: {name}.",
+    "maintenance.restore.cancel": "Cancel this restore",
+    "maintenance.restore.prepared": (
+        "The restore of {name} is ready: it is applied when Silene starts again."
+    ),
+    "maintenance.restore.cancelled": "The restore was cancelled; nothing was changed.",
+    "maintenance.restore.last": "Last restore: {name} on {date} (publication: {status}).",
+    "maintenance.restart": "Restart Silene now",
+    "maintenance.restart.manual": (
+        "Nothing here would start Silene again by itself: stop it, then start it, "
+        "with the command of your installation, for example:"
+    ),
+    "maintenance.restart.manual.cli": "stop it (Ctrl+C), then run",
+    "maintenance.restarting.title": "Silene is restarting",
+    "maintenance.restarting.lead": (
+        "The restore is applied while Silene starts again. Sign in again in a moment: "
+        "the sessions of the restored state are those of the backup."
+    ),
+    "maintenance.restarting.login": "Sign in again",
+    "maintenance.failed.lead": (
+        "The restore of {name} failed twice and was abandoned on {date}: the previous "
+        "state is kept."
+    ),
+    "maintenance.failed.acknowledge": "I have read this",
+    "maintenance.failed.cleared": "The incident was cleared.",
+    "maintenance.confirm.restore.title": "Restore this backup?",
+    "maintenance.confirm.restore.lead": "Restoring {name} replaces the data of this installation:",
+    "maintenance.confirm.restore.replaced": (
+        "the configuration, the keys, the sources and the published records become those "
+        "of the backup;"
+    ),
+    "maintenance.confirm.restore.backup": "the present state is backed up first;",
+    "maintenance.confirm.restore.suspended": (
+        "the publication is suspended after the restore, until you check and resume it;"
+    ),
+    "maintenance.confirm.restore.next_start": "it is applied when Silene starts again.",
+    "maintenance.confirm.restore.credentials": (
+        "the source's credentials are not in the backup: enter them again if asked."
+    ),
+    "maintenance.confirm.restore.submit": "Prepare the restore",
+    "maintenance.confirm.delete.title": "Delete this backup?",
+    "maintenance.confirm.delete.lead": "{name} will be deleted for good.",
+    "maintenance.confirm.delete.submit": "Delete it",
+    "maintenance.confirm.cancel": "Cancel",
+    "maintenance.retention.title": "Retention and disk space",
+    "maintenance.retention.rule": (
+        "The last {keep} automatic backups are kept. Manual backups are kept until you delete them."
+    ),
+    "maintenance.indicator.backups.manual_count": (
+        "More than 10 manual backups: download the oldest, then delete them here."
+    ),
+    "maintenance.indicator.backups.free_space": (
+        "The free disk space is smaller than the largest backup: free some space."
+    ),
+    "maintenance.indicator.backups.pre_migration_space": (
+        "Not enough free disk space for the backup taken before an update: the next "
+        "update would be refused. Free some space."
+    ),
+    "maintenance.error.backup_not_found": "This backup does not exist.",
+    "maintenance.error.backup_invalid": (
+        "This backup is damaged or not a Silene backup: it cannot be used."
+    ),
+    "maintenance.error.backup_insufficient_space": (
+        "Not enough free disk space for a backup: nothing was written."
+    ),
+    "maintenance.error.restore_insufficient_space": (
+        "Not enough free disk space to prepare this restore: nothing was changed."
+    ),
+    "maintenance.error.restore_pending": (
+        "A restore is already prepared: cancel it, or restart Silene to apply it."
+    ),
+    "maintenance.error.backup_in_use": (
+        "This backup is the way back from the restore prepared: cancel the restore first."
+    ),
+    "maintenance.error.restart_unavailable": (
+        "Nothing would start Silene again here: stop it, then start it yourself."
+    ),
+    "credentials.missing.title": "Credentials to re-enter",
+    "credentials.missing.lead": (
+        "The source's credentials are not on this installation (a backup never holds "
+        "them): enter them again before publishing from this source."
+    ),
+    "credentials.missing.action": "Enter the credentials again",
     "admin.dashboard.seed_changed": (
         "The declared configuration file has changed since it was last imported; it is not applied."
     ),
@@ -1116,6 +1247,7 @@ FR: dict[str, str] = {
     "admin.dashboard.network": "Adresse publique",
     "admin.dashboard.network.link": "Assistant réseau",
     "admin.nav.history": "Historique",
+    "admin.nav.maintenance": "Maintenance",
     "history.title": "Historique de la configuration",
     "history.lead": (
         "Chaque changement de la configuration est une révision, gardée avec sa date, "
@@ -1183,6 +1315,149 @@ FR: dict[str, str] = {
     ),
     "history.error.revision_unreadable": "Cette révision n'est pas valable pour cette version.",
     "history.error.invalid": "La confirmation envoyée n'est pas valable : réessayez.",
+    "maintenance.title": "Maintenance : sauvegardes et restaurations",
+    "maintenance.lead": (
+        "Une sauvegarde contient les révisions de la configuration, l'état (clés sous "
+        "forme d'empreintes, sources, tâches) et, sauf si vous l'excluez, le miroir. Elle "
+        "ne contient jamais de secret : les identifiants de la source sont redemandés "
+        "après une restauration sur une autre installation."
+    ),
+    "maintenance.created": (
+        "Sauvegarde lancée (tâche {job}) ; elle apparaît ci-dessous une fois écrite."
+    ),
+    "maintenance.verified": "{name} : chaque partie correspond à sa somme de contrôle.",
+    "maintenance.deleted": "{name} a été supprimée.",
+    "maintenance.unreadable": "illisible",
+    "maintenance.kind.manual": "Manuelle",
+    "maintenance.kind.automatic": "Automatique",
+    "maintenance.kind.pre_restore": "avant une restauration",
+    "maintenance.col.name": "Sauvegarde",
+    "maintenance.col.kind": "Type",
+    "maintenance.col.date": "Date (UTC)",
+    "maintenance.col.size": "Taille",
+    "maintenance.col.actions": "Actions",
+    "maintenance.download": "Télécharger",
+    "maintenance.download.label": "Télécharger {name}",
+    "maintenance.verify": "Vérifier",
+    "maintenance.verify.label": "Vérifier {name}",
+    "maintenance.delete": "Supprimer",
+    "maintenance.delete.label": "Supprimer {name}",
+    "maintenance.restore.action": "Restaurer",
+    "maintenance.restore.label": "Restaurer {name}",
+    "maintenance.backups.title": "Sauvegardes",
+    "maintenance.backups.caption": "Sauvegardes de cette installation, la plus récente en premier",
+    "maintenance.backups.none": "Aucune sauvegarde pour l'instant.",
+    "maintenance.backups.directory": (
+        "Les sauvegardes sont gardées dans ce dossier ; pour restaurer une archive faite "
+        "ailleurs, copiez-la ici (son nom commençant par manual-) :"
+    ),
+    "maintenance.create.title": "Sauvegarder maintenant",
+    "maintenance.create.lead": (
+        "Silene continue de servir pendant ce temps. Silene ne supprime jamais une "
+        "sauvegarde manuelle : téléchargez-la, gardez-la ailleurs, et supprimez-la ici "
+        "quand vous n'en avez plus besoin."
+    ),
+    "maintenance.create.label": "Un mot dans son nom (facultatif)",
+    "maintenance.create.mirror": "Inclure les notices publiées (miroir)",
+    "maintenance.create.submit": "Sauvegarder maintenant",
+    "maintenance.restore.title": "Restauration",
+    "maintenance.restore.none": "Aucune restauration n'est préparée.",
+    "maintenance.restore.pending": (
+        "La restauration de {name} (préparée le {date}) s'applique au prochain démarrage "
+        "de Silene. La publication sera alors suspendue jusqu'à ce que vous la repreniez."
+    ),
+    "maintenance.restore.undo": "L'état actuel a d'abord été sauvegardé : {name}.",
+    "maintenance.restore.cancel": "Annuler cette restauration",
+    "maintenance.restore.prepared": (
+        "La restauration de {name} est prête : elle s'applique au prochain démarrage de Silene."
+    ),
+    "maintenance.restore.cancelled": "La restauration a été annulée ; rien n'a changé.",
+    "maintenance.restore.last": (
+        "Dernière restauration : {name} le {date} (publication : {status})."
+    ),
+    "maintenance.restart": "Redémarrer Silene maintenant",
+    "maintenance.restart.manual": (
+        "Rien ici ne relancerait Silene de lui-même : arrêtez-le puis relancez-le, avec la "
+        "commande de votre installation, par exemple :"
+    ),
+    "maintenance.restart.manual.cli": "arrêtez-le (Ctrl+C), puis lancez",
+    "maintenance.restarting.title": "Silene redémarre",
+    "maintenance.restarting.lead": (
+        "La restauration s'applique pendant le redémarrage. Reconnectez-vous dans un "
+        "instant : les sessions de l'état restauré sont celles de la sauvegarde."
+    ),
+    "maintenance.restarting.login": "Se reconnecter",
+    "maintenance.failed.lead": (
+        "La restauration de {name} a échoué deux fois et a été abandonnée le {date} : "
+        "l'état antérieur est conservé."
+    ),
+    "maintenance.failed.acknowledge": "J'en ai pris connaissance",
+    "maintenance.failed.cleared": "L'incident a été effacé.",
+    "maintenance.confirm.restore.title": "Restaurer cette sauvegarde ?",
+    "maintenance.confirm.restore.lead": (
+        "Restaurer {name} remplace les données de cette installation :"
+    ),
+    "maintenance.confirm.restore.replaced": (
+        "la configuration, les clés, les sources et les notices publiées deviennent celles "
+        "de la sauvegarde ;"
+    ),
+    "maintenance.confirm.restore.backup": "l'état actuel est d'abord sauvegardé ;",
+    "maintenance.confirm.restore.suspended": (
+        "la publication est suspendue après la restauration, jusqu'à ce que vous la "
+        "vérifiiez et la repreniez ;"
+    ),
+    "maintenance.confirm.restore.next_start": "elle s'applique au prochain démarrage de Silene.",
+    "maintenance.confirm.restore.credentials": (
+        "les identifiants de la source ne sont pas dans la sauvegarde : ressaisissez-les "
+        "si on vous les demande."
+    ),
+    "maintenance.confirm.restore.submit": "Préparer la restauration",
+    "maintenance.confirm.delete.title": "Supprimer cette sauvegarde ?",
+    "maintenance.confirm.delete.lead": "{name} sera supprimée définitivement.",
+    "maintenance.confirm.delete.submit": "La supprimer",
+    "maintenance.confirm.cancel": "Annuler",
+    "maintenance.retention.title": "Conservation et place sur le disque",
+    "maintenance.retention.rule": (
+        "Les {keep} dernières sauvegardes automatiques sont gardées. Les sauvegardes "
+        "manuelles sont gardées jusqu'à ce que vous les supprimiez."
+    ),
+    "maintenance.indicator.backups.manual_count": (
+        "Plus de 10 sauvegardes manuelles : téléchargez les plus anciennes, puis supprimez-les ici."
+    ),
+    "maintenance.indicator.backups.free_space": (
+        "La place libre sur le disque est inférieure à la plus grosse sauvegarde : "
+        "libérez de la place."
+    ),
+    "maintenance.indicator.backups.pre_migration_space": (
+        "Pas assez de place libre pour la sauvegarde prise avant une mise à jour : la "
+        "prochaine mise à jour serait refusée. Libérez de la place."
+    ),
+    "maintenance.error.backup_not_found": "Cette sauvegarde n'existe pas.",
+    "maintenance.error.backup_invalid": (
+        "Cette sauvegarde est abîmée ou n'est pas une sauvegarde Silene : elle ne peut pas servir."
+    ),
+    "maintenance.error.backup_insufficient_space": (
+        "Pas assez de place libre pour une sauvegarde : rien n'a été écrit."
+    ),
+    "maintenance.error.restore_insufficient_space": (
+        "Pas assez de place libre pour préparer cette restauration : rien n'a changé."
+    ),
+    "maintenance.error.restore_pending": (
+        "Une restauration est déjà préparée : annulez-la, ou redémarrez Silene pour l'appliquer."
+    ),
+    "maintenance.error.backup_in_use": (
+        "Cette sauvegarde est le retour en arrière de la restauration préparée : annulez "
+        "d'abord la restauration."
+    ),
+    "maintenance.error.restart_unavailable": (
+        "Rien ici ne relancerait Silene : arrêtez-le puis relancez-le vous-même."
+    ),
+    "credentials.missing.title": "Identifiants à ressaisir",
+    "credentials.missing.lead": (
+        "Les identifiants de la source ne sont pas sur cette installation (une sauvegarde "
+        "ne les contient jamais) : ressaisissez-les avant de publier depuis cette source."
+    ),
+    "credentials.missing.action": "Ressaisir les identifiants",
     "admin.dashboard.seed_changed": (
         "Le fichier de configuration déclaré a changé depuis son dernier import ; il "
         "n'est pas appliqué."

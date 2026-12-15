@@ -284,7 +284,7 @@ The first `silene init` on a fresh machine will either honour `SILENE_BOOTSTRAP_
 | Command | Purpose |
 | --- | --- |
 | `silene init [--force]` | Write configuration revision 1 (the legacy `config/silene.yaml`, else the seed, else the defaults) + state DB + bootstrap admin key; `--force` writes a new revision with the defaults |
-| `silene run [--host H] [--port P] [--reload]` | Start the service (default `127.0.0.1:8000`) |
+| `silene run [--host H] [--port P] [--reload]` | Start the service (default `127.0.0.1:8000`). A restore prepared from the console is switched in first, before any database opens; exit 75 after "restart now" (decision I-33) |
 | `silene check-config` | Validate the on-disk config (cross-field rules included) |
 | `silene check-backend` | Probe the configured backend: its health, product and version (fails on an unsupported version) |
 | `silene print-paths` | Show effective config (active revision) / state-db / bootstrap-key paths |
@@ -294,9 +294,14 @@ The first `silene init` on a fresh machine will either honour `SILENE_BOOTSTRAP_
 | `silene config import [FILE] [--confirm-widening A:T] [--reason R] [--json]` | Revision n+1 with the content of the seed (or FILE). Service stopped; exit codes as for `rollback` |
 | `silene selfcheck --json` | Check what the mirror store needs: SQLite 3.37+ with FTS5, a local (not network-shared) `SILENE_HOME`, a free instance lock; exit 1 otherwise |
 | `silene update migrate [--label L] [--json]` | Back up (`SILENE_HOME/backups/auto-*.silene-backup`), then migrate the state database and mirror store; restore the backup on failure (decision I-12). `silene run`/`start` do the same at start. Service stopped |
-| `silene update restore --backup PATH [--json] [--rollback]` | Put a `.silene-backup` back (checksums verified, newer format refused). Service stopped. The publication is suspended at the next start (`restored_from_backup`, decision I-19) unless `--rollback` (the automatic rollback of `update apply`) |
-| `silene update mark-restored --archive NAME [--json]` | Leave the publication suspended at the next start after a restore made by other means (`install.sh --rollback` from a pre-upgrade copy; decision I-19) |
-| `silene update capabilities [--json]` | The update contract this version speaks (`silene-update`, version 2), read by `install.sh` before it hands an upgrade over; reads no data |
+| `silene backup create [--label L] [--without-mirror] [--json]` | A manual backup now (`SILENE_HOME/backups/manual-*.silene-backup`), the service running or not (hot copies through SQLite's backup API). Refused, before anything is written, when the disk lacks room (`backup_insufficient_space`). Never deleted by Silene (decision I-34) |
+| `silene backup list [--json]` | The backups, newest first, with the retention advice (more than 10 manual backups, free space below the largest one, the pre-migration backup that would no longer fit) |
+| `silene backup verify NAME\|PATH [--json]` | Every member against its SHA-256; a changed byte, a member the manifest does not list or a newer format is refused |
+| `silene backup restore [NAME\|PATH] [--cancel] [--json]` | Service stopped: back up the present state (`auto-pre-restore-*`), then switch the archive in, in one journalled step. Service running: prepare it (checked, staged), applied at the next start. Either way the publication is suspended by a new configuration revision written in that switch (`restored_from_backup`, decisions I-19, I-33). `--cancel` drops a prepared restore. Exit 2 refused (nothing changed), 1 abandoned (the previous state kept) |
+| `silene backup delete NAME [--json]` | Delete a backup (refused for the pre-restore backup of a prepared restore) |
+| `silene update restore --backup PATH [--json] [--rollback]` | `silene backup restore` with the service stopped, for `install.sh` and `update apply`. `--rollback` (the automatic rollback of `update apply`, its own backup) takes no pre-restore backup and writes no suspension |
+| `silene update mark-restored --archive NAME [--json]` | Suspend the publication by a new configuration revision after a restore made by other means (`install.sh --rollback` from a pre-upgrade copy; decisions I-19, I-33) |
+| `silene update capabilities [--json]` | The update contract this version speaks (`silene-update`, version 3), read by `install.sh` before it hands an upgrade over; reads no data |
 | `silene update apply --new VERSION [...]` | Server archive upgrade, run as root by `install.sh --upgrade`: stop, migrate as the service user, switch `/opt/silene/current`, install the new systemd unit once the migration succeeded, check `/v1/livez`, roll back on failure (exit 0 updated, 1 migration failed, 2 rolled back, 3 needs a human, 4 refused). See INSTALL.md |
 
 Equivalent `make` targets (`make setup`, `make init`, `make dev` for the auto-reload loop, `make run` for a production-style local start, `make check-config`, `make check-backend`, `make print-paths`, `make test`) are provided for convenience.
@@ -836,6 +841,16 @@ All admin routes require `x-api-key: <admin-key>`.
 | `GET  /admin/v1/config/revisions/{n}` | One revision: manifest and configuration, secrets masked |
 | `POST /admin/v1/config/revisions/{n}/rollback` | Revision n+1 with the content of n; body `{"reason", "confirm": {"active", "target"}}`; `409 rollback_widens` (axes, pair to confirm), `409 conflict`, `409 target_unservable` |
 | `POST /admin/v1/config/import` | Revision n+1 with the content of the declared seed (`SILENE_CONFIG_SEED`, never a path from the request); `409 import_widens`, `409 seed_not_declared` |
+| `GET  /admin/v1/backups` | Backups (newest first), retention rule and indicators (`backups.manual_count`, `backups.free_space`, `backups.pre_migration_space`, `restore.abandoned`: `ok`, `conseil`, `incident`, `inconnu`), the restore state, whether "restart now" is available, the credentials to re-enter |
+| `POST /admin/v1/backups` | A manual backup as a job: `202 {"job_id"}`; body `{"label", "include_mirror"}`; `507 backup_insufficient_space` when the disk lacks room |
+| `POST /admin/v1/backups/upload?label=` | An archive brought from another installation (the raw request body): kept as a manual backup once every member verifies, nothing kept otherwise |
+| `GET  /admin/v1/backups/{name}`, `/download` | One backup's summary (its manifest: date, version, revisions, publication, OAI identity, secrets omitted, same installation or not); the archive itself |
+| `POST /admin/v1/backups/{name}/verify` | Every member against its checksum |
+| `DELETE /admin/v1/backups/{name}` | Delete it (`409 backup_in_use` for the pre-restore backup of a prepared restore). Silene never deletes a manual backup itself |
+| `GET  /admin/v1/restore` | The prepared restore, an abandoned one (`failed`), the last one, the restart state |
+| `POST /admin/v1/restore` | Prepare a restore while serving, `{"backup": name}`: the present state backed up (`auto-pre-restore-*`), the archive checked and staged; `202`, applied at the next start (decision I-33); `409 restore_pending` |
+| `DELETE /admin/v1/restore` | Cancel a prepared restore, or clear the incident of an abandoned one |
+| `POST /admin/v1/restart` | "Restart now": `202`, the server drains and exits 75, started again by its supervisor; `409 restart_unavailable` unless `SILENE_SUPERVISOR` is set (`systemd`, `container`) or the desktop launcher runs it |
 | `POST /admin/v1/publication/suspend` | Emergency suspension of every public surface (idempotent) |
 | `POST /admin/v1/publication/resume` | Restore the status in force before the suspension (`409` if not suspended) |
 | `GET  /admin/v1/support-level` | Last support-level assessment (A-D), the level C acknowledgement and any automatic suspension reason |
@@ -887,6 +902,16 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   configuration revisions kept, a *Roll back to this revision* button on
   each, the seed's state with an *Import the seed* button; a widening
   shows its axes and asks for a confirmation of the pair first.
+- `/admin/ui/maintenance` — **Maintenance**: *Back up now*, the backups
+  (download, verify, restore, delete, each confirmed first), the
+  retention advice, the backups folder; a restore is prepared (the
+  present state backed up first) and applied at the next start, with a
+  *Restart Silene now* button only when something starts Silene again
+  (else the commands to restart by hand). An archive from elsewhere is
+  copied into the backups folder shown on the page, or sent with
+  `POST /admin/v1/backups/upload`. The dashboard, the wizard and this
+  page name the source **credentials to re-enter** after a restore (a
+  backup never holds a secret).
 - `/admin/ui/setup` — **setup wizard** (8 steps, SPECS §26): a guided
   flow covering backend → source → mapping → access (publication
   status and visibility) → fields (one row per field, one checkbox per
@@ -1077,7 +1102,10 @@ Defaults (relative to `SILENE_HOME`, which defaults to the process CWD):
 | State DB | `data/silene_state.sqlite3` |
 | Bootstrap admin key sidecar | `data/bootstrap_admin.key` |
 | Backend secret files | `secrets/backend_password.<n>`, `secrets/backend_token.<n>` (written with revision n) |
-| OAI resumption-token key | `data/oai_token.key` (delete it to rotate the key and invalidate open harvests) |
+| OAI resumption-token key | `data/oai_token.key` (delete it to rotate the key and invalidate open harvests; never in a backup) |
+| Backups | `backups/manual-*.silene-backup` (the operator's), `backups/auto-*` (before a migration or a restore; 7 kept) |
+| Restores | `restore/` (a prepared restore, the journal of its switch, the last outcome, the state it replaced) |
+| Installation identity | `data/installation_id` (in each backup's manifest: a secret is reused only by its own installation) |
 
 Environment overrides:
 
@@ -1092,6 +1120,7 @@ Environment overrides:
 | `SILENE_DISCOVERY_HOSTS` | Extra `host[:port]` entries the wizard's *Detect* button probes besides loopback (port 8983: probed as Solr) |
 | `SILENE_DISCOVERY_MAX_REQUESTS` / `_CONCURRENCY` / `_TIMEOUT` / `_DEADLINE` | Detection and discovery probe budget (defaults 16, 4, 2 s, 10 s) |
 | `SILENE_OAI_TOKEN_KEY` | Hex HMAC key for OAI-PMH resumption tokens; set the same value on every node of a multi-node deployment |
+| `SILENE_SUPERVISOR` | `systemd` or `container`: something starts Silene again when it exits (the server archive's unit, Docker `restart: unless-stopped`, Kubernetes), so the console offers "restart now" (exit 75) to apply a prepared restore. Unset: the console shows the commands instead |
 | `SILENE_ENV` | `development` (default) or `production` — stricter bootstrap rules (HSTS follows `network.public_base_url`) |
 | `SILENE_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
 
@@ -1170,7 +1199,11 @@ workstation stays a human step. See `docs/perf/` for a recorded run.
 `scripts/docker-e2e.sh` runs the whole Docker journey: build the image
 (or take `IMAGE`, already built), start it with its own `silene run`,
 configure and publish through the Admin API, search with a public key,
-restart, and — with `PREVIOUS_IMAGE` (verified with cosign when
+restart, back up in the container and restore the archive into a fresh
+volume (keys, configuration and OAI identity back, the publication
+suspended until resumed; then a restore prepared from the admin API and
+applied by "restart now" under `--restart unless-stopped`), and — with
+`PREVIOUS_IMAGE` (verified with cosign when
 `PREVIOUS_IDENTITY` is set) or `PREVIOUS_REF=origin/main` —
 first start the previous release on the same state volume so the new
 image migrates it in place: a schema change must leave a verified
@@ -1270,7 +1303,8 @@ Silene/
 │   ├── rate_limit/                  # InMemoryRateLimiter (named constants)
 │   ├── schemas/                     # Pydantic response models (Record, SearchResponse)
 │   ├── storage/                     # SQLiteStore (keys, sessions, quotas, usage)
-│   ├── update/                      # backups, migration behind a backup, server-archive upgrade + rollback
+│   ├── maintenance/                 # backups and restores for the API/console/CLI, retention, restart, credentials to re-enter
+│   ├── update/                      # backup format, journalled restore, migration behind a backup, server-archive upgrade + rollback
 │   ├── cli.py                       # `silene` entry point
 │   ├── desktop.py                   # desktop launcher (window, --headless, --selfcheck)
 │   ├── dependencies.py              # DI container with threadsafe reload()

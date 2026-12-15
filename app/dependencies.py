@@ -225,6 +225,32 @@ class Container:
             raise ValueError(f"{host!r} is not a loopback address")
         self._desktop_loopback_bind = host
 
+    def close_data(self) -> None:
+        """Stop the jobs and close every database handle of this process.
+
+        The desktop launcher's restart (decision I-33): its server has
+        stopped; a prepared restore is switched in next, which renames
+        the databases (impossible on Windows while a handle is open).
+        :meth:`reopen` reads everything again afterwards.
+        """
+        with self._reload_lock:
+            jobs, self._jobs = self._jobs, None
+            if jobs is not None:
+                jobs.stop()
+            self.release_store()
+            self._mirror = None
+            self._state.store.close_all()
+            _close_adapter(self._state.adapter)
+
+    def reopen(self) -> None:
+        """Read the configuration and the databases again, from disk (I-33)."""
+        with self._reload_lock:
+            config_manager = ConfigManager(require_existing=False)
+            self._state = _build_state(config_manager)
+            self._public_lockout = _build_public_lockout(config_manager.config)
+            self.support_assessment = None
+            self._capabilities = None
+
     def release_store(self) -> None:
         """Close the mirror store and free the instance lock.
 
@@ -375,11 +401,17 @@ class Container:
             if current is None:
                 current = JobExecutor(
                     JobRepository(lambda: self._state.store),
-                    factories={"mirror_sync": self._sync_task},
+                    factories={"mirror_sync": self._sync_task, "backup": self._backup_task},
                     config_revision=lambda: self._state.config_revision,
                 )
                 self._jobs = current
             return current
+
+    @staticmethod
+    def _backup_task(job: Job) -> Any:
+        from app.maintenance.backups import BackupTask
+
+        return BackupTask(job.params)
 
     def _sync_task(self, job: Job) -> MirrorSyncTask:
         from app.sync.task import MirrorSyncTask

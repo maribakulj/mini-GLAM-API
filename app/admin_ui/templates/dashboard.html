@@ -1,6 +1,21 @@
 {% extends "base.html" %}
 {% block content %}
 <h2>Dashboard</h2>
+{% if credentials_missing %}
+<div class="panel" id="dashboard-credentials">
+  <h3>{{ t('credentials.missing.title') }}</h3>
+  <p class="warning" role="status">{{ t('credentials.missing.lead') }}</p>
+  <p><a href="/admin/ui/setup">{{ t('credentials.missing.action') }}</a></p>
+</div>
+{% endif %}
+{% if restore and (restore.pending or restore.failed) %}
+<div class="panel" id="dashboard-restore">
+  <h3>{{ t('maintenance.restore.title') }}</h3>
+  {% if restore.failed %}<p class="error" role="alert">{{ t('maintenance.failed.lead').format(name=restore.failed.archive, date=restore.failed.failed_at) }}</p>{% endif %}
+  {% if restore.pending %}<p class="warning" role="status">{{ t('maintenance.restore.pending').format(name=restore.pending.archive, date=restore.pending.prepared_at) }}</p>{% endif %}
+  <p><a href="/admin/ui/maintenance">{{ t('admin.nav.maintenance') }}</a></p>
+</div>
+{% endif %}
 <div class="grid">
   <div class="card"><h3>Service</h3><p>{{ status.service }}</p></div>
   <div class="card"><h3>Backend connection</h3><p>{{ status.backend }}</p></div>

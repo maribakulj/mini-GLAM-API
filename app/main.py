@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 import app.connectors.registry as connector_registry
 from app import __version__
+from app.admin_api.backups import router as admin_backups_router
 from app.admin_api.config_history import router as admin_config_history_router
 from app.admin_api.imports import router as admin_imports_router, submit_source
 from app.admin_api.jobs import router as admin_jobs_router
@@ -26,6 +27,7 @@ from app.admin_api.mapping import router as admin_mapping_router
 from app.admin_api.releases import router as admin_releases_router
 from app.admin_api.routes import router as admin_router
 from app.admin_ui.history_routes import router as admin_ui_history_router
+from app.admin_ui.maintenance_routes import router as admin_ui_maintenance_router
 from app.admin_ui.network_routes import router as admin_ui_network_router
 from app.admin_ui.omeka_routes import router as admin_ui_omeka_router
 from app.admin_ui.routes import router as admin_ui_router
@@ -132,32 +134,21 @@ def build_scheduler() -> Scheduler:
     )
 
 
-def apply_pending_restore() -> None:
-    """Suspend a serving publication after a manual restore (decision I-19).
+def refuse_unapplied_restore() -> None:
+    """A prepared restore is switched in before the data opens (decision I-33).
 
-    Runs before the scheduler and before any request is served. A failed
-    suspension stops the start (the marker stays for the next one).
+    ``silene run``, ``silene start`` and the desktop launcher apply it in
+    their pre-start; a process started otherwise (``uvicorn`` alone) finds
+    it still there and refuses to serve the state about to be replaced.
     """
-    from app.publication import service as publication_service
-    from app.publication.models import SERVING_STATUSES
     from app.runtime_paths import get_home_dir
-    from app.update import restore_marker
+    from app.update import restore
 
     try:
-        why = restore_marker.apply_pending(
-            get_home_dir(),
-            serving=lambda: container.config_manager.config.publication.status in SERVING_STATUSES,
-            suspend=lambda reason: publication_service.suspend(reason),
-        )
+        restore.refuse_if_pending(get_home_dir())
     except AppError as exc:
-        logger.error("restore_suspension_failed", code=exc.code, message=exc.message)
+        logger.error("restore_not_applied", code=exc.code, message=exc.message)
         raise RuntimeError(f"Silene cannot start: {exc.message} (code: {exc.code})") from exc
-    if why is not None:
-        logger.warning(
-            "restore_pending_applied",
-            reason=why,
-            status=container.config_manager.config.publication.status,
-        )
 
 
 def prepare_configuration() -> None:
@@ -197,10 +188,10 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 @contextlib.asynccontextmanager
 async def _serving() -> AsyncIterator[None]:
-    # Before anything runs or is served: the configuration (I-31), then a
-    # pending restore (I-19).
+    # Before anything runs or is served: no restore left to switch in
+    # (I-33), then the configuration (I-31).
+    await asyncio.to_thread(refuse_unapplied_restore)
     await asyncio.to_thread(prepare_configuration)
-    await asyncio.to_thread(apply_pending_restore)
     task = asyncio.create_task(_purge_loop())
     scheduler = build_scheduler()
     scheduler.start()
@@ -250,6 +241,8 @@ app.include_router(public_router)
 app.include_router(admin_router)
 # /admin/v1/config/revisions and /config/import (lot L6-b, I-31, I-32).
 app.include_router(admin_config_history_router)
+# /admin/v1/backups, /admin/v1/restore, /admin/v1/restart (lot L6-c, I-33, I-34).
+app.include_router(admin_backups_router)
 # /admin/v1/keys lives in its own module (Sprint 13) to keep the CRUD
 # surface isolated from the setup/config routes.
 app.include_router(admin_keys_router)
@@ -267,6 +260,8 @@ app.include_router(admin_ui_omeka_router)
 app.include_router(admin_ui_network_router)
 # /admin/ui/config/history (lot L6-b): the History page.
 app.include_router(admin_ui_history_router)
+# /admin/ui/maintenance (lot L6-c): backups and restores.
+app.include_router(admin_ui_maintenance_router)
 # Sprint 28: public landing page at GET / + /about. Registered after the
 # admin routers so operator surfaces keep precedence on name-clashes.
 app.include_router(landing_router)

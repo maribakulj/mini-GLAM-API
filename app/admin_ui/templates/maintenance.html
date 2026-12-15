@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ t('maintenance.title') }}</h2>
+<p class="help">{{ t('maintenance.lead') }}</p>
+
+{% if message %}<p class="success" role="status">{{ message }}</p>{% endif %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+{% if restarting %}
+<div class="panel" id="maintenance-restarting">
+  <h3>{{ t('maintenance.restarting.title') }}</h3>
+  <p role="status">{{ t('maintenance.restarting.lead') }}</p>
+  <p><a href="/admin/login">{{ t('maintenance.restarting.login') }}</a></p>
+</div>
+{% endif %}
+
+{% if confirm %}
+<div class="panel" id="maintenance-confirm">
+  {% if confirm.action == 'restore' %}
+  <h3>{{ t('maintenance.confirm.restore.title') }}</h3>
+  <p class="warning" role="alert">{{ t('maintenance.confirm.restore.lead').format(name=confirm.name) }}</p>
+  <ul>
+    <li>{{ t('maintenance.confirm.restore.replaced') }}</li>
+    <li>{{ t('maintenance.confirm.restore.backup') }}</li>
+    <li>{{ t('maintenance.confirm.restore.suspended') }}</li>
+    <li>{{ t('maintenance.confirm.restore.next_start') }}</li>
+    {% if confirm.backup.secrets_omitted %}<li>{{ t('maintenance.confirm.restore.credentials') }}</li>{% endif %}
+  </ul>
+  {% else %}
+  <h3>{{ t('maintenance.confirm.delete.title') }}</h3>
+  <p class="warning" role="alert">{{ t('maintenance.confirm.delete.lead').format(name=confirm.name) }}</p>
+  {% endif %}
+  <form class="inline-form" method="post" action="/admin/ui/maintenance/backups/{{ confirm.name }}/{{ confirm.action }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <input type="hidden" name="confirm" value="yes" />
+    <button type="submit">{{ t('maintenance.confirm.' ~ confirm.action ~ '.submit') }}</button>
+  </form>
+  <a href="/admin/ui/maintenance">{{ t('maintenance.confirm.cancel') }}</a>
+</div>
+{% endif %}
+
+{% if state %}
+{% if state.credentials_missing %}
+<div class="panel" id="maintenance-credentials">
+  <h3>{{ t('credentials.missing.title') }}</h3>
+  <p class="warning" role="status">{{ t('credentials.missing.lead') }}</p>
+  <p><a href="/admin/ui/setup">{{ t('credentials.missing.action') }}</a></p>
+</div>
+{% endif %}
+
+<div class="panel" id="maintenance-restore">
+  <h3>{{ t('maintenance.restore.title') }}</h3>
+  {% set restore = state.restore %}
+  {% if restore.failed %}
+  <div id="maintenance-restore-failed">
+    <p class="error" role="alert">{{ t('maintenance.failed.lead').format(name=restore.failed.archive, date=restore.failed.failed_at) }}</p>
+    <p><code class="muted">{{ restore.failed.error }}</code></p>
+    {% if not restore.pending %}
+    <form class="inline-form" method="post" action="/admin/ui/maintenance/restore/cancel">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <button type="submit">{{ t('maintenance.failed.acknowledge') }}</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if restore.pending %}
+  <div id="maintenance-restore-pending">
+    <p class="warning" role="status">{{ t('maintenance.restore.pending').format(name=restore.pending.archive, date=restore.pending.prepared_at) }}</p>
+    {% if restore.pending.pre_restore_backup %}<p class="help">{{ t('maintenance.restore.undo').format(name=restore.pending.pre_restore_backup) }}</p>{% endif %}
+    <form class="inline-form" method="post" action="/admin/ui/maintenance/restore/cancel">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <button type="submit">{{ t('maintenance.restore.cancel') }}</button>
+    </form>
+    {% if state.restart.available %}
+    <form class="inline-form" method="post" action="/admin/ui/maintenance/restart">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <button type="submit">{{ t('maintenance.restart') }}</button>
+    </form>
+    {% else %}
+    <p id="maintenance-restart-manual">{{ t('maintenance.restart.manual') }}</p>
+    <ul>
+      <li><code>sudo systemctl restart silene</code></li>
+      <li><code>docker restart silene</code></li>
+      <li>{{ t('maintenance.restart.manual.cli') }} <code>silene run</code></li>
+    </ul>
+    {% endif %}
+  </div>
+  {% elif not restore.failed %}
+  <p>{{ t('maintenance.restore.none') }}</p>
+  {% endif %}
+  {% if restore.last %}
+  <p class="help">{{ t('maintenance.restore.last').format(name=restore.last.archive, date=restore.last.restored_at, status=restore.last.publication or '-') }}</p>
+  {% endif %}
+</div>
+
+<div class="panel" id="maintenance-create">
+  <h3>{{ t('maintenance.create.title') }}</h3>
+  <p class="help">{{ t('maintenance.create.lead') }}</p>
+  <form class="stack" method="post" action="/admin/ui/maintenance/backups">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <label for="maintenance-label">{{ t('maintenance.create.label') }}</label>
+    <input id="maintenance-label" name="label" type="text" maxlength="60" />
+    <div>
+      <input id="maintenance-mirror" name="include_mirror" type="checkbox" value="yes" checked />
+      <label for="maintenance-mirror">{{ t('maintenance.create.mirror') }}</label>
+    </div>
+    <div class="actions"><button type="submit">{{ t('maintenance.create.submit') }}</button></div>
+  </form>
+</div>
+
+<div class="panel" id="maintenance-backups">
+  <h3>{{ t('maintenance.backups.title') }}</h3>
+  {% if not state.backups %}
+  <p>{{ t('maintenance.backups.none') }}</p>
+  {% else %}
+  <table>
+    <caption>{{ t('maintenance.backups.caption') }}</caption>
+    <thead>
+      <tr>
+        <th scope="col">{{ t('maintenance.col.name') }}</th>
+        <th scope="col">{{ t('maintenance.col.kind') }}</th>
+        <th scope="col">{{ t('maintenance.col.date') }}</th>
+        <th scope="col">{{ t('maintenance.col.size') }}</th>
+        <th scope="col">{{ t('maintenance.col.actions') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for b in state.backups %}
+      <tr>
+        <td><code>{{ b.name }}</code>{% if not b.readable %} <strong>({{ t('maintenance.unreadable') }})</strong>{% endif %}</td>
+        <td>{{ t('maintenance.kind.' ~ b.kind) }}{% if b.pre_restore %} ({{ t('maintenance.kind.pre_restore') }}){% endif %}</td>
+        <td>{{ b.created_at or '-' }}</td>
+        <td>{{ (b.size_bytes / 1048576) | round(1) }} MiB</td>
+        <td>
+          <a href="/admin/ui/maintenance/backups/{{ b.name }}/download" aria-label="{{ t('maintenance.download.label').format(name=b.name) }}">{{ t('maintenance.download') }}</a>
+          <form class="inline-form" method="post" action="/admin/ui/maintenance/backups/{{ b.name }}/verify">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+            <button type="submit" aria-label="{{ t('maintenance.verify.label').format(name=b.name) }}">{{ t('maintenance.verify') }}</button>
+          </form>
+          {% if b.readable and not state.restore.pending %}
+          <form class="inline-form" method="post" action="/admin/ui/maintenance/backups/{{ b.name }}/restore">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+            <button type="submit" aria-label="{{ t('maintenance.restore.label').format(name=b.name) }}">{{ t('maintenance.restore.action') }}</button>
+          </form>
+          {% endif %}
+          <form class="inline-form" method="post" action="/admin/ui/maintenance/backups/{{ b.name }}/delete">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+            <button type="submit" aria-label="{{ t('maintenance.delete.label').format(name=b.name) }}">{{ t('maintenance.delete') }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <p class="help">{{ t('maintenance.backups.directory') }} <code>{{ state.directory }}</code></p>
+</div>
+
+<div class="panel" id="maintenance-retention">
+  <h3>{{ t('maintenance.retention.title') }}</h3>
+  <p>{{ t('maintenance.retention.rule').format(keep=state.retention.rule.automatic_kept) }}</p>
+  {% for i in state.retention.indicators %}
+  {% if i.id.startswith('backups.') and i.level in ('conseil', 'incident') %}
+  <p class="{{ 'error' if i.level == 'incident' else 'warning' }}" role="status" id="indicator-{{ i.id | replace('.', '-') }}">{{ t('maintenance.indicator.' ~ i.id) }}</p>
+  {% endif %}
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

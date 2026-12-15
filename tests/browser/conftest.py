@@ -19,7 +19,7 @@ import pytest
 
 from app.config.models import AppConfig
 from tests._uvicorn import running_app
-from tests.browser._harness import new_context, seed_wizard_draft
+from tests.browser._harness import new_context, seed_backup, seed_wizard_draft
 
 REQUIRED_ENV = "SILENE_TEST_BROWSER"
 
@@ -56,6 +56,7 @@ def server(tmp_path_factory: pytest.TempPathFactory, chromium: Any) -> Iterator[
     home = tmp_path_factory.mktemp("browser-home")
     with running_app(AppConfig(), home) as port:
         seed_wizard_draft(home)
+        seed_backup(home)
         yield f"http://127.0.0.1:{port}"
 
 

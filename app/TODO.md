@@ -11,3 +11,13 @@ what is *still* deliberately deferred.
   held in ``links.iiif_manifest``. A full proxy that rewrites image
   service URLs, caches manifests and signs access tokens is a
   larger piece of work.
+- TODO: Encrypted backups (spec V1 OPS-04, decision I-10). A
+  `.silene-backup` never holds a secret, so a restore on another
+  installation asks for the source credentials again. An encrypted
+  variant that carries the secrets too waits for a pilot's need and an
+  ADR (decision I-10: `cryptography`, AES-GCM and scrypt); no
+  cryptographic dependency is added before.
+- TODO: Upload of a backup from the console. `POST
+  /admin/v1/backups/upload` takes the archive as the raw request body;
+  the Maintenance page, which has no script and no multipart parser,
+  shows the backups folder to copy an archive into instead.

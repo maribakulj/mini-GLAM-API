@@ -10,6 +10,7 @@ import webbrowser
 
 import uvicorn
 
+from app.cli_backup import add_backup_parser
 from app.cli_config import add_config_parser
 from app.config.manager import ConfigManager
 from app.config.seed import refuse_renamed_variable
@@ -175,8 +176,39 @@ def cmd_selfcheck(args: argparse.Namespace) -> int:
     return 0 if report["ok"] else 1
 
 
+def apply_prepared_restore() -> None:
+    """At start, first: switch a prepared restore in (decision I-33).
+
+    Before the migration of I-12 and before any database is opened. An
+    interrupted switch is undone and tried once more; a second failure
+    abandons the restore (the previous state is kept, an incident is
+    recorded) and the start goes on.
+    """
+    from app.update import restore
+
+    try:
+        outcome = restore.apply_at_start(get_home_dir())
+    except AppError as exc:
+        print(f"Silene cannot start: {exc.message}\n(code: {exc.code})", file=sys.stderr)
+        raise SystemExit(1) from None
+    if outcome is None:
+        return
+    if outcome.status == "restored":
+        print(
+            f"Backup {outcome.archive} restored (configuration revision {outcome.revision}, "
+            f"publication {outcome.publication}); the replaced state is in "
+            f"restore/{outcome.replaced}"
+        )
+    else:
+        print(
+            f"The restore of {outcome.archive} was abandoned, the previous state is kept: "
+            f"{outcome.error}",
+            file=sys.stderr,
+        )
+
+
 def prepare_storage() -> None:
-    """At start: back up, then migrate, before serving (decision I-12).
+    """At start: a prepared restore (I-33), then back up and migrate (I-12).
 
     A failure restores the backup and stops the start with the reason:
     never a half-migrated database served.
@@ -184,6 +216,7 @@ def prepare_storage() -> None:
     from app.update.backup import Layout
     from app.update.migrate import migrate_with_backup
 
+    apply_prepared_restore()
     try:
         outcome = migrate_with_backup(Layout.current())
     except AppError as exc:
@@ -195,11 +228,40 @@ def prepare_storage() -> None:
         )
 
 
-def cmd_run(args: argparse.Namespace) -> int:
-    prepare_storage()
+def serve(host: str, port: int) -> int:
+    """uvicorn on ``app.main:app``; 75 when a restart was asked for (I-33).
+
+    The server can be stopped from the console ("restart now") only under
+    a supervisor that starts it again (:mod:`app.maintenance.restart`):
+    it drains, then this returns :data:`~app.maintenance.restart.EXIT_RESTART`.
+    """
+    from app.maintenance.restart import EXIT_RESTART, control
+
     # proxy_headers=False: only ``network.trusted_proxies`` decides whose
     # X-Forwarded-* is believed (spec V1 §4.2); uvicorn would otherwise
     # trust 127.0.0.1 on its own.
+    server = uvicorn.Server(
+        uvicorn.Config("app.main:app", host=host, port=port, proxy_headers=False)
+    )
+
+    def stop() -> None:
+        server.should_exit = True
+
+    control.register(stop)
+    try:
+        server.run()
+    finally:
+        control.unregister()
+    if not server.started:
+        return 3  # uvicorn's STARTUP_FAILURE
+    return EXIT_RESTART if control.consume() else 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    prepare_storage()
+    if not args.reload:
+        return serve(args.host, args.port)
+    # --reload: uvicorn's reloader owns the process; no restart from the console.
     uvicorn.run(
         "app.main:app", host=args.host, port=args.port, reload=args.reload, proxy_headers=False
     )
@@ -282,8 +344,7 @@ def cmd_start(args: argparse.Namespace) -> int:
     )
 
     # 4. Drop into uvicorn.
-    uvicorn.run("app.main:app", host=args.host, port=args.port, reload=False, proxy_headers=False)
-    return 0
+    return serve(args.host, args.port)
 
 
 # -- silene update (decision I-12) ---------------------------------------------
@@ -309,7 +370,7 @@ def _update_error(exc: AppError, as_json: bool) -> int:
         print(f"{exc.message}\n(code: {exc.code})", file=sys.stderr)
     if exc.code == "update_migration_failed":
         return EXIT_UPDATE_FAILED
-    if exc.code == "update_restore_failed":
+    if exc.code in ("update_restore_failed", "restore_failed"):
         return EXIT_UPDATE_RESTORE_FAILED
     return EXIT_UPDATE_REFUSED
 
@@ -340,105 +401,46 @@ def cmd_update_migrate(args: argparse.Namespace) -> int:
 
 
 def cmd_update_restore(args: argparse.Namespace) -> int:
-    """Put back the databases (and a changed config) of a backup.
+    """Restore a backup now, the service stopped (decisions I-19, I-33).
 
-    A manual restore leaves the publication suspended at the next start
-    (decision I-19): under the instance lock, once the archive is checked,
-    the marker is written *before* any file is touched (a suspension
-    without a restore is harmless; a restore without one is not), then
-    the files are put back. ``--rollback`` (the automatic rollback of
-    ``update apply``, for the backup the same update took) writes none.
+    The same code as ``silene backup restore``: checked, staged, then
+    switched in one journalled step. A manual restore leaves the
+    publication suspended by a new configuration revision written in that
+    switch; ``--rollback`` (``update apply`` restoring the backup the same
+    update took) writes none.
     """
-    from dataclasses import asdict
     from pathlib import Path
 
-    from app.store.environment import LOCK_FILE, InstanceLock, StoreUnavailable
-    from app.update import backup, restore_marker
-    from app.update.backup import Layout
+    from app.update import restore
 
-    lock: InstanceLock | None = None
     try:
-        layout = Layout.current()
-        lock = InstanceLock(layout.home / LOCK_FILE)
-        lock.acquire()
-        archive = Path(args.backup)
-        manifest = backup.verify(archive)
-        if not args.rollback:
-            created = manifest.get("created_at")
-            try:
-                restore_marker.write(
-                    layout.home,
-                    archive=archive,
-                    backup_created_at=created if isinstance(created, str) else None,
-                )
-            except OSError as marker_error:
-                raise AppError(
-                    "update_restore_marker_failed",
-                    f"{restore_marker.marker_path(layout.home)} could not be written "
-                    f"({type(marker_error).__name__}), so nothing was restored: a manual "
-                    "restore must leave the publication suspended (decision I-19). Fix the "
-                    "cause (permissions, space) and run the restore again.",
-                ) from None
-        try:
-            report = backup.restore(archive, layout)
-        except OSError as placement_error:
-            raise AppError(
-                "update_restore_failed",
-                f"Restoring {archive} failed while putting files back "
-                f"({type(placement_error).__name__}: {placement_error.strerror or ''}): the "
-                "data may be partly restored. Fix the cause, then run the restore again "
-                "before starting any version.",
-                {"backup": str(archive)},
-                status_code=500,
-            ) from None
-    except StoreUnavailable:
-        exc = AppError(
-            "update_service_running",
-            "Silene is running on this data directory: stop the service before restoring.",
-        )
-        return _update_error(exc, args.json)
+        outcome = restore.restore_now(Path(args.backup), get_home_dir(), rollback=args.rollback)
     except AppError as exc:
         return _update_error(exc, args.json)
-    finally:
-        if lock is not None:
-            lock.release()
     payload = {
-        "status": "restored",
-        **asdict(report),
-        "publication": "unchanged" if args.rollback else "suspended_at_next_start",
+        **outcome.as_dict(),
+        "backup": str(args.backup),
+        "publication": "unchanged" if args.rollback else (outcome.publication or "unchanged"),
     }
     print(json.dumps(payload) if args.json else json.dumps(payload, indent=2))
     return 0
 
 
 def cmd_update_mark_restored(args: argparse.Namespace) -> int:
-    """Leave the publication suspended at the next start (decision I-19).
+    """Suspend the publication of a state put back by other means (I-19, I-33).
 
     For a restore made outside ``update restore``: ``install.sh
-    --rollback`` puts a raw pre-upgrade copy back, then writes the marker
-    through this command, as the service user. Touches nothing else.
+    --rollback`` puts a raw pre-upgrade copy back, then runs this, as the
+    service user, the service stopped. Writes only the suspended revision.
     """
     from pathlib import Path
 
-    from app.runtime_paths import get_home_dir
-    from app.update import restore_marker
+    from app.update import restore
 
-    home = get_home_dir()
     try:
-        path = restore_marker.write(
-            home, archive=Path(args.archive), backup_created_at=args.created_at
-        )
-    except OSError as exc:
-        return _update_error(
-            AppError(
-                "update_restore_marker_failed",
-                f"{restore_marker.marker_path(home)} could not be written "
-                f"({type(exc).__name__}): suspend the publication from the console "
-                "before the service serves again.",
-            ),
-            args.json,
-        )
-    payload = {"status": "marked", "marker": str(path), "publication": "suspended_at_next_start"}
+        payload = restore.mark_restored(get_home_dir(), archive=Path(args.archive).name)
+    except AppError as exc:
+        return _update_error(exc, args.json)
     print(json.dumps(payload) if args.json else json.dumps(payload, indent=2))
     return 0
 
@@ -502,7 +504,10 @@ def cmd_update_apply(args: argparse.Namespace) -> int:
 UPDATE_CONTRACT = "silene-update"
 # 2 (review of L7): --unit-file/--unit-path, and an unknown outcome of
 # ``update migrate`` exits 3 instead of 1.
-UPDATE_CONTRACT_VERSION = 2
+# 3 (L6-c, I-33): ``update restore`` switches at once and the suspension
+# is a configuration revision written in that switch ("publication":
+# "suspended"); ``mark-restored`` writes that revision, no marker.
+UPDATE_CONTRACT_VERSION = 3
 
 
 def update_capabilities() -> dict[str, object]:
@@ -544,8 +549,8 @@ def update_capabilities() -> dict[str, object]:
             "migrate": {"arguments": ["--label", "--json"]},
             "restore": {
                 "arguments": ["--backup", "--json", "--rollback"],
-                # A restore without --rollback suspends the publication at
-                # the next start (decision I-19).
+                # A restore without --rollback leaves the publication
+                # suspended, by a revision written in its switch (I-19, I-33).
                 "suspends_publication": True,
             },
             "mark-restored": {"arguments": ["--archive", "--created-at", "--json"]},
@@ -609,6 +614,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     _add_update_parser(sub)
     add_config_parser(sub)
+    add_backup_parser(sub)
     return parser
 
 
@@ -632,14 +638,14 @@ def _add_update_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         "--rollback",
         action="store_true",
         help="Automatic rollback of an update to the backup it just took: the "
-        "publication is not suspended (used by 'update apply'; decision I-19)",
+        "publication is not suspended (used by 'update apply'; decisions I-19, I-33)",
     )
     restore.set_defaults(func=cmd_update_restore)
 
     mark = steps.add_parser(
         "mark-restored",
-        help="Leave the publication suspended at the next start, for a restore made by "
-        "other means (install.sh --rollback; decision I-19)",
+        help="Suspend the publication by a configuration revision, for a restore made by "
+        "other means (install.sh --rollback; decisions I-19, I-33); service stopped",
     )
     mark.add_argument("--archive", required=True, help="Name of what was restored")
     mark.add_argument("--created-at", default=None, help="When that copy was taken (ISO 8601)")

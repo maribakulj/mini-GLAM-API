@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 INSTALL = ROOT / "scripts" / "server-archive" / "payload" / "install.sh"
@@ -168,17 +169,21 @@ def test_the_reviewer_simulation(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# A raw copy put back leaves the publication suspended (I-19)
+# A raw copy put back leaves the publication suspended (I-19, I-33)
 # ---------------------------------------------------------------------------
 
 
-def test_rollback_from_a_copy_writes_the_restore_marker(tmp_path: Path) -> None:
+def test_rollback_from_a_copy_suspends_the_publication(tmp_path: Path) -> None:
     backups = _installed(tmp_path)
     _version(tmp_path, "1.0.0", _real_cli(tmp_path))
     data = tmp_path / "var" / "lib" / "silene"
     (data / "data").mkdir()
     (data / "data" / "what").write_text("new")
     copy = _copy(backups, "20261201T101010Z", "old")
+    (copy / "config").mkdir()
+    (copy / "config" / "silene.yaml").write_text(
+        yaml.safe_dump({"publication": {"status": "public", "revision": 7}})
+    )
     result = _sh(
         tmp_path,
         "CURRENT=1.1.0; VERSION=1.1.0\n"
@@ -186,26 +191,27 @@ def test_rollback_from_a_copy_writes_the_restore_marker(tmp_path: Path) -> None:
         "do_rollback",
     )
     assert result.returncode == 0, result.stderr
-    assert "leave the publication suspended at the next start" in result.stdout
+    assert "leave the publication suspended" in result.stdout
     assert (data / "data" / "what").read_text() == "old"
-    marker = json.loads((data / "data" / "restore_pending.json").read_text())
-    assert marker["archive"] == copy.name
-    assert marker["backup_created_at"] == "20261201T101010Z"
-    assert oct((data / "data" / "restore_pending.json").stat().st_mode & 0o777) == "0o600"
-    # The data in service before the rollback is kept aside, without a marker.
+    # A configuration written by the restore itself, no marker (I-33).
+    assert not (data / "data" / "restore_pending.json").exists()
+    pub = yaml.safe_load((data / "config" / "silene.yaml").read_text())["publication"]
+    assert pub["status"] == "suspended" and pub["resume_status"] == "public"
+    assert pub["suspension_reason"] == f"restored_from_backup: {copy.name}"
+    assert pub["revision"] == 8
+    # The data in service before the rollback is kept aside, unchanged.
     (aside,) = backups.glob("rolled-back-*-1.1.0")
     assert (aside / "data" / "what").read_text() == "new"
-    assert not (aside / "data" / "restore_pending.json").exists()
 
 
-def test_a_marker_that_cannot_be_written_stops_the_rollback(tmp_path: Path) -> None:
+def test_a_suspension_that_cannot_be_written_stops_the_rollback(tmp_path: Path) -> None:
     backups = _installed(tmp_path)
     caps = json.dumps(_capabilities())
     _version(
         tmp_path,
         "1.0.0",
         f"[ \"$2\" = capabilities ] && {{ echo '{caps}'; exit 0; }}\n"
-        'echo \'{"status": "failed", "code": "update_restore_marker_failed"}\'; exit 4',
+        'echo \'{"status": "failed", "code": "update_service_running"}\'; exit 4',
     )
     _copy(backups, "20261201T101010Z")
     result = _sh(
@@ -222,7 +228,7 @@ def test_a_marker_that_cannot_be_written_stops_the_rollback(tmp_path: Path) -> N
     assert not trace.exists() or "selfcheck" not in trace.read_text()
 
 
-def test_a_previous_version_without_the_marker_is_said_before_confirming(
+def test_a_previous_version_that_cannot_suspend_is_said_before_confirming(
     tmp_path: Path,
 ) -> None:
     backups = _installed(tmp_path)
@@ -230,7 +236,7 @@ def test_a_previous_version_without_the_marker_is_said_before_confirming(
     _copy(backups, "20261201T101010Z")
     result = _sh(tmp_path, "CURRENT=1.1.0; VERSION=1.1.0; DRY_RUN=1\ndo_rollback")
     assert result.returncode == 0, result.stderr
-    assert "the publication is NOT suspended at its next start" in result.stdout
+    assert "the publication is NOT suspended" in result.stdout
     assert "Dry run: nothing was changed." in result.stdout
 
 

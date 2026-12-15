@@ -31,6 +31,7 @@ from app.config.revisions import RevisionNote
 from app.connectors.levels import LevelAssessment
 from app.dependencies import container
 from app.errors import AppError
+from app.maintenance.credentials import require_credentials
 from app.publication import level_check
 from app.publication.models import SERVING_STATUSES, PublicationConfig, PublicationStatus
 from app.publication.revision import publication_body, with_revision
@@ -145,6 +146,9 @@ def apply_config(
         # Nothing to ask an engine (I-15): the store must publish something.
         _require_published_store(previous, candidate)
     elif _needs_check(previous, candidate):
+        # A source without its credentials (a restored backup holds none,
+        # I-10) is named as such, never refused by the source itself.
+        require_credentials(candidate)
         issues = (verify or verify_backend)(candidate, previous=previous)
         blocking = [i.message for i in issues if i.blocking]
         if blocking:

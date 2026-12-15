@@ -22,6 +22,8 @@ services:
       dockerfile: Dockerfile
     image: silene:local
     container_name: silene
+    # Started again after a restart asked from the console (exit 75, I-33).
+    restart: unless-stopped
     depends_on:
       elasticsearch:
         condition: service_healthy
@@ -33,6 +35,8 @@ services:
       - SILENE_CONFIG_SEED=/etc/silene/seed.yaml
       - SILENE_BOOTSTRAP_ADMIN_KEY=dev-admin-key-change-me-in-prod-0000
       - SILENE_LOG_LEVEL=INFO
+      # `restart: unless-stopped` above: the console may offer "restart now".
+      - SILENE_SUPERVISOR=container
     ports:
       - "8000:8000"
     volumes:

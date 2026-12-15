@@ -18,14 +18,18 @@ Lot L7-d (unsigned preview installers, decisions D-6, I-12, I-19, I-24):
 - at every start, before anything else touches the data, a pending
   schema migration runs behind a backup (I-12), like ``silene run``;
   a failure restores the backup and refuses the start with the reason;
-- the server is ``app.main:app`` with its lifespan, so a manual restore's
-  marker (I-19) suspends the publication before the first request, and
-  a refused lifespan stops the launcher instead of opening a dead window;
+- the server is ``app.main:app`` with its lifespan, so a refused
+  lifespan stops the launcher instead of opening a dead window;
 - ``--selfcheck`` runs ``silene selfcheck`` (SQLite, FTS5, paths, lock)
   with the bundle's own interpreter, then exits;
 - ``--headless`` (or ``SILENE_DESKTOP_HEADLESS=1``) serves on loopback
   without a window, a dialog or a one-time link: the installers' CI test
   runs the installed app this way, with no Python on the ``PATH``.
+
+Lot L6-c (decision I-33): a restore prepared from the console is
+switched in before the migration, at every start; the launcher marks in
+memory that it restarts its own server, so the console offers "restart
+now" here.
 
 Lot L7-e (decisions I-28, I-29):
 
@@ -57,7 +61,7 @@ import socket
 import sys
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -81,7 +85,7 @@ logger = logging.getLogger("silene.desktop")
 DEFAULT_PORT_RANGE_START = 8765
 DEFAULT_PORT_RANGE_SIZE = 64
 LOOPBACK = "127.0.0.1"
-# Lifespan included (I-19 marker, scheduler): a slow first start of a
+# Lifespan included (configuration, scheduler): a slow first start of a
 # cold bundle can take more than a few seconds.
 SERVER_START_TIMEOUT = 60.0
 
@@ -208,17 +212,35 @@ def port_is_free(port: int, host: str = LOOPBACK) -> bool:
     return True
 
 
-def migrate_before_start() -> None:
-    """Back up, then migrate, before anything else opens the data (I-12).
+def apply_prepared_restore() -> None:
+    """Switch a prepared restore in, before anything opens the data (I-33).
 
-    Same rule as ``silene run``: nothing pending writes nothing; a
-    pending migration runs behind a backup and, on failure, the backup
-    is restored. Raises :class:`AppError` (``update_*``) when the start
-    must be refused; the caller says why and does not serve.
+    An abandoned restore (two failures) keeps the previous state and is
+    reported; the start goes on.
+    """
+    from app.runtime_paths import get_home_dir
+    from app.update import restore
+
+    outcome = restore.apply_at_start(get_home_dir())
+    if outcome is None:
+        return
+    logger.warning("desktop_restore %s", json.dumps(outcome.as_dict()))
+    print(f"Restore of {outcome.archive}: {outcome.status}")
+
+
+def migrate_before_start() -> None:
+    """A prepared restore, then back up and migrate, before anything opens the data.
+
+    Same rule as ``silene run`` (decisions I-33, I-12): a prepared restore
+    is switched in first; nothing pending writes nothing; a pending
+    migration runs behind a backup and, on failure, the backup is
+    restored. Raises :class:`AppError` (``update_*``) when the start must
+    be refused; the caller says why and does not serve.
     """
     from app.update.backup import Layout
     from app.update.migrate import migrate_with_backup
 
+    apply_prepared_restore()
     outcome = migrate_with_backup(Layout.current())
     if outcome.status == "migrated":
         logger.info(
@@ -237,6 +259,10 @@ def prepare_state() -> tuple[SQLiteStore, str]:
     Returns the store and the bootstrap admin key.
     """
     migrate_before_start()
+    return _initialize_state()
+
+
+def _initialize_state() -> tuple[SQLiteStore, str]:
     # Revision 1 if there is none (decision I-31): the defaults, on a
     # workstation (no seed there).
     from app.dependencies import container
@@ -267,10 +293,9 @@ def prepare_state_and_mint_otp(*, ttl_seconds: int = 300) -> tuple[str, str]:
 def _server_config(host: str, port: int, app: Any = "app.main:app") -> uvicorn.Config:
     """The launcher's uvicorn: ``app.main:app`` with its lifespan, loopback.
 
-    No reload, lifespan on (it applies a pending restore marker, I-19,
-    before the first request), ``proxy_headers=False`` as in ``silene
-    run``: only ``network.trusted_proxies`` decides whose
-    ``X-Forwarded-*`` counts.
+    No reload, lifespan on (configuration revisions, scheduler),
+    ``proxy_headers=False`` as in ``silene run``: only
+    ``network.trusted_proxies`` decides whose ``X-Forwarded-*`` counts.
     """
     return uvicorn.Config(
         app,
@@ -282,17 +307,55 @@ def _server_config(host: str, port: int, app: Any = "app.main:app") -> uvicorn.C
     )
 
 
+def restart_in_process() -> None:
+    """The launcher starts its server again after a restart (decision I-33).
+
+    The server has stopped (its lifespan released the serving lock): the
+    jobs stop and every database handle closes, a prepared restore is
+    switched in and a migration runs as at any start, then everything is
+    read again from disk.
+    """
+    from app.dependencies import container
+
+    container.close_data()
+    migrate_before_start()
+    container.reopen()
+    _initialize_state()
+
+
+def _stopper(server: uvicorn.Server) -> Callable[[], None]:
+    """What stops ``server`` at its next loop turn (a restart asked, I-33)."""
+
+    def stop() -> None:
+        server.should_exit = True
+
+    return stop
+
+
 def _run_server(host: str, port: int) -> bool:
     """``--headless``: uvicorn in this (main) thread; ``True`` if it started.
 
     ``uvicorn.Server.run`` rather than ``uvicorn.run``: the latter exits
     the process with status 3 when the start fails (a refused lifespan, a
     port taken meanwhile), which is :data:`EXIT_NO_DISPLAY` here. Stopped
-    by SIGINT/SIGTERM.
+    by SIGINT/SIGTERM. A restart asked from the console (I-33) stops the
+    server, applies what the next start applies, and serves again.
     """
-    server = uvicorn.Server(_server_config(host, port))
-    server.run()
-    return bool(server.started)
+    from app.maintenance.restart import control
+
+    while True:
+        server = uvicorn.Server(_server_config(host, port))
+        control.register(_stopper(server), desktop=True)
+        try:
+            server.run()
+        finally:
+            control.unregister()
+        if not server.started:
+            return False
+        if not control.consume():
+            return True
+        logger.warning("desktop_restart host=%s port=%s", host, port)
+        restart_in_process()
 
 
 class BackgroundServer:
@@ -300,13 +363,40 @@ class BackgroundServer:
 
     ``uvicorn.Server`` in a thread installs no signal handler; the
     launcher stops it by ``should_exit``, which runs the lifespan's
-    shutdown and closes the listening socket.
+    shutdown and closes the listening socket. A restart asked from the
+    console (I-33) stops it the same way; the thread then applies what
+    the next start applies and serves again on the same address, the
+    window left open.
     """
 
     def __init__(self, host: str, port: int, app: Any = "app.main:app") -> None:
         # The same server as _run_server's, in a thread.
+        self.host, self.port, self.app = host, port, app
         self.server = uvicorn.Server(_server_config(host, port, app))
-        self.thread = threading.Thread(target=self.server.run, daemon=True, name="silene-uvicorn")
+        self._stopping = False
+        self.thread = threading.Thread(target=self._serve, daemon=True, name="silene-uvicorn")
+
+    def _serve(self) -> None:
+        from app.maintenance.restart import control
+
+        while True:
+            control.register(self._request_stop, desktop=True)
+            try:
+                self.server.run()
+            finally:
+                control.unregister()
+            if self._stopping or not self.server.started or not control.consume():
+                return
+            logger.warning("desktop_restart host=%s port=%s", self.host, self.port)
+            try:
+                restart_in_process()
+            except Exception:
+                logger.exception("desktop_restart_failed")
+                return
+            self.server = uvicorn.Server(_server_config(self.host, self.port, self.app))
+
+    def _request_stop(self) -> None:
+        self.server.should_exit = True
 
     def start(self) -> None:
         self.thread.start()
@@ -320,6 +410,7 @@ class BackgroundServer:
 
     def stop(self, timeout: float = SERVER_STOP_TIMEOUT) -> bool:
         """Stop serving; ``True`` once the thread is gone (port closed)."""
+        self._stopping = True
         self.server.should_exit = True
         self.thread.join(timeout)
         return not self.thread.is_alive()
@@ -886,8 +977,7 @@ def launch(
     )
     if not _wait_for_server(host, selected_port, server):
         # Never a window on a dead address: the lifespan refused the
-        # start (e.g. a restore marker it could not apply, I-19) or the
-        # server never answered.
+        # start or the server never answered.
         logger.error("desktop_server_not_started host=%s port=%s", host, selected_port)
         _stop_server(server)
         if not webview_check:
