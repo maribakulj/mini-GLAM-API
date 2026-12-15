@@ -1543,6 +1543,11 @@ réviser.
   Silene), notices masquées reçues en `deleted`, aucune pierre tombale
   pour une notice jamais servie (I-7), aucun canari sur une surface
   publique ni dans le magasin.
+- Statut : certifié, donc niveau B avec l'acquittement, pour OAI-PMH
+  2.0 (2.0 ≤ v < 2.1) en Dublin Core avec `oai-dc-v1`, sur le dépôt de
+  Koha 25.11.11 en MARC 21 et en UNIMARC. Chaque autre dépôt réel de
+  la CI ajoute sa ligne (I-48). MARCXML, LIDO et EAD en OAI-PMH ne
+  sont pas qualifiés par cette ligne.
 
 ### 25.5 Règles
 

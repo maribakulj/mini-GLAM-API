@@ -1177,8 +1177,9 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     library systems that serve over OAI-PMH records their OPAC hides
     (for example Koha before 25.11.05, decision I-42). Its mapping
     proposal starts from the `oai-dc-v1` profile (lot L5-c). The
-    connector is qualified by `tests/qualification/oai_generic` against
-    Koha 25.11.11's repository (lot L5-c).
+    connector is certified (level B, with the acknowledgement) by
+    `tests/qualification/oai_generic` against Koha 25.11.11's repository,
+    MARC 21 and UNIMARC, with Dublin Core (lot L5-c).
   - **OAI-PMH — LIDO** (S24): same protocol with the LIDO museum
     metadata prefix. Maps into the museum schema profile.
   - **OAI-PMH — MARCXML** (S25): for catalogues that expose

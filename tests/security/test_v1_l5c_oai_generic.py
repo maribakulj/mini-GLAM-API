@@ -27,6 +27,8 @@ from typing import Any
 import pytest
 
 from app.admin_ui.assistant.source import EVIDENCE, OAI_KIND
+from app.connectors.contracts import Capabilities
+from app.connectors.levels import LiveChecks, SourceIdentity, support_level
 from app.connectors.registry import load_mapping_profile, load_registry
 from app.i18n import EN, FR
 from app.importers.oaipmh import dc_record_to_doc
@@ -189,3 +191,51 @@ def test_mutate_pl_checks_every_record_before_changing_any() -> None:
     shell = (HARNESS / "koha.sh").read_text(encoding="utf-8")
     assert "mutate) cmd_mutate ;;" in shell and "/silene/mutate.pl" in shell
     assert "oai_repository.py" in shell and "SILENE_QUAL_OAI_REPOSITORY" in shell
+
+
+# ---------------------------------------------------------------------------
+# Certification (I-48) and the generic fallback of D-5
+# ---------------------------------------------------------------------------
+
+LIVE = LiveChecks(
+    Capabilities(
+        text_search=False,
+        lookup=False,
+        filters=False,
+        facets=False,
+        sorts=False,
+        suggest=False,
+        date_range=False,
+        enumeration=True,
+        exact_totals=False,
+        deletions=True,
+        max_depth=None,
+        visibility="public_surface",
+    )
+)
+OAI_2 = SourceIdentity("oai-pmh", "protocol_recognized", "2.0")
+
+
+def test_oai_pmh_is_certified_on_koha_and_level_b() -> None:
+    q = load_registry()["oai-pmh"].qualification
+    assert q.status == "certified"
+    assert [(t.line, t.exact) for t in q.tested_versions] == [("2.0", "2.0")]
+    assert "dépôt Koha 25.11.11" in q.tested_versions[0].ci
+    assert "oai_generic" in q.tested_versions[0].ci
+    level = support_level(OAI_2, load_registry()["oai-pmh"], LIVE, "passed")
+    assert level.level == "B", level.reasons
+    # Without the acknowledgement of what the repository serves: D.
+    assert support_level(OAI_2, load_registry()["oai-pmh"], LIVE, "absent").level == "D"
+    # A version outside the range is not B.
+    other = SourceIdentity("oai-pmh", "protocol_recognized", "1.1")
+    assert support_level(other, load_registry()["oai-pmh"], LIVE, "passed").level == "C"
+
+
+def test_the_generic_fallback_of_d5_is_real() -> None:
+    registry = load_registry()
+    koha = support_level(
+        SourceIdentity("koha", "confirmed", "25.11.11"), registry["koha"], LIVE, "passed"
+    )
+    assert koha.level != "A" and koha.fallback == "oai-pmh"
+    fallback = support_level(OAI_2, registry[koha.fallback], LIVE, "passed")
+    assert fallback.level == "B"

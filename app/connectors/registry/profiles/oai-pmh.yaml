@@ -30,7 +30,25 @@ sync_and_deletions: >-
   Incremental harvest from the last datestamp; deletions only when the
   repository declares deletedRecord.
 qualification:
-  status: experimental
+  status: certified
+  tested_versions:
+    - line: "2.0"
+      exact: "2.0"
+      qualified_on: 2026-12-15
+      ci: >-
+        .github/workflows/qualification.yml (Koha 25.11.11 (marc21) and
+        Koha 25.11.11 (unimarc), tests/qualification/oai_generic, run 49652898497):
+        dépôt Koha 25.11.11, MARC 21 and UNIMARC, oai_dc
+      dataset: silene-synthetic-v1 (seed 20261214, CC0, Koha projection, both MARC flavours)
+  supported_ranges:
+    - minimum: "2.0"
+      maximum_exclusive: "2.1"
+      justification: >-
+        OAI-PMH 2.0 is the only version of the protocol; tested against a real
+        repository in CI (decision I-48).
   note: >-
     Harvested into Silene's own store, full or incremental (decisions D-2, I-5,
-    I-15); certified once a real repository runs in the CI.
+    I-15). Qualified with Dublin Core (oai_dc) and the oai-dc-v1 profile on
+    Koha 25.11.11's repository; each further repository of the CI (AtoM,
+    CollectiveAccess) adds its line (I-48). The MARCXML, LIDO and EAD kinds
+    over OAI-PMH are not qualified by it.

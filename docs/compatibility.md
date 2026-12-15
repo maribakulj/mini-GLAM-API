@@ -17,7 +17,7 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 | PMB | application | Not available yet | — | — | oai_pmh (mirror) | harvest_scope |
 | CSV, Dublin Core XML, MARC, LIDO and EAD files | file | Experimental | — | — | file (mirror) | file_scope |
 | Silene local store (SQLite FTS5) | local_store | Experimental | — | — | sqlite_fts5 (mirror) | harvest_scope |
-| OAI-PMH 2.0 repository (generic) | protocol | Experimental | — | — | oai_pmh (mirror) | verified_public_surface |
+| OAI-PMH 2.0 repository (generic) | protocol | Qualified in CI | 2.0 (2026-12-15) | 2.0 ≤ v < 2.1 | oai_pmh (mirror) | verified_public_surface |
 | SRU 1.1 / 1.2 (generic) | protocol | Qualified in CI | 1.2 (2026-12-15)<br>1.1 (2026-12-15) | 1.1 ≤ v < 1.3 | sru (mirror) | verified_public_surface |
 | Elasticsearch | search_engine | Qualified in CI | 7.17.29 (2026-12-14)<br>8.15.3 (2026-12-14) | 7.17 ≤ v < 8<br>8.15 ≤ v < 9 | es_rest (direct) | field_predicate |
 | OpenSearch | search_engine | Qualified in CI | 1.3.20 (2026-12-14)<br>2.19.8 (2026-12-14) | 1.3 ≤ v < 2<br>2.19 ≤ v < 3 | es_rest (direct) | field_predicate |
@@ -103,13 +103,14 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 
 ### OAI-PMH 2.0 repository (generic)
 
-- **Status:** Experimental. Harvested into Silene's own store, full or incremental (decisions D-2, I-5, I-15); certified once a real repository runs in the CI.
+- **Status:** Qualified in CI. Harvested into Silene's own store, full or incremental (decisions D-2, I-5, I-15). Qualified with Dublin Core (oai_dc) and the oai-dc-v1 profile on Koha 25.11.11's repository; each further repository of the CI (AtoM, CollectiveAccess) adds its line (I-48). The MARCXML, LIDO and EAD kinds over OAI-PMH are not qualified by it.
 - **Source configuration:** A base URL that answers Identify; oai_dc at least.
 - **Authentication:** Anonymous preferred.
 - **Formats:** oai_dc, MARCXML, LIDO, EAD
 - **Limits:** Resumption tokens with cycle detection; Retry-After honoured.
 - **Visibility:** verified_public_surface — What the repository serves anonymously, restricted to the selected sets, once the operator acknowledges it is public (decision I-6); a record it stops serving, or serves as deleted, is withdrawn, with a tombstone only if Silene served it (I-7). Some library systems serve over OAI-PMH records their OPAC hides, for example Koha before 25.11.05 (bug 37713): the acknowledgement names that case (I-42). Rechecked in full every 24 hours or the publication suspends. Unknown visibility blocks publication.
 - **Synchronisation and deletions:** Incremental harvest from the last datestamp; deletions only when the repository declares deletedRecord.
+- **Qualified:** 2.0 on 2026-12-15 — .github/workflows/qualification.yml (Koha 25.11.11 (marc21) and Koha 25.11.11 (unimarc), tests/qualification/oai_generic, run 49652898497): dépôt Koha 25.11.11, MARC 21 and UNIMARC, oai_dc; silene-synthetic-v1 (seed 20261214, CC0, Koha projection, both MARC flavours).
 
 ### SRU 1.1 / 1.2 (generic)
 

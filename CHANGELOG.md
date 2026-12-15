@@ -153,7 +153,12 @@ I-40 to I-42, I-48, I-49.
     visibility is `verified_public_surface` (I-6): what the repository
     serves anonymously, once the operator acknowledges it, the notes
     naming library systems that serve hidden records over OAI-PMH, for
-    example Koha before 25.11.05 (I-42).
+    example Koha before 25.11.05 (I-42). It is now `certified`, level B
+    with the acknowledgement: OAI-PMH 2.0 (range 2.0 ≤ v < 2.1), Dublin
+    Core and the `oai-dc-v1` profile, on Koha 25.11.11's repository in
+    MARC 21 and UNIMARC (Qualification run 49652898497, both Koha jobs,
+    7 of 7). The D-5 fallback "generic B" is therefore real. MARCXML,
+    LIDO and EAD over OAI-PMH stay unqualified.
   - *Acknowledgement.* The assistant's generic OAI-PMH acknowledgement,
     its explanation, the visibility evidence it records and the imports
     page's address help name that case, in English and French
