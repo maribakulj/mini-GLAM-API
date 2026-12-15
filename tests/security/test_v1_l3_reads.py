@@ -307,19 +307,22 @@ def _signed(**changes: Any) -> str:
     """A token signed by this repository for ListIdentifiers, with ``changes``."""
     import base64
     import json
-    from datetime import datetime, timezone
+    from datetime import datetime, timedelta, timezone
 
     from app import oai_provider
 
+    now = datetime.now(timezone.utc)
     payload = {
         "v": "ListIdentifiers",
         "m": "oai_dc",
         "a": ["2026-01-01T00:00:00.000Z", "pub-1", 0],
-        "b": "2026-12-15T10:00:00Z",
+        # The list bound follows the clock: a fixed instant put every record
+        # synced after it out of the list (the test broke on 2026-12-15).
+        "b": (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "f": None,
         "u": None,
         "o": 1,
-        "e": int(datetime.now(timezone.utc).timestamp()) + 3600,
+        "e": int(now.timestamp()) + 3600,
         "c": oai_provider._list_context(),
         "s": None,
         "n": 3,
