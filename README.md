@@ -305,18 +305,27 @@ outside (8.x, 9.10, 10.0, 11) it is C, and an account refused on
   (one is picked for you). *Detect a backend* probes `localhost:8983` at
   `/solr/admin/info/system`, within the same budget as detection.
 - **Checks before publication.** Sorts and facets need docValues, or an
-  indexed, uninvertible field that is not tokenized text (Solr facets
-  anything else as empty, without an error); filters and the visibility
+  indexed, uninvertible field that is not tokenized text (without an
+  error, Solr facets a field with neither as empty, and a tokenized text
+  field by its words, one bucket per token); filters and the visibility
   predicate need a field Solr matches exactly (not tokenized). A sort,
   the tie-breaker or the OAI datestamp on a **multi-valued** field is
   refused: Solr 9 and 10 would order records by the smallest (ascending)
-  or largest (descending) value, silently.
+  or largest (descending) value, silently. The check also runs one
+  scoped `rows=0` search: a publication scope with more values than
+  Solr's `maxBooleanClauses` (1024 terms per query by default, every
+  collection value and visibility value counting) is refused before
+  publishing (`scope_too_large`).
 
-- **What Silene sends.** `GET` only: `/select`, the schema API
-  (`/schema/uniquekey`, `/schema/fields`, `/schema/fieldtypes`),
-  `/admin/luke`, and the server's `/solr/admin/info/system`,
-  `/solr/admin/cores` (standalone) or `/solr/admin/collections`
-  (SolrCloud). Never `/update` nor a request that changes a core. A
+- **What Silene sends.** Searches are `POST` to the core's `/select`
+  with the parameters in a form body (`application/x-www-form-urlencoded`;
+  a `GET` would put them in a request line Jetty caps at 8 KiB). Probes
+  are `GET`: the schema API (`/schema/uniquekey`, `/schema/fields`,
+  `/schema/fieldtypes`), `/admin/luke`, and the server's
+  `/solr/admin/info/system`, `/solr/admin/cores` (standalone) or
+  `/solr/admin/collections` (SolrCloud), read actions only. Never
+  `/update` nor a request that changes a core; Solr's `read` permission
+  covers `/select` whatever the method. A
   protected Solr needs `backend.auth.mode` `basic` or `bearer`
   (`api_key` is refused) and an account that may read these paths.
 - **Queries.** Silene fixes `defType=edismax`, `qf` (the sources of the
@@ -333,10 +342,26 @@ outside (8.x, 9.10, 10.0, 11) it is C, and an account refused on
 - **Depth.** Solr has no `max_result_window`: Silene applies its own,
   10 000 (`SolrAdapter.MAX_RESULT_WINDOW`), reported as `max_depth` and
   checked before a request leaves (`400 unsupported_operation`). The
-  profile's `max_depth` stays the public limit. A query Solr's web server
-  refuses as too long (`414` or `431`, above 8 KiB of URL by default:
-  many long filter values) is the caller's `400 unsupported_operation`
-  too, not a source failure.
+  profile's `max_depth` stays the public limit. A search larger than Solr
+  accepts (a form body over `formdataUploadLimitInKB`, 2 MiB by default,
+  or more terms than `maxBooleanClauses`) is a `400
+  unsupported_operation` with a neutral message, not a source failure;
+  the public input limits stay far below the first, and the check
+  before publication catches a scope over the second.
+- **Suggestions.** On an untokenized field (a `string`), the whole value
+  starts with the prefix as typed, spaces included and case-sensitive
+  (the `prefix` parser, literal), as `match_phrase_prefix` on an
+  Elasticsearch `keyword`. On tokenized text, every word of the prefix
+  is required and the last one is a prefix, but unlike Elasticsearch's
+  phrase prefix the words need not be adjacent nor in order.
+- **OAI-PMH positions.** A `cursorMark` encodes the sort values of a
+  record (datestamp, tie-breaker, uniqueKey): it must fit a resumption
+  token (1200 characters, enough for one identifier of about 850
+  bytes). Two long values (a tie-breaker apart from the uniqueKey, both
+  long URIs) can exceed it: the harvest then fails with `500
+  invalid_configuration` naming the cause; use the uniqueKey as
+  tie-breaker. Lengths are data, not schema, so this is not checked
+  before publishing.
 - **Fuzzing (L2-S-c).** A seeded corpus of hostile inputs (TST-11,
   SEC-12) checks every request sent to a mocked Solr
   (`tests/security/test_v1_l2s_fuzz.py`) and runs against the real

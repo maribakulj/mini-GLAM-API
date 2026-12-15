@@ -889,3 +889,131 @@ def test_query_syntax_reaches_solr_as_plain_words(live: TestClient, q: str, expe
     response = live.get("/v1/search", params={"q": q, "page_size": 10})
     assert response.status_code == 200, response.text
     assert response.json()["total"] == expected, q
+
+
+# ---------------------------------------------------------------------------
+# Lot L2-S review: wide scopes, long identifiers
+# ---------------------------------------------------------------------------
+
+
+def _wide_scope(groups: int, values: int, *, include_books: bool = True) -> dict[str, Any]:
+    """``groups`` collections of ``values`` long values each; the last one holds the books."""
+    collections = []
+    for g in range(groups):
+        wanted: list[str] = [f"{g:03d}-{v:02d}-" + "é" * 200 for v in range(values)]
+        if include_books and g == groups - 1:
+            wanted[-1] = "book"
+        collections.append(
+            {"id": f"c{g:03d}", "label": f"C{g}", "predicate": {"field": "type", "values": wanted}}
+        )
+    return {"visibility": VISIBLE, "collections": collections}
+
+
+@contextlib.contextmanager
+def _serving(cfg: AppConfig) -> Iterator[TestClient]:
+    from app.main import app
+
+    container.config = cfg
+    container.adapter = build_adapter(cfg)
+    container.mapper = SchemaMapper(cfg)
+    container.policy = QueryPolicyEngine(cfg)
+    with TestClient(app) as client:
+        yield client
+
+
+def test_a_publication_of_a_hundred_collections_is_served(es_index: str) -> None:
+    """Finding 1: a scope of ~100 collection groups made every Solr request
+    a 414 when searches were ``GET``. Checked before publishing, then
+    served on every surface, on every engine."""
+    from app.admin_ui.capability_check import check_capabilities
+
+    books = [d["id"] for d in _docs() if d["type"] == "book"]
+    cfg = _config(es_index, scope=_wide_scope(100, 1))
+    check = cfg.model_copy(deep=True)
+    check.oai.enabled = False
+    assert [i for i in check_capabilities(check, build_adapter(check)) if i.blocking] == []
+    with _serving(cfg) as client:
+        search = client.get("/v1/search", params={"page_size": 10})
+        assert search.status_code == 200, search.text
+        assert search.json()["total"] == len(books)
+        facets = client.get("/v1/facets", params={"facet": "type"})
+        assert facets.status_code == 200, facets.text
+        assert facets.json()["facets"]["type"] == {"book": len(books)}
+        assert client.get("/v1/records/rec-001").status_code == 200  # a book
+        assert client.get("/v1/records/rec-000").status_code == 404  # a map
+        harvested = _harvest_ids(client)
+        assert harvested and set(harvested) <= set(books)
+
+
+@only_on("solr", reason="Solr's maxBooleanClauses (1024 terms per query by default)")
+def test_a_scope_over_solr_s_clause_limit_is_refused_before_publishing(es_index: str) -> None:
+    """30 collections of 50 values, 1 501 terms: valid for Silene, refused
+    by Solr on every request. The capability check runs one scoped count
+    and blocks; a request still made says so, typed, not as an outage."""
+    from app.admin_ui.capability_check import check_capabilities
+
+    cfg = _config(es_index, scope=_wide_scope(30, 50))
+    check = cfg.model_copy(deep=True)
+    check.oai.enabled = False
+    blocking = [i for i in check_capabilities(check, build_adapter(check)) if i.blocking]
+    assert [(i.field, i.problem) for i in blocking] == [("publication.scope", "scope_too_large")]
+    with _serving(cfg) as client:
+        response = client.get("/v1/search")
+        assert response.status_code == 400, response.text
+        assert response.json()["error"]["code"] == "unsupported_operation"
+
+
+def _long_ids(count: int) -> dict[str, dict[str, Any]]:
+    return {
+        f"{i}-" + "x" * 798: {
+            "type": "book",
+            "domain": f"{i}-" + "d" * 798,
+            "modified": f"2024-01-0{i + 1}T00:00:00Z",
+        }
+        for i in range(count)
+    }
+
+
+@only_on("solr", reason="cursorMark encodes the sort values (Elasticsearch caps _id at 512 bytes)")
+def test_oai_over_solr_harvests_800_character_identifiers(es_index: str) -> None:
+    """Finding 3: a cursorMark over 1 024 characters was ``502 invalid_data``.
+
+    The cap is now what a resumption token carries; every record comes
+    through tokens, one per page.
+    """
+    from app.adapters.solr.adapter import SolrAdapter
+    from app.connectors.contracts import MAX_CHECKPOINT_TEXT, SyncWindow
+    from app.publication.policy import PublicationPolicy
+
+    docs = _long_ids(3)
+    with _live_index(es_index, "longid", _MAPPING, docs) as client:
+        assert _harvest_ids(client) == sorted(docs)
+        adapter = container.adapter
+        assert isinstance(adapter, SolrAdapter)
+        session = adapter.begin(
+            PublicationPolicy(container.config).scope(),
+            SyncWindow(until_exclusive="2030-01-01T00:00:00Z"),
+            datestamp_field="modified",
+            page_size=2,
+        )
+        mark = adapter.next(session, None).items[0].checkpoint[0]
+        assert 1024 < len(mark) <= MAX_CHECKPOINT_TEXT
+
+
+@only_on("solr", reason="cursorMark encodes the tie-breaker and the uniqueKey")
+def test_oai_over_solr_says_when_a_position_cannot_fit_a_token(es_index: str) -> None:
+    """Two 800-character sort values (tie-breaker apart from the uniqueKey):
+    the cursorMark cannot fit a resumption token; the harvest fails with
+    a typed error that names the cause, never a token it would refuse."""
+    with _live_index(es_index, "longtie", _MAPPING, _long_ids(3)) as client:
+        cfg = container.config.model_copy(deep=True)
+        cfg.query_fields.tiebreaker = "domain"
+        container.config = cfg
+        container.adapter = build_adapter(cfg)
+        response = client.get(
+            "/v1/oai", params={"verb": "ListIdentifiers", "metadataPrefix": "oai_dc"}
+        )
+        assert response.status_code == 500, response.text
+        error = response.json()["error"]
+        assert error["code"] == "invalid_configuration"
+        assert "resumption token" in error["message"]

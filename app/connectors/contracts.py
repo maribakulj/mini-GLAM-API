@@ -31,6 +31,11 @@ Document = dict[str, Any]
 FacetCounts = dict[str, dict[str, int]]
 # Opaque position in a harvest: the sort values of the last record read.
 Checkpoint = tuple[Any, ...]
+# Longest text a checkpoint value may hold: what a signed OAI-PMH
+# resumption token (``app.oai_provider``, 2048 characters) still carries
+# with every other field at its widest. An adapter whose position would be
+# longer fails explicitly instead of issuing a token it would refuse.
+MAX_CHECKPOINT_TEXT = 1200
 
 VisibilityMechanism = Literal["predicate", "public_surface", "none"]
 

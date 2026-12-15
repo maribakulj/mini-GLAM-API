@@ -35,9 +35,12 @@ multi-valued field on its smallest value (ascending) or its largest
 (descending), without a word: a sort, the tie-breaker (a total order
 needs one value per record) or the OAI datestamp (one date per record)
 on one is refused rather than ordered silently. Sorts and facets need
-docValues, or an indexed, uninvertible, non-tokenized field (Solr
-facets any other field as empty, without an error); the message says so
-in Solr's words.
+docValues, or an indexed, uninvertible, non-tokenized field: Solr
+facets a field without either as empty, and a tokenized text field by
+its words (one bucket per token, not per value), both without an
+error; the message says so in Solr's words. Solr also gets one scoped
+``rows=0`` search (:func:`scope_issues`): a publication scope with more
+values than its ``maxBooleanClauses`` is refused before publishing.
 """
 
 from __future__ import annotations
@@ -49,6 +52,8 @@ from typing import Any
 from app.adapters.base import BackendAdapter
 from app.adapters.factory import build_adapter
 from app.config.models import AppConfig
+from app.connectors.errors import ConnectorError
+from app.publication.policy import PublicationPolicy
 
 _BOOST_RE = re.compile(r"\^[0-9.]+$")
 # ``date_nanos`` is refused: its sort values are nanoseconds, which the
@@ -85,6 +90,10 @@ _PROBLEMS = {
         "covers indices without the identifier field: their records cannot be "
         "looked up by identifier"
     ),
+    "scope_too_large": (
+        "is more than the source accepts in one query: publish fewer collections or "
+        "values (Solr counts every value against maxBooleanClauses, 1024 by default)"
+    ),
     "alias_unverified": (
         "was not verified: the backend account cannot read alias metadata "
         "(view_index_metadata), so whether it covers several indices is unknown"
@@ -105,7 +114,9 @@ class CapabilityIssue:
 
     @property
     def message(self) -> str:
-        if self.problem.startswith("alias_"):
+        if self.problem == "scope_too_large":
+            text = f"{self.usage} {_PROBLEMS[self.problem]}"
+        elif self.problem.startswith("alias_"):
             text = f"{self.usage} '{self.field}' {_PROBLEMS[self.problem]}"
         else:
             text = f"{self.usage}: field '{self.field}' {_PROBLEMS[self.problem]}"
@@ -226,7 +237,34 @@ def check_capabilities(config: AppConfig, adapter: BackendAdapter) -> list[Capab
         elif need == "date" and not set(cap["types"]) <= _DATE_TYPES:
             issues.append(CapabilityIssue(field, usage, "not_date"))
     issues.extend(alias_issues(config, adapter))
+    if not any(i.blocking for i in issues):
+        issues.extend(scope_issues(config, adapter))
     return issues
+
+
+def scope_issues(config: AppConfig, adapter: BackendAdapter) -> list[CapabilityIssue]:
+    """Can the source run a query under the whole publication scope?
+
+    Only adapters with ``probe_scope`` (Solr: its boolean clause and form
+    size limits) are asked; one scoped ``rows=0`` search runs, after the
+    field checks passed. Elasticsearch and OpenSearch get the scope as
+    ``terms`` filters, which the configuration's own limits keep within
+    theirs.
+    """
+    probe = getattr(adapter, "probe_scope", None)
+    if not callable(probe):
+        return []
+    try:
+        probe(PublicationPolicy(config).scope())
+    except ConnectorError as exc:
+        if exc.code != "unsupported_operation":
+            raise
+        return [
+            CapabilityIssue(
+                "publication.scope", "Publication scope", "scope_too_large", detail=exc.message
+            )
+        ]
+    return []
 
 
 def _exact(cap: dict[str, Any]) -> bool:

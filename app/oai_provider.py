@@ -177,7 +177,12 @@ def _to_utc_datestamp(value: Any) -> str | None:
 _MAX_TOKEN_LENGTH = 2048
 TOKEN_VERSION = "v1"  # noqa: S105 - format tag, not a secret
 TOKEN_TTL = timedelta(hours=24)
-_TOKEN_RE = re.compile(r"^v1\.([A-Za-z0-9_-]{1,1800})\.([A-Za-z0-9_-]{43})$")
+# ``v1.<payload>.<43-character signature>``: the payload may take the rest
+# of the 2048 characters, so a token Silene issues is one it accepts. The
+# adapters keep a checkpoint text within ``MAX_CHECKPOINT_TEXT``
+# (``app.connectors.contracts``), which leaves room for the other fields.
+_MAX_TOKEN_BODY = _MAX_TOKEN_LENGTH - len(TOKEN_VERSION) - 2 - 43
+_TOKEN_RE = re.compile(rf"v1\.([A-Za-z0-9_-]{{1,{_MAX_TOKEN_BODY}}})\.([A-Za-z0-9_-]{{43}})")
 
 
 def _b64(raw: bytes) -> str:
@@ -264,12 +269,22 @@ class _Token:
             "n": self.total,
         }
         body = _b64(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+        if len(body) > _MAX_TOKEN_BODY:
+            # A token Silene would refuse on the next request: say so now,
+            # instead of a list that breaks at its second page.
+            raise AppError(
+                "invalid_configuration",
+                "The harvest position of this list is too long for an OAI-PMH "
+                "resumption token: the tie-breaker values of a record are too long",
+                {"max_length": _MAX_TOKEN_LENGTH},
+                status_code=500,
+            )
         return f"{TOKEN_VERSION}.{body}.{self._sign(body)}"
 
     @classmethod
     def decode(cls, raw: str, *, verb: str, context: str, now: datetime) -> _Token | None:
         """Return the token, or ``None`` for anything not issued for this list."""
-        match = _TOKEN_RE.match(raw or "") if len(raw or "") <= _MAX_TOKEN_LENGTH else None
+        match = _TOKEN_RE.fullmatch(raw or "") if len(raw or "") <= _MAX_TOKEN_LENGTH else None
         if match is None:
             return None
         body, signature = match.groups()

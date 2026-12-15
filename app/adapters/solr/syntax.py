@@ -39,10 +39,11 @@ _LUCENE_SPECIAL = frozenset('\\+-!():^[]"{}~*?|&;/')
 # Words edismax reads as operators when written in capitals.
 _OPERATOR_WORDS = frozenset({"AND", "OR", "NOT", "TO"})
 # A backend field name safe in a local param (``f=...``), a sort, a
-# function and a Lucene field qualifier (after escaping ``-``).
-_FIELD_RE = re.compile(r"^[A-Za-z0-9_@][A-Za-z0-9_.@-]{0,127}$")
-_DATE_BOUND_RE = re.compile(r"^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$")
-_INSTANT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$")
+# function and a Lucene field qualifier (after escaping ``-``). Always
+# ``fullmatch``: ``$`` would accept a trailing newline.
+_FIELD_RE = re.compile(r"[A-Za-z0-9_@][A-Za-z0-9_.@-]{0,127}")
+_DATE_BOUND_RE = re.compile(r"(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?")
+_INSTANT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z")
 
 MATCH_ALL = "*:*"
 # A filter no document passes (an empty list of allowed values).
@@ -55,7 +56,7 @@ def _refuse(message: str, details: dict[str, object] | None = None) -> Connector
 
 def checked_field(name: str) -> str:
     """``name`` if it is a field name Silene may write into Solr syntax."""
-    if not isinstance(name, str) or not _FIELD_RE.match(name):
+    if not isinstance(name, str) or not _FIELD_RE.fullmatch(name):
         raise _refuse("A backend field name cannot be used with Solr", {"field": str(name)})
     return name
 
@@ -106,13 +107,13 @@ def term_value(value: Any) -> str:
 
 def instant(value: str) -> str:
     """A harvest bound (``YYYY-MM-DDThh:mm:ss[.mmm]Z``), checked."""
-    if not isinstance(value, str) or not _INSTANT_RE.match(value):
+    if not isinstance(value, str) or not _INSTANT_RE.fullmatch(value):
         raise _refuse("A harvest bound is not a UTC instant", {"value": str(value)[:40]})
     return value
 
 
 def _bound_parts(value: str) -> tuple[int, int | None, int | None]:
-    match = _DATE_BOUND_RE.match(value or "")
+    match = _DATE_BOUND_RE.fullmatch(value or "")
     if not match:
         raise ConnectorError(
             "unsupported",
@@ -179,6 +180,16 @@ class SolrParams:
 def term_query(field_name: str, value: Any) -> str:
     """``field`` holds exactly ``value`` (``term`` parser, literal value)."""
     return f"{{!term f={checked_field(field_name)}}}{term_value(value)}"
+
+
+def prefix_query(field_name: str, prefix: str) -> str:
+    """``field``'s whole value starts with ``prefix`` (``prefix`` parser).
+
+    Like the ``term`` parser, the ``prefix`` parser takes what follows its
+    local params block literally, unanalysed: no escaping, no wildcard,
+    no new block (macro expansion being off).
+    """
+    return f"{{!prefix f={checked_field(field_name)}}}{term_value(prefix)}"
 
 
 def any_term(params: SolrParams, field_name: str, values: Iterable[Any]) -> str:

@@ -6,9 +6,13 @@ without the ``/solr`` context path, e.g. ``http://localhost:8983``, the
 URL the registry detection probes (``/solr/admin/info/system``).
 Supported lines: 9.x and 10.x (qualified on 9.11 and 10.1).
 
-Read-only, always: Silene sends ``GET`` requests to ``/select``, the
-schema API, ``/admin/luke`` and the admin information and status APIs,
-never to ``/update`` or any API that changes a core (decisions D-1, D-2).
+Read-only, always (decisions D-1, D-2): searches are ``POST`` requests
+to the core's ``/select`` with a form body (``application/x-www-form-
+urlencoded``), so that a long query or a wide publication scope does not
+meet Jetty's 8 KiB request-line limit; the schema API, ``/admin/luke`` and
+the admin information and status APIs are ``GET``. Never ``/update`` nor
+any API that changes a core. Solr's ``read`` permission covers
+``/select`` whatever the method.
 
 What reaches Solr is built by Silene (see :mod:`app.adapters.solr.syntax`):
 no Solr parameter is ever taken from the public, ``defType=edismax``,
@@ -27,6 +31,7 @@ from __future__ import annotations
 import json
 import re
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlencode
 
 import httpx
 
@@ -52,6 +57,7 @@ from app.adapters.solr.syntax import (
     missing,
     period_end,
     period_start,
+    prefix_query,
     prefix_text,
     scope_filters,
     term_query,
@@ -64,6 +70,7 @@ from app.config.models import (
     check_solr_name,
 )
 from app.connectors.contracts import (
+    MAX_CHECKPOINT_TEXT,
     Capabilities,
     Checkpoint,
     Document,
@@ -74,6 +81,7 @@ from app.connectors.contracts import (
     SearchPage,
     SyncWindow,
 )
+from app.connectors.detection import solr_system_finding
 from app.connectors.errors import ConnectorError
 from app.errors import AppError
 from app.mappers.schema_mapper import source_value
@@ -87,10 +95,30 @@ if TYPE_CHECKING:  # pragma: no cover
 SUPPORTED_MAJOR_VERSIONS = frozenset({9, 10})
 # Solr's internal fields, never part of a backend document.
 _INTERNAL_FIELDS = frozenset({"_version_", "_root_", "_nest_path_", "_nest_parent_"})
-# A cursorMark is base64 (Solr's "totem"); anything else is refused.
-_CURSOR_RE = re.compile(r"^(\*|[A-Za-z0-9+/=_-]{1,1024})$")
-# Statuses of a request line too long for Solr's Jetty (URI, header size).
-_TOO_LARGE = frozenset({414, 431})
+# A cursorMark is base64 (Solr's "totem"); anything else is refused. Its
+# length is bounded by what an OAI-PMH resumption token carries.
+_CURSOR_CHARS = re.compile(r"[A-Za-z0-9+/=_-]+")
+_FORM = "application/x-www-form-urlencoded"
+# Solr's answers when a search is larger than it accepts: the form body
+# over ``formdataUploadLimitInKB`` (2 MiB by default: 400 with this
+# message, or 413 from a proxy), or more boolean clauses than
+# ``maxBooleanClauses`` (1024 by default: a 500 naming ``maxClauseCount``).
+_FORM_LIMIT_MARK = "exceeds upload limit"
+_CLAUSE_LIMIT_MARK = "maxClauseCount"
+
+
+def _valid_cursor(mark: Any) -> bool:
+    return isinstance(mark, str) and (
+        mark == "*" or (len(mark) <= MAX_CHECKPOINT_TEXT and bool(_CURSOR_CHARS.fullmatch(mark)))
+    )
+
+
+def _solr_name(name: str) -> bool:
+    try:
+        check_solr_name(name)
+    except ValueError:
+        return False
+    return True
 
 
 def _wire(payload: Any, *path: str) -> Any:
@@ -154,6 +182,8 @@ class SolrAdapter(HttpEngineAdapter):
         self.max_buckets_per_facet = max(1, int(max_buckets_per_facet))
         # Read from the schema on first use; ``""`` is "no uniqueKey".
         self._unique_key: str | None = None
+        # Suggestion field -> matched whole (untokenized), read once.
+        self._whole_value: dict[str, bool] = {}
         # Solr serves everything under its ``/solr`` context path.
         self.solr_url = base_url.rstrip("/") + "/solr"
         super().__init__(
@@ -175,21 +205,13 @@ class SolrAdapter(HttpEngineAdapter):
         return f"{self.solr_url}/{self.index}/{handler}"
 
     def _get(self, url: str, params: list[tuple[str, str]], message: str) -> Any:
-        """``GET`` (Solr reads only), checked, decoded as a JSON object."""
+        """``GET`` (probes: schema, Luke, admin information), checked, decoded."""
         response = self._request(
             "GET", url, params=[*params, ("wt", "json")], headers=self._outgoing_headers()
         )
-        if response.status_code in _TOO_LARGE:
-            # Jetty refuses a request line over its header size (8 KiB by
-            # default): many long filter values fit Silene's limits but not
-            # Solr's URL. The query is too large, not the source broken.
-            raise ConnectorError(
-                "unsupported",
-                "This query is too large for this source: use fewer or shorter values",
-                {"status_code": response.status_code},
-                code="unsupported_operation",
-                status_code=400,
-            )
+        return self._object(response, message)
+
+    def _object(self, response: httpx.Response, message: str) -> Any:
         self._ensure_ok(response, message)
         body = self._json(response)
         if not isinstance(body, dict):
@@ -197,8 +219,55 @@ class SolrAdapter(HttpEngineAdapter):
             raise ConnectorError("invalid_data", "Backend returned an unexpected answer")
         return body
 
+    @staticmethod
+    def _too_large(response: httpx.Response) -> str | None:
+        """Which of Solr's size limits refused this search, if one did."""
+        status = response.status_code
+        if status == 413:
+            return "request_size"
+        if status not in {400, 500}:
+            return None
+        try:
+            message = _wire(response.json(), "error", "msg")
+        except ValueError:
+            return None
+        if not isinstance(message, str):
+            return None
+        if status == 400 and _FORM_LIMIT_MARK in message:
+            return "request_size"
+        if status == 500 and _CLAUSE_LIMIT_MARK in message:
+            return "boolean_clauses"
+        return None
+
     def _select(self, params: SolrParams, message: str = "Backend search failed") -> Any:
-        body = self._get(self._core_url("select"), params.items, message)
+        """``POST /select`` with a form body: still a read (lot L2-S review).
+
+        A ``GET`` puts every parameter in the request line, which Jetty
+        caps at 8 KiB: ten filter values of 256 accented letters, or a
+        publication scope of a hundred collections, were refused. The form
+        body is bounded by ``formdataUploadLimitInKB`` (2 MiB by default),
+        which Silene's own input limits stay far below.
+        """
+        response = self._request(
+            "POST",
+            self._core_url("select"),
+            content=urlencode([*params.items, ("wt", "json")]).encode("ascii"),
+            headers={**self._outgoing_headers(), "content-type": _FORM},
+        )
+        limit = self._too_large(response)
+        if limit is not None:
+            # The publication scope and the caller's values together are
+            # larger than this Solr accepts: neither alone is to blame.
+            _record_backend_error("backend_rejected_request")
+            raise ConnectorError(
+                "unsupported",
+                "This request is larger than this source accepts "
+                "(Solr's request size or boolean clause limit)",
+                {"limit": limit, "status_code": response.status_code},
+                code="unsupported_operation",
+                status_code=400,
+            )
+        body = self._object(response, message)
         if _wire(body, "responseHeader", "partialResults"):
             # A shard or a time limit cut the answer short: totals, facets
             # and pages would be silently incomplete.
@@ -336,16 +405,25 @@ class SolrAdapter(HttpEngineAdapter):
             body = response.json()
         except ValueError:
             body = None
-        version = _wire(body, "lucene", "solr-spec-version")
-        if not isinstance(body, dict) or not isinstance(version, str) or not version:
+        self._identify(body)
+        return dict(body)
+
+    @staticmethod
+    def _identify(body: Any) -> None:
+        """The registry's own Solr check (``detect_solr``), or ``unsupported_backend``.
+
+        The whole shape: ``responseHeader.status`` 0, ``mode`` ``std`` or
+        ``solrcloud``, ``solr-spec-version`` and ``lucene-spec-version``;
+        not any JSON that happens to carry a Solr version.
+        """
+        if solr_system_finding(body) is None:
             _record_backend_error("unsupported_backend")
             raise ConnectorError(
                 "unsupported",
-                "The URL did not answer like Solr: no solr-spec-version in its system info",
+                "The URL did not answer like Solr: its system information is not Solr's",
                 {"expected": "solr"},
                 code="unsupported_backend",
             )
-        return body
 
     def detect(self) -> dict[str, Any]:
         """Check that the URL is a Solr of a supported major version.
@@ -357,9 +435,10 @@ class SolrAdapter(HttpEngineAdapter):
         """
         return self.describe(self.system_info())
 
-    @staticmethod
-    def describe(body: dict[str, Any]) -> dict[str, Any]:
+    @classmethod
+    def describe(cls, body: dict[str, Any]) -> dict[str, Any]:
         """:meth:`detect` of a system information already read."""
+        cls._identify(body)
         number = str(_wire(body, "lucene", "solr-spec-version"))
         major = _parse_major_version(number)
         if major not in SUPPORTED_MAJOR_VERSIONS:
@@ -385,9 +464,31 @@ class SolrAdapter(HttpEngineAdapter):
     def _cloud(self) -> bool:
         return self.system_info().get("mode") == "solrcloud"
 
+    def _mode(self) -> str | None:
+        """``solrcloud`` or ``std``; ``None`` when the account may not read
+        ``/solr/admin/info/system`` (no ``config-read``)."""
+        try:
+            return "solrcloud" if self._cloud() else "std"
+        except ConnectorError as exc:
+            if exc.kind == "access_denied":
+                return None
+            raise
+
     def health(self) -> dict[str, Any]:
-        """The configured core's (or collection's) status, administrators only."""
-        if self._cloud():
+        """The configured core's (or collection's) status, administrators only.
+
+        Without ``config-read`` the node's mode is unknown: the health says
+        so and whether the core answers a search, instead of failing.
+        """
+        mode = self._mode()
+        if mode is None:
+            return {
+                "mode": None,
+                "core": self.index,
+                "ready": self.ready(),
+                "note": "system information not readable by this account (config-read)",
+            }
+        if mode == "solrcloud":
             body = self._get(
                 f"{self.solr_url}/admin/collections",
                 [("action", "CLUSTERSTATUS"), ("collection", self.index)],
@@ -409,6 +510,22 @@ class SolrAdapter(HttpEngineAdapter):
             "loaded": bool(status),
             "num_docs": index.get("numDocs") if isinstance(index, dict) else None,
         }
+
+    def probe_scope(self, scope: PublicationScope) -> None:
+        """One scoped ``rows=0`` search, before publication (lot L2-S review).
+
+        Solr counts every term of a query against ``maxBooleanClauses``
+        (1024 by default) and caps the form body: a scope of many
+        collections and values can be valid for Silene and refused by
+        Solr on every request. Raises the adapter's typed error, so the
+        capability check refuses to publish what Solr cannot serve.
+        """
+        params = SolrParams()
+        self._base_query(params, None)
+        for fq in scope_filters(params, scope):
+            params.add("fq", fq)
+        params.add("rows", "0")
+        self._select(params, "Backend scope check failed")
 
     def ready(self) -> bool:
         """Can the configured core answer a search now? (empty search)."""
@@ -454,7 +571,10 @@ class SolrAdapter(HttpEngineAdapter):
         collections; those without the identifier field are named. An
         account that may not list aliases gets "not verified".
         """
-        if not self._cloud():
+        mode = self._mode()
+        if mode is None:
+            return AliasLayout(indices=None)
+        if mode == "std":
             return AliasLayout(indices=(self.index,))
         response = self._request(
             "GET",
@@ -469,6 +589,10 @@ class SolrAdapter(HttpEngineAdapter):
         if not isinstance(target, str) or not target:
             return AliasLayout(indices=(self.index,))
         indices = tuple(sorted({t.strip() for t in target.split(",") if t.strip()}))
+        if not all(_solr_name(name) for name in indices):
+            # A name Silene would not write into a URL itself: nothing
+            # behind the alias is read, and it is "not verified".
+            return AliasLayout(indices=None)
         if not identifier_field or len(indices) < 2:
             return AliasLayout(indices=indices)
         checked_field(identifier_field)
@@ -604,6 +728,9 @@ class SolrAdapter(HttpEngineAdapter):
                     "limit": max(1, int(limit)),
                     "mincount": 1,
                     "sort": {"count": "desc"},
+                    # SolrCloud: exact counts across shards (a no-op on a
+                    # single core).
+                    "refine": True,
                 }
                 for facet in query.facets
             }
@@ -651,19 +778,35 @@ class SolrAdapter(HttpEngineAdapter):
         body = self._select(self._translate(query, rows=0), "Backend facet lookup failed")
         return self._facet_counts(body, query.query.facets)
 
-    def suggest(self, suggestion: AuthorizedSuggestion) -> list[Document]:
-        """Documents whose suggestion field has a word starting with the prefix.
+    def _matches_whole_value(self, field: str) -> bool:
+        """Is ``field`` untokenized (a string), so a prefix is of its whole value?"""
+        if field not in self._whole_value:
+            cap = self.field_caps([field]).get(field)
+            self._whole_value[field] = bool(cap and cap.get("exact"))
+        return self._whole_value[field]
 
-        Every word of the prefix is required, the last one as a prefix
-        (``edismax`` on that field only, words escaped). Only the field
-        itself leaves Solr; the caller maps the public value.
+    def suggest(self, suggestion: AuthorizedSuggestion) -> list[Document]:
+        """Documents whose suggestion field starts with the prefix.
+
+        On an untokenized field (``StrField``...), the whole value starts
+        with the prefix as typed, spaces included (the ``prefix`` parser,
+        literal): Elasticsearch's ``match_phrase_prefix`` on a ``keyword``.
+        On tokenized text, every word of the prefix is required, the last
+        one as a prefix (``edismax`` on that field only, words escaped):
+        unlike Elasticsearch's phrase prefix, the words need not be
+        adjacent nor in order. Only the field itself leaves Solr; the
+        caller maps the public value.
         """
         text = prefix_text(suggestion.prefix)
         if not text:
             return []
         field = checked_field(suggestion.backend_field)
         params = SolrParams()
-        self._base_query(params, text, [field])
+        if self._matches_whole_value(field):
+            self._base_query(params, None)
+            params.add("fq", prefix_query(field, suggestion.prefix))
+        else:
+            self._base_query(params, text, [field])
         for fq in scope_filters(params, suggestion.scope):
             params.add("fq", fq)
         params.add("rows", str(max(1, min(int(suggestion.limit) * 2, 50))))
@@ -766,7 +909,19 @@ class SolrAdapter(HttpEngineAdapter):
         """``(docs, nextCursorMark, numFound)`` of one cursor request."""
         body = self._select(self._harvest_params(session, mark, rows, fl), "Backend harvest failed")
         following = body.get("nextCursorMark")
-        if not isinstance(following, str) or not _CURSOR_RE.match(following):
+        if isinstance(following, str) and len(following) > MAX_CHECKPOINT_TEXT:
+            # Solr encodes the sort values of the last record: datestamp,
+            # tie-breaker and uniqueKey. Long identifiers (URIs, ARKs) can
+            # make it longer than a resumption token carries.
+            raise ConnectorError(
+                "invalid_configuration",
+                "A record's harvest position is too long for an OAI-PMH resumption token: "
+                "its tie-breaker or uniqueKey value is too long (use the uniqueKey as "
+                "tie-breaker, or a shorter identifier field)",
+                {"cursor_length": len(following), "max_length": MAX_CHECKPOINT_TEXT},
+                status_code=500,
+            )
+        if not _valid_cursor(following):
             _record_backend_error("bad_gateway")
             raise ConnectorError("invalid_data", "Backend returned no nextCursorMark")
         total, _exact = self._num_found(body)
@@ -791,8 +946,7 @@ class SolrAdapter(HttpEngineAdapter):
             return "*"
         if (
             len(checkpoint) != 2
-            or not isinstance(checkpoint[0], str)
-            or not _CURSOR_RE.match(checkpoint[0])
+            or not _valid_cursor(checkpoint[0])
             or not isinstance(checkpoint[1], int)
             or isinstance(checkpoint[1], bool)
             or not 0 <= checkpoint[1] <= session.page_size

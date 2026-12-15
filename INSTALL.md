@@ -247,14 +247,18 @@ backend:
 `/solr/admin/info/system`. A URL ending in `/solr` is refused, as is
 `auth.mode: api_key` (use `basic` or `bearer`, with the rules of
 *Backend authentication* below). The account needs read access to the
-core's `/select`, schema API (`/schema/uniquekey`, `/schema/fields`,
-`/schema/fieldtypes`) and `/admin/luke`, and to the server's
-`/solr/admin/info/system` and `/solr/admin/cores` (standalone) or
-`/solr/admin/collections` (SolrCloud); nothing that updates a core. With
-Solr's rule-based authorization these are the permissions `read` and
+core's `/select` (searches are `POST` with a form body, so that long
+queries and wide publication scopes fit: allow `POST` to `/select` in a
+proxy or firewall in front of Solr), schema API (`/schema/uniquekey`,
+`/schema/fields`, `/schema/fieldtypes`) and `/admin/luke`, and to the
+server's `/solr/admin/info/system` and `/solr/admin/cores` (standalone)
+or `/solr/admin/collections` (SolrCloud), all `GET`; nothing that
+updates a core. With Solr's rule-based authorization these are the
+permissions `read` (which covers `/select` whatever the method) and
 `schema-read` on the core, `config-read` for `/solr/admin/info/system`
-(without it the version cannot be checked: level D), and
-`core-admin-read` or `collection-admin-read` for the core list and
+(without it the version cannot be checked: level D; the health then
+reports only whether the core answers, and an alias is "not verified"),
+and `core-admin-read` or `collection-admin-read` for the core list and
 health.
 
 `silene check-config` validates the file and `silene check-backend`
@@ -273,8 +277,13 @@ Silene fixes the parser settings of every query (`defType`, `qf`,
 `q.op`, `mm`, `uf`) and turns Solr's `${...}` macro expansion off
 (`expandMacros=false`): a `/select` handler whose `invariants` force one
 of these would override Silene, so keep them out of its invariants. A
-query longer than Solr's request header size (8 KiB by default) is
-refused to the caller as `400 unsupported_operation`.
+search larger than Solr accepts (a form body over
+`formdataUploadLimitInKB`, 2 MiB by default, or more terms than
+`maxBooleanClauses`, 1024 by default) is refused as `400
+unsupported_operation`; before publishing, Silene runs one search under
+the whole publication scope and refuses a scope Solr cannot serve (many
+collections with many values each). Raise `maxBooleanClauses` in
+`solr.xml` and the core's `solrconfig.xml` if such a scope is intended.
 
 To run the integration suite against a local Solr, start it standalone
 (`bin/solr start --user-managed`, or the `solr` image with

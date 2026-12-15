@@ -9,7 +9,9 @@ ids. Every input goes through the public API to a Solr behind
 ``httpx.MockTransport``; every request Silene sends is captured and
 re-parsed independently of :mod:`app.adapters.solr.syntax`:
 
-- ``GET`` only, to ``/select`` and read-only schema APIs, never ``/update``;
+- read-only: ``POST`` only to ``/select`` (parameters in a form body,
+  none in the URL), ``GET`` for the read-only schema APIs, never
+  ``/update`` nor an admin action that writes;
 - only Silene's parameter names, each fixed parameter once and unchanged
   (``defType``, ``q.op``, ``mm``, ``uf=-*``, ``qf``, ``echoParams``,
   ``expandMacros=false``);
@@ -33,7 +35,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import parse_qsl, quote, unquote, urlsplit
+from urllib.parse import parse_qsl, quote, unquote
 
 import httpx
 import pytest
@@ -49,6 +51,7 @@ from app.rate_limit.limiter import InMemoryRateLimiter
 from app.schemas.query import NormalizedQuery
 from tests._fuzz import ATOMS, SEED, corpus, hostile
 from tests._publication import authorized, published
+from tests._solr_wire import check_read_only, sent_params
 
 # ---------------------------------------------------------------------------
 # Independent re-parse of what reaches Solr
@@ -92,6 +95,9 @@ ALLOWED_HEADERS = {
     "user-agent",
     "x-opaque-id",
     "authorization",
+    # A search's form body (``POST /select`` only, see check_read_only).
+    "content-type",
+    "content-length",
 }
 SCOPE_FQ = "{!term f=visibility}public"
 QF = "title description creator_csv"
@@ -171,7 +177,7 @@ def check_filter(value: str, named: dict[str, str], expect: Expect) -> None:
 
 
 def check_request(request: httpx.Request, expect: Expect) -> None:
-    assert request.method == "GET", "Silene never writes to Solr"
+    check_read_only(request)
     path = request.url.path
     assert path.startswith("/solr/records/"), path
     assert "/update" not in path and "/admin/cores" not in path, path
@@ -179,7 +185,7 @@ def check_request(request: httpx.Request, expect: Expect) -> None:
         assert header.lower() in ALLOWED_HEADERS, header
     opaque = request.headers.get("x-opaque-id")
     assert opaque is None or re.fullmatch(r"[A-Za-z0-9._-]{1,64}", opaque), opaque
-    params = parse_qsl(urlsplit(str(request.url)).query, keep_blank_values=True)
+    params = sent_params(request)
     names = [name for name, _ in params]
     if not path.endswith("/select"):
         assert path.endswith(("/schema/uniquekey", "/schema/fields", "/schema/fieldtypes"))
@@ -220,8 +226,8 @@ def check_request(request: httpx.Request, expect: Expect) -> None:
 # A Solr behind MockTransport, served through the public API
 # ---------------------------------------------------------------------------
 
-# Jetty's default header size, request line included.
-_JETTY_LIMIT = 8192
+# Solr's default ``formdataUploadLimitInKB`` (2 MiB).
+_FORM_LIMIT = 2048 * 1024
 
 
 @dataclass
@@ -230,8 +236,9 @@ class FakeSolr:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.sent.append(request)
-        if len(request.url.raw_path) > _JETTY_LIMIT:
-            return httpx.Response(414, text="<h1>Bad Message 414</h1>URI Too Long")
+        if len(request.content) > _FORM_LIMIT:
+            msg = f"content length ({len(request.content)} bytes) exceeds upload limit of 2048 KB"
+            return httpx.Response(400, json={"error": {"msg": msg, "code": 400}})
         path = request.url.path
         if path.endswith("/schema/uniquekey"):
             return httpx.Response(200, json={"uniqueKey": "id"})
@@ -247,7 +254,7 @@ class FakeSolr:
                 {"name": "modified", "type": "pdate", "indexed": True, "docValues": True},
             ]
             return httpx.Response(200, json={"fields": fields})
-        named = dict(parse_qsl(urlsplit(str(request.url)).query, keep_blank_values=True))
+        named = dict(sent_params(request))
         body: dict[str, Any] = {
             "responseHeader": {"status": 0},
             "response": {"numFound": 0, "start": 0, "numFoundExact": True, "docs": []},
@@ -427,7 +434,7 @@ def test_fuzz_raw_query_strings_never_add_a_solr_parameter(
         for request in fake.sent:
             if not request.url.path.endswith("/select"):
                 continue
-            params = parse_qsl(urlsplit(str(request.url)).query, keep_blank_values=True)
+            params = sent_params(request)
             names = {name for name, _ in params}
             assert names <= SINGLE | {"fq"} | {n for n in names if SILENE_REF.match(n)}
             assert dict(params)["expandMacros"] == "false"
@@ -523,44 +530,48 @@ def test_macro_expansion_is_off_on_every_select(solr: tuple[TestClient, FakeSolr
         selects = [r for r in fake.sent if r.url.path.endswith("/select")]
         assert selects, path
         for request in selects:
-            params = parse_qsl(urlsplit(str(request.url)).query, keep_blank_values=True)
+            params = sent_params(request)
             assert [v for n, v in params if n == "expandMacros"] == ["false"], path
         fake.sent.clear()
 
 
-def test_a_query_too_long_for_solr_is_the_caller_s_400(solr: tuple[TestClient, FakeSolr]) -> None:
-    """Silene's limits allow a query string Jetty refuses (414 above 8 KiB).
+def test_the_largest_public_query_fits_solr_s_form_limit(
+    solr: tuple[TestClient, FakeSolr],
+) -> None:
+    """Silene's limits allowed a query string Jetty refuses (414 above 8 KiB).
 
-    It used to surface as ``502 backend_rejected_request``, blaming the
-    source for a public input; it is ``400 unsupported_operation``.
+    It was refused (first ``502``, then ``400``) although within the
+    public limits; searches are now ``POST`` with a form body, which
+    Solr caps at 2 MiB: the widest query the policy allows stays far
+    below (lot L2-S review, finding 1).
     """
     client, fake = solr
-    values = [("type", "東" * 256) for _ in range(10)]
-    response = client.get("/v1/search", params=[("q", "atlas"), *values])
-    assert fake.sent, "the query reached Solr"
-    assert response.status_code == 400, response.text
-    assert response.json()["error"]["code"] == "unsupported_operation"
+    # As wide as a test client's URL allows (64 KiB): 25 values of 256
+    # ideographs, nine bytes each once percent-encoded.
+    filters = [("type", f"{i:02d}" + "東" * 254) for i in range(25)]
+    response = client.get("/v1/search", params=[("q", "東" * 512), *filters])
+    assert response.status_code == 200, response.text
+    (select,) = [r for r in fake.sent if r.url.path.endswith("/select")]
+    assert 8192 < len(select.content) < _FORM_LIMIT // 2
 
 
-def test_the_adapter_maps_jetty_size_refusals_to_unsupported_operation() -> None:
-    for status in (414, 431):
-        adapter = SolrAdapter(
-            "http://solr:8983",
-            "records",
-            client=httpx.Client(
-                transport=httpx.MockTransport(lambda r, s=status: _too_large(r, s))
-            ),
-            max_retries=0,
-        )
-        with pytest.raises(ConnectorError) as excinfo:
-            adapter.search(authorized(NormalizedQuery(q="atlas")))
-        assert (excinfo.value.code, excinfo.value.status_code) == ("unsupported_operation", 400)
+def test_a_query_over_solr_s_form_limit_is_a_neutral_400() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/schema/uniquekey"):
+            return httpx.Response(200, json={"uniqueKey": "id"})
+        return FakeSolr()(request)
 
-
-def _too_large(request: httpx.Request, status: int) -> httpx.Response:
-    if request.url.path.endswith("/schema/uniquekey"):
-        return httpx.Response(200, json={"uniqueKey": "id"})
-    return httpx.Response(status)
+    adapter = SolrAdapter(
+        "http://solr:8983",
+        "records",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        max_retries=0,
+    )
+    query = NormalizedQuery(q="atlas", filters={"type": ["x" * (3 * 1024 * 1024)]})
+    with pytest.raises(ConnectorError) as excinfo:
+        adapter.search(authorized(query))
+    assert (excinfo.value.code, excinfo.value.status_code) == ("unsupported_operation", 400)
+    assert "fewer" not in excinfo.value.message
 
 
 def test_facets_travel_in_the_json_parameter_which_solr_reads_without_macros(
@@ -572,7 +583,7 @@ def test_facets_travel_in_the_json_parameter_which_solr_reads_without_macros(
     client, fake = solr
     client.get("/v1/facets", params={"facet": "type"})
     (select,) = [r for r in fake.sent if r.url.path.endswith("/select")]
-    params = dict(parse_qsl(urlsplit(str(select.url)).query, keep_blank_values=True))
+    params = dict(sent_params(select))
     assert "json.facet" not in params
     assert json.loads(params["json"])["facet"]["type"]["field"] == "type"
     assert params["expandMacros"] == "false"

@@ -45,6 +45,7 @@ from app.connectors.registry import load_registry
 from app.dependencies import container
 from app.errors import AppError
 from app.publication import level_check
+from tests._solr_wire import check_read_only
 
 CORPUS = Path(__file__).resolve().parents[1] / "fixtures" / "detection"
 SOLR_INFO = "/solr/admin/info/system"
@@ -145,7 +146,7 @@ def _schema_handler(
     def handler(request: httpx.Request) -> httpx.Response:
         if seen is not None:
             seen.append(request)
-        assert request.method == "GET", "Silene never writes to Solr"
+        check_read_only(request)
         path = request.url.path
         if path == SOLR_INFO:
             if system_status != 200:
@@ -180,6 +181,10 @@ def _schema_handler(
             return httpx.Response(200, json={"uniqueKey": "id"})
         if path.endswith("/admin/luke"):
             return httpx.Response(200, json={"fields": {}})
+        if path.endswith("/select"):
+            # The scoped ``rows=0`` count of the capability check.
+            response = {"numFound": 0, "start": 0, "numFoundExact": True, "docs": []}
+            return httpx.Response(200, json={"responseHeader": {"status": 0}, "response": response})
         return httpx.Response(404)
 
     return handler

@@ -281,7 +281,15 @@ def detect_solr(resp: Response) -> Finding | None:
     The version is the ``solr-spec-version``; one that does not read as
     a version leaves the product probable.
     """
-    doc = _json(resp)
+    return solr_system_finding(_json(resp))
+
+
+def solr_system_finding(doc: Any) -> Finding | None:
+    """:func:`detect_solr` of a ``/solr/admin/info/system`` body already decoded.
+
+    The Solr adapter identifies the source with the same check before it
+    reads the version (level check, ``check-backend``, the wizard).
+    """
     if not isinstance(doc, dict):
         return None
     header = doc.get("responseHeader")

@@ -23,7 +23,7 @@ import random
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlencode
 
 import httpx
 import pytest
@@ -31,13 +31,14 @@ from fastapi.testclient import TestClient
 
 from app.adapters.factory import build_adapter
 from app.adapters.solr.adapter import SolrAdapter
+from app.config.models import AppConfig, FieldMapping
 from app.dependencies import container
 from app.mappers.schema_mapper import SchemaMapper
 from app.query_policy.engine import QueryPolicyEngine
 from app.rate_limit.limiter import InMemoryRateLimiter
 from app.schemas.query import NormalizedQuery
 from tests._fuzz import SEED, corpus, hostile
-from tests._publication import authorized
+from tests._publication import authorized, suggestion
 from tests.real_backend._engines import BACKEND_URL, disposable, only_on
 from tests.real_backend.test_publication_canary import (
     _MAPPING,
@@ -211,9 +212,11 @@ def test_solr_parses_hostile_input_as_plain_terms(fuzz_index: str) -> None:
             value = hostile(rng, 256)
             query = NormalizedQuery(q=text, filters={"type": [value]}, page_size=10)
             params = adapter._translate(authorized(query, cfg))
-            response = solr.get(
+            # Sent as Silene sends it: a form body (lot L2-S review).
+            response = solr.post(
                 f"/{fuzz_index}/select",
-                params=[*params.items, ("debug", "query"), ("wt", "json")],
+                content=urlencode([*params.items, ("debug", "query"), ("wt", "json")]),
+                headers={"content-type": "application/x-www-form-urlencoded"},
             )
             # Solr parsed it: no syntax error, no macro, no local param.
             assert response.status_code == 200, (text, value, response.text[:300])
@@ -227,12 +230,67 @@ def test_solr_parses_hostile_input_as_plain_terms(fuzz_index: str) -> None:
             assert body["response"]["numFound"] == 0, (text, value)
 
 
-@only_on("solr", reason="Jetty's request size limit")
-def test_solr_query_too_large_is_the_callers_400(live: TestClient) -> None:
-    params = [("q", "atlas"), *(("type", "東" * 256) for _ in range(10))]
-    response = live.get("/v1/search", params=params)
-    assert response.status_code == 400, response.text
-    assert response.json()["error"]["code"] == "unsupported_operation"
+@pytest.mark.parametrize(
+    "values",
+    [
+        [f"{i}" + "é" * 255 for i in range(10)],
+        [f"{i:02d}" + "a" * 254 for i in range(50)],
+        [f"{i:02d}" + "東" * 254 for i in range(20)],
+    ],
+    ids=["10x256-accented", "50x256-ascii", "20x256-ideographs"],
+)
+def test_long_filter_values_within_the_public_limits_are_served(
+    live: TestClient, values: list[str]
+) -> None:
+    """Lot L2-S review, finding 1: Solr refused these with a 414 when
+    Silene searched with ``GET`` (Jetty's 8 KiB request line); searches
+    are ``POST`` with a form body now. Every engine serves them."""
+    for path in ("/v1/search", "/v1/facets"):
+        params = [("type", v) for v in values]
+        params += [("facet", "type")] if path == "/v1/facets" else [("q", "atlas")]
+        response = live.get(path, params=params)
+        assert response.status_code == 200, response.text
+        if path == "/v1/search":
+            assert response.json()["total"] == 0
+
+
+def _keyword_suggest(index: str) -> AppConfig:
+    """The canary publication, suggesting on ``title.keyword`` (a string)."""
+    cfg = _canary_config(index)
+    cfg.mapping["title"] = FieldMapping(source="title.keyword")
+    return AppConfig.model_validate(cfg.model_dump(mode="python"))
+
+
+@only_on("solr", reason="the prefix parser on an untokenized Solr field")
+def test_solr_suggest_on_a_string_field_is_a_literal_prefix(fuzz_index: str) -> None:
+    """Lot L2-S review, finding 7: a multi-word prefix of a ``StrField``
+    matched nothing word by word; it is a prefix of the whole value, as
+    ``match_phrase_prefix`` on an Elasticsearch ``keyword``, and hostile
+    prefixes are literal."""
+    cfg = _keyword_suggest(fuzz_index)
+    adapter = build_adapter(cfg)
+    found = adapter.suggest(suggestion("Atlas", 10, cfg))
+    assert sorted(d["title.keyword"] for d in found) == [f"Atlas {i}" for i in range(6)]
+    assert [d["title.keyword"] for d in adapter.suggest(suggestion("Atlas 3", 10, cfg))] == [
+        "Atlas 3"
+    ]
+    assert adapter.suggest(suggestion("atlas 3", 10, cfg)) == []  # exact case, as a keyword
+    rng = random.Random(SEED + 7)
+    for prefix in [
+        "${x:Atlas}",
+        "{!lucene}*:*",
+        "Atlas*",
+        "*",
+        "Atl?s",
+        "Zanz",
+        *corpus(rng, 200, max_len=110),
+    ]:
+        if not prefix.strip():
+            continue
+        docs = adapter.suggest(suggestion(prefix, 10, cfg))
+        for doc in docs:
+            assert str(doc["title.keyword"]).startswith(prefix), (prefix, doc)
+            assert CANARY_TITLE not in str(doc), prefix
 
 
 def test_macro_syntax_is_a_plain_id(live: TestClient) -> None:

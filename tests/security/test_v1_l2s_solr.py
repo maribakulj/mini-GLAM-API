@@ -14,7 +14,6 @@ from __future__ import annotations
 import base64
 import json
 from typing import Any
-from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 import pytest
@@ -41,6 +40,7 @@ from app.publication.scope import _ISSUER, Clause, PublicationScope
 from app.query_policy.engine import QueryPolicyEngine
 from app.schemas.query import NormalizedQuery
 from tests._publication import authorized, open_scope, published, suggestion
+from tests._solr_wire import check_read_only, sent_params
 
 Handler = Any
 
@@ -57,7 +57,8 @@ def _adapter(handler: Handler, **kwargs: Any) -> SolrAdapter:
 
 
 def _params(request: httpx.Request) -> list[tuple[str, str]]:
-    return parse_qsl(urlsplit(str(request.url)).query, keep_blank_values=True)
+    check_read_only(request)
+    return sent_params(request)
 
 
 def _scope(*required: Clause, any_of: tuple[tuple[Clause, ...], ...] = ()) -> PublicationScope:
@@ -79,7 +80,7 @@ def _solr(handler_select: Handler) -> Handler:
 
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        assert request.method == "GET", "Silene never writes to Solr"
+        check_read_only(request)
         if path.endswith("/schema/uniquekey"):
             return httpx.Response(200, json={"uniqueKey": "id"})
         if path.endswith("/select"):
@@ -344,6 +345,8 @@ def test_filters_flags_dates_sort_and_facets_are_built_from_config_names() -> No
         "limit": 7,
         "mincount": 1,
         "sort": {"count": "desc"},
+        # SolrCloud refines the shards' top terms: exact counts.
+        "refine": True,
     }
     assert page.facets == {"type": {"map": 3, "book": 1}, "has_iiif": {"true": 2}}
 
@@ -370,6 +373,25 @@ def test_silene_own_result_window_is_enforced() -> None:
     assert adapter.capabilities().max_depth == SolrAdapter.MAX_RESULT_WINDOW
 
 
+def _suggest_solr(select: Handler, field_type: str) -> Handler:
+    """A Solr whose suggestion field ``title`` is of ``field_type``."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/schema/fieldtypes"):
+            types = [
+                {"name": "string", "class": "solr.StrField"},
+                {"name": "text", "class": "solr.TextField"},
+            ]
+            return httpx.Response(200, json={"fieldTypes": types})
+        if path.endswith("/schema/fields"):
+            field = {"name": "title", "type": field_type, "indexed": True, "stored": True}
+            return httpx.Response(200, json={"fields": [field]})
+        return _solr(select)(request)
+
+    return handler
+
+
 def test_suggest_reads_one_field_with_a_literal_prefix() -> None:
     sent: list[list[tuple[str, str]]] = []
 
@@ -377,7 +399,7 @@ def test_suggest_reads_one_field_with_a_literal_prefix() -> None:
         sent.append(_params(request))
         return httpx.Response(200, json=_select([{"title": "Atlas"}]))
 
-    docs = _adapter(_solr(select)).suggest(suggestion("{!x} atl", limit=3))
+    docs = _adapter(_suggest_solr(select, "text")).suggest(suggestion("{!x} atl", limit=3))
     params = dict(sent[0])
     assert params["q"] == r"\{\!x\} atl*"
     assert (params["qf"], params["fl"], params["rows"], params["defType"]) == (
@@ -388,6 +410,29 @@ def test_suggest_reads_one_field_with_a_literal_prefix() -> None:
     )
     assert docs == [{"title": "Atlas"}]
     assert _adapter(_solr(select)).suggest(suggestion("   ")) == []
+
+
+@pytest.mark.parametrize("prefix", ["Atlas of the co", "{!lucene}*:*", "a}{!x}", "${x:y} *"])
+def test_suggest_on_a_string_field_is_a_literal_prefix_of_the_whole_value(prefix: str) -> None:
+    """Lot L2-S review, finding 7: a multi-word prefix on a ``StrField``
+    never matched word by word; it is a prefix of the whole value, as
+    ``match_phrase_prefix`` on an Elasticsearch ``keyword``."""
+    sent: list[list[tuple[str, str]]] = []
+
+    def select(request: httpx.Request) -> httpx.Response:
+        sent.append(_params(request))
+        return httpx.Response(200, json=_select([{"title": "Atlas of the coast"}]))
+
+    adapter = _adapter(_suggest_solr(select, "string"))
+    assert adapter.suggest(suggestion(prefix, limit=3)) == [{"title": "Atlas of the coast"}]
+    adapter.suggest(suggestion(prefix, limit=3))
+    named = dict(sent[0])
+    assert (named["q"], named["defType"], named["fl"]) == ("*:*", "lucene", "title")
+    assert not {"qf", "q.op", "mm", "uf"} & set(named)
+    assert ("fq", "{!prefix f=title}" + prefix) in sent[0]
+    assert named["expandMacros"] == "false"
+    # The field's type is read from the schema once per field.
+    assert len(sent) == 2
 
 
 def test_translate_query_shows_the_request_without_sending_it() -> None:
@@ -719,7 +764,11 @@ def test_ready_is_false_for_a_missing_core() -> None:
 
 
 def _system(version: str, mode: str = "std") -> dict[str, Any]:
-    return {"mode": mode, "lucene": {"solr-spec-version": version, "lucene-spec-version": "x"}}
+    return {
+        "responseHeader": {"status": 0, "QTime": 1},
+        "mode": mode,
+        "lucene": {"solr-spec-version": version, "lucene-spec-version": "x"},
+    }
 
 
 @pytest.mark.parametrize("version", ["9.11.0", "10.1.0", "9.0.0"])

@@ -33,7 +33,8 @@ and the real-backend suite on Solr 9.11.0 and 10.1.0.
 - **Solr adapter (L2-S-a).** New `backend.type: solr`
   (`app/adapters/solr/`): `backend.url` is the Solr server without
   `/solr`, `backend.index` the core (standalone) or collection
-  (SolrCloud); Solr 9.x and 10.x. Read-only, `GET` only. Silene fixes
+  (SolrCloud); Solr 9.x and 10.x. Read-only (`GET` then; searches are
+  `POST` since the review fixes below). Silene fixes
   `defType=edismax`, `qf`, `q.op=AND`, `mm=100%` and `uf=-*`; the public
   text is escaped word by word (operators, quotes, wildcards, local
   params `{!` and `field:` reach Solr as plain words; phrase search is
@@ -115,7 +116,54 @@ and the real-backend suite on Solr 9.11.0 and 10.1.0.
   shorthand only with macro expansion on; a query string over Jetty's 8 KiB (many
   long filter values, within Silene's limits) was a `502
   backend_rejected_request` and is now the caller's `400
-  unsupported_operation`.
+  unsupported_operation` (superseded by the review fixes below).
+- **L2-S review fixes.** Tests: `tests/security/test_v1_l2s_review.py`,
+  the read-only invariant `tests/_solr_wire.py`, and new real-backend
+  tests on Solr 9.11 and 10.1 (and, engine-neutral, Elasticsearch 8.15 and
+  OpenSearch 2.19). (1) Searches are now `POST /solr/<core>/select` with
+  a form body (`application/x-www-form-urlencoded`, the same
+  parameters, `json` facets, `cursorMark` and `expandMacros=false`
+  included); probes (schema API, Luke, admin information and status)
+  stay `GET`. Jetty refused request lines over 8 KiB: ten filter values
+  of 256 accented letters, fifty of 256 ASCII letters, or a publication
+  scope of about a hundred collections made every search, facet, record
+  and OAI request fail; they are served now on every engine. The only
+  size limits left are Solr's form body (`formdataUploadLimitInKB`, 2 MiB
+  by default; the widest public query stays far below) and
+  `maxBooleanClauses` (1024 terms per query; thirty collections of fifty
+  values exceed it): either is a `400 unsupported_operation` with a
+  neutral message (a `414` or `431` is no longer special), and the
+  capability check now runs one scoped `rows=0` search on Solr before
+  publishing, so a scope Solr cannot serve is a blocking
+  `scope_too_large` issue instead of a publication that fails
+  everywhere. The fuzz invariant is "read-only": `GET` for probes, `POST`
+  only to `/select` with no parameter in the URL, never `/update` nor a
+  writing admin action. (2) A real-backend test already pins that
+  `/v1/records/${x:pub-0}` is a 404 and a `${x:book}` filter matches
+  nothing; D-7 records `expandMacros=false` as a precision. (3) A
+  `cursorMark` over 1024 characters (an 800-character ARK or URI) broke
+  the harvest with `502 invalid_data`: the cap is now
+  `MAX_CHECKPOINT_TEXT` (1200, `app/connectors/contracts.py`), what a
+  resumption token still carries at its widest; the token's payload may
+  use all of its 2048 characters, and a longer position (two long sort
+  values: a tie-breaker apart from the uniqueKey) fails with a typed
+  `500 invalid_configuration` naming the cause, as does any token
+  Silene would refuse, rather than a list that breaks at its second
+  page. (4) The adapter's own identification (level check,
+  `check-backend`, wizard) requires the whole shape detection requires.
+  (5) Without `config-read`, the alias layout is "not verified" and the
+  health reports the core's readiness with a note, instead of failing
+  the capability check. (6) The docs no longer say Solr facets a text
+  field as empty: it facets it by its words. (7) Suggestions on an
+  untokenized Solr field are a literal prefix of the whole value (the
+  `prefix` parser), as `match_phrase_prefix` on an Elasticsearch
+  `keyword`; on tokenized text the words of the prefix are all required,
+  not necessarily adjacent. (8) Terms facets ask `refine: true` (exact
+  counts across SolrCloud shards). (9) Field names, harvest bounds, date
+  bounds and cursors are matched whole (`fullmatch`): a trailing newline
+  is refused. (10) Collection names read from `LISTALIASES` are checked
+  as Solr names before they reach a URL; an invalid one leaves the alias
+  "not verified".
 
 ### V1 conformity, lot L4: Omeka S vertical slice
 
