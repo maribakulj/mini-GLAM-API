@@ -349,6 +349,8 @@ Revue indépendante (Opus, plage `origin/claude/v1-l3...claude/v1-l4`) : aucune 
 - le profil `oai-dc-v1` n'est pas livré et l'échantillon n'est pas diversifié (L4-c) ;
 - médias, vignettes et liens entre ressources Omeka ne sont pas publiés en V1.
 
+PR [#41](https://github.com/maribakulj/mini-GLAM-API/pull/41) vers `main` : CI GitHub verte sur ses 13 jobs (les 11 de la CI et la qualification Omeka S 4.2.1 et 4.1.1) ; non fusionnée.
+
 ## L5 — Profils restants
 
 Koha (OAI-PMH, SRU), PMB (entrepôt OAI), AtoM (OAI DC, EAD en option), CollectiveAccess (API Providence), SRU générique. Chaque profil est qualifié au niveau A sur une instance réelle, visibilité comprise.
