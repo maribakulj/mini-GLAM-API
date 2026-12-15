@@ -15,6 +15,7 @@ unchanged must not overwrite the real secret with the sentinel.
 
 from __future__ import annotations
 
+from typing import Any
 from urllib.parse import urlsplit
 
 from app.config.manager import ConfigManager
@@ -88,3 +89,49 @@ def bind_backend_credentials(previous: AppConfig, candidate: AppConfig) -> AppCo
         },
         status_code=400,
     )
+
+
+# The fields that name where a stored secret is: an environment variable
+# of this process, or a file of this installation.
+_SECRET_REFERENCES: dict[str, tuple[str, str, str]] = {
+    "basic": ("password", "password_env", "password_file"),
+    "bearer": ("token", "token_env", "token_file"),
+    "api_key": ("token", "token_env", "token_file"),
+}
+
+
+def same_backend_origin(a: object, b: object) -> bool:
+    """Whether two ``backend.url`` values name the same origin (``False`` if unknown)."""
+    if not isinstance(a, str) or not isinstance(b, str):
+        return False
+    return backend_origin(a) == backend_origin(b)
+
+
+def unbind_stored_credentials(data: dict[str, Any], revision: int) -> tuple[dict[str, Any], bool]:
+    """``data`` (a revision's content) without a reference to a stored secret.
+
+    For a configuration that comes from elsewhere (a restore from another
+    installation, an uploaded archive, another backend origin; audit C4,
+    OPS-01): an ``*_env`` variable of this process or a secret file of
+    this installation was set for this installation's backend, never for
+    the one ``data`` names. Both go; the secret is then named after
+    ``revision``, a file that does not exist yet, so the source shows
+    "credentials to re-enter" (``file_missing``) and nothing is sent until
+    the operator enters them. ``True`` when something was removed.
+    """
+    backend = data.get("backend")
+    auth = backend.get("auth") if isinstance(backend, dict) else None
+    if not isinstance(backend, dict) or not isinstance(auth, dict):
+        return data, False
+    fields = _SECRET_REFERENCES.get(str(auth.get("mode") or "none"))
+    if fields is None:
+        return data, False
+    inline, env, file = fields
+    # The name a secret entered for ``revision`` would get (SECRET_FIELDS).
+    placeholder = f"backend_{inline}.{revision}"
+    if not any(auth.get(name) for name in fields) or (
+        auth.get(file) == placeholder and not auth.get(env) and not auth.get(inline)
+    ):
+        return data, False
+    cleared = {**auth, inline: None, env: None, file: placeholder}
+    return {**data, "backend": {**backend, "auth": cleared}}, True

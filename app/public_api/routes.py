@@ -390,9 +390,9 @@ def collections(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
     Published from config, never from the backend: the raw index name is
     an internal detail (audit 2026-12, P3.4).
     """
-    scope = container.config.publication.scope
+    published = container.config.publication.published_collections()
     container.revalidate()
-    return {"collections": [{"id": c.id, "label": c.label} for c in scope.collections]}
+    return {"collections": [{"id": c.id, "label": c.label} for c in published]}
 
 
 @router.get("/manifest/{record_id:recordid}")

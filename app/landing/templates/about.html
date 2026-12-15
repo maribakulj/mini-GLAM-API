@@ -42,29 +42,11 @@
 
     <div class="section">
       <h2>{{ t("about.fits.heading") }}</h2>
-      {% if lang == "fr" %}
       <ul>
-        <li>Vous lancez <strong>{{ brand }}</strong> à côté de votre cluster
-          Elasticsearch / OpenSearch existant.</li>
-        <li>Vous connectez votre catalogue (SIGB, DAMS, CMS d'archives) via
-          l'un des neuf importeurs.</li>
-        <li>{{ brand }} indexe dans ES / OS et expose une API JSON publique
-          + un fournisseur OAI-PMH.</li>
-        <li>Les agrégateurs vous moissonnent ; votre front-end (ou celui d'un
-          prestataire) consomme le JSON.</li>
+        {% for step in ["run", "connect", "serve", "harvest"] %}
+        <li>{{ t("about.fits." ~ step).format(brand=brand) }}</li>
+        {% endfor %}
       </ul>
-      {% else %}
-      <ul>
-        <li>You run <strong>{{ brand }}</strong> next to your existing
-          Elasticsearch / OpenSearch cluster.</li>
-        <li>You connect your catalogue (SIGB, DAMS, archive CMS) through one
-          of the nine importers.</li>
-        <li>{{ brand }} indexes into ES / OS and exposes a curated public
-          JSON API + an OAI-PMH provider.</li>
-        <li>Aggregators harvest you; your front-end (or a prestataire's
-          front-end) consumes the JSON.</li>
-      </ul>
-      {% endif %}
     </div>
 
     <div class="section">
@@ -73,7 +55,7 @@
         <li><a href="/admin/ui/setup">{{ t("landing.cta.setup") }}</a></li>
         <li><a href="/admin/ui">{{ t("landing.cta.console") }}</a></li>
         {% if oai_enabled %}<li><a href="/v1/oai?verb=Identify">{{ t("landing.nav.oai") }}</a></li>{% endif %}
-        <li><a href="/v1/openapi.json">OpenAPI</a></li>
+        <li><a href="/v1/openapi.json">{{ t("landing.nav.openapi") }}</a></li>
       </ul>
     </div>
   </div>

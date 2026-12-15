@@ -36,7 +36,7 @@ import yaml
 
 from app.config.models import NetworkConfig
 from app.storage.sqlite_store import SQLiteStore
-from app.update import backup, install, restore_marker
+from app.update import backup, install, restore
 
 REPO = Path(__file__).resolve().parents[2]
 URL = "http://127.0.0.1:8000/v1/livez"
@@ -47,7 +47,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home = tmp_path / "home"
     (home / "config").mkdir(parents=True)
     monkeypatch.setenv("SILENE_HOME", str(home))
-    for name in ("SILENE_STATE_DB_PATH", "SILENE_CONFIG_PATH", "SILENE_MIRROR_DB_PATH"):
+    for name in ("SILENE_STATE_DB_PATH", "SILENE_CONFIG_SEED", "SILENE_MIRROR_DB_PATH"):
         monkeypatch.delenv(name, raising=False)
     return home
 
@@ -322,7 +322,7 @@ def test_cli_apply_passes_the_unit_and_the_contract_says_so(
     assert seen["runner"].unit_path == Path("/etc/systemd/system/silene.service")
     apply = cli.update_capabilities()["commands"]["apply"]  # type: ignore[index]
     assert "--unit-file" in apply["arguments"] and "--unit-path" in apply["arguments"]
-    assert cli.UPDATE_CONTRACT_VERSION == 2
+    assert cli.UPDATE_CONTRACT_VERSION == 3  # 3: restore journalled, no marker (I-33)
 
 
 # ---------------------------------------------------------------------------
@@ -471,104 +471,117 @@ def test_raw_storage_path_falls_back_to_the_default(home: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# update restore: the marker first, placement errors reported
+# update restore: one journalled switch, the suspension in it (I-19, I-33)
 # ---------------------------------------------------------------------------
 
-
-def test_the_marker_is_written_before_any_file(
-    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    from app import cli
-
-    _state(home)
-    archive = backup.create(_layout(home), label="t")
-    order: list[str] = []
-    real_write, real_restore = restore_marker.write, backup.restore
-
-    def write(*a: Any, **k: Any) -> Path:
-        order.append("marker")
-        return real_write(*a, **k)
-
-    def restore(*a: Any, **k: Any) -> Any:
-        order.append("files")
-        return real_restore(*a, **k)
-
-    monkeypatch.setattr(restore_marker, "write", write)
-    monkeypatch.setattr(backup, "restore", restore)
-    args = argparse.Namespace(backup=str(archive), json=True, rollback=False)
-    assert cli.cmd_update_restore(args) == 0
-    assert order == ["marker", "files"]
-    assert json.loads(capsys.readouterr().out)["publication"] == "suspended_at_next_start"
+SERVING = {"publication": {"status": "public", "revision": 4}}
 
 
-def test_a_marker_that_cannot_be_written_restores_nothing(
-    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    from app import cli
+def _active(home: Path) -> dict[str, Any]:
+    """The configuration in force: the active revision, else the file of before them."""
+    from app.config.revisions import RevisionStore
 
-    _state(home)
-    archive = backup.create(_layout(home), label="t")
-
-    def refuse(*_a: Any, **_k: Any) -> Path:
-        raise PermissionError("read-only")
-
-    monkeypatch.setattr(restore_marker, "write", refuse)
-    monkeypatch.setattr(backup, "restore", lambda *a, **k: pytest.fail("files restored"))
-    code = cli.cmd_update_restore(
-        argparse.Namespace(backup=str(archive), json=True, rollback=False)
-    )
-    assert code == cli.EXIT_UPDATE_REFUSED
-    out = json.loads(capsys.readouterr().out)
-    assert (
-        out["code"] == "update_restore_marker_failed" and "nothing was restored" in out["message"]
-    )
+    store = RevisionStore(home)
+    number = store.active_number()
+    if number is None:
+        loaded = yaml.safe_load(store.legacy_path.read_text())
+        assert isinstance(loaded, dict)
+        return loaded
+    return store.load_data(number)
 
 
-def test_an_invalid_archive_writes_no_marker(
+def test_the_suspension_is_a_revision_written_in_the_switch(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from app import cli
 
-    _state(home)
+    _state(home, SERVING)
+    archive = backup.create(_layout(home), label="t")
+    args = argparse.Namespace(backup=str(archive), json=True, rollback=False)
+    assert cli.cmd_update_restore(args) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["status"] == "restored" and out["publication"] == "suspended"
+    pub = _active(home)["publication"]
+    assert pub["status"] == "suspended" and pub["resume_status"] == "public"
+    assert pub["suspension_reason"] == f"restored_from_backup: {archive.name}"
+    assert pub["revision"] == 5  # never goes back (I-32)
+    assert not (home / "data" / "restore_pending.json").exists()
+    assert not restore.Paths(home).pending.exists()
+
+
+def test_an_invalid_archive_changes_nothing(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from app import cli
+
+    _state(home, SERVING)
+    before = _layout(home).config.read_bytes()
     bogus = home / "bogus.silene-backup"
     bogus.write_bytes(b"not a zip")
     code = cli.cmd_update_restore(argparse.Namespace(backup=str(bogus), json=True, rollback=False))
     assert code == cli.EXIT_UPDATE_REFUSED
     assert json.loads(capsys.readouterr().out)["code"] == "backup_invalid"
-    assert not restore_marker.marker_path(home).exists()
+    assert _layout(home).config.read_bytes() == before
+    assert not restore.Paths(home).pending.exists()
 
 
-def test_a_placement_error_is_reported_and_the_marker_stays(
+def test_a_staging_error_changes_nothing(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from app import cli
 
-    _state(home)
+    _state(home, SERVING)
     archive = backup.create(_layout(home), label="t")
+    before = _layout(home).config.read_bytes()
 
     def full_disk(*_a: Any, **_k: Any) -> None:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(backup, "_place", full_disk)
+    monkeypatch.setattr(restore, "_copy_member", full_disk)
+    code = cli.cmd_update_restore(
+        argparse.Namespace(backup=str(archive), json=True, rollback=False)
+    )
+    assert code == cli.EXIT_UPDATE_REFUSED
+    out = json.loads(capsys.readouterr().out)
+    assert out["code"] == "restore_staging_failed" and "nothing" in out["message"]
+    assert _layout(home).config.read_bytes() == before
+    paths = restore.Paths(home)
+    assert not paths.pending.exists() and not paths.journal.exists()
+    assert not [p for p in paths.root.iterdir() if p.name.startswith((".staging-", "staged-"))]
+
+
+def test_a_switch_that_keeps_failing_keeps_the_previous_state(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from app import cli
+
+    _state(home, SERVING)
+    archive = backup.create(_layout(home), label="t")
+    before = _layout(home).config.read_bytes()
+
+    def fail(step: str) -> None:
+        if step == "in":
+            raise OSError(5, "EIO")
+
+    monkeypatch.setattr(restore, "_checkpoint", fail)
     code = cli.cmd_update_restore(
         argparse.Namespace(backup=str(archive), json=True, rollback=False)
     )
     assert code == cli.EXIT_UPDATE_RESTORE_FAILED
     out = json.loads(capsys.readouterr().out)
-    assert out["code"] == "update_restore_failed" and "OSError" in out["message"]
-    # Partly restored, perhaps: the publication stays suspended at the next start.
-    assert restore_marker.marker_path(home).exists()
+    assert out["code"] == "restore_failed" and "previous state is kept" in out["message"]
+    assert _layout(home).config.read_bytes() == before
+    paths = restore.Paths(home)
+    assert paths.failed.exists() and not paths.journal.exists() and not paths.pending.exists()
+    assert json.loads(paths.failed.read_text())["attempts"] == 2
 
 
-def test_rollback_restore_writes_no_marker_and_reports_placement_errors(
-    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_rollback_restore_writes_no_revision(
+    home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from app import cli
 
-    _state(home)
+    _state(home, SERVING)
     archive = backup.create(_layout(home), label="t")
-    monkeypatch.setattr(backup, "_place", lambda *a, **k: (_ for _ in ()).throw(OSError(5, "EIO")))
     code = cli.cmd_update_restore(argparse.Namespace(backup=str(archive), json=True, rollback=True))
-    assert code == cli.EXIT_UPDATE_RESTORE_FAILED
-    assert not restore_marker.marker_path(home).exists()
-    assert json.loads(capsys.readouterr().out)["code"] == "update_restore_failed"
+    assert code == 0, capsys.readouterr()
+    assert json.loads(capsys.readouterr().out)["publication"] == "unchanged"
+    assert yaml.safe_load(_layout(home).config.read_text())["publication"] == SERVING["publication"]

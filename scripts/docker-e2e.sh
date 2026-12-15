@@ -8,18 +8,28 @@
 #    cosign signature by digest before anything else (decision I-23).
 # 1. Starts (or reuses) an Elasticsearch and seeds a small heritage index.
 # 2. With PREVIOUS_IMAGE or PREVIOUS_REF set: starts that version on a fresh
-#    state volume and creates a public API key, then stops it.
+#    state volume, creates a public API key and saves a configuration
+#    naming the test index, then stops it.
 # 3. Starts the current image on the SAME volume with its own command,
 #    `silene run` (decision I-12): when the previous version left an older
 #    state schema, the data must be backed up before the migration, so the
 #    script checks the automatic backup (I-10 manifest, checksums, the
 #    schema it holds) and the "Data migrated" line; with no schema change,
-#    that nothing was backed up.
+#    that nothing was backed up. The previous version's configuration
+#    must be the active configuration revision (decision I-31: its
+#    config/silene.yaml imported as revision 1, then set aside).
 # 4. Configures and publishes through the Admin API, searches and fetches
 #    a record with the public key (created by the previous version when
 #    there is one), checks that key is not an admin key.
-# 5. Restarts the container and checks configuration, key and search
-#    survive.
+# 5. Restarts the container and checks configuration (the same active
+#    revision), key and search survive.
+# 6. Backs up in the container (`silene backup create`) and restores the
+#    archive into a fresh volume (`silene backup restore`, decisions I-10,
+#    I-33): the configuration, the key and the OAI identity come back,
+#    the publication suspended until resumed. Then, under `--restart
+#    unless-stopped` and SILENE_SUPERVISOR=container, a restore prepared
+#    from the admin API is applied by "restart now" (exit 75, started
+#    again by Docker).
 #
 # Every container uses the host network. Variables:
 #   BACKEND_URL     Elasticsearch to use (default http://127.0.0.1:9200);
@@ -58,6 +68,7 @@ ADMIN_KEY="e2e-admin-key-0123456789abcdefghij"
 INDEX="silene-e2e-records"
 RUN_ID="silene-e2e-$$"
 VOLUME="${RUN_ID}-home"
+VOLUME_B="${RUN_ID}-home-b"
 WORK="$(mktemp -d)"
 STARTED_ES=""
 
@@ -75,7 +86,7 @@ cleanup() {
   if [ -n "$STARTED_ES" ]; then
     docker rm -f "$STARTED_ES" >/dev/null 2>&1 || true
   fi
-  docker volume rm -f "$VOLUME" >/dev/null 2>&1 || true
+  docker volume rm -f "$VOLUME" "$VOLUME_B" >/dev/null 2>&1 || true
   if [ -d "$WORK/previous" ]; then
     git -C "$ROOT" worktree remove --force "$WORK/previous" >/dev/null 2>&1 || true
   fi
@@ -132,9 +143,12 @@ if not path.exists():
 else:
     c = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
     print(c.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] or 0)"
+# Backups taken before a migration (the first start of a version older
+# than the configuration revisions also takes a "pre-revisions" one, I-31).
+PRE_UPDATE_GLOB="auto-*-pre-update-*.silene-backup"
 COUNT_BACKUPS_PY="
 from app.update.backup import Layout
-print(len(list(Layout.current().backups_dir.glob('auto-*.silene-backup'))))"
+print(len(list(Layout.current().backups_dir.glob('$PRE_UPDATE_GLOB'))))"
 
 admin() {  # method, path, [json body]
   if [ $# -ge 3 ]; then
@@ -244,6 +258,16 @@ if [ -n "$PREVIOUS" ]; then
   # Started as every earlier version can be: the lifespan creates the state.
   start_api "${RUN_ID}-prev" "$PREVIOUS" uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT"
   PUBLIC_KEY="$(admin POST /admin/v1/keys '{"key_id": "partner"}' | json 'd["key"]')"
+  # A configuration of its own (still unpublished): the current version
+  # must carry it over as its active revision.
+  PREV_CONFIG="$(admin GET /admin/v1/config | python3 -c "
+import json, sys
+cfg = json.load(sys.stdin)
+cfg['backend'].update(url='$BACKEND_URL', index='$INDEX')
+cfg['auth'].pop('bootstrap_admin_key', None)
+print(json.dumps(cfg))
+")"
+  admin PUT /admin/v1/config "$PREV_CONFIG" >/dev/null || fail "previous version: config rejected"
   docker rm -f "${RUN_ID}-prev" >/dev/null
 fi
 
@@ -282,7 +306,7 @@ if [ "$BEFORE_SCHEMA" -gt 0 ] && [ "$BEFORE_SCHEMA" -lt "$EXPECTED" ]; then
   docker exec "${RUN_ID}-api" python -c "
 import sys
 from app.update.backup import STATE_MEMBER, Layout, verify
-backups = sorted(Layout.current().backups_dir.glob('auto-*.silene-backup'))
+backups = sorted(Layout.current().backups_dir.glob('$PRE_UPDATE_GLOB'))
 if len(backups) != $BEFORE_BACKUPS + 1:
     sys.exit(f'expected one new automatic backup, found {len(backups)} (before: $BEFORE_BACKUPS)')
 manifest = verify(backups[-1])  # every member against its SHA-256
@@ -294,6 +318,30 @@ else
   [ "$(in_volume "$CURRENT" "$COUNT_BACKUPS_PY")" = "$BEFORE_BACKUPS" ] \
     || fail "a backup was written although no schema changed"
   log "no schema to migrate: no backup written, as expected"
+fi
+
+# I-31: the previous version's configuration is the active revision.
+if [ -n "$PREVIOUS" ]; then
+  log "previous configuration carried over as a revision"
+  docker exec "${RUN_ID}-api" python -c "
+from app.config.revisions import IMPORTED_SUFFIX, RevisionStore
+from app.runtime_paths import get_home_dir
+store = RevisionStore(get_home_dir())
+active = store.active_number()
+assert active is not None, 'no configuration revision'
+data = store.load_data(active)
+assert data['backend']['index'] == '$INDEX', data['backend']
+first = store.info(store.numbers()[0])
+if first.origin == 'legacy':  # an installation older than the revisions
+    legacy = store.legacy_path
+    assert not legacy.exists(), legacy
+    assert legacy.with_name(legacy.name + IMPORTED_SUFFIX).exists()
+    # Backed up before revision 1 (I-12, I-31).
+    from app.update.backup import Layout, verify
+    taken = sorted(Layout.current().backups_dir.glob('auto-*-pre-revisions.silene-backup'))
+    assert len(taken) == 1, taken
+    assert verify(taken[0]).get('reason') == 'pre-revisions'
+print('active revision', active, 'first', first.origin)" || fail "previous configuration not carried over"
 fi
 
 # --- 4. configure, publish, search --------------------------------------
@@ -340,18 +388,85 @@ check_public
 
 # --- 5. restart ---------------------------------------------------------
 log "restart"
+ACTIVE_REVISION="$(admin GET /admin/v1/config/revisions | json 'd["active"]')"
+[ "$ACTIVE_REVISION" != "None" ] || fail "no configuration revision after publishing"
 docker restart "${RUN_ID}-api" >/dev/null
 wait_for "$API/v1/livez" 60
 [ "$(admin GET /admin/v1/config | json 'd["backend"]["index"]')" = "$INDEX" ] || fail "config lost"
+[ "$(admin GET /admin/v1/config/revisions | json 'd["active"]')" = "$ACTIVE_REVISION" ] \
+  || fail "the active configuration revision changed across a restart"
+log "active configuration revision $ACTIVE_REVISION kept"
 check_public
 
 SCHEMA="$(docker exec "${RUN_ID}-api" python -c "
 import sqlite3
 from app.config.manager import ConfigManager
 from app.runtime_paths import get_state_db_path
-path = get_state_db_path(ConfigManager().load().storage.sqlite_path)
+path = get_state_db_path(ConfigManager(require_existing=True).load().storage.sqlite_path)
 print(path, file=__import__('sys').stderr)
 c = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
 print(c.execute('SELECT MAX(version) FROM schema_version').fetchone()[0])")"
 [ "$SCHEMA" = "$EXPECTED" ] || fail "state schema at $SCHEMA, expected $EXPECTED"
 log "OK (state schema version $SCHEMA${PREVIOUS:+, upgraded from $PREVIOUS (schema $BEFORE_SCHEMA)})"
+
+# --- 6. backup, then restore into a fresh volume (L6-c) -----------------
+log "backup in the container"
+CREATED="$(docker exec "${RUN_ID}-api" silene backup create --label e2e --json)" \
+  || fail "silene backup create failed: $CREATED"
+BACKUP_NAME="$(echo "$CREATED" | json 'd["name"]')"
+mkdir -m 0755 "$WORK/backup"
+docker cp "${RUN_ID}-api:/var/lib/silene/backups/$BACKUP_NAME" "$WORK/backup/$BACKUP_NAME" >/dev/null
+chmod 0644 "$WORK/backup/$BACKUP_NAME"
+OAI_A="$(admin GET /admin/v1/config | json 'json.dumps(d["oai"], sort_keys=True)')"
+REVISION_A="$(admin GET /admin/v1/config/revisions | json 'd["active"]')"
+docker rm -f "${RUN_ID}-api" >/dev/null
+
+log "restore $BACKUP_NAME into a fresh volume"
+docker volume create "$VOLUME_B" >/dev/null
+RESTORED="$(docker run --rm --network none -v "$VOLUME_B:/var/lib/silene" \
+  -v "$WORK/backup:/restore:ro" "$CURRENT" silene backup restore "/restore/$BACKUP_NAME" --json)" \
+  || fail "silene backup restore failed: $RESTORED"
+[ "$(echo "$RESTORED" | json 'd["status"]')" = restored ] || fail "restore: $RESTORED"
+docker run -d --name "${RUN_ID}-api" --network host --restart unless-stopped \
+  -v "$VOLUME_B:/var/lib/silene" \
+  -e SILENE_BOOTSTRAP_ADMIN_KEY="$ADMIN_KEY" -e SILENE_ENV=development \
+  -e SILENE_SUPERVISOR=container \
+  "$CURRENT" silene run --host 127.0.0.1 --port "$API_PORT" >/dev/null
+wait_for "$API/v1/livez" 60
+
+PUBLICATION="$(admin GET /admin/v1/publication)"
+[ "$(echo "$PUBLICATION" | json 'd["status"]')" = suspended ] || fail "not suspended: $PUBLICATION"
+[ "$(echo "$PUBLICATION" | json 'd["suspension_reason"]')" = "restored_from_backup: $BACKUP_NAME" ] \
+  || fail "suspension reason: $PUBLICATION"
+status="$(curl -s -o /dev/null -w '%{http_code}' -H "x-api-key: $PUBLIC_KEY" "$API/v1/search?q=carte")"
+[ "$status" = "503" ] || fail "a restored publication must be suspended, got $status"
+[ "$(admin GET /admin/v1/config | json 'd["backend"]["index"]')" = "$INDEX" ] || fail "config not restored"
+[ "$(admin GET /admin/v1/config | json 'json.dumps(d["oai"], sort_keys=True)')" = "$OAI_A" ] \
+  || fail "the OAI identity changed with the restore"
+REVISION_B="$(admin GET /admin/v1/config/revisions | json 'd["active"]')"
+[ "$REVISION_B" -gt "$REVISION_A" ] || fail "revision $REVISION_B is not past $REVISION_A"
+admin POST /admin/v1/publication/resume >/dev/null || fail "resume refused after the restore"
+log "restored: suspended, then resumed; key and identifiers kept"
+check_public
+
+log "restore prepared from the admin API, applied by restart now (exit 75)"
+CREATED="$(docker exec "${RUN_ID}-api" silene backup create --label before-late --json)"
+LATE_BACKUP="$(echo "$CREATED" | json 'd["name"]')"
+admin POST /admin/v1/keys '{"key_id": "late"}' >/dev/null
+PREPARED="$(admin POST /admin/v1/restore "{\"backup\": \"$LATE_BACKUP\"}")"
+[ "$(echo "$PREPARED" | json 'd["restart"]["available"]')" = True ] \
+  || fail "restart now is not offered under SILENE_SUPERVISOR=container: $PREPARED"
+admin POST /admin/v1/restart >/dev/null
+for _ in $(seq 1 60); do
+  [ "$(docker inspect -f '{{.RestartCount}}' "${RUN_ID}-api")" -ge 1 ] && break
+  sleep 1
+done
+[ "$(docker inspect -f '{{.RestartCount}}' "${RUN_ID}-api")" -ge 1 ] || fail "Docker did not restart Silene"
+wait_for "$API/v1/livez" 60
+[ "$(admin GET /admin/v1/restore | json 'd["last"]["archive"]')" = "$LATE_BACKUP" ] \
+  || fail "the prepared restore was not applied at the restart"
+status="$(curl -s -o /dev/null -w '%{http_code}' -H "x-api-key: $ADMIN_KEY" "$API/admin/v1/keys/late")"
+[ "$status" = "404" ] || fail "a key created after the backup survived its restore ($status)"
+[ "$(admin GET /admin/v1/publication | json 'd["status"]')" = suspended ] \
+  || fail "the publication is not suspended after the second restore"
+log "OK (backup $BACKUP_NAME restored into a fresh volume; restart now applied $LATE_BACKUP)"

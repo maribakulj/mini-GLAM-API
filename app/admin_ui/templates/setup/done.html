@@ -1,44 +1,39 @@
 {% extends "setup/_layout.html" %}
 {% block wizard %}
 <div class="panel">
-  <h3>Step 8 — Review &amp; publish</h3>
-  <p class="help">
-    Look over the summary below. Clicking <strong>Publish</strong>
-    approves this publication scope and swaps the service onto it: the
-    backend URL, mapping, access mode, visibility rule and field uses
-    become effective immediately.
-  </p>
+  <h3>{{ t('expert.done.title') }}</h3>
+  <p class="help">{{ t('expert.done.lead') }}</p>
 
   <table>
-    <tr><th>Backend</th><td>{{ draft.backend.type }} at <code class="muted">{{ draft.backend.url }}</code></td></tr>
-    <tr><th>Index</th><td><code class="muted">{{ draft.source.index }}</code></td></tr>
-    <tr><th>Auth to backend</th><td>{{ draft.backend.auth.mode }}</td></tr>
-    <tr><th>Security profile</th><td>{{ draft.security_profile }}</td></tr>
-    <tr><th>Access</th><td>{{ draft.publication_status }}</td></tr>
+    <tr><th scope="row">{{ t('expert.done.backend') }}</th><td>{{ t('expert.done.backend_at').format(engine=t('expert.engine.' ~ draft.backend.type)) }} <code class="muted">{{ draft.backend.url }}</code></td></tr>
+    <tr><th scope="row">{{ t('expert.done.index') }}</th><td><code class="muted">{{ draft.source.index }}</code></td></tr>
+    <tr><th scope="row">{{ t('expert.done.auth') }}</th><td>{{ t('expert.backend.auth.' ~ draft.backend.auth.mode|default('none', true)) }}</td></tr>
+    <tr><th scope="row">{{ t('expert.done.profile') }}</th><td>{{ t('expert.security.profile.' ~ draft.security_profile) }}</td></tr>
+    <tr><th scope="row">{{ t('expert.done.access') }}</th><td>{{ t('expert.security.access.' ~ draft.publication_status) }}</td></tr>
     {% set vis = draft.visibility or {} %}
-    <tr><th>Visibility</th><td>
-      {% if vis.strategy == 'field_predicate' %}records where <code class="muted">{{ vis.field }}</code> is {{ (vis.get('values') or []) | join(', ') }}
-      {% elif vis.strategy == 'verified_public_surface' %}the whole source (checked: {{ vis.evidence }})
-      {% else %}not declared: publication is blocked{% endif %}
+    <tr><th scope="row">{{ t('expert.done.visibility') }}</th><td>
+      {% if vis.strategy == 'field_predicate' %}{{ t('expert.done.visibility.field').format(field=vis.field, values=(vis.get('values') or []) | join(', ')) }}
+      {% elif vis.strategy == 'verified_public_surface' %}{{ t('expert.done.visibility.verified').format(evidence=vis.evidence) }}
+      {% else %}{{ t('expert.done.visibility.none') }}{% endif %}
     </td></tr>
-    <tr><th>Field uses</th><td>
-      {% for name, uses in draft.field_matrix.items() %}{% set on = uses | dictsort | selectattr(1) | map(attribute=0) | list %}{% if on %}<div>{{ name }}: {{ on | join(', ') }}</div>{% endif %}{% endfor %}
-      {% if not draft.field_matrix %}defaults{% endif %}
+    <tr><th scope="row">{{ t('expert.done.uses') }}</th><td>
+      {% for name, uses in draft.field_matrix.items() %}{% set on = uses | dictsort | selectattr(1) | map(attribute=0) | list %}{% if on %}<div>{{ t('expert.exposure.cell').format(field=name, use='') }}{% for use in on %}{{ t('expert.use.' ~ use) }}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}{% endfor %}
+      {% if not draft.field_matrix %}{{ t('expert.done.uses.default') }}{% endif %}
     </td></tr>
-    <tr><th>Mapped public fields</th><td>{{ draft.mapping.keys() | list | join(', ') or '—' }}</td></tr>
-    {% if draft.first_key %}<tr><th>First public key</th><td>{{ draft.first_key.key_id }}</td></tr>{% endif %}
+    <tr><th scope="row">{{ t('expert.done.fields') }}</th><td>{{ draft.mapping.keys() | list | join(', ') or '—' }}</td></tr>
+    {% if draft.first_key %}<tr><th scope="row">{{ t('expert.done.first_key') }}</th><td>{{ draft.first_key.key_id }}</td></tr>{% endif %}
   </table>
 
   {% if capability_issues %}
   <ul class="error" id="capability-issues">
-    {% for issue in capability_issues %}<li>{{ issue }}</li>{% endfor %}
+    {% for issue in capability_issues %}<li lang="en">{{ issue }}</li>{% endfor %}
   </ul>
   {% endif %}
 
   <form class="inline-form" method="post" action="/admin/ui/setup/publish">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-    <button type="submit">Publish this configuration</button>
-    <a href="/admin/ui/setup/test"><button type="button" class="secondary">Back</button></a>
+    <button type="submit">{{ t('expert.done.publish') }}</button>
+    <a class="button secondary" href="/admin/ui/setup/test">{{ t('expert.back') }}</a>
   </form>
 </div>
 {% endblock %}

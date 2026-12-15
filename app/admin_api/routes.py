@@ -8,8 +8,10 @@ from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.admin_api.config_history import admin_key_id
 from app.auth.dependencies import require_admin_key
 from app.config.models import AppConfig
+from app.config.revisions import RevisionNote
 from app.dependencies import container
 from app.errors import AppError
 from app.publication.service import apply_config, reassess, resume, suspend
@@ -60,10 +62,15 @@ def scan_fields() -> dict[str, object]:
 
 
 @router.post("/setup/create-config")
-def create_config(payload: dict[str, object] = Body(default_factory=dict)) -> dict[str, object]:
+def create_config(
+    payload: dict[str, object] = Body(default_factory=dict),
+    key_id: str | None = Depends(admin_key_id),
+) -> dict[str, object]:
     """Replace the current configuration with ``payload`` (validated)."""
     cfg = _validated(payload or {})
-    warnings = apply_config(cfg)
+    warnings = apply_config(
+        cfg, note=RevisionNote(reason="POST /admin/v1/setup/create-config", key_id=key_id)
+    )
     return {"status": "created", "warnings": [w.message for w in warnings]}
 
 
@@ -81,14 +88,18 @@ def get_config() -> dict[str, object]:
 
 
 @router.put("/config")
-def put_config(payload: dict[str, object]) -> dict[str, object]:
+def put_config(
+    payload: dict[str, object], key_id: str | None = Depends(admin_key_id)
+) -> dict[str, object]:
     """Persist a full configuration replacement.
 
     Same path as the wizard's publish button (spec V1 §12.1): the
     publication revision is server-managed and a configuration that
     serves records is checked against the index first.
     """
-    warnings = apply_config(_validated(payload))
+    warnings = apply_config(
+        _validated(payload), note=RevisionNote(reason="PUT /admin/v1/config", key_id=key_id)
+    )
     return {"status": "updated", "warnings": [w.message for w in warnings]}
 
 
@@ -112,6 +123,8 @@ def publication_state() -> dict[str, object]:
     return {
         "status": pub.status,
         "revision": pub.revision,
+        # The configuration revision this publication belongs to (OPS-01).
+        "config_revision": container.config_manager.revision,
         "resume_status": pub.resume_status,
         "suspension_reason": pub.suspension_reason,
     }
@@ -143,16 +156,16 @@ def support_level_check() -> dict[str, object]:
 
 
 @router.post("/publication/suspend")
-def publication_suspend() -> dict[str, object]:
+def publication_suspend(key_id: str | None = Depends(admin_key_id)) -> dict[str, object]:
     """Emergency unpublication (SEC-05): all public surfaces answer 503 at once."""
-    pub = suspend().publication
+    pub = suspend(key_id=key_id).publication
     return {"status": pub.status, "revision": pub.revision, "resume_status": pub.resume_status}
 
 
 @router.post("/publication/resume")
-def publication_resume() -> dict[str, object]:
+def publication_resume(key_id: str | None = Depends(admin_key_id)) -> dict[str, object]:
     """Restore the publication status in force before the suspension."""
-    cfg, warnings = resume()
+    cfg, warnings = resume(key_id=key_id)
     pub = cfg.publication
     return {
         "status": pub.status,
@@ -232,11 +245,15 @@ def status() -> dict[str, object]:
     except AppError as exc:
         backend = {"error": {"code": exc.code, "message": exc.message}}
     backend["index_ready"] = container.adapter.ready()
+    from app.maintenance.credentials import missing_credentials
+
     body: dict[str, object] = {
         "status": "ok",
         "sources": container.adapter.list_sources(),
         "mapping": mapping,
         "backend": backend,
+        # A restored backup holds no secret: "credentials to re-enter" (I-10).
+        "credentials": {"missing": missing_credentials(cfg)},
     }
     if cfg.mirror_mode:
         body["mirror"] = _mirror_status(cfg)
@@ -321,7 +338,9 @@ def export_config() -> PlainTextResponse:
 
 @router.post("/import-config")
 def import_config(
-    request: Request, payload: dict[str, object] | None = Body(default=None)
+    request: Request,
+    payload: dict[str, object] | None = Body(default=None),
+    key_id: str | None = Depends(admin_key_id),
 ) -> dict[str, object]:
     """Replace the active configuration from a YAML or JSON body.
 
@@ -342,7 +361,10 @@ def import_config(
         )
     # Same validation as PUT /config; the error lists field paths only,
     # never the submitted values (a backend password included).
-    warnings = apply_config(_validated(payload))
+    warnings = apply_config(
+        _validated(payload),
+        note=RevisionNote(reason="POST /admin/v1/import-config", key_id=key_id),
+    )
     return {"status": "imported", "warnings": [w.message for w in warnings]}
 
 

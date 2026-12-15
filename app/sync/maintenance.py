@@ -140,14 +140,22 @@ def maintain(
 
     A generation whose source is no longer declared (deleted while Silene
     read an engine) is retired first, with its tombstones (I-15): nothing
-    is published from a source that does not exist.
+    is published from a source that does not exist. While the operator
+    has stopped the synchronisations (lot L6-g) nothing is queued, but a
+    deadline passed still suspends.
     """
     if not config.mirror_mode:
         return []
     moment = now or datetime.now(timezone.utc)
     with jobs.sources_lock:
         queued = _queue(
-            config, store, jobs, sources=sources, submit_full=submit_full, moment=moment
+            config,
+            store,
+            jobs,
+            sources=sources,
+            submit_full=submit_full,
+            moment=moment,
+            halted=jobs.halted is not None,
         )
     if (
         expired_generations(config, store.active_generations(), now=moment)
@@ -165,8 +173,13 @@ def _queue(
     sources: dict[int, Any],
     submit_full: Any,
     moment: datetime,
+    halted: bool = False,
 ) -> list[int]:
-    """What :func:`maintain` queues, under the executor's ``sources_lock``."""
+    """What :func:`maintain` queues, under the executor's ``sources_lock``.
+
+    ``halted``: the synchronisations are stopped; a source no longer
+    declared is still retired, nothing is queued.
+    """
     generations = store.active_generations()
     busy = _busy_sources(jobs)
     spec = projection_spec(config)
@@ -180,6 +193,8 @@ def _queue(
         if source is None:
             logger.warning("mirror_source_retired", extra={"source": gen.source_id})
             store.retire_source(gen.source_id)
+            continue
+        if halted:
             continue
         harvested = source is not None and _is_harvested(gen.source_id, {source.id: source.kind})
         try:

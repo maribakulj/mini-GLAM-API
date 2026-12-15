@@ -10,7 +10,8 @@ silene start
 `silene start` is the first-run-friendly launcher introduced in
 Sprint 16. It:
 
-1. creates `config/silene.yaml` + the state DB if they do not exist;
+1. writes configuration revision 1 (see *Configuration revisions*
+   below) + the state DB if they do not exist;
 2. generates the bootstrap admin key and **prints it to the terminal**
    (and also stores it in `data/bootstrap_admin.key`, 0600);
 3. mints a one-time magic link
@@ -27,8 +28,8 @@ The magic link is single-use and expires after 5 minutes. A subsequent
 
 ```bash
 ./scripts/setup.sh          # venv + editable install
-silene init                # scaffold config + state DB
-silene check-config        # validate silene.yaml
+silene init                # configuration revision 1 + state DB
+silene check-config        # validate the active configuration
 silene run                 # production-style (no --reload)
 # or: make dev              # auto-reload for development
 ```
@@ -123,17 +124,23 @@ confirm. The step-by-step version of both bypasses is in
 knowingly, for a file you verified.
 
 **Data.** Config and state live in the OS-native user data directory,
-which an uninstall leaves in place (delete it by hand to remove
-everything):
+which an uninstall leaves in place:
 
 - Windows: `%APPDATA%\Silene`
 - macOS: `~/Library/Application Support/Silene`
 - Linux (`silene-desktop` from a checkout): `$XDG_DATA_HOME/silene` (or `~/.local/share/silene`)
 
+It holds the source credentials and the keys. To remove everything,
+erase it from Silene **before** uninstalling: *Remove Silene* in the
+console, then *Erase the data of this computer* (see
+[Removing Silene](#removing-silene)).
+
 At each start, a schema migration pending after an update runs behind a
 backup in `backups/` (decision I-12, as `silene run`); if it fails, the
-backup is restored and the app refuses to start, saying why. A manual
-restore's marker suspends the publication at the next start (I-19).
+backup is restored and the app refuses to start, saying why. A restore
+prepared from the console's Maintenance page is switched in first,
+before any database opens; *Restart Silene now* restarts the app in its
+own window to apply it (decision I-33).
 
 **Launcher.** The app picks a loopback port, mints the same one-time
 magic link as `silene start`, and opens the wizard in its native window.
@@ -262,7 +269,13 @@ service that starts with the machine, install the archive as root
   level*): Elasticsearch and OpenSearch in a supported version are level
   B; a version outside the supported range is level C and needs
   `publication.level_override` (a reason and a date); no visibility
-  proof or refused credentials is level D and never publishes.
+  proof or refused credentials is level D and never publishes. A level
+  C source is acknowledged in the dashboard's Security zone once *Check
+  the source now* measured it (a reason and a confirmation).
+- The dashboard (`/admin/ui`, or `GET /admin/v1/dashboard`) gives each
+  zone's state: `ok`, `conseil` (advice), `incident` or `inconnu`
+  (unknown, never shown as green), with the date of each measurement
+  and the action to take.
 - Emergency stop: *Suspend publication* on the dashboard, or
   `POST /admin/v1/publication/suspend`; resume the same way.
 - Liveness: `GET /v1/livez`
@@ -293,46 +306,80 @@ answers from that copy: the Omeka S site is only read, never changed.
    `silene run`.
 3. **Admin login.** Open `http://127.0.0.1:8000/admin/login` and paste
    the admin key if the one-time link has expired.
-4. **The Omeka S assistant.** *Setup wizard* → *Use the Omeka S
-   assistant* (`/admin/ui/setup/omeka`), in English or French (language
-   switch in the header):
-   1. *Address*: the address of the site as a browser shows it
-      (`https://collections.example.org`, a public site under `/s/<site>`,
-      or the API address ending in `/api`). Silene checks it with a few
-      anonymous requests and shows the Omeka S version: 16 requests at
-      most and 10 s in all for each check, shared by every address it
-      tries (a `/s/<site>` address and its installation), and the check
-      runs again when you continue (`SILENE_DISCOVERY_MAX_REQUESTS`,
-      `SILENE_DISCOVERY_DEADLINE`). Any other answer is refused with a
-      plain message and nothing is set up.
-   2. *Information to show*: the first time, Silene switches to its own
-      store (`backend: {type: mirror}`), unpublished, and declares the
-      site as a source. It reads up to 100 public items, proposes where
-      each piece of information (title, creators, date...) is kept and
-      shows real examples before and after. Nothing is shown to the
-      public until you tick it; what you show can also be searched. The
-      identifier and type of each record are always part of it.
-   3. *Copy*: Silene copies the public items of the site with the
-      information you chose. The page follows the copy on its own.
-      Changing the information to show while a copy runs stops that copy
-      at its next page and starts a fresh one; a copy read but not put in
-      service says so and offers to run it again.
-   4. *Publication*: who may use the API (only you with a key that has
-      preview access, the default; partners with a key; or everyone).
-      The page then gives a record URL to try, such as
-      `http://127.0.0.1:8000/v1/records/<id>`. The API answers on this
-      computer only until the computer is published on the network (see
-      *Deploying behind a reverse proxy*).
+4. **The setup assistant.** *Setup* (`/admin/ui/setup`), in English or
+   French (language switch in the header; on the first screen, choosing
+   a language previews it, and *Make it the default* saves it in the
+   configuration). Seven screens, the same for an Omeka S site, an
+   OAI-PMH repository and a file:
+   0. *Welcome*: the language; Silene runs **on this computer** (a trial
+      or a small collection) or **as a service** for other people; the
+      system check (data folder, free space for a first copy, folder
+      private and writable, local store with full-text search, port,
+      version). A check that fails says what to do, and the assistant
+      does not go on until it passes.
+   1. *Connection*: the address of the collection as a browser shows it
+      (an Omeka S site, `https://collections.example.org`, a public site
+      under `/s/<site>`, or its API ending in `/api`; an OAI-PMH
+      repository), or a file (CSV or Dublin Core XML). Silene checks an
+      address with a few anonymous requests: 16 requests at most and
+      10 s in all, shared by every address it tries
+      (`SILENE_DISCOVERY_MAX_REQUESTS`, `SILENE_DISCOVERY_DEADLINE`).
+      - Omeka S 4.1 or 4.2: the assistant goes on.
+      - An OAI-PMH repository: you confirm that what it shows without a
+        password is meant for publication, then the assistant goes on.
+      - Elasticsearch, OpenSearch or Solr: the page explains that this
+        source is set up in the expert configuration and links to it.
+      - Anything else (software not recognised, a password asked, a
+        version not tested): a plain message and a **support sheet** for
+        the person who runs the source, to print or to download as text
+        (`/admin/ui/setup/support-sheet`, `…/support-sheet.txt`). It
+        names the software found, the interface to enable and the
+        minimal access to grant, and never holds a password, a key or
+        the query part of the address.
+      - A file: you confirm it is meant for publication; it is kept in
+        Silene's private folder until its copy ends.
+      The first time, Silene switches to its own store
+      (`backend: {type: mirror}`), unpublished, and declares the source.
+   2. *Collections*: the item sets of the Omeka S site, the sets of the
+      repository, or the file, each with the number of records the source
+      or the copy measured and a few titles; *records without
+      collection* is listed like the others. Nothing is ticked: tick one
+      collection at least (a collection known to be empty is accepted
+      only if you say so). Silene copies the whole source; the ticked
+      collections are what it publishes. Changing them later does not
+      copy anything again, and a record moved out of every published
+      collection stops being served after the next copy.
+   3. *Records*: Silene proposes where each piece of information (title,
+      creators, date...) is kept and shows three real records before and
+      after. Nothing is shown to the public until you tick it; what you
+      show can also be searched. The identifier and the type of each
+      record are always part of it. Then Silene copies the source; the
+      page shows the progress when you ask (*Show the progress*).
+   4. *Publication*: who may use the API: only you with a key that has
+      preview access (the default), partners with a key, or everyone.
+   5. *Verification*: Silene tests the configuration it is about to
+      publish on its copy: a search, a record, the collections, the
+      access. A problem that blocks is said plainly; a warning is
+      accepted with a button.
+   6. *Go-live*: *Publish* is offered only once the verification
+      matches what is about to be published: change the information to
+      show afterwards and the verification must run again. The page then
+      gives a record URL and a search URL to try, such as
+      `http://127.0.0.1:8000/v1/records/<id>`. On this computer, the API
+      answers on this computer only until the computer is published on
+      the network (see *Deploying behind a reverse proxy*).
 
    The assistant refuses to replace a publication already served from
    a search engine (`409 publication_in_service`) and to take over a
    configuration that declares other sources (`409 other_sources_declared`):
-   use the expert wizard and the *Data imports* and *Mapping* pages
-   there. Coming back with the same address resumes where you were.
-   While publication is suspended (emergency stop, or a copy too old),
-   the assistant may change the information to show and copy the site
-   again, but refuses to publish (`409 publication_in_service`): only
-   *Resume publication* on the dashboard lifts a suspension.
+   use the expert configuration and the *Data imports* and *Mapping* pages
+   there. Coming back with the same address resumes where you were;
+   *Start again with another source* withdraws a source not yet
+   published. While publication is suspended (emergency stop, or a copy
+   too old), the assistant refuses to change the collections, the
+   information to show or the access, and to publish (`409
+   publication_in_service`): only *Resume publication* on the dashboard
+   lifts a suspension.
 
 **What Silene reads from Omeka S, and what it never reads.** The REST
 API anonymously, never with a key or a password: the public items, their
@@ -369,14 +416,16 @@ OpenSearch, and publishes once its mapping and visibility are validated;
 another version is level C (publication refused without an expert
 acknowledgement).
 
-In the setup wizard (`/admin/ui/setup`), pick *Apache Solr (9.x or 10.x)*
+In the expert configuration (*Setup* → *Start the expert configuration*,
+`/admin/ui/setup/backend`), pick *Apache Solr (9.x or 10.x)*
 and enter the server address **without** `/solr` (`http://localhost:8983`;
 an address ending in `/solr` is refused with the corrected one), then
-*Test connection*: Silene reads `/solr/admin/info/system` once and shows
+*Test the connection*: Silene reads `/solr/admin/info/system` once and shows
 the version. At the next step, enter the core or collection, or leave it
-empty and *Scan the backend* to list them. *Detect a backend on this
-machine* also tries `localhost:8983`. Or configure it in
-`config/silene.yaml`:
+empty and *Scan the engine* to list them. *Detect an engine on this
+machine* also tries `localhost:8983`. Or write it in a YAML file and
+import it as a new configuration revision (`silene config import
+<file>`, service stopped):
 
 ```yaml
 backend:
@@ -438,10 +487,98 @@ cores (see the *Development* section of the README).
 ## Runtime path variables
 
 - `SILENE_HOME`
-- `SILENE_CONFIG_PATH`
+- `SILENE_CONFIG_SEED` — a YAML file that only creates configuration
+  revision 1 (see below). `SILENE_CONFIG_PATH` was renamed: a start with
+  it set is refused, with a message naming `SILENE_CONFIG_SEED`
 - `SILENE_STATE_DB_PATH`
 - `SILENE_BOOTSTRAP_ADMIN_KEY`
+- `SILENE_SUPERVISOR` — `systemd` or `container` when something starts
+  Silene again after it exits: the console then offers *Restart Silene
+  now* (exit 75) to apply a prepared restore (decision I-33). Set by the
+  server archive's unit, `docker-compose.yml` and `deploy/k8s/silene.yaml`
 - `SILENE_METRICS_TOKEN` — bearer token for scraping `/metrics`; without it only the admin key opens `/metrics`, in every environment (example scrape job: `ops/prometheus/prometheus.yml`)
+
+## Configuration revisions, seed and rollback
+
+The configuration is kept as immutable revisions (decisions I-31, I-32):
+
+```text
+SILENE_HOME/config/active.json             # the active revision
+SILENE_HOME/config/revisions/<n>/silene.yaml
+SILENE_HOME/config/revisions/<n>/manifest.json   # date, admin key, reason, digest, publication revision
+SILENE_HOME/secrets/backend_password.<n>   # written with revision n, never overwritten
+```
+
+- **First start.** An existing `config/silene.yaml` (an installation
+  older than the revisions) becomes revision 1, unchanged, and is renamed
+  `config/silene.yaml.imported`. Otherwise the seed named by
+  `SILENE_CONFIG_SEED` becomes revision 1, unpublished (publish from the
+  console, after the index check). Otherwise `silene init`, `silene
+  start` or the first change writes it. A backup (`pre-revisions`) is
+  taken first when a database exists. A seed that cannot be read or
+  validated stops the start with its reason; nothing is written.
+- **Later starts read the active revision only.** An edited seed is
+  reported (dashboard, `silene config status`, `GET
+  /admin/v1/config/revisions` with `"seed": {"changed": true}`, a
+  `config_seed_changed` warning in the log), never applied on its own: a
+  restart cannot undo a suspension or an unpublication made in the
+  console. Import it explicitly: the *History* page (*Import the seed*),
+  `POST /admin/v1/config/import` (the declared seed only, never a path
+  sent in the request) or, service stopped, `silene config import`.
+- **Rollback.** The *History* page, `POST
+  /admin/v1/config/revisions/<k>/rollback` or, service stopped, `silene
+  config rollback <k>` writes revision n+1 with the content of k: its
+  configuration and the secret files it cites, together. The service
+  state stays (unpublished stays unpublished; suspended stays suspended,
+  with its reason, and resumes later in the access mode of k). A
+  revision that exposes more than the active one is refused (`409
+  rollback_widens`, `409 import_widens`, exit 3 for the CLI) with the
+  axes that widen, until you confirm that exact pair: `{"confirm":
+  {"active": n, "target": "k"}}`, `--confirm-widening n:k`, or the
+  confirmation button of the page. If another change lands meanwhile,
+  the confirmation no longer holds (`409 conflict`): check again.
+- **The state database never moves (decision I-39).** A rollback or an
+  import keeps the active `storage.sqlite_path`, like the service state:
+  keys, revocations, sessions and jobs stay those of the database in
+  use, nothing is refused, and a warning says so when revision k (or the
+  imported file) named another path (`config_state_path_kept` in the
+  log). To move the database, change `storage.sqlite_path` in the expert
+  configuration or set `SILENE_STATE_DB_PATH`; to get earlier keys back,
+  restore a backup.
+- **Credentials and a rollback.** A revision that reads the backend
+  credential from an environment variable (`password_env`, `token_env`)
+  is refused as a rollback target (`409 credentials_not_carried`) unless
+  the active revision reads the same variable for the same backend:
+  re-enter the credential, then change the configuration.
+- **CLI and a running service.** `silene config rollback`, `import` and
+  `init --force` refuse to run while a server holds the home
+  (`config_service_running`). A server that cannot take the serving
+  lock within ten seconds (another command holds it) refuses to start
+  (`serving_lock_unavailable`):
+  use the console or the API, which apply the change to the running
+  service. `silene config status` and `revisions` only read.
+- **Retention.** The 20 latest revisions are kept; a secret file goes
+  when no kept revision cites it (files you manage yourself, under other
+  names, are never touched). An interrupted write (crash, power cut)
+  leaves the previous revision active; the next start removes what it
+  left. Files are `0600`, directories `0700`; a symbolic link inside the
+  store is refused (the seed may be one).
+
+**Docker Compose.** `docker-compose.yml` keeps the whole `SILENE_HOME`
+(`/var/lib/silene`) on the named volume `silene-home` and mounts
+`examples/config.docker.yaml` read-only as the seed
+(`SILENE_CONFIG_SEED=/etc/silene/seed.yaml`). Editing that file after the
+first start changes nothing until you import it. `restart: unless-stopped`
+and `SILENE_SUPERVISOR=container` let the console restart Silene to apply
+a restore it prepared.
+
+**Kubernetes.** `deploy/k8s/silene.yaml` mounts a persistent volume on
+the whole `SILENE_HOME` (`/var/lib/silene`: databases, revisions,
+secrets, backups, logs) and the `silene-seed` ConfigMap read-only under
+`/etc/silene/seed/` (`SILENE_CONFIG_SEED=/etc/silene/seed/silene.yaml`);
+the root filesystem stays read-only. Updating the ConfigMap is reported,
+then imported from the console or the API. `SILENE_SUPERVISOR=container`:
+the kubelet starts the container again after "restart now".
 
 ## Stop/restart
 
@@ -457,6 +594,56 @@ python -m pip install --no-index --find-links /path/to/wheels -e .[dev]
 ```
 
 Then continue with `silene init` and `silene run`.
+
+The `dev` extra includes `playwright` (with `greenlet` and `pyee`) for
+the browser tests: the wheelhouse needs their wheels, not a browser.
+Without a Chromium for Playwright (`python -m playwright install
+chromium`, from a machine that can reach its download host) the
+`tests/browser` suite is skipped; nothing else depends on it.
+
+## Removing Silene
+
+*Remove Silene* (`/admin/ui/retire`, *Retirer Silene*, spec V1 §13.4)
+lists, in this order, what to do before removing the program. Each step
+is also an admin API call (`/admin/v1/retirement/*`, SPECS §13.19);
+none touches the source.
+
+1. **Unpublish**: status `unpublished`, a new configuration revision.
+   Every public surface answers `503 unpublished`. This is not the
+   emergency suspension: there is nothing to resume, publishing again
+   goes through the assistant.
+2. **Revoke every partner key**, at once; administration keys stay.
+3. **Stop the synchronisations**: every synchronisation cancelled, and
+   nothing queued until *Resume*, across restarts. Backups still run (one
+   under way goes on).
+4. **Delete the copy** (mirror mode): the records Silene copied, in one
+   transaction. An OAI-PMH client receives a `deleted` header for each
+   identifier it could have been served, and for those alone (decision
+   I-7); a record never published leaves no trace.
+5. **Export**: the settings without secrets (a YAML file) and a full
+   backup (*Back up*, then download it from *Maintenance*).
+6. **Uninstall the program** and **erase the data**:
+   - desktop app: erase from Silene **first** (decision I-38), with the
+     typed word `ERASE` (or `EFFACER`): Silene stops, deletes its data
+     folder and closes; then uninstall (`msiexec /x`, or delete
+     `Silene.app` and forget its receipt). The erasure deletes only the
+     app's own folder (`%APPDATA%\Silene`, `~/Library/Application
+     Support/Silene`, `~/.local/share/silene`), and refuses, deleting
+     nothing, a folder set elsewhere with `SILENE_HOME`, a link or
+     junction inside it, or files Silene did not write;
+   - Linux server: `sudo /opt/silene/current/uninstall.sh --purge
+     --backup-to /root/silene-export` ([Uninstall](#uninstall));
+   - Docker Compose: `silene backup create` in the container first if
+     you want a copy (then copy it out of `/var/lib/silene/backups`),
+     `docker compose down`, then delete Silene's volume alone, `docker
+     volume rm <project>_silene-home` (`docker volume ls` names it).
+     Never `down --volumes`: it would also delete the volumes of the
+     other services, the example search engine's included.
+
+Until the data are erased they hold the source credentials and the
+keys: keep them, and the exports, as protected as the source itself.
+Silene cannot reach the copies others made: records harvested over
+OAI-PMH, caches, their backups. The page says so; tell your partners.
 
 ## Linux server: archive and systemd service
 
@@ -574,25 +761,51 @@ copy, whichever is newer. A newer report without a backup (that upgrade
 migrated nothing) puts nothing back: an older copy would predate the
 data in service. Data written since the upgrade is lost with an `update
 apply` backup, or kept aside in `/var/lib/silene/backups/rolled-back-*`
-with a pre-upgrade copy. Either way the publication is left suspended at
-the next start (decision I-19): `silene update restore` records it for a
-backup, `silene update mark-restored` of the previous version (as
-`silene`, once the copy is back) for a pre-upgrade copy; when that record
-cannot be written, the rollback stops before switching, service stopped.
-Resume the publication from the console once you have checked what came
-back. A previous version too old to record it is named in the plan.
+with a pre-upgrade copy. Either way the publication is left suspended
+(decisions I-19, I-33): `silene update restore` writes the suspended
+configuration revision in its own switch for a backup, `silene update
+mark-restored` of the previous version (as `silene`, once the copy is
+back) for a pre-upgrade copy; when that revision cannot be written, the
+rollback stops before switching, service stopped. Resume the
+publication from the console once you have checked what came back. A
+previous version too old to write it is named in the plan.
 
 ### Uninstall
 
 ```bash
-sudo /opt/silene/current/uninstall.sh          # keeps /var/lib/silene, /etc/silene and the account
-sudo /opt/silene/current/uninstall.sh --purge  # deletes them too
+sudo /opt/silene/current/uninstall.sh                     # keeps /var/lib/silene, /etc/silene and the account
+sudo /opt/silene/current/uninstall.sh --backup-to /root/silene-export   # the same, a backup exported first
+sudo /opt/silene/current/uninstall.sh --purge --backup-to /root/silene-export
+sudo /opt/silene/current/uninstall.sh --purge --no-backup # deletes them, nothing kept
 ```
 
 Without `--purge`, the configuration, the admin and API keys, the mirror
 and the backups stay; installing the archive again reuses them. API
-keys stop working while Silene is removed. Before `--purge`, keep a copy
-if needed: `sudo tar -C / -czf silene-data.tar.gz var/lib/silene etc/silene`.
+keys stop working while Silene is removed.
+
+`--backup-to DIR` runs `silene backup create` as `silene` first and
+copies the archive to `DIR` (root, `0700`; the file `0600`), outside
+`/opt/silene`, `/var/lib/silene` and `/etc/silene`; if the backup fails,
+nothing is removed. `--purge` asks for that choice: with a terminal it
+offers the export (`/root/silene-export` by default, `no` to skip); with
+`--yes` it refuses until `--backup-to DIR` or `--no-backup` is given.
+The backup holds no secret: source credentials are entered again after a
+restore; admin and API keys come back as hashes (with the same
+`SILENE_API_KEY_PEPPER`, if one is set).
+
+To restore it on a new install:
+
+```bash
+sudo ./install.sh --yes --enable
+sudo systemctl stop silene
+sudo install -o silene -g silene -m 0600 /root/silene-export/<name>.silene-backup /var/lib/silene/backups/
+sudo -u silene /opt/silene/current/bin/silene backup restore <name>.silene-backup
+sudo systemctl start silene
+```
+
+The publication comes back **suspended** (decisions I-19, I-33): check
+what came back, re-enter the source credentials, then resume it from the
+console.
 
 ### Build the archive
 
@@ -797,9 +1010,11 @@ public address.
    installation answers with what it saw); Silene saw the declared scheme
    and, behind a proxy, a request coming from the declared proxy. Every
    check says passed, failed (with the reason) or not run. Until all
-   pass the dashboard shows "Ready locally, external publication not
-   validated"; after, "Public address checked from this server". The last
-   report is kept in `SILENE_HOME/data/network_check.json`.
+   pass the dashboard's Security zone says HTTPS is declared but not
+   checked (and a served publication is "ready locally", its external
+   publication not validated); after, "HTTPS declared and checked from
+   this server", dated by the check. The last report is kept in
+   `SILENE_HOME/data/network_check.json`.
 
 ### What the declaration enforces
 
@@ -973,7 +1188,7 @@ the indices' `index.version.created` and grades it B with the version
 unverified (wizard: "not readable"). `monitor` is optional on
 Elasticsearch, where it opens the whole cluster state; on OpenSearch,
 grant the single action `cluster:monitor/main` so the version is checked
-against the supported range. The wizard's *Test connection* refuses
+against the supported range. The expert configuration's *Test the connection* refuses
 credentials over plain `http://` to a remote host before sending them.
 
 ### Multi-worker deployments
@@ -1042,65 +1257,140 @@ migration fails.
   `update_migration_failed` and the backup's path. A database newer than
   the running version is refused (`update_schema_newer`): install the
   newer version again, or restore a backup made by this one.
-- **Backups.** `SILENE_HOME/backups/auto-<time>-<label>.silene-backup`
-  (0600, directory 0700), the 7 most recent automatic ones kept. A zip
-  with `manifest.json` (format, Silene version, date, SHA-256 of each
-  member, `contains_secrets: false`, schema versions), the state
-  database and the mirror store (copied hot with SQLite's backup API)
-  and `config/silene.yaml` redacted (decision I-10). Secrets
-  (`SILENE_HOME/secrets`, the key files in `SILENE_HOME/data`) are never
-  in it and an update never touches them; keys survive as hashes in the
-  state database. Refused before anything is written when the disk lacks
-  room for twice the databases and configuration plus the largest
-  database and 16 MiB (`update_insufficient_space`).
-- **Commands** (service stopped; they hold the instance lock, and refuse
-  with `update_service_running` otherwise):
+- **Backups** (format 2, decisions I-10, I-34).
+  `SILENE_HOME/backups/manual-<time>[-<label>].silene-backup` (yours) and
+  `auto-<time>-<label>.silene-backup` (before a migration or a restore),
+  0600 in a 0700 directory. A zip with `manifest.json` (format, Silene
+  version, date, kind, installation identity, SHA-256 of each member,
+  `contains_secrets: false`, schema versions, the publication status and
+  revision, the OAI identity, the names of the secrets left out), the
+  state database and the mirror store (copied hot with SQLite's backup
+  API, the service running or not) and every configuration revision kept
+  up to the active one (`config/revisions/<n>/`), read under the
+  revisions' lock. Secrets (`SILENE_HOME/secrets`, the key files in
+  `SILENE_HOME/data`: bootstrap key, OAI token key, CSRF key) are never
+  in it; an inline secret is redacted. API keys survive as hashes in the
+  state database: an installation that hashes them with
+  `SILENE_API_KEY_PEPPER` needs the same value wherever the backup is
+  restored. Format 1 archives (earlier versions) are still read.
+  Refused before anything is written when the disk lacks room for twice
+  the databases and configuration plus the largest database and 16 MiB
+  (`update_insufficient_space` before a migration,
+  `backup_insufficient_space` for a manual backup,
+  `restore_insufficient_space` before a restore).
+- **Retention** (decision I-34). The 7 most recent automatic backups are
+  kept. Manual backups are never deleted by Silene: download them, then
+  delete them (console, `DELETE /admin/v1/backups/{name}`, `silene
+  backup delete`). The console and `GET /admin/v1/backups` advise
+  (`conseil`) above 10 manual backups or when the free space is below the
+  largest backup, and raise an `incident` when the backup taken before a
+  migration would no longer fit: free space before the next update.
+  To erase a backup for good (a request to erase personal data it
+  holds), delete the file wherever it was copied: Silene keeps no other
+  copy, except the state a restore replaced (`restore/replaced-*`, the
+  most recent only: delete it too).
+- **Commands.**
 
   ```bash
+  silene backup create [--label L] [--without-mirror] [--json]  # a manual backup, running or not
+  silene backup list [--json]                  # backups and retention advice
+  silene backup verify <name|path> [--json]    # every member against its checksum
+  silene backup restore [<name|path>] [--cancel] [--json]
+  silene backup delete <name> [--json]
   silene update migrate [--label from-1.0] [--json]   # backup, migrate, restore on failure
-  silene update restore --backup <path> [--json]      # put a backup back
-  silene update mark-restored --archive <name> [--json]  # suspend the publication at the next start
+  silene update restore --backup <path> [--json]      # backup restore, service stopped
+  silene update mark-restored --archive <name> [--json]  # suspend after a restore made by hand
   silene update capabilities [--json]                 # the update contract (read by install.sh)
   ```
 
-  None of them validates the whole configuration: they read
-  `storage.sqlite_path` from the raw YAML (the default otherwise), so a
-  configuration the installed version refuses (a block renamed since)
-  does not stop a migration or a restore. A file that is not YAML, or not
-  a mapping, is refused as JSON (`update_config_unreadable`, exit 4).
-  With `--json`, `migrate` prints `{"status": "backup_taken", "backup":
-  ...}` once its backup exists and before the first migration, then its
-  outcome.
-
-  `restore` checks every member's SHA-256 and refuses a newer format; it
-  replaces the databases, sets aside (never deletes) one the backup did
-  not hold as `<name>.rolled-back-<time>`, and rewrites the configuration
-  only if it changed since the backup (an unchanged file keeps any
-  secret written in it by hand). A file that cannot be put back (disk
-  full, permissions) is reported as `update_restore_failed` with its
-  cause, never a traceback. Exit codes: 0 done, 1 migration failed and
-  data restored, 3 restore failed too (restore by hand before starting
-  any version), 4 refused, nothing changed (a publication marker that
-  cannot be written included: nothing is restored without it).
-- **Publication after a restore** (decision I-19). A restore you run
-  leaves the publication suspended, whatever the mode and the age of the
-  backup: the configuration it brings back may predate an emergency
+  The `update` commands and a `backup restore` with the service stopped
+  hold the instance lock and refuse with `update_service_running` while
+  a server runs on the home. None of them validates the whole
+  configuration: they read `storage.sqlite_path` from the raw YAML (the
+  default otherwise), so a configuration the installed version refuses
+  (a block renamed since) does not stop a migration. A file that is not
+  YAML, or not a mapping, is refused as JSON (`update_config_unreadable`,
+  exit 4). With `--json`, `migrate` prints `{"status": "backup_taken",
+  "backup": ...}` once its backup exists and before the first migration,
+  then its outcome.
+- **Restore** (decision I-33). Every restore checks the archive (each
+  member's SHA-256, no member the manifest does not list, a newer format
+  or schema refused, the configuration valid for this version), backs
+  the present state up (`auto-pre-restore-<time>`, unless the
+  installation is blank), and stages the archive under
+  `SILENE_HOME/restore/`, all before anything Silene serves changes. It
+  is then switched in by one journalled step: the databases, the
+  configuration revisions and their pointer, and the secrets the
+  restored revisions cannot use are moved aside to
+  `restore/replaced-<time>-<id>`, the archive's put in their place, and a
+  new configuration revision written, numbered past both the archive's
+  and the replaced ones, its publication suspended (reason
+  `restored_from_backup: <archive>`) and its publication revision past
+  the replaced one (it never goes back). An archive older than the
+  revisions brings its configuration file back as revision 1 of the
+  restored history. A crash at any step is finished (the switch had
+  committed) or undone and tried once more at the next start;
+  interrupted twice, the restore is abandoned, the previous state kept
+  whole, and an incident says so (`restore/failed.json`, the console and
+  `GET /admin/v1/restore`; acknowledge it with `DELETE
+  /admin/v1/restore`). A target on another filesystem than
+  `SILENE_HOME` (`SILENE_STATE_DB_PATH` elsewhere) is refused
+  (`restore_cross_device`): the switch needs atomic renames.
+  The backend credentials of the replaced installation are never sent to
+  another backend: they carry over only when the archive comes from this
+  installation, was not uploaded, and its backend has the same origin
+  (scheme, host, port) as the replaced active one. Otherwise (another
+  installation, an uploaded archive whatever its `installation_id`, or
+  another backend) the restored revision's `*_env` and `*_file`
+  references are cleared and the console lists the credentials to
+  re-enter (reason `...; backend credentials to re-enter`).
+  - *Service stopped*: `silene backup restore <name|path>` (or `silene
+    update restore --backup <path>`) prepares and switches at once.
+  - *From the console* (Maintenance, *Restore*, confirmed) or `POST
+    /admin/v1/restore`: prepared while serving, switched in at the next
+    start by `silene run`, `silene start` or the desktop app, before any
+    database opens. A server started otherwise (`uvicorn` alone) refuses
+    to start while a restore is prepared (`restore_not_applied`).
+    *Restart Silene now* is offered only when something starts Silene
+    again: the server archive's systemd unit (`SILENE_SUPERVISOR=systemd`,
+    `RestartForceExitStatus=75`), a container whose restart policy brings
+    it back (`SILENE_SUPERVISOR=container`: the compose file's `restart:
+    unless-stopped`, Kubernetes), the desktop app (it restarts in its own
+    window). Otherwise the page shows the commands: stop Silene, start it
+    again. `silene backup restore --cancel` or *Cancel this restore* drops
+    a prepared restore before it is applied.
+  - *From another installation*: copy the archive into the backups
+    folder the Maintenance page shows (or send it with `POST
+    /admin/v1/backups/upload`), then restore it. API keys, public
+    identifiers and the OAI identity come back. The source's secrets do
+    not: the dashboard, the wizard and the Maintenance page list the
+    **credentials to re-enter**, and publishing is refused with
+    `credentials_missing` until they are. The OAI resumption-token key is
+    the new installation's (open harvests start again); set
+    `SILENE_OAI_TOKEN_KEY` to the same value on both to keep them.
+  - An encrypted backup (a passphrase that would let secrets travel with
+    it) is not in V1 (`app/TODO.md`).
+- **Publication after a restore** (decision I-19). A restore leaves the
+  publication suspended, whatever the mode and the age of the backup:
+  the configuration it brings back may predate an emergency
   unpublication, and its mirror may hold records a later synchronisation
-  had withdrawn. `silene update restore` writes
-  `SILENE_HOME/data/restore_pending.json` (0600: archive, date of the
-  backup, date of the restore) before it touches any file, and reports `"publication":
-  "suspended_at_next_start"`; at the next start, before the scheduler and
-  before any request, a serving publication is suspended with the reason
-  `restored_from_backup: <archive>` and the marker deleted. If that
-  suspension fails, Silene does not start (the marker stays). Check what
-  came back, then resume from the console; resuming is refused
+  had withdrawn. The suspension is the revision written by the switch
+  itself, so the first request after the restore already finds it. Check
+  what came back, then resume from the console; resuming is refused
   (`409 visibility_stale`) while a harvested source's visibility check is
   expired: run a full synchronisation first. `--rollback` (passed by
   `update apply` when it restores the backup it took minutes earlier,
-  service stopped) writes no marker and reports `"unchanged"`.
+  service stopped) takes no pre-restore backup, writes no revision (the
+  archive's active one comes back as it was) and reports `"unchanged"`.
   `install.sh --rollback` restores an `update apply` backup without
   `--rollback`, and marks a pre-upgrade copy with `silene update
-  mark-restored`: suspended at the next start either way.
+  mark-restored`: suspended either way.
+- **Exit codes.** `silene update restore`: 0 done, 3 the restore was
+  abandoned (the previous state kept; read the incident), 4 refused,
+  nothing changed. `silene update migrate`: 0 done, 1 migration failed
+  and data restored, 3 restore failed too (restore by hand before
+  starting any version), 4 refused. `silene backup …`: 0 done, 2
+  refused, 1 a restore abandoned.
 
 ### Server archive: `install.sh --upgrade`
 
@@ -1157,13 +1447,14 @@ not answer (manual intervention), 4 refused, nothing changed.
 to check by hand, never as "data restored". To go back later by hand: stop the service, run
 `sudo -u silene /opt/silene/current/bin/silene update restore --backup
 <path from the report>`, point `current` back, start the service, then
-resume the publication from the console (it was suspended at start,
-decision I-19).
+resume the publication from the console (the restore suspended it,
+decisions I-19, I-33).
 
 `install.sh` hands over only to a version that says it speaks this
 contract: it runs `<new>/bin/silene update capabilities --json` (as root,
 offline, reading no data) and checks for contract `silene-update`
-version 2 (`--unit-file`/`--unit-path`, `mark-restored`) with an `apply`
+version 3 (`--unit-file`/`--unit-path`, `mark-restored`, a restore that
+suspends in its own switch) with an `apply`
 command. It checks the archive against its `MANIFEST.sha256` before
 that probe runs anything from it. Any other answer (an archive older
 than L7-b exits with a usage error) takes the offline path.

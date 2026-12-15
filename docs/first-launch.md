@@ -130,10 +130,36 @@ Exit codes, for scripts and support:
 | `1` | start refused: a data migration failed (the backup was restored) or was refused, or the server did not start (with `--headless` too); the reason is in `launcher.log` |
 | `2` | the port given with `--port` is already in use |
 | `3` | no window and no message box could be shown: nothing is served; use `--headless` |
+| `4` | the erasure asked from *Remove Silene* stopped midway: what is left and why are on the terminal (or in a message box) |
 
 If nothing is in the log either, the launcher will try to show a
 native message box explaining where the log is. Take a screenshot
 and file an issue on GitHub with the contents of `launcher.log`.
+
+## Removing Silene from this computer
+
+Uninstalling the app (`msiexec /x`, or deleting `Silene.app` and
+forgetting its receipt) removes the program only: the data folder above
+stays, as with every uninstall, and a new install picks it up. That
+folder holds the configuration, the source credentials, the admin and
+API keys, the copy of the records and the backups.
+
+To remove everything, erase the data **from Silene first**, then
+uninstall (decision I-38). In the console, *Remove Silene*
+(`/admin/ui/retire`, *Retirer Silene*) walks through it: stop
+publishing, revoke the partner keys, stop the synchronisations, delete
+the copy (OAI-PMH clients receive a deletion notice for each record they
+were served), export the settings or a backup if you want to keep them,
+then *Erase the data of this computer*: type `ERASE` (or `EFFACER`), and
+Silene stops its server, deletes its data folder and closes, saying how
+many files it deleted (exit code `0`; `4` if it stopped midway).
+
+The erasure deletes that one folder and nothing else: it refuses, and
+deletes nothing, when the folder is not the app's own (a `SILENE_HOME`
+set elsewhere), holds a link or a junction, or holds files Silene did
+not write; move them away, then try again. What Silene never reached
+stays where it is: the records others harvested or cached, their own
+backups, and the exports you made.
 
 ## Why is the desktop session cookie not `Secure`?
 

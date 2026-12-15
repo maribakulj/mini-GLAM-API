@@ -1,0 +1,53 @@
+{% extends "setup/assistant/_layout.html" %}
+{% block step %}
+{% if copy %}
+<div class="panel" id="assistant-copy" aria-live="polite">
+  <h3>{{ t('assistant.copy.title') }}</h3>
+  <p class="help">{{ t('assistant.copy.lead') }}</p>
+
+  {% if copy.phase == 'running' %}
+  {# No automatic refresh (WCAG 2.2.1): the operator asks for the progress. #}
+  <p>{{ t('assistant.copy.running') }} <a href="{{ prefix }}/sources/{{ source_id }}/copy">{{ t('assistant.copy.refresh') }}</a></p>
+  {% elif copy.phase == 'done' %}
+  <p class="success">{{ t('assistant.copy.done') }}</p>
+  {% elif copy.phase == 'outdated' %}
+  <p class="warning">{{ t('assistant.copy.outdated') }}</p>
+  {% elif copy.phase == 'paused' %}
+  <p class="warning">{{ t('assistant.copy.paused') }} <a href="/admin/ui/imports">{{ t('admin.nav.imports') }}</a></p>
+  {% elif copy.phase in ['failed', 'unactivated'] %}
+  <p class="error" role="alert">{{ t('assistant.copy.' ~ copy.phase) }}{% if failure %} {{ failure }}{% endif %}</p>
+  {% if copy.error_code %}<p class="help">{{ t('assistant.copy.reference') }} <code class="muted">{{ copy.error_code }}</code></p>{% endif %}
+  {% else %}
+  <p>{{ t('assistant.copy.none') }}</p>
+  {% endif %}
+
+  {% if copy.phase != 'none' %}
+  <ul>
+    <li>{{ t('assistant.copy.read') }} {{ fmt_number(copy.read) }}</li>
+    <li>{{ t('assistant.copy.accepted') }} {{ fmt_number(copy.accepted) }}</li>
+    {% if copy.excluded %}<li>{{ t('assistant.copy.excluded') }} {{ fmt_number(copy.excluded) }}</li>{% endif %}
+    {% if copy.invalid %}<li>{{ t('assistant.copy.invalid') }} {{ fmt_number(copy.invalid) }}</li>{% endif %}
+  </ul>
+  {% endif %}
+
+  {% if copy.needs_file %}
+  <p class="warning">{{ t('errors.upload_required') }} <a href="{{ prefix }}/connect">{{ t('assistant.records.again') }}</a></p>
+  {% endif %}
+
+  <div class="actions">
+    {% if copy.phase == 'done' %}
+    <a class="button" href="{{ prefix }}/sources/{{ source_id }}/publication">{{ t('assistant.copy.next') }}</a>
+    {% elif copy.phase in ['failed', 'unactivated', 'outdated', 'none'] and not copy.needs_file %}
+    <form class="inline-form" method="post" action="{{ prefix }}/sources/{{ source_id }}/copy">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <button type="submit">{{ t('assistant.copy.again') }}</button>
+    </form>
+    {% endif %}
+    <a href="{{ prefix }}/sources/{{ source_id }}/records">{{ t('assistant.copy.back') }}</a>
+  </div>
+</div>
+{% else %}
+<p><a href="{{ prefix }}/connect">{{ t('assistant.back.connect') }}</a></p>
+<p><a href="/admin/ui">{{ t('assistant.back.dashboard') }}</a></p>
+{% endif %}
+{% endblock %}

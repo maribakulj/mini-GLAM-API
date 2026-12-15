@@ -15,10 +15,15 @@ Group=silene
 # Defaults; /etc/silene/silene.env overrides them.
 Environment=SILENE_HOME=/var/lib/silene SILENE_ENV=production
 Environment=SILENE_LISTEN_HOST=127.0.0.1 SILENE_LISTEN_PORT=8000
+# systemd starts Silene again: the console offers "restart now" (I-33).
+Environment=SILENE_SUPERVISOR=systemd
 EnvironmentFile=-/etc/silene/silene.env
 WorkingDirectory=/var/lib/silene
 ExecStart=/opt/silene/current/bin/silene run --host ${SILENE_LISTEN_HOST} --port ${SILENE_LISTEN_PORT}
 Restart=on-failure
+# Exit status 75: a restart asked from the console (a prepared restore
+# applied at the next start, decision I-33); started again at once.
+RestartForceExitStatus=75
 RestartSec=5s
 TimeoutStopSec=30s
 UMask=0077

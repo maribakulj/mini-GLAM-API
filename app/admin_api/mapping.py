@@ -14,8 +14,10 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.admin_api.config_history import admin_key_id
 from app.admin_api.imports import pull_params
 from app.auth.dependencies import require_admin_key
+from app.config.revisions import RevisionNote
 from app.dependencies import container
 from app.errors import AppError
 from app.importers import PULLED_KINDS
@@ -74,9 +76,15 @@ def apply_proposal(
     source_id: int,
     body: ApplyProposalRequest,
     limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
+    key_id: str | None = Depends(admin_key_id),
 ) -> dict[str, Any]:
     """Apply the operator's rules to ``mapping``; ``publication.fields`` is unchanged."""
     src = _pulled_source(source_id)
     return service.apply_mapping(
-        src.kind, pull_params(src), body.fields, container.config_manager.config, limit
+        src.kind,
+        pull_params(src),
+        body.fields,
+        container.config_manager.config,
+        limit,
+        note=RevisionNote(reason=f"mapping applied (source {source_id})", key_id=key_id),
     )

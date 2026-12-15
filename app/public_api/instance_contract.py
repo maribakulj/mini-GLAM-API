@@ -125,7 +125,7 @@ def query_parameters(
         params.append(
             _param("facet", _array({"type": "string", "enum": facets}), "Facets to count.")
         )
-    collections = [c.id for c in cfg.publication.scope.collections]
+    collections = [c.id for c in cfg.publication.published_collections()]
     for name in _filters(cfg, absent):
         if name == "collection":
             schema: dict[str, Any] = _array({"type": "string", "enum": collections})

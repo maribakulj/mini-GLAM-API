@@ -301,7 +301,7 @@ def test_windows_install_test_covers_install_selfcheck_launch_and_uninstall() ->
     # The admin key never reaches a command line or the log.
     assert "api_key@$form" in text and "Write-Output $key" not in text
     # A clean runner, checked before installing.
-    assert text.index("not a clean runner") < text.index("'/i'")
+    assert text.index("not a clean runner") < text.index("Write-Output '== Install (msiexec /i")
 
 
 def test_macos_install_test_covers_install_selfcheck_launch_and_uninstall() -> None:
@@ -324,7 +324,7 @@ def test_macos_install_test_covers_install_selfcheck_launch_and_uninstall() -> N
         "uname -m",
     ):
         assert fragment in text, fragment
-    assert text.index("not a clean runner") < text.index('sudo installer -pkg "$pkg"')
+    assert text.index("not a clean runner") < text.index("install_pkg installer.log")
     probe = (SCRIPTS / "probe.sh").read_text(encoding="utf-8")
     for fragment in ("/admin/login", "/admin/ui/setup", "/v1/livez", 'api_key@-"'):
         assert fragment in probe, fragment
@@ -439,7 +439,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("SILENE_DESKTOP_CONSOLE", "1")  # keep stdio for capsys
     for name in (
         "SILENE_STATE_DB_PATH",
-        "SILENE_CONFIG_PATH",
+        "SILENE_CONFIG_SEED",
         "SILENE_MIRROR_DB_PATH",
         "SILENE_BOOTSTRAP_ADMIN_KEY",
         "SILENE_DESKTOP_HEADLESS",
@@ -680,18 +680,21 @@ def test_a_window_never_opens_on_a_server_that_did_not_start(
 
 
 # ---------------------------------------------------------------------------
-# For real: the bundle's entry module, headless, with a restore marker (I-19)
+# For real: the bundle's entry module, headless, with a prepared restore (I-33)
 # ---------------------------------------------------------------------------
 
 
 def test_headless_bundle_entry_serves_the_assistant_and_honours_a_restore(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.update import restore_marker
+    from app.storage.sqlite_store import SQLiteStore
+    from app.update import backup, restore
 
     home = tmp_path / "home"
     (home / "data").mkdir(parents=True)
-    # A published instance, then a manual restore: the marker is pending.
+    monkeypatch.delenv("SILENE_STATE_DB_PATH", raising=False)
+    # A published instance, backed up, then a restore prepared from the
+    # console: it is switched in by the launcher's pre-start.
     (home / "config").mkdir()
     (home / "config" / "silene.yaml").write_text(
         yaml.safe_dump(
@@ -701,9 +704,10 @@ def test_headless_bundle_entry_serves_the_assistant_and_honours_a_restore(
             }
         )
     )
-    marker = restore_marker.write(
-        home, archive=Path("auto-x-t.silene-backup"), backup_created_at=None
-    )
+    SQLiteStore(home / "data" / "silene_state.sqlite3").initialize()
+    archive = backup.create(backup.Layout.of(home), label="t", kind="manual")
+    restore.prepare(archive, home)
+    assert restore.has_pending(home)
     port = desktop.find_free_port(start=30765, count=64)
     env = {
         key: value for key, value in os.environ.items() if not key.startswith(("SILENE_", "PYTHON"))
@@ -747,12 +751,18 @@ def test_headless_bundle_entry_serves_the_assistant_and_honours_a_restore(
             wizard = client.get("/admin/ui/setup", headers={"Cookie": session})
             assert wizard.status_code == 200
             assert 'action="/admin/ui/setup/start"' in wizard.text
-        # The lifespan applied the marker before serving (I-19).
-        assert not marker.exists()
-        config = yaml.safe_load((home / "config" / "silene.yaml").read_text())
+        # The pre-start switched it in before serving (I-33).
+        assert not restore.has_pending(home)
+        # The restored file became revision 1, the suspension revision 2,
+        # in the switch (I-31, I-33); the file of before is set aside.
+        from app.config.revisions import current_config_file
+
+        assert not (home / "config" / "silene.yaml").exists()
+        config = yaml.safe_load(current_config_file(home).read_text())
+        assert current_config_file(home).parent.name == "2"
         assert config["publication"]["status"] == "suspended"
         assert config["publication"]["suspension_reason"] == (
-            "restored_from_backup: auto-x-t.silene-backup"
+            f"restored_from_backup: {archive.name}"
         )
     finally:
         process.terminate()

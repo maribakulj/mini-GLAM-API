@@ -15,6 +15,10 @@ from pathlib import Path
 from app.env import env_str
 from app.storage.migrations import current_version as _schema_version, migrate
 
+# Windows opens a descriptor in text mode unless asked: bytes would be
+# rewritten (LF to CRLF), breaking digests and archives.
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
 # Hash variant tags stored in api_keys.hash_variant. Legacy rows remain on
 # plain SHA-256; new rows use HMAC-SHA256 keyed by the configured pepper.
 _VARIANT_SHA256 = "sha256"
@@ -78,6 +82,21 @@ class ImportSource:
     next_run_at: str | None = None
 
 
+# Public usage for the dashboard (lot L6-d): ``/v1/*`` without the probes.
+_PUBLIC_USAGE_COUNTS = (
+    "SELECT COUNT(*) AS total, COALESCE(SUM(status_code = 429), 0) AS limited, "
+    "COALESCE(SUM(status_code >= 500), 0) AS failed FROM usage_events "
+    "WHERE timestamp >= ? AND endpoint LIKE '/v1/%' "
+    "AND endpoint NOT IN ('/v1/livez', '/v1/readyz')"
+)
+_PUBLIC_USAGE_LATENCY = (
+    "SELECT latency_ms FROM usage_events "
+    "WHERE timestamp >= ? AND endpoint LIKE '/v1/%' "
+    "AND endpoint NOT IN ('/v1/livez', '/v1/readyz') "
+    "ORDER BY latency_ms LIMIT 1 OFFSET ?"
+)
+
+
 def _ensure_private_db(db_path: Path) -> None:
     """Create the state DB (and tighten its journals) as 0600.
 
@@ -89,7 +108,7 @@ def _ensure_private_db(db_path: Path) -> None:
     if str(db_path) == ":memory:":
         return
     try:
-        fd = os.open(db_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fd = os.open(db_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, 0o600)
     except FileExistsError:
         pass
     except OSError:
@@ -125,6 +144,10 @@ class SQLiteStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         _ensure_private_db(self.db_path)
         self._local = threading.local()
+        # Every connection this store opened, whatever the thread: closed
+        # together when the desktop launcher restarts its server (I-33).
+        self._opened: list[sqlite3.Connection] = []
+        self._opened_lock = threading.Lock()
         if pepper is None:
             env = env_str("API_KEY_PEPPER", "").strip()
             pepper = env.encode() if env else None
@@ -145,7 +168,23 @@ class SQLiteStore:
         conn.row_factory = sqlite3.Row
         self._local.conn = conn
         self._local.db_path = self.db_path
+        with self._opened_lock:
+            self._opened = [c for c in self._opened if c is not cached]
+            self._opened.append(conn)
         return conn
+
+    def close_all(self) -> None:
+        """Close every connection of this store, in every thread.
+
+        For a process about to have its databases replaced (the desktop
+        launcher's restart, decision I-33): no handle stays open on them.
+        """
+        with self._opened_lock:
+            opened, self._opened = self._opened, []
+        for conn in opened:
+            with contextlib.suppress(sqlite3.Error):
+                conn.close()
+        self._local = threading.local()
 
     def close(self) -> None:
         """Close the current thread's cached connection, if any."""
@@ -319,6 +358,32 @@ class SQLiteStore:
                 (status, key_id),
             )
         return cur.rowcount > 0
+
+    def revoke_public_keys(self) -> list[str]:
+        """Revoke every partner (``public``) key not revoked yet, in one transaction.
+
+        Lot L6-g (spec V1 §13.4). Administration keys stay: the operator
+        keeps the console. Returns the labels revoked.
+        """
+        with self._connect() as conn:
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
+            labels = [
+                str(row["key_id"])
+                for row in conn.execute(
+                    "SELECT key_id FROM api_keys WHERE role = 'public' AND status != 'revoked' "
+                    "ORDER BY key_id"
+                )
+            ]
+            conn.execute(
+                "UPDATE api_keys SET status = 'revoked' WHERE role = 'public' "
+                "AND status != 'revoked'"
+            )
+            conn.execute(
+                "DELETE FROM ui_sessions WHERE key_id IN "
+                "(SELECT key_id FROM api_keys WHERE role = 'public')"
+            )
+        return labels
 
     def set_key_status_by_secret(self, secret: str, status: str) -> bool:
         """Flip the status row identified by its raw key value (hashed for lookup).
@@ -523,6 +588,33 @@ class SQLiteStore:
     def delete_setup_draft(self, key_id: str) -> None:
         with self._connect() as conn:
             conn.execute("DELETE FROM setup_drafts WHERE key_id = ?", (key_id,))
+
+    # -- The simple assistant (lot L6-f) --------------------------------------
+    def load_assistant_state(self) -> dict[str, object] | None:
+        """Where the simple assistant stands; ``None`` if it never started."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT payload FROM assistant_state WHERE id = 1").fetchone()
+        if row is None:
+            return None
+        try:
+            data = json.loads(row["payload"])
+        except (ValueError, TypeError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def save_assistant_state(self, payload: dict[str, object]) -> None:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO assistant_state (id, payload, updated_at) VALUES (1, ?, ?) "
+                "ON CONFLICT (id) DO UPDATE SET payload = excluded.payload, "
+                "updated_at = excluded.updated_at",
+                (json.dumps(payload, sort_keys=True), now_iso),
+            )
+
+    def delete_assistant_state(self) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM assistant_state WHERE id = 1")
 
     # -- First-run OTP tokens (Sprint 16) ------------------------------------
     def create_setup_otp(self, key_id: str, *, ttl_seconds: int = 300) -> str:
@@ -841,6 +933,42 @@ class SQLiteStore:
                 "SELECT COUNT(*) AS c FROM api_keys WHERE status = 'active'"
             ).fetchone()["c"]
         return {"events": int(total), "errors": int(errors), "active_keys": int(keys)}
+
+    def public_usage_window(self, since: str) -> dict[str, int | None]:
+        """Public requests since ``since`` (ISO-8601, UTC): counts and latency (L6-d).
+
+        Public means a ``/v1/*`` route other than the probes: the console,
+        the admin API and unmatched paths are not usage. 429 and 5xx are
+        counted apart; p50 and p95 are nearest-rank percentiles of
+        ``latency_ms`` (``None`` without a request). Nothing about who
+        called is returned.
+        """
+        with self._connect() as conn:
+            row = conn.execute(_PUBLIC_USAGE_COUNTS, (since,)).fetchone()
+            total = int(row["total"])
+
+            def percentile(share: float) -> int | None:
+                if total == 0:
+                    return None
+                rank = max(1, -(-int(share * 100) * total // 100))  # ceil(share * total)
+                found = conn.execute(_PUBLIC_USAGE_LATENCY, (since, rank - 1)).fetchone()
+                return int(found["latency_ms"]) if found else None
+
+            return {
+                "total": total,
+                "status_429": int(row["limited"]),
+                "status_5xx": int(row["failed"]),
+                "p50_ms": percentile(0.50),
+                "p95_ms": percentile(0.95),
+            }
+
+    def active_key_counts(self) -> dict[str, int]:
+        """Active API keys by role (``admin``, ``public``…), no identifier."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT role, COUNT(*) AS c FROM api_keys WHERE status = 'active' GROUP BY role"
+            ).fetchall()
+        return {str(r["role"]): int(r["c"]) for r in rows}
 
     def storage_stats(self) -> dict[str, object]:
         """Aggregate row counts, schema version and on-disk size.

@@ -18,7 +18,9 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from app.admin_ui.routes import _enforce_csrf, _form, _render, _require_login
+from app.admin_ui.auth import get_ui_key_id
+from app.admin_ui.routes import _enforce_csrf, _error, _form, _render, _require_login
+from app.config.revisions import RevisionNote
 from app.dependencies import container
 from app.errors import AppError
 from app.i18n import EN, resolve_lang, translator
@@ -27,6 +29,7 @@ from app.network import service, snippets
 from app.network.middleware import raw_peer
 from app.network.probe import NetworkReport
 from app.publication import service as publication_service
+from app.user_errors import UiError
 
 logger = get_logger("silene.admin_ui.network")
 
@@ -48,20 +51,36 @@ def _default_upstream(request: Request) -> str:
     return f"[{host}]:{server[1]}" if ":" in host else f"{host}:{server[1]}"
 
 
-def _message(request: Request, exc: AppError) -> str:
+# The rule of the configuration that refused a declaration, read from the
+# model's English reason, said in the operator's language (decision I-35:
+# never the English message alone in the simple mode).
+_REASONS: tuple[tuple[str, str], ...] = (
+    ("does not terminate TLS", "tls"),
+    ("admin_cookie_secure", "cookie"),
+    ("must not carry a path", "path"),
+    ("is not a valid host name", "host"),
+    ("public_base_url must be an http(s) address", "address"),
+    ("trusted_proxies", "proxies"),
+    ("allowed_hosts", "hosts"),
+)
+
+
+def _message(request: Request, exc: AppError) -> str | UiError:
+    t = _t(request)
     field = exc.details.get("field")
     key = f"network.error.{field}"
     if exc.code == "invalid_parameter" and field == "network":
-        # The model's own reason (English): the rule that refused it.
-        return f"{_t(request)('network.error.network')} {exc.message}"
-    return _t(request)(key) if key in EN else exc.message
+        reasons = [k for needle, k in _REASONS if needle in exc.message]
+        said = [t(f"network.error.reason.{k}") for k in reasons] or [t("network.error.network")]
+        return " ".join(said)
+    return t(key) if key in EN else _error(request, exc)
 
 
 def _page(
     request: Request,
     *,
     form: dict[str, str] | None = None,
-    error: str | None = None,
+    error: str | UiError | None = None,
     message: str | None = None,
     report: NetworkReport | None = None,
     status_code: int = 200,
@@ -121,7 +140,13 @@ async def network_save(request: Request) -> Response:
         service.refuse_lockout(
             candidate, request.headers.get("host"), raw_peer(request.scope), request.headers.keys()
         )
-        publication_service.apply_config(candidate, base=live)
+        publication_service.apply_config(
+            candidate,
+            base=live,
+            note=RevisionNote(
+                reason="network declaration (console)", key_id=get_ui_key_id(request)
+            ),
+        )
     except AppError as exc:
         logger.info("network_declaration_refused", code=exc.code, field=exc.details.get("field"))
         values = {k: form.get(k, "") for k in ("public_base_url", "trusted_proxies")}

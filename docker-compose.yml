@@ -22,21 +22,28 @@ services:
       dockerfile: Dockerfile
     image: silene:local
     container_name: silene
+    # Started again after a restart asked from the console (exit 75, I-33).
+    restart: unless-stopped
     depends_on:
       elasticsearch:
         condition: service_healthy
     environment:
       - SILENE_ENV=development
       - SILENE_HOME=/var/lib/silene
-      - SILENE_CONFIG_PATH=/var/lib/silene/config/silene.yaml
+      # The seed: it only creates configuration revision 1; later edits are
+      # applied by `silene config import` or the History page (I-31).
+      - SILENE_CONFIG_SEED=/etc/silene/seed.yaml
       - SILENE_BOOTSTRAP_ADMIN_KEY=dev-admin-key-change-me-in-prod-0000
       - SILENE_LOG_LEVEL=INFO
+      # `restart: unless-stopped` above: the console may offer "restart now".
+      - SILENE_SUPERVISOR=container
     ports:
       - "8000:8000"
     volumes:
-      - silene-state:/var/lib/silene/data
-      - ./examples/config.docker.yaml:/var/lib/silene/config/silene.yaml:ro
+      # The whole SILENE_HOME: databases, configuration revisions, secrets.
+      - silene-home:/var/lib/silene
+      - ./examples/config.docker.yaml:/etc/silene/seed.yaml:ro
 
 volumes:
   es-data:
-  silene-state:
+  silene-home:

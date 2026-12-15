@@ -18,7 +18,11 @@ Install test of the Windows x64 MSI preview on a clean runner
    one-time link to the setup wizard's form (I-28); a window that cannot
    open fails the test;
 6. uninstalls (msiexec /x); the user data in %APPDATA%\Silene stay, as
-   with every uninstall.
+   with every uninstall;
+7. installs again, launches headless on the kept data, and erases them
+   from Silene (lot L6-g, decision I-38): a wrong confirmation word is
+   refused, "ERASE" stops the server, deletes %APPDATA%\Silene and the
+   app exits 0; the last uninstall leaves nothing behind.
 
 Logs (msiexec, launcher.log) go to $env:INSTALL_TEST_LOGS.
 #>
@@ -58,6 +62,50 @@ function Invoke-Bounded([string] $File, [string[]] $Arguments, [int] $Seconds) {
     return $process.ExitCode
 }
 
+function Install-Msi([string] $LogName) {
+    $code = Invoke-Bounded -File 'msiexec.exe' -Seconds 600 -Arguments @(
+        '/i', "`"$Msi`"", '/qn', 'ALLUSERS=2', 'MSIINSTALLPERUSER=1',
+        '/l*v', "`"$(Join-Path $logs $LogName)`"")
+    if ($code -ne 0) { Fail "msiexec /i exited with $code (log: $LogName)" }
+}
+
+function Uninstall-Msi([string] $LogName) {
+    $code = Invoke-Bounded -File 'msiexec.exe' -Seconds 600 -Arguments @(
+        '/x', "`"$Msi`"", '/qn', '/l*v', "`"$(Join-Path $logs $LogName)`"")
+    if ($code -ne 0) { Fail "msiexec /x exited with $code (log: $LogName)" }
+}
+
+# Launch headless and wait for the sign-in page; returns the process.
+function Start-Headless([string] $Exe) {
+    $env:SILENE_DESKTOP_HEADLESS = '1'
+    $process = Start-Process -FilePath $Exe -ArgumentList @('--port', "$Port") -PassThru
+    $null = $process.Handle
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $status = '000'
+    while ((Get-Date) -lt $deadline) {
+        if ($process.HasExited) { Fail "the app exited with $($process.ExitCode) before answering" }
+        $status = Get-Status @("http://127.0.0.1:$Port/admin/login")
+        if ($status -eq '200') { return $process }
+        Start-Sleep -Seconds 1
+    }
+    Fail "the sign-in page did not answer 200 within $TimeoutSeconds s (last: $status)"
+}
+
+# POST /admin/v1/retirement/erase; the key goes through a temporary header
+# file outside the uploaded logs, never on a command line.
+function Request-Erase([string] $Word) {
+    $header = [IO.Path]::GetTempFileName()
+    $body = [IO.Path]::GetTempFileName()
+    [IO.File]::WriteAllText($header, "x-api-key: $((Get-Content $keyFile -Raw).Trim())")
+    [IO.File]::WriteAllText($body, "{`"confirm`": `"$Word`"}")
+    try {
+        return Get-Status @('-X', 'POST', '-H', "@$header", '-H', 'content-type: application/json',
+            '--data-binary', "@$body", "http://127.0.0.1:$Port/admin/v1/retirement/erase")
+    } finally {
+        Remove-Item -Force $header, $body
+    }
+}
+
 function Get-Status([string[]] $CurlArguments) {
     $status = & curl.exe -sS -o (Join-Path $work 'body') -w '%{http_code}' @CurlArguments 2>$null
     if ($LASTEXITCODE -ne 0 -or -not $status) { return '000' }
@@ -74,10 +122,7 @@ try {
     }
 
     Write-Output '== Install (msiexec /i, per user, silent)'
-    $code = Invoke-Bounded -File 'msiexec.exe' -Seconds 600 -Arguments @(
-        '/i', "`"$Msi`"", '/qn', 'ALLUSERS=2', 'MSIINSTALLPERUSER=1',
-        '/l*v', "`"$(Join-Path $logs 'msiexec-install.log')`"")
-    if ($code -ne 0) { Fail "msiexec /i exited with $code (log: msiexec-install.log)" }
+    Install-Msi 'msiexec-install.log'
 
     $installed = @(Get-ChildItem $programs -Recurse -Filter 'Silene.exe' -ErrorAction SilentlyContinue)
     if ($installed.Count -ne 1) { Fail "expected one Silene.exe under $programs, found $($installed.Count)" }
@@ -168,6 +213,7 @@ try {
     $status = Get-Status @("$base/v1/livez")
     if ($status -ne '200') { Fail "/v1/livez answered $status" }
     Write-Output "probe: assistant reachable at $base"
+    $keyBefore = (Get-FileHash $keyFile).Hash
 
     Write-Output '== Stop'
     Stop-Process -Id $app.Id -Force
@@ -188,13 +234,35 @@ try {
         Fail 'the one-time link reached launcher.log'
     }
 
-    Write-Output '== Uninstall (msiexec /x)'
-    $code = Invoke-Bounded -File 'msiexec.exe' -Seconds 600 -Arguments @(
-        '/x', "`"$Msi`"", '/qn', '/l*v', "`"$(Join-Path $logs 'msiexec-uninstall.log')`"")
-    if ($code -ne 0) { Fail "msiexec /x exited with $code (log: msiexec-uninstall.log)" }
+    Write-Output '== Uninstall (msiexec /x): the data stay'
+    Uninstall-Msi 'msiexec-uninstall.log'
     if (Test-Path $exe) { Fail "$exe still there after the uninstall" }
     # The data are the user's: an uninstall never deletes them.
     if (-not (Test-Path $keyFile)) { Fail 'the uninstall removed the user data' }
+
+    Write-Output '== Reinstall, then erase the data from Silene (I-38)'
+    Install-Msi 'msiexec-reinstall.log'
+    if (-not (Test-Path $exe)) { Fail "$exe not installed again" }
+    $app = Start-Headless $exe
+    if ((Get-FileHash $keyFile).Hash -ne $keyBefore) { Fail 'the reinstall did not reuse the kept data' }
+    $status = Request-Erase 'DELETE'
+    if ($status -ne '400') { Fail "a wrong confirmation word answered $status, not 400" }
+    if (-not (Test-Path $keyFile)) { Fail 'a refused erasure deleted something' }
+    $status = Request-Erase 'ERASE'
+    if ($status -ne '202') { Fail "the erasure answered $status, not 202" }
+    if (-not $app.WaitForExit(120000)) { Fail 'the app did not exit within 120 s of the erasure' }
+    if ($app.ExitCode -ne 0) { Fail "the app exited with $($app.ExitCode) after the erasure" }
+    $app = $null
+    if (Test-Path $data) {
+        Get-ChildItem $data -Recurse -Force | ForEach-Object { Write-Output "left: $($_.FullName)" }
+        Fail "$data is still there after the erasure"
+    }
+    Write-Output "erasure: $data deleted, the app exited 0"
+
+    Write-Output '== Uninstall again: nothing left'
+    Uninstall-Msi 'msiexec-uninstall-2.log'
+    if (Test-Path $exe) { Fail "$exe still there after the second uninstall" }
+    if (Test-Path $data) { Fail "$data came back" }
     Write-Output 'Windows install test passed'
 } finally {
     if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }

@@ -21,6 +21,512 @@ the old names are simply gone.
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
 
+### V1 conformity, lot L6: assistant and operations
+
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decisions I-7, I-9, I-31 to I-38.
+
+- **Windows: every file Silene writes is opened in binary mode.** On
+  Windows a descriptor from `os.open` is in text mode unless `O_BINARY`
+  is asked, so LF became CRLF: the desktop app refused to start
+  (`config_store_invalid`, revision 1 no longer matching its digest), and
+  backups, restores and uploads went through the same path. Every
+  `os.open` in `app/` now passes the flag, and
+  `tests/security/test_windows_binary_open.py` fails on one that does not.
+- **README no longer reads as Elasticsearch-only.** The introduction
+  names the sources Silene reads today (Omeka S, OAI-PMH, files,
+  Elasticsearch, OpenSearch, Solr); the "I don't have anything yet"
+  note points to the Omeka S assistant (L4) instead of the old OAI-PMH
+  importer route; the architecture diagram shows the two read paths
+  (a search engine read live, or Silene's own `mirror` store filled by
+  imports) in place of a single Elasticsearch box.
+- **Browser and accessibility harness (L6-a).** Spec V1 §5.1, §14,
+  §15.4. Tests: `tests/browser/` (marker `browser`),
+  `tests/security/test_v1_l6a_browser.py`, the CI `browser` job.
+  - *Tooling.* `playwright==1.63.0` joins the `dev` extra (Chromium
+    build 1243), hash-locked in `requirements-dev.txt` with `greenlet`
+    and `pyee`. axe-core 4.14.1 is vendored in `tests/browser/vendor/`
+    (`axe.min.js`, its MPL-2.0 `LICENSE` and `LICENSE-3RD-PARTY.txt`, as
+    the npm tarball ships them); a test checks its SHA-256 and refuses
+    an altered file, and that it is in neither the wheel, the sdist, the
+    image nor the archives. `.gitattributes` and the pre-commit
+    configuration leave the vendored files byte for byte.
+  - *Harness.* Every browser test talks to `uvicorn app.main:app` in a
+    subprocess (`tests/_uvicorn.py`, which now keeps the server's state
+    in its own home); the generic wizard's steps render a draft seeded in
+    the server's state database; the Omeka S assistant is gone through
+    end to end against a stand-in Omeka S on a real socket
+    (`tests/browser/_omeka.py`). No Playwright or no Chromium: skipped;
+    `SILENE_TEST_BROWSER=required`: failed.
+  - *axe.* Rules `wcag2a`, `wcag2aa`, `wcag21aa`, `wcag22aa` on every
+    admin page (dashboard, configuration, network, mapping, keys,
+    imports, activity, help, the generic wizard's landing page and eight
+    steps, the Omeka S assistant from its address to its published
+    screen, the error page; signed out, the sign-in page and a refused
+    sign-in link), in French and in English: no `serious` or `critical`
+    violation, the others written per page to `SILENE_AXE_REPORT_DIR`.
+    Not reached yet: the generic wizard's result page, which needs a
+    publication from a search engine. Found and fixed: the
+    language links told apart by colour only (`link-in-text-block`,
+    serious, every signed-in page) and the copy page's automatic refresh
+    every 3 s (`meta-refresh`, critical); the run now reports no
+    violation of any impact.
+  - *Keyboard.* On every page: the first Tab reaches the skip link,
+    visible, and Enter moves the focus to `<main>`; Tab visits every
+    focusable element in document order, each with a focus outline of
+    non-zero width, then leaves the page, and Shift+Tab walks back (no
+    trap); the navigation is tabbed in its reading order.
+  - *Shared layout.* A skip link to `<main id="main">` first in every
+    page; a 3 px `:focus-visible` outline; links underlined (navigation
+    links when current or hovered); the language links carry `lang` and
+    `hreflang`, and the switch is a labelled group; the navigation is a
+    labelled landmark marking the current page (`aria-current="page"`,
+    `"true"` for its section); the generic wizard marks its current step
+    (`aria-current="step"`) like the Omeka S one. Every "Back" or
+    "Resume" button nested in a link is now a link styled as a button.
+    Inline `style` attributes, which the CSP (`style-src 'self'`) never
+    applied, became classes.
+  - *Omeka S copy page.* No more automatic refresh (WCAG 2.2.1): while
+    the copy runs, the page says so and offers *Show the progress*.
+  - *CI.* New `browser` job in `ci.yml` (`ubuntu-24.04`, actions pinned
+    by commit): `playwright install --with-deps chromium`, then
+    `pytest -m browser --no-cov tests/browser` with
+    `SILENE_TEST_BROWSER=required`; the axe report is uploaded as the
+    `axe-report` artifact, even on failure. `release.yml` calls
+    `ci.yml`, so the job gates every release.
+- **Configuration revisions, rollback and seed (L6-b).** Spec V1
+  OPS-01, OPS-02, TST-17; decisions I-11, I-12, I-31, I-32. Tests:
+  `tests/security/test_v1_l6b_revisions.py`; `scripts/docker-e2e.sh`.
+  - *Revisions.* The configuration is no longer one `config/silene.yaml`
+    rewritten in place: each change writes an immutable revision
+    `SILENE_HOME/config/revisions/<n>/` (the YAML and a manifest: date,
+    admin key, reason, SHA-256, publication revision), staged in a
+    temporary directory, renamed, then made active by replacing
+    `config/active.json` (`os.replace`), under a lock shared by every
+    process. Secrets are written as `secrets/backend_password.<n>` (or
+    `backend_token.<n>`), never overwritten, and deleted only once no kept
+    revision cites them (20 revisions kept; files the operator manages
+    under other names are never touched). What an interrupted write left
+    is removed at start; a write that fails in process removes its own
+    files. Files `0600`, directories `0700`, symbolic links refused.
+    `app/config/file_transaction.py` is gone.
+  - *TST-17.* A real process committing a revision is killed (SIGKILL)
+    before each of its write steps (every file creation, write, fsync,
+    rename, replace and deletion, and the named steps secrets, config,
+    manifest, revision, pointer: 87 points over a first revision, a next
+    one and one that prunes): the restart always finds the old revision
+    or the new one, whole (digest checked), with the secrets it cites,
+    never a mix, and the store takes the next revision.
+  - *Seed (I-31).* `SILENE_CONFIG_PATH` is renamed `SILENE_CONFIG_SEED`:
+    a start with the old variable set is refused, naming the new one.
+    The seed only creates revision 1 (imported unpublished); an existing
+    `config/silene.yaml` takes precedence, as is, and is renamed
+    `config/silene.yaml.imported`; a backup (`pre-revisions`) comes first
+    when a database exists. A later edit of the seed is reported
+    (dashboard, `silene config status`, the History page, `GET
+    /admin/v1/config/revisions`, a `config_seed_changed` log line), never
+    applied by a restart: a suspension made in the console stays.
+  - *Rollback and import (I-32).* `POST
+    /admin/v1/config/revisions/{n}/rollback` and `POST
+    /admin/v1/config/import` (the declared seed only) write revision n+1
+    through `apply_config` (checks, compare-and-swap; the publication
+    revision only moves forward), config and secrets together, under the
+    active service state. A target wider than the active configuration
+    (access mode, scope, field x use, anonymous capabilities, OAI,
+    source, or any field outside the reviewed neutral list; a static
+    test classifies every `AppConfig` field) answers `409
+    rollback_widens` / `409 import_widens` with its axes until the pair
+    (active, target) is confirmed; a stale confirmation is a `409
+    conflict`; a revision the active service state cannot serve is
+    `409 target_unservable`.
+  - *Surfaces.* `GET /admin/v1/config/revisions` and `GET …/{n}`
+    (secrets masked); the expert console's *History* page
+    (`/admin/ui/config/history`, axe-checked in French and English);
+    `silene config status|revisions|rollback|import` (writes refused
+    while a server runs on the home); the dashboard and `GET
+    /admin/v1/publication` show the active revision.
+  - *DP-12, OPS-02.* The frozen state of a request carries its
+    configuration revision; each job records the revision it was
+    submitted under (state migration 17, `jobs.config_revision`), and a
+    synchronisation caught by a revision that no longer reads the mirror
+    stops (`config_changed`) instead of continuing.
+  - *Deployment.* Kubernetes: a persistent volume on the whole
+    `SILENE_HOME` (`/var/lib/silene`), the ConfigMap (`silene-seed`)
+    read-only under `/etc/silene/seed/`, `readOnlyRootFilesystem` kept.
+    Compose: the named volume `silene-home` on `/var/lib/silene` (was
+    `silene-state` on its `data/` only) and the seed
+    `examples/config.docker.yaml` read-only on `/etc/silene/seed.yaml`.
+    Backups record the configuration revision; restoring one writes a new
+    revision, and restoring a backup taken before the revisions sets them
+    aside for the version that reads `config/silene.yaml`. The Docker
+    end-to-end journey checks that the previous version's configuration
+    becomes the active revision and that the active revision survives a
+    restart.
+- **Backups and restores (L6-c).** Spec V1 OPS-04, TST-19, §13;
+  decisions I-10, I-12, I-19, I-33, I-34. Tests:
+  `tests/security/test_v1_l6c_backup.py`,
+  `tests/security/test_v1_l6c_restore_crash.py`,
+  `tests/security/test_v1_l6c_clean_install.py`, the browser suite;
+  `scripts/docker-e2e.sh`, `scripts/server-archive/test-systemd.sh`.
+  - *Format 2.* A `.silene-backup` holds the state database, the mirror
+    store (both copied hot) and every configuration revision kept up to
+    the active one (`config/revisions/<n>/`, read under the revisions'
+    lock), each member under its SHA-256; the manifest adds the kind
+    (`manual`, `automatic`), the installation identity
+    (`data/installation_id`), the publication status and revision, the
+    OAI identity and the names of the secrets left out. No secret, ever
+    (a canary written as a secret is in no member); a changed byte, a
+    member the manifest does not list, a manifest claiming secrets, a
+    newer format or schema are refused before anything changes. Format 1
+    archives are still restored (their configuration file becomes
+    revision 1 of the restored history).
+  - *Restore as one journalled switch (I-33).* Checked, the present
+    state backed up (`auto-pre-restore-*`), the archive staged under
+    `SILENE_HOME/restore/`, then switched in: databases, revisions and
+    pointer, and the secrets the restored revisions cannot use moved
+    aside, the archive's put in place, and a `suspended` revision
+    (`restored_from_backup: <archive>`) written in the same switch,
+    numbered max(archive, replaced) + 1, its publication revision past
+    the replaced one. A crash is finished (committed) or undone and
+    retried once at the next start; twice, the restore is abandoned, the
+    previous state kept, an incident raised (`restore/failed.json`). A
+    real process killed at each of the switch's 62 write points
+    (creations, writes, fsyncs, renames, replaces, deletions and the
+    named steps journal, revision, out, in, pointer, committed, done)
+    always ends restored, whole, after the next start; killed in two
+    attempts, it ends with the previous state, whole.
+  - *Prepared while serving, applied at the next start.* The console and
+    `POST /admin/v1/restore` prepare it; `silene run`, `silene start` and
+    the desktop app apply it before any database opens; a server started
+    otherwise refuses to start (`restore_not_applied`). "Restart now"
+    (`POST /admin/v1/restart`, exit 75) is offered only when something
+    starts Silene again: `SILENE_SUPERVISOR=systemd` (the server
+    archive's unit, with `RestartForceExitStatus=75`),
+    `SILENE_SUPERVISOR=container` (compose `restart: unless-stopped`,
+    Kubernetes), the desktop app (in-process restart). The I-19 marker
+    `data/restore_pending.json` and `app/update/restore_marker.py` are
+    gone: `silene update restore` and `silene update mark-restored` write
+    the suspended revision themselves. Update contract version 3.
+  - *Surfaces.* `silene backup create|list|verify|restore|delete`; `GET
+    /admin/v1/backups`, `POST` (a job), `/upload` (raw body, kept once it
+    verifies), `/{name}`, `/download`, `/verify`, `DELETE`; `GET|POST|DELETE
+    /admin/v1/restore`; the console's *Maintenance* page
+    (`/admin/ui/maintenance`, French and English, axe and keyboard
+    checked).
+  - *Retention (I-34).* Manual backups (`manual-*`) are never deleted by
+    Silene; their creation is refused when the disk lacks room
+    (`backup_insufficient_space`). Indicators for the dashboard (lot
+    L6-d): `conseil` above 10 manual backups or when the free space is
+    below the largest backup, `incident` when the pre-migration backup
+    would no longer fit or a restore was abandoned.
+  - *Credentials to re-enter (I-10).* A source whose secret is missing
+    (as after a restore on another installation) is listed by `GET
+    /admin/v1/status`, the dashboard, the wizard and the Maintenance
+    page; publishing it is refused with `409 credentials_missing`.
+  - *Acceptance.* Installation A is served and backed up hot while keys
+    are written (integrity checked); a blank installation B restores it:
+    API keys, public identifiers and the OAI identity are A's, the
+    publication is suspended before the first request; a fresh mirror
+    resumes, a stale one is refused (`visibility_stale`); a restore
+    prepared from B's API is applied by "restart now" (exit 75). The
+    Docker journey restores a container's backup into a fresh volume and
+    applies a prepared restore through Docker's restart policy; the
+    systemd journey does the same through `RestartForceExitStatus=75`.
+- **Dashboard (L6-d).** Spec V1 §13.1, §12.1, INS-07, MAP-05, OPS-05;
+  decisions D-8, I-2, I-6, I-31, I-34. Tests:
+  `tests/security/test_v1_l6d_dashboard.py`,
+  `tests/browser/test_l6d_dashboard.py`, the browser suite.
+  - *One service, two surfaces.* `app/dashboard/` reads every
+    measurement once (`readings.py`, the only I/O), turns it into seven
+    zones by pure functions (`zones.py`, `zones_ops.py`) and serves both
+    `/admin/ui` and `GET /admin/v1/dashboard`. The page's former
+    constant "service: running" is gone.
+  - *Four levels, dated.* Every indicator is `ok`, `conseil`,
+    `incident` or `inconnu`, carries the date of its measurement and an
+    action; an indicator other than `inconnu` without a date cannot be
+    built, so nothing is green without a check that ran. A zone's level
+    is its worst indicator. What Silene does not measure yet (the expiry
+    of secrets and certificates, the estimated total of a live source)
+    is shown as unknown.
+  - *Zones.* Publication: not published, local, checked from outside
+    (the network report of L7-b), suspended by hand (`conseil`) or by
+    Silene (`incident`), source or store failing (`incident`). Source:
+    a search on the engine at each view (`ready()`, its last success
+    remembered while Silene runs) or the mirror's last collection; level
+    A-D of the last check; the schema alert (MAP-05) from that check's
+    failed capabilities, missing promises and visibility proof;
+    credentials to re-enter. Collections: records served by the mirror,
+    exclusions counted by the last synchronisation (never a count of
+    private records), the active revision and a changed seed (I-31).
+    Synchronisation: direct or mirror; last success, delay against
+    `visibility_max_age_hours` (due at 75 %, I-6), progress, errors.
+    Usage: public requests (`/v1/*` without the probes) over a day and
+    a week from `usage_events`, 429 and 5xx apart (5xx at 5 % or more is
+    an incident), p50 and p95 latency, active keys by role. Security:
+    HTTPS declared and checked (plain HTTP is an incident once partners
+    or the public are served), access mode, visibility rule validated by
+    the last check, visibility freshness, expiry (unknown), the level C
+    acknowledgement. Maintenance: version, update check (D-8: disabled
+    is unknown), last backup (none is an incident, older than 30 days is
+    advice), the retention indicators of L6-c (I-34), a prepared
+    restore, the self-check (SQLite and FTS5, network share), data
+    locations (INS-07).
+  - *Level C acknowledgement (I-2, from L2).* The Security zone offers
+    it once *Check the source now* measured C: the reasons, a reason of
+    10 to 1000 characters and a confirmation, written as a new revision
+    through the single apply path; withdrawn the same way (refused while
+    a C source is served). API: `POST` and `DELETE
+    /admin/v1/support-level/acknowledgement` (`409
+    level_c_not_measured`).
+  - *Supporting changes.* `GET /admin/v1/support-level` adds
+    `schema_alerts` and `visibility` to the assessment; the release
+    check payload carries `checked_at`; the store gives the public usage
+    window (`public_usage_window`) and active keys by role. FR and EN
+    strings (`app/dashboard/messages.py`) join the `t()` catalogue,
+    checked for parity and for a message per state produced. axe and
+    keyboard runs cover the dashboard published from Omeka S, at level C
+    before and after the acknowledgement, and suspended by Silene
+    without a backup, in both languages.
+- **Languages, error catalogue and expert mode (L6-e).** Spec V1
+  §5.1, §14; decisions I-35, I-36. Tests:
+  `tests/security/test_v1_l6e_i18n.py`,
+  `tests/browser/test_l6e_languages.py`, the browser suite.
+  - *Every page through `t()`.* The console's pages and templates, the
+    landing page and `/about` included, take every visible text from the
+    catalogue: `app/admin_ui/messages/` (`console.py`, `expert.py`,
+    `errors.py`) and `app/landing/messages.py` join the dashboard's
+    surface in `app/i18n.py`. The English fallbacks of the templates
+    (`if t else ...`) and the obsolete texts (imports written to the
+    backend, `selfcheck --json`, JSON and YAML in the simple pages) are
+    gone. `translator()` returns a `Translator` that knows its language.
+  - *Errors by code (I-35).* `errors.<code>` (or
+    `errors.<code>.<subject>`) holds an FR and EN text for every
+    `AppError` code raised in `app/` and every job code (`job_failed`,
+    `interrupted`, `upload_interrupted`, `cancelled`): 102 codes.
+    `app/user_errors.py` becomes the (code, subject) table to a
+    catalogue key; `ui_error()` gives the page the translated text, and
+    in expert mode the code and the API's English message beside it. A
+    code missing from the catalogue gives a generic translated text
+    naming the code and an `error_code_not_in_catalogue` log line, never
+    the bare English message. The API (public, admin, OAI, CLI) keeps
+    its English messages and codes; `silene` commands print the
+    catalogue text, the message and the code.
+    `translate_app_error()` returns `key` in place of `suggestion`.
+  - *Expert mode (I-36).* `app/admin_ui/modes.py` sorts the pages: the
+    simple mode (dashboard, setup, network, keys, maintenance, help)
+    and the expert mode (the generic wizard, now *expert
+    configuration*, configuration, history, mapping, imports, usage,
+    expert glossary at `/admin/ui/help/expert`). The navigation groups
+    the expert links under a label; every expert page carries a banner.
+  - *Language without surprise.* Choosing a language on the setup page
+    previews it for this browser (cookie only); *Make it the default*
+    (`confirm=default`) saves it in the active configuration, through
+    `apply_config`. Dates and numbers follow the language
+    (`app/l10n.py`: `15 déc. 2026, 14:05 UTC`, `12 345`, `1,5 Mio`).
+  - *Guards.* Static tests: no visible template text outside `t()`
+    (text and visible attributes, through the Jinja lexer); EN/FR key
+    parity, same placeholders, no orphan or missing key; French
+    typography; an FR and EN entry for every error code found by an AST
+    scan of `app/`, and none stale; none of index, keyword, DSL,
+    environment variable, JSON, YAML in the simple-mode texts nor in
+    the simple pages rendered in both languages. In the browser, every
+    page in French shows no phrase of the English catalogue nor an
+    English-only word, and every page in English no phrase of the French
+    catalogue. The keyboard test follows the new navigation order.
+  - *Harness.* The browser, the server and the contexts of
+    `tests/browser` live for one module, not the session: Playwright's
+    sync loop stayed current in the xdist worker and broke the asyncio
+    tests that ran after it in the default suite.
+- **The setup assistant (L6-f).** Spec V1 §5.1 to §5.3, INS-07, INS-11,
+  INS-12, INS-13; decisions I-36, I-37. Tests:
+  `tests/security/test_v1_l6f_wizard.py`,
+  `tests/security/test_v1_l4_wizard.py` (ported),
+  `tests/browser/test_l6f_assistant.py`,
+  `tests/browser/test_l6f_qualification_omeka.py`.
+  - *Changed — read before upgrading.* The Omeka S assistant
+    (`/admin/ui/setup/omeka`, four steps) is replaced by one assistant
+    of seven screens for Omeka S, OAI-PMH in generic mode and files
+    (CSV, Dublin Core XML): `/admin/ui/setup` (screen 0),
+    `/admin/ui/setup/connect`, then `/admin/ui/setup/sources/{id}/`
+    `collections`, `records`, `copy`, `publication`, `verification`,
+    `service`. `app/admin_ui/omeka_wizard.py`, `omeka_routes.py` and
+    their templates are gone; the logic lives in
+    `app/admin_ui/assistant/` (one module per screen), the routes in
+    `app/admin_ui/assistant_routes.py`, the texts in
+    `app/admin_ui/messages/assistant.py` (the `omeka.*` keys and
+    `errors.not_omeka_s` are removed). Where the assistant stands is
+    kept per source in the new `assistant_state` table (migration 18),
+    never a secret.
+  - *Screen 0.* Language, a local trial or a service, and the system
+    check (data folder, free space against a first copy, folder private
+    and writable, SQLite with FTS5, port, version); a blocking check
+    refuses to go on (`409 system_not_ready`).
+  - *Routing (I-36).* The registry's detection routes an address: Omeka
+    S 4.1 ≤ v < 4.3 → the simple path; an OAI-PMH repository → the
+    simple path in generic mode, once the operator confirms its
+    anonymous surface (`400 acknowledgement_required` otherwise);
+    Elasticsearch, OpenSearch, Solr → explained, with a link to the
+    expert configuration, never a failure; anything else → the §5.3
+    message and the support sheet. A file is sent as a form upload
+    (parsed without a new dependency, bounded by the import size limit,
+    `413 payload_too_large` beyond) and kept under `SILENE_HOME/tmp`
+    until its copy ends.
+  - *Collections (I-37).* Silene copies the whole source; every
+    collection (Omeka S item set, OAI-PMH set, the file, *records
+    without collection*) is declared in `publication.scope.collections`
+    with the new `published` flag, which is the publication scope.
+    Records carry their sets in `@sets` (`@none` for none). Nothing is
+    preselected; one collection at least, or a collection measured empty
+    accepted explicitly (`400 collection_selection_required`,
+    `400 empty_collection_not_accepted`). Changing the selection writes a
+    revision and launches no copy; the public API, OAI-PMH and the
+    instance contract serve published collections only, a withdrawn
+    collection's records get a tombstone if they were served, and a
+    record moved out of every published collection stops being served
+    after the next synchronisation. Counts are measured (by the source
+    or the copy), never deduced. A serving status needs one published
+    collection (`503 unpublished` otherwise).
+  - *Records, copy, publication.* The mapping proposal before and
+    after, a stable identifier required (`400 record_identifier_missing`),
+    the fields left to choose counted (§5.3); the copy as a job; access
+    (private, partners, public) chosen only once the copy matches the
+    choices (`409 sync_pending`) and applied at the go-live.
+  - *Verification and go-live (INS-11, INS-12).* The candidate
+    configuration is checked whole on the copy (search, facet, record
+    lookup through the publication policy, visibility, collections,
+    freshness); the report is bound to a fingerprint of the candidate,
+    the source and the copy's generation, and warnings are accepted per
+    fingerprint. *Publish* is not offered, and refused (`409
+    verification_required`), for a candidate changed since its
+    verification (a mapping change, for instance); publishing an
+    unchanged configuration writes no revision. The published screen
+    reads a record and a search through the live publication and gives
+    their URLs; a local trial says it answers on this computer only.
+  - *Support sheet (INS-13).* `/admin/ui/setup/support-sheet`
+    (printable) and `/admin/ui/setup/support-sheet.txt`, in the
+    operator's language: software and probable version, the interface to
+    enable and the minimal access, from the registry; the address cut of
+    user, password, query string and fragment. A test checks that no
+    credential, token, key or query value reaches it.
+  - *Tests.* Recorded fixtures replayed on a real socket
+    (`tests/_replay.py`): Omeka S 4.2.1 and 4.1.1, and an OAI-PMH
+    repository with two sets and a deleted record
+    (`tests/fixtures/oai_pmh/`, hand-written to the protocol, not
+    recorded from a live server). In the browser, a CSV, the OAI-PMH
+    repository and Omeka S go through the seven screens in French and in
+    English to a public API call; every screen is checked by axe, the
+    keyboard walk, the language and the simple-vocabulary tests. The
+    qualification workflow runs the browser path against a real Omeka S
+    4.2.1 and 4.1.1 before its destructive tests.
+- **Remove Silene (L6-g).** Spec V1 §13.4, INS-09, TST-22; decisions
+  I-7, I-38. Tests: `tests/security/test_v1_l6g_retrait.py` (on a real
+  `uvicorn`), `tests/security/test_v1_l6g_erasure.py`,
+  `tests/security/test_v1_l6g_uninstall.py`; the page joins the browser
+  axe, keyboard and language suites.
+  - *The page.* `/admin/ui/retire` (*Retirer Silene* / *Remove Silene*,
+    simple mode, in the navigation after *Maintenance*), French and
+    English: what is served now, then unpublish, revoke the partner
+    keys, stop the synchronisations, delete the copy, export, where the
+    data are kept (they hold the source credentials and the keys), what
+    Silene cannot reach (copies harvested by others), and the erasure.
+    Every action asks for a confirmation first. Admin API:
+    `/admin/v1/retirement`, `/unpublish`, `/revoke-keys`, `/stop-jobs`,
+    `/resume-jobs`, `/delete-mirror`, `/export-config`, `/erase`
+    (SPECS §13.19).
+  - *Unpublish.* Status `unpublished` through the one application path,
+    a new configuration revision (reason `unpublish`); unlike the
+    suspension, nothing to resume. Idempotent.
+  - *Revoke.* Every partner key at once, their sessions deleted, the
+    publication epoch moved on; administration keys stay.
+  - *Stop the synchronisations.* Every unfinished job cancelled (a job
+    cancelled while it validates is never activated), and no
+    synchronisation queued by the scheduler, the maintenance or an
+    operator (`409 jobs_halted`) until an explicit resume. The stop is
+    kept in the state database (migration 19, `jobs_halt`), so a restart
+    keeps it; backups still run, and the maintenance still retires
+    undeclared sources and suspends a stale publication.
+  - *Delete the copy.* The synchronisations stopped first, then the
+    whole mirror deleted in one transaction, with an OAI-PMH tombstone
+    for each identifier already served and for it alone (I-7); `409
+    no_mirror` in direct mode. Source declarations and the publication
+    status are kept.
+  - *Export.* The configuration as YAML without secrets, and a backup
+    (L6-c) from the page.
+  - *Erase (I-38).* Only in the desktop launcher, after the typed word
+    (`ERASE` or `EFFACER`): the server stops, the databases, the
+    instance lock and the log file are released, then the data folder is
+    deleted and the launcher exits (`0`, or `4` when it stopped midway,
+    with what is left). It deletes only `desktop_home_dir()`, and only
+    when it holds Silene's layout: a `SILENE_HOME` elsewhere, a link or
+    junction (the folder or anything in it), a mount point, a special
+    file or an entry Silene does not write is refused, nothing deleted
+    (`409 erase_refused`); every entry is checked again as it is
+    deleted, and links are never followed. On a server the page gives
+    the commands instead.
+  - *Server uninstaller.* `uninstall.sh --backup-to DIR` runs `silene
+    backup create` as `silene` and copies the archive out before
+    removing anything (a failed backup removes nothing); `--purge` now
+    needs `--backup-to DIR` or `--no-backup` (asked on a terminal,
+    refused with `--yes`) in place of the `tar` command it printed.
+  - *CI (only there).* `server-archive.yml`: `test-install.sh` exports on
+    uninstall and on `--purge`, `test-systemd.sh` publishes from a CSV,
+    uninstalls with an export (data kept, still served after the
+    reinstall), refuses `--purge` without a choice, purges with an
+    export, installs again and restores it: keys back, publication
+    suspended until resumed. `desktop-package.yml`: the MSI and `.pkg`
+    uninstall keeps the data, then a reinstall erases them from Silene
+    and the last uninstall leaves nothing.
+
+- **L6 review fixes.** The independent review of lot L6, item by item,
+  and decision I-39. Tests: `tests/security/test_v1_l6_review_fixes.py`,
+  additions to `tests/security/test_v1_l6b_revisions.py`.
+  - *Restore and backend credentials.* A restore never sends this
+    installation's backend credential to another backend. The switch
+    revision keeps the restored `*_env` / `*_file` references only when
+    the archive is this installation's, was not uploaded, and its backend
+    has the same origin as the replaced active revision; otherwise they
+    are cleared and listed as credentials to re-enter (the reason ends
+    with `backend credentials to re-enter`). An uploaded archive is
+    recorded as such (a hidden `.<name>.uploaded` mark next to it) and
+    treated as foreign whatever `installation_id` it carries. A rollback
+    to a revision that reads its credential from an environment variable
+    the active revision does not use for that backend is refused (`409
+    credentials_not_carried`).
+  - *Unpublished collections after a restart.* The mirror's served set
+    is reconciled at every serving synchronisation: a collection
+    unticked, suspended then resumed, or unpublished then republished
+    while the server was stopped leaves its OAI-PMH tombstones, never
+    twice.
+  - *Serving lock.* The server retries the lock for ten seconds, then
+    refuses to start (`serving_lock_unavailable`) instead of serving
+    without it; `silene init --force` takes the lock and is refused
+    while a server runs (`config_service_running`).
+  - *The state database never moves (I-39).* A rollback or an import
+    keeps the active `storage.sqlite_path` (no longer a neutral field:
+    `INSTALLATION_FIELDS`), with a warning when the target named another
+    path, in the History page and the API, and `config_state_path_kept`
+    in the log. A revoked key stays revoked after a rollback to a
+    revision whose database still holds it.
+  - *Stop the synchronisations.* Cancels synchronisations only: a backup
+    queued or under way goes on.
+  - *Assistant while serving.* Screen 3 refuses to change the shown
+    fields of a served configuration (`409 publication_in_service`)
+    instead of changing it silently; the go-live reads the live
+    configuration once.
+  - *Who and why.* Every configuration revision records the admin key
+    and a reason: suspend and resume (console and API), `PUT
+    /admin/v1/config`, the console configuration form, the network
+    declaration, the assistant's screens and go-live, the collection
+    selection and the mapping.
+  - *Staged files.* A staged upload path (assistant state, job
+    `file_path`) is read or deleted only under `SILENE_HOME/tmp`,
+    resolved, never through a link (`409 invalid_file`).
+  - *Uploads.* The assistant reads an uploaded CSV or ISO 2709 file as a
+    stream (XML formats are parsed from the file, the tree still built in
+    memory); the console upload checks the CSRF token, which must come
+    before the file part, before writing the body. SPECS documents
+    `publication.scope.collections[].published` and
+    `/admin/v1/config/revisions` and `/import`.
+
 ### V1 conformity, lot L7: distribution
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13, I-19, I-20 to I-30.

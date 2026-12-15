@@ -283,7 +283,14 @@ class MirrorWriter:
                         # The record publishes another identifier: the old one
                         # is gone (I-7).
                         self._tombstone(conn, generation, before, stamp)
-                    self._revealed(conn, generation, doc["source_record_id"], public_id)
+                    self._revealed(
+                        conn,
+                        generation,
+                        doc["source_record_id"],
+                        public_id,
+                        doc.get("collections") or [],
+                        stamp,
+                    )
             for source_record_id in changes.deletions:
                 public_id = self._remove(conn, generation, source_record_id)
                 if public_id is None:
@@ -309,9 +316,29 @@ class MirrorWriter:
         return ApplyResult(result.accepted, result.rejected, result.deleted)
 
     def _revealed(
-        self, conn: sqlite3.Connection, gen: Generation, source_record_id: str, public_id: str
+        self,
+        conn: sqlite3.Connection,
+        gen: Generation,
+        source_record_id: str,
+        public_id: str,
+        collections: list[str],
+        stamp: str,
     ) -> None:
-        """Visible on the active generation: served if the publication is open."""
+        """On the active generation: served if the publication is open and shows it.
+
+        A record in no published collection (decision I-37) is not served;
+        if it was, it is deleted (I-7: a change of visibility is a deletion).
+        """
+        published = self.store.published
+        if published is not None and not published.intersection(collections):
+            # Only if it was served; an earlier tombstone keeps its date.
+            conn.execute(
+                "INSERT INTO tombstones (public_id, source_id, source_record_id, deleted_at) "
+                "SELECT public_id, source_id, source_record_id, ? FROM served_ids "
+                "WHERE source_id = ? AND public_id = ? ON CONFLICT (public_id) DO NOTHING",
+                (stamp, gen.source, public_id),
+            )
+            return
         if self.store.serving:
             conn.execute(
                 "INSERT INTO served_ids (source_id, public_id, source_record_id) "

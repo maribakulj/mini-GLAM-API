@@ -141,10 +141,11 @@ def test_a_proxy_block_is_refused_with_a_message_naming_network() -> None:
 def test_a_proxy_block_stops_the_config_from_loading(tmp_path: Any) -> None:
     from app.config.manager import ConfigManager
 
-    path = tmp_path / "silene.yaml"
+    path = tmp_path / "config" / "silene.yaml"  # a legacy file (lot L6-b)
+    path.parent.mkdir()
     path.write_text("proxy:\n  trusted_proxies: ['127.0.0.1']\n")
     with pytest.raises(Exception, match="network"):
-        ConfigManager(path, require_existing=True)
+        ConfigManager(tmp_path, require_existing=True)
 
 
 def test_shipped_configs_use_the_network_block() -> None:
@@ -710,7 +711,7 @@ def test_declaration_is_saved_and_applied(client: TestClient, admin_ui_session: 
     assert "server_name collections.example.org;" in page.text
     assert "reverse_proxy 127.0.0.1:" in page.text
     dashboard = client.get("/admin/ui")
-    assert "Ready locally, external publication not validated." in dashboard.text
+    assert f"HTTPS is declared ({PUBLIC}) but was not checked" in dashboard.text
 
 
 def test_declaration_that_would_lock_the_console_out_is_refused(
@@ -796,7 +797,7 @@ def test_checks_run_from_the_page_and_mark_the_address_verified(
     assert page.status_code == 200
     assert page.text.count("Passed") == 5
     assert service.state(container.config_manager.config)["state"] == "external_verified"
-    assert "Public address checked from this server." in client.get("/admin/ui").text
+    assert f"HTTPS declared and checked from this server: {PUBLIC}." in client.get("/admin/ui").text
 
 
 def test_snippet_upstream_is_validated(client: TestClient, admin_ui_session: str) -> None:
@@ -844,8 +845,19 @@ def test_snippets_for_plain_http() -> None:
 def test_cli_run_disables_uvicorn_proxy_headers(monkeypatch: pytest.MonkeyPatch) -> None:
     from app import cli
 
-    calls: list[dict[str, Any]] = []
-    monkeypatch.setattr(cli.uvicorn, "run", lambda *a, **kw: calls.append(kw))
+    calls: list[Any] = []
+
+    class Server:
+        started = True
+        should_exit = False
+
+        def __init__(self, config: Any) -> None:
+            calls.append(config)
+
+        def run(self) -> None:
+            return None
+
+    monkeypatch.setattr(cli.uvicorn, "Server", Server)
     monkeypatch.setattr(cli, "prepare_storage", lambda: None)
-    cli.cmd_run(argparse.Namespace(host="127.0.0.1", port=8000, reload=False))
-    assert calls[0]["proxy_headers"] is False
+    assert cli.cmd_run(argparse.Namespace(host="127.0.0.1", port=8000, reload=False)) == 0
+    assert calls[0].proxy_headers is False

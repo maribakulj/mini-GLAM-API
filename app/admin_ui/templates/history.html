@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ t('history.title') }}</h2>
+<p class="help">{{ t('history.lead') }}</p>
+
+{% include "_notices.html" %}
+
+{% if confirm %}
+<div class="panel" id="history-confirm">
+  <h3>{{ t('history.confirm.title') }}</h3>
+  <p class="warning" role="alert">{{ t('history.confirm.lead') }}</p>
+  <ul>
+    {% for axis in confirm.axes %}
+    <li>{{ t('history.axis.' ~ axis.axis) }}{% if axis.paths %} <code class="muted">{{ axis.paths | join(', ') }}</code>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  <p class="help">{{ t('history.confirm.pair').format(active=confirm.active, target=confirm.target if confirm.action == 'rollback' else t('history.seed.short')) }}</p>
+  <form class="inline-form" method="post"
+        action="{% if confirm.action == 'rollback' %}/admin/ui/config/history/{{ confirm.target }}/rollback{% else %}/admin/ui/config/history/import{% endif %}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <input type="hidden" name="confirm_active" value="{{ confirm.active }}" />
+    <input type="hidden" name="confirm_target" value="{{ confirm.pair_target }}" />
+    <input type="hidden" name="reason" value="{{ confirm.reason }}" />
+    <button type="submit">{{ t('history.confirm.submit') }}</button>
+  </form>
+  <a href="/admin/ui/config/history">{{ t('history.confirm.cancel') }}</a>
+</div>
+{% endif %}
+
+{% if state %}
+<div class="panel" id="history-seed">
+  <h3>{{ t('history.seed.title') }}</h3>
+  {% if not state.seed.declared %}
+  <p>{{ t('history.seed.none') }}</p>
+  {% elif state.seed.error %}
+  <p class="warning" role="status">{{ t('history.seed.unreadable') }} <code class="muted">{{ state.seed.path }}</code></p>
+  {% elif state.seed.changed %}
+  <p class="warning" role="status" id="history-seed-changed">{{ t('history.seed.changed') }} <code class="muted">{{ state.seed.path }}</code></p>
+  {% else %}
+  <p>{{ t('history.seed.imported') }} <code class="muted">{{ state.seed.path }}</code></p>
+  {% endif %}
+  {% if state.seed.declared and not state.seed.error and state.active %}
+  <form class="stack" method="post" action="/admin/ui/config/history/import">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <label for="history-import-reason">{{ t('history.reason') }}</label>
+    <input id="history-import-reason" name="reason" type="text" maxlength="500" />
+    <div class="actions"><button type="submit">{{ t('history.seed.import') }}</button></div>
+  </form>
+  {% endif %}
+</div>
+
+<div class="panel" id="history-revisions">
+  <h3>{{ t('history.revisions.title') }}</h3>
+  {% if not state.revisions %}
+  <p>{{ t('history.revisions.none') }}</p>
+  {% else %}
+  <p class="help">{{ t('history.revisions.keep').format(keep=state.keep) }}</p>
+  <table>
+    <caption>{{ t('history.revisions.caption') }}</caption>
+    <thead>
+      <tr>
+        <th scope="col">{{ t('history.col.revision') }}</th>
+        <th scope="col">{{ t('history.col.date') }}</th>
+        <th scope="col">{{ t('history.col.origin') }}</th>
+        <th scope="col">{{ t('history.col.publication') }}</th>
+        <th scope="col">{{ t('history.col.key') }}</th>
+        <th scope="col">{{ t('history.col.reason') }}</th>
+        <th scope="col">{{ t('history.col.action') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in state.revisions %}
+      <tr id="revision-{{ r.revision }}">
+        <td>{{ r.revision }}{% if r.revision == state.active %} <strong>({{ t('history.active') }})</strong>{% endif %}</td>
+        <td>{{ fmt_date(r.created_at) }}</td>
+        <td>{{ t('history.origin.' ~ r.origin) }}{% if r.rollback_of %} ({{ r.rollback_of }}){% endif %}</td>
+        <td>{{ r.publication_status or '-' }}{% if r.publication_revision %} · {{ r.publication_revision }}{% endif %}</td>
+        <td>{{ r.key_id or '-' }}</td>
+        <td>{{ r.reason }}</td>
+        <td>
+          {% if r.revision != state.active %}
+          <form class="inline-form" method="post" action="/admin/ui/config/history/{{ r.revision }}/rollback">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+            <button type="submit" aria-label="{{ t('history.rollback.label').format(revision=r.revision) }}">{{ t('history.rollback') }}</button>
+          </form>
+          {% else %}-{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

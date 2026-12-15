@@ -17,7 +17,7 @@ import contextlib
 import os
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,6 +26,10 @@ from typing import Literal
 from app.errors import AppError
 from app.store.environment import require_sqlite
 from app.store.schema import migrate
+
+# Windows opens a descriptor in text mode unless asked: bytes would be
+# rewritten (LF to CRLF), breaking digests and archives.
+_O_BINARY = getattr(os, "O_BINARY", 0)
 
 GenerationState = Literal["building", "ready", "active", "retired", "failed"]
 PURGE_BATCH = 2_000
@@ -63,10 +67,26 @@ def _private_file(path: Path) -> None:
     with contextlib.suppress(OSError):
         os.chmod(path.parent, 0o700)
     if not path.exists():
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        fd = os.open(
+            path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | _O_BINARY, 0o600
+        )
         os.close(fd)
     with contextlib.suppress(OSError):
         os.chmod(path, 0o600)
+
+
+def published_clause(alias: str, published: frozenset[str] | None) -> tuple[str, list[str]]:
+    """SQL that document ``alias`` is in one of ``published`` (``None``: always true)."""
+    if published is None:
+        return "1", []
+    if not published:
+        return "0", []
+    marks = ", ".join("?" for _ in published)
+    return (
+        f"EXISTS (SELECT 1 FROM doc_values v WHERE v.rowid = {alias}.rowid "  # noqa: S608
+        f"AND v.field = '{COLLECTION_FIELD}' AND v.value IN ({marks}))",
+        sorted(published),
+    )
 
 
 class MirrorStore:
@@ -88,6 +108,10 @@ class MirrorStore:
         # is served, and only what was served may leave a tombstone (I-7).
         # Closed until told otherwise (:meth:`sync_serving`): fail closed.
         self.serving = False
+        # The published collections (decision I-37): the store keeps every
+        # collection of a source, only these are served, and only what is
+        # served may leave a tombstone. ``None``: every collection.
+        self.published: frozenset[str] | None = None
 
     # -- connections -------------------------------------------------------
 
@@ -301,25 +325,26 @@ class MirrorStore:
                 (self.transaction_time, gen_id),
             )
             self._date_revealed(conn, gen_id, previous["gen_id"] if previous else None)
-            # Served before, absent now (or under another identifier):
-            # deleted (I-7). Only what was served may leave a tombstone; an
-            # earlier tombstone keeps its date.
+            # Served before, absent now (or under another identifier, or in
+            # no published collection): deleted (I-7, I-37). Only what was
+            # served may leave a tombstone; an earlier tombstone keeps its date.
+            shown, shown_params = self._published_clause("d")
             conn.execute(
-                "INSERT INTO tombstones (public_id, source_id, source_record_id, deleted_at) "
+                "INSERT INTO tombstones (public_id, source_id, source_record_id, deleted_at) "  # noqa: S608
                 "SELECT s.public_id, s.source_id, s.source_record_id, ? FROM served_ids s "
                 "WHERE s.source_id = ? AND NOT EXISTS (SELECT 1 FROM documents d "
-                "WHERE d.gen_id = ? AND d.public_id = s.public_id) "
+                f"WHERE d.gen_id = ? AND d.public_id = s.public_id AND {shown}) "
                 "ON CONFLICT (public_id) DO NOTHING",
-                (self.transaction_time, source_id, gen_id),
+                (self.transaction_time, source_id, gen_id, *shown_params),
             )
             # What is visible again is no longer deleted.
             conn.execute(
-                "DELETE FROM tombstones WHERE public_id IN "
-                "(SELECT public_id FROM documents WHERE gen_id = ?)",
-                (gen_id,),
+                "DELETE FROM tombstones WHERE public_id IN "  # noqa: S608
+                f"(SELECT d.public_id FROM documents d WHERE d.gen_id = ? AND {shown})",
+                (gen_id, *shown_params),
             )
             if self.serving:
-                self._record_served(conn, gen_id)
+                self._record_served(conn, gen_id, self.published)
             retired = int(previous["gen_id"]) if previous is not None else None
             if retired is not None:
                 conn.execute(
@@ -349,33 +374,75 @@ class MirrorStore:
             (self.transaction_time, gen_id, previous if previous is not None else -1),
         )
 
+    def _published_clause(self, alias: str) -> tuple[str, list[str]]:
+        """SQL that a document ``alias`` is in a published collection (I-37)."""
+        return published_clause(alias, self.published)
+
     @staticmethod
-    def _record_served(conn: sqlite3.Connection, gen_id: int | None) -> None:
-        """Note as served the documents of ``gen_id``, or of every active generation."""
+    def _record_served(
+        conn: sqlite3.Connection, gen_id: int | None, published: frozenset[str] | None
+    ) -> None:
+        """Note as served the published documents of ``gen_id``, or of every active one."""
+        shown, params = published_clause("d", published)
         conn.execute(
-            "INSERT INTO served_ids (source_id, public_id, source_record_id) "
-            "SELECT source_id, public_id, source_record_id FROM documents "
-            "WHERE gen_id IN (SELECT gen_id FROM active_generation "
-            "WHERE ?1 IS NULL OR gen_id = ?1) "
+            "INSERT INTO served_ids (source_id, public_id, source_record_id) "  # noqa: S608
+            "SELECT d.source_id, d.public_id, d.source_record_id FROM documents d "
+            "WHERE d.gen_id IN (SELECT gen_id FROM active_generation "
+            f"WHERE ?1 IS NULL OR gen_id = ?1) AND {shown} "
             "ON CONFLICT (source_id, public_id) DO UPDATE "
             "SET source_record_id = excluded.source_record_id",
-            (gen_id,),
+            (gen_id, *params),
         )
 
-    def sync_serving(self, serving: bool) -> None:
-        """Tell the store whether the publication is open (I-7).
+    def sync_serving(self, serving: bool, published: Iterable[str] | None = None) -> None:
+        """Tell the store whether the publication is open, and what it shows (I-7, I-37).
 
         Opening it marks as served everything visible now; while it is
         closed, what is written or revealed is not served, and leaves no
-        tombstone if it goes before the publication opens.
+        tombstone if it goes before the publication opens. ``published``
+        names the published collections (``None``: all of them). While
+        the publication is open, a served record that leaves them is
+        deleted (a tombstone, I-7: a change of visibility is a deletion),
+        and one that comes back into them is no longer. Opening it also
+        deletes what was served before and no published collection shows
+        now, whatever closed it meanwhile.
         """
+        wanted = frozenset(published) if published is not None else None
         with self._write_lock:
-            if serving == self.serving:
+            if serving == self.serving and wanted == self.published:
                 return
             if serving:
                 with self.write() as conn:
-                    self._record_served(conn, None)
+                    # Whatever happened while it was closed (a restart, a
+                    # suspension, an unpublication): ``served_ids`` says
+                    # what was served, so a collection unticked meanwhile
+                    # still leaves its tombstones (I-7, I-37).
+                    self._withdraw_unpublished(conn, wanted)
+                    self._record_served(conn, None, wanted)
+                    shown, params = published_clause("d", wanted)
+                    conn.execute(
+                        "DELETE FROM tombstones WHERE public_id IN "  # noqa: S608
+                        "(SELECT d.public_id FROM documents d JOIN active_generation a "
+                        f"ON a.gen_id = d.gen_id WHERE {shown})",
+                        params,
+                    )
             self.serving = serving
+            self.published = wanted
+
+    def _withdraw_unpublished(
+        self, conn: sqlite3.Connection, published: frozenset[str] | None
+    ) -> None:
+        """A tombstone for each served record no published collection shows any more."""
+        shown, params = published_clause("d", published)
+        conn.execute(
+            "INSERT INTO tombstones (public_id, source_id, source_record_id, deleted_at) "  # noqa: S608
+            "SELECT s.public_id, s.source_id, s.source_record_id, ? FROM served_ids s "
+            "JOIN active_generation a ON a.source_id = s.source_id "
+            "WHERE NOT EXISTS (SELECT 1 FROM documents d WHERE d.gen_id = a.gen_id "
+            f"AND d.public_id = s.public_id AND {shown}) "
+            "ON CONFLICT (public_id) DO NOTHING",
+            (self.transaction_time, *params),
+        )
 
     def _quarantine_contested(self, conn: sqlite3.Connection, gen_id: int, source_id: str) -> None:
         """Move out of ``gen_id`` the ids another source already publishes.
@@ -442,6 +509,40 @@ class MirrorStore:
         for gen_id in retired:
             self.purge(gen_id)
         return retired
+
+    def retire_all(self) -> dict[str, int]:
+        """Delete the copy: every source's records, in one transaction (spec V1 §13.4).
+
+        As :meth:`retire_source` for every source at once: a tombstone for
+        each identifier already served, and for it alone (I-7: a record
+        never served leaves no trace); the served list forgotten; every
+        generation built or being built retired, then purged. The
+        tombstones stay, so that harvesters learn of the deletions.
+        """
+        with self.write() as conn:
+            before = int(conn.execute("SELECT COUNT(*) FROM tombstones").fetchone()[0])
+            conn.execute(
+                "INSERT INTO tombstones (public_id, source_id, source_record_id, deleted_at) "
+                "SELECT public_id, source_id, source_record_id, ? FROM served_ids "
+                # ``WHERE true``: else SQLite reads ``ON`` as a join's.
+                "WHERE true ON CONFLICT (public_id) DO NOTHING",
+                (self.transaction_time,),
+            )
+            after = int(conn.execute("SELECT COUNT(*) FROM tombstones").fetchone()[0])
+            conn.execute("DELETE FROM served_ids")
+            conn.execute("DELETE FROM active_generation")
+            retired = [
+                int(r[0])
+                for r in conn.execute(
+                    "SELECT gen_id FROM generations WHERE state IN ('building', 'ready', 'active')"
+                )
+            ]
+            conn.executemany(
+                "UPDATE generations SET state = 'retired' WHERE gen_id = ?",
+                [(g,) for g in retired],
+            )
+        records = sum(self.purge(gen_id) for gen_id in retired)
+        return {"generations": len(retired), "records": records, "tombstones": after - before}
 
     def purge(self, gen_id: int, batch: int = PURGE_BATCH) -> int:
         """Delete a retired or failed generation's rows, in batches."""

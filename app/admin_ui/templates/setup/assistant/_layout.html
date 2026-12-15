@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ t('assistant.title') }}</h2>
+
+<ol class="wizard-steps" aria-label="{{ t('assistant.steps') }}">
+  {% for name in screens %}
+    {% set cls = 'step' %}
+    {% if name == step %}{% set cls = cls + ' current' %}{% endif %}
+    {% if screens.index(name) < screens.index(step) %}{% set cls = cls + ' done' %}{% endif %}
+    <li class="{{ cls }}"{% if name == step %} aria-current="step"{% endif %}>{{ t('assistant.step.' ~ name) }}</li>
+  {% endfor %}
+</ol>
+
+{% include "_notices.html" %}
+
+{% block step %}{% endblock %}
+{% endblock %}

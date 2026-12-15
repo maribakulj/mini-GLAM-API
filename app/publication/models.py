@@ -93,13 +93,21 @@ class ScopePredicate(BaseModel):
 
 
 class CollectionScope(BaseModel):
-    """A published collection: the whole index/alias, or a predicate on it (D-3)."""
+    """A collection: the whole index/alias, or a predicate on it (D-3).
+
+    ``published`` says whether the public surfaces show it (decision
+    I-37). In mirror mode the store keeps every collection of the source
+    (a whole copy); the published ones are the publication scope, so
+    changing which ones are published changes what is served without a
+    new copy. A collection that is not published is never served.
+    """
 
     model_config = _Strict
 
     id: str = Field(default="main", pattern=_COLLECTION_ID)
     label: str = Field(default="Main collection", min_length=1, max_length=200)
     predicate: ScopePredicate | None = None
+    published: bool = True
 
 
 class VisibilityConfig(BaseModel):
@@ -218,6 +226,11 @@ class PublicationConfig(BaseModel):
 
     @model_validator(mode="after")
     def _check(self) -> PublicationConfig:
+        if self.status in SERVING_STATUSES and not self.published_collections():
+            raise ValueError(
+                f"publication.status {self.status!r} needs at least one published collection "
+                "(publication.scope.collections[].published)"
+            )
         if self.status in SERVING_STATUSES and self.scope.visibility.strategy == "undeclared":
             raise ValueError(
                 f"publication.status {self.status!r} needs a declared visibility: set "
@@ -237,6 +250,10 @@ class PublicationConfig(BaseModel):
         return self
 
     # -- Derived views ----------------------------------------------------
+    def published_collections(self) -> list[CollectionScope]:
+        """The collections the public surfaces show (decision I-37)."""
+        return [c for c in self.scope.collections if c.published]
+
     def uses(self, usage: str) -> list[str]:
         """Public fields approved for ``usage``, in declaration order."""
         return [name for name, u in self.fields.items() if getattr(u, usage)]
@@ -274,7 +291,8 @@ class PublicationConfig(BaseModel):
         return self._has(DATE_FIELD, "filter")
 
     def collection(self, collection_id: str) -> CollectionScope | None:
-        return next((c for c in self.scope.collections if c.id == collection_id), None)
+        """A published collection by id (one that is not published is unknown)."""
+        return next((c for c in self.published_collections() if c.id == collection_id), None)
 
     def _has(self, public_field: str, usage: str) -> bool:
         """Whether ``public_field`` (or, if dotted and absent, its head) has ``usage``."""

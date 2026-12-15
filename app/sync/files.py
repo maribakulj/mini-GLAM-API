@@ -13,16 +13,23 @@ deletes. No copy of the file is kept once the job ends (SEC-04).
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from pathlib import Path
 from typing import Any, Literal
 
-from defusedxml.ElementTree import fromstring as _safe_fromstring
+from defusedxml.ElementTree import fromstring as _safe_fromstring, parse as _safe_parse
 
 from app.errors import AppError
-from app.importers.csv_importer import csv_encoding_for, parse_csv_bytes
-from app.importers.ead import parse_ead_bytes
-from app.importers.lido import parse_lido_bytes
-from app.importers.marc import iter_iso2709_records, iter_marcxml_records, marc_record_to_doc
+from app.importers.csv_importer import csv_encoding_for, parse_csv_bytes, parse_csv_stream
+from app.importers.ead import iter_ead_docs, parse_ead_bytes
+from app.importers.lido import iter_lido_elements, lido_element_to_doc, parse_lido_bytes
+from app.importers.marc import (
+    iter_iso2709_records,
+    iter_iso2709_stream,
+    iter_marcxml_records,
+    iter_marcxml_root,
+    marc_record_to_doc,
+)
 
 FileKind = Literal["csv", "dc_xml", "marcxml", "marc", "lido", "ead"]
 FILE_KINDS: tuple[str, ...] = ("csv", "dc_xml", "marcxml", "marc", "lido", "ead")
@@ -90,6 +97,10 @@ def parse_dc_xml(data: bytes) -> Iterator[dict[str, Any]]:
         raise AppError(
             "invalid_file", f"Not well-formed XML: {exc}", {"format": "dc_xml"}, status_code=400
         ) from exc
+    yield from _dc_docs(root)
+
+
+def _dc_docs(root: ET.Element) -> Iterator[dict[str, Any]]:
     containers = list(root.iter("{" + _OAI_DC + "}dc"))
     if not containers:
         containers = [
@@ -103,6 +114,94 @@ def parse_dc_xml(data: bytes) -> Iterator[dict[str, Any]]:
         doc = _dc_record(element)
         if doc is not None:
             yield doc
+
+
+# The XML formats: how a file that is not well-formed is refused, as the
+# bytes parsers of each importer refuse it (the codes stay literal, so the
+# error catalogue check finds them).
+_XML_MESSAGES = {
+    "lido": "LIDO file is not valid XML",
+    "ead": "EAD file is not valid XML",
+    "marcxml": "MARCXML file is not valid XML",
+}
+_XML_SCOPES = {"lido": "lido", "ead": "ead", "marcxml": "marc"}
+
+
+def _xml_root(kind: str, path: Path) -> ET.Element:
+    """The root of the XML file at ``path``, parsed as it is read (defusedxml)."""
+    try:
+        root: ET.Element = _safe_parse(str(path)).getroot()
+    except (ET.ParseError, ValueError) as exc:
+        if kind == "dc_xml":
+            raise AppError(
+                "invalid_file",
+                f"Not well-formed XML: {exc}",
+                {"format": "dc_xml"},
+                status_code=400,
+            ) from exc
+        raise AppError(
+            "backend_unavailable",
+            f"{_XML_MESSAGES[kind]}: {exc}",
+            {"scope": _XML_SCOPES[kind]},
+            status_code=502,
+        ) from exc
+    return root
+
+
+def iter_path(
+    kind: str, path: Path, *, marc_flavor: str = "marc21", csv_encoding: str | None = None
+) -> Generator[tuple[str, dict[str, Any]], None, None]:
+    """As :func:`iter_file`, reading the file at ``path`` instead of bytes in memory.
+
+    An upload (up to 200 MiB) is never held whole: CSV and MARC (ISO 2709)
+    are read a record at a time; an XML file is parsed as it is read (its
+    tree, not its bytes, is what the record extraction needs).
+    """
+    docs: Iterator[dict[str, Any]]
+    if kind in {"csv", "marc"}:
+        with path.open("rb") as handle:
+            if kind == "csv":
+                docs = parse_csv_stream(handle, encoding=csv_encoding_for(csv_encoding))
+            else:
+                docs = _marc_docs(iter_iso2709_stream(handle), marc_flavor)
+            yield from _keyed(docs)
+        return
+    if kind != "dc_xml" and kind not in _XML_MESSAGES:
+        raise _unknown(kind)
+    root = _xml_root(kind, path)
+    if kind == "dc_xml":
+        docs = _dc_docs(root)
+    elif kind == "lido":
+        docs = (
+            doc
+            for doc in (lido_element_to_doc(el) for el in iter_lido_elements(root))
+            if doc is not None
+        )
+    elif kind == "ead":
+        docs = iter_ead_docs(root)
+    else:
+        docs = _marc_docs(iter_marcxml_root(root), marc_flavor)
+    yield from _keyed(docs)
+
+
+def _marc_docs(records: Iterator[Any], marc_flavor: str) -> Iterator[dict[str, Any]]:
+    return (doc for doc in (marc_record_to_doc(r, marc_flavor) for r in records) if doc is not None)
+
+
+def _unknown(kind: str) -> AppError:
+    return AppError(
+        "invalid_parameter",
+        f"Unknown file format: {kind}",
+        {"formats": list(FILE_KINDS)},
+        status_code=400,
+    )
+
+
+def _keyed(docs: Iterator[dict[str, Any]]) -> Iterator[tuple[str, dict[str, Any]]]:
+    for doc in docs:
+        key = doc.get("id")
+        if isinstance(key, str) and key.strip():
+            yield key.strip(), doc
 
 
 def iter_file(
@@ -120,17 +219,7 @@ def iter_file(
         docs = parse_ead_bytes(data)
     elif kind in {"marc", "marcxml"}:
         records = iter_iso2709_records(data) if kind == "marc" else iter_marcxml_records(data)
-        docs = (
-            doc for doc in (marc_record_to_doc(r, marc_flavor) for r in records) if doc is not None
-        )
+        docs = _marc_docs(records, marc_flavor)
     else:
-        raise AppError(
-            "invalid_parameter",
-            f"Unknown file format: {kind}",
-            {"formats": list(FILE_KINDS)},
-            status_code=400,
-        )
-    for doc in docs:
-        key = doc.get("id")
-        if isinstance(key, str) and key.strip():
-            yield key.strip(), doc
+        raise _unknown(kind)
+    yield from _keyed(docs)

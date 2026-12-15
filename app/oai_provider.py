@@ -508,7 +508,9 @@ def _published_sets() -> list[tuple[str, str]]:
     """``(setSpec, setName)`` of the published collections (I-15)."""
     in_scope = set(container.publication.scope().collections)
     return [
-        (c.id, c.label) for c in container.config.publication.scope.collections if c.id in in_scope
+        (c.id, c.label)
+        for c in container.config.publication.published_collections()
+        if c.id in in_scope
     ]
 
 

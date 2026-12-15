@@ -11,3 +11,19 @@ what is *still* deliberately deferred.
   held in ``links.iiif_manifest``. A full proxy that rewrites image
   service URLs, caches manifests and signs access tokens is a
   larger piece of work.
+- TODO: Encrypted backups (spec V1 OPS-04, decision I-10). A
+  `.silene-backup` never holds a secret, so a restore on another
+  installation asks for the source credentials again. An encrypted
+  variant that carries the secrets too waits for a pilot's need and an
+  ADR (decision I-10: `cryptography`, AES-GCM and scrypt); no
+  cryptographic dependency is added before.
+- TODO: Upload of a backup from the console. `POST
+  /admin/v1/backups/upload` takes the archive as the raw request body;
+  the Maintenance page shows the backups folder to copy an archive into
+  instead. The setup assistant's form parser
+  (`app/admin_ui/assistant/upload.py`, L6-f) could carry it.
+- TODO: Selective harvesting (decision I-37). The setup assistant
+  copies the whole source and publishes the collections ticked;
+  harvesting only some OAI-PMH sets or Omeka S item sets, as an option
+  of the expert configuration, waits for the volume measurements of
+  lot L8.

@@ -9,8 +9,11 @@ from pathlib import Path
 
 from app.env import env, env_str, var_name
 
+# Windows opens a descriptor in text mode unless asked: bytes would be
+# rewritten (LF to CRLF), breaking digests and archives.
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
 DEFAULT_HOME_DIR = Path(".")
-DEFAULT_CONFIG_RELATIVE = Path("config/silene.yaml")
 DEFAULT_STATE_DB_RELATIVE = Path("data/silene_state.sqlite3")
 DEFAULT_MIRROR_DB_RELATIVE = Path("data/mirror.sqlite3")
 DEFAULT_BOOTSTRAP_KEY_FILE = Path("data/bootstrap_admin.key")
@@ -52,19 +55,44 @@ def get_home_dir() -> Path:
     return Path(env_str("HOME", str(DEFAULT_HOME_DIR))).expanduser()
 
 
+def staging_dir() -> Path:
+    """``SILENE_HOME/tmp``: where an uploaded file waits for its job (I-8, SEC-04)."""
+    return get_home_dir() / "tmp"
+
+
+def staged_file(value: object) -> Path:
+    """``value`` as a file Silene staged in :func:`staging_dir`; ``409 invalid_file`` otherwise.
+
+    The paths of staged files are read back from the state database (the
+    assistant's file, a queued job's ``file_path``), which a restore may
+    have brought from elsewhere: never trusted. Absolute, not a link,
+    and, resolved, directly in the staging directory; nothing else is
+    read or deleted.
+    """
+    from app.errors import AppError
+
+    refused = AppError(
+        "invalid_file",
+        "The file named is not one Silene keeps for an import: give the file again",
+        status_code=409,
+    )
+    if not isinstance(value, str) or not value or "\x00" in value:
+        raise refused
+    path = Path(value)
+    if not path.is_absolute() or path.is_symlink():
+        raise refused
+    root = staging_dir().resolve()
+    if path.resolve().parent != root:
+        raise refused
+    return path
+
+
 def get_env() -> str:
     return env_str("ENV", "development").strip().lower()
 
 
 def is_production() -> bool:
     return get_env() == "production"
-
-
-def get_config_path() -> Path:
-    override = env("CONFIG_PATH")
-    if override:
-        return Path(override).expanduser()
-    return get_home_dir() / DEFAULT_CONFIG_RELATIVE
 
 
 def get_state_db_path(config_db_path: str | None = None) -> Path:
@@ -105,7 +133,7 @@ def write_private_file(path: Path, text: str) -> None:
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(path, flags, 0o600)
+    fd = os.open(path, flags | _O_BINARY, 0o600)
     try:
         with contextlib.suppress(OSError, AttributeError):
             os.fchmod(fd, stat.S_IRUSR | stat.S_IWUSR)

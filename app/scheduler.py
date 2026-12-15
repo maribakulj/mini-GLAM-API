@@ -81,6 +81,7 @@ class Scheduler:
         tick_seconds: float = 60.0,
         is_enabled: Callable[[], bool] | None = None,
         maintain: Callable[[], object] | None = None,
+        is_halted: Callable[[], bool] | None = None,
     ) -> None:
         # A callable follows the live store across configuration reloads.
         self._store_ref = store
@@ -88,6 +89,10 @@ class Scheduler:
         self._is_enabled = is_enabled
         # Each tick first keeps the store servable (rebuilds, freshness, I-15).
         self._maintain = maintain
+        # Synchronisations stopped by the operator (lot L6-g): the tick still
+        # keeps the store safe (a late visibility check suspends), but no
+        # source is run until they are resumed.
+        self._is_halted = is_halted
         self._tick_seconds = max(1.0, float(tick_seconds))
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -151,6 +156,8 @@ class Scheduler:
                 self._maintain()
             except Exception:
                 logger.exception("scheduler_maintenance_failed")
+        if self._is_halted is not None and self._is_halted():
+            return []
         current = now or datetime.now(timezone.utc)
         current_iso = current.isoformat()
         due = self._store.list_due_import_sources(now=current_iso)

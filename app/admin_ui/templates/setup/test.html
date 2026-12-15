@@ -1,35 +1,31 @@
 {% extends "setup/_layout.html" %}
 {% block wizard %}
 <div class="panel">
-  <h3>Step 7 — Live test</h3>
-  <p class="help">
-    Run a minimal search against the backend you configured. This does
-    not change anything — it just confirms the connection works, the
-    index exists, and the mapping can produce a record shape.
-  </p>
+  <h3>{{ t('expert.test.title') }}</h3>
+  <p class="help">{{ t('expert.test.lead') }}</p>
 
   <form class="stack" method="post" action="/admin/ui/setup/test">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
     <label>
-      Query (optional)
-      <input name="q" value="{{ draft.test_result.query if draft.test_result else '' }}" placeholder="leave blank to match all" />
-      <p class="help">Typing a keyword is the quickest way to see a real record come back.</p>
+      {{ t('expert.test.query') }}
+      <input name="q" value="{{ draft.test_result.query if draft.test_result else '' }}" placeholder="{{ t('expert.test.query_placeholder') }}" />
+      <p class="help">{{ t('expert.test.query_help') }}</p>
     </label>
     <div class="actions">
-      <button type="submit" name="action" value="run">Run the test</button>
-      <button type="submit" name="action" value="next">Save &amp; next</button>
-      <a href="/admin/ui/setup/keys"><button type="button" class="secondary">Back</button></a>
+      <button type="submit" name="action" value="run">{{ t('expert.test.run') }}</button>
+      <button type="submit" name="action" value="next">{{ t('expert.save_next') }}</button>
+      <a class="button secondary" href="/admin/ui/setup/keys">{{ t('expert.back') }}</a>
     </div>
   </form>
 </div>
 
 {% if draft.test_result %}
 <div class="panel">
-  <h4>Result</h4>
-  <p>Total hits: <code class="muted">{{ draft.test_result.total }}</code></p>
+  <h4>{{ t('expert.test.result') }}</h4>
+  <p>{{ t('expert.test.total') }} <code class="muted">{{ fmt_number(draft.test_result.total) }}</code></p>
   {% if draft.test_result.samples %}
   <table>
-    <thead><tr><th>ID</th><th>Title</th></tr></thead>
+    <thead><tr><th scope="col">{{ t('expert.test.col.id') }}</th><th scope="col">{{ t('expert.test.col.title') }}</th></tr></thead>
     <tbody>
     {% for s in draft.test_result.samples %}
     <tr>
@@ -40,7 +36,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="help">No hits — that's fine if the index is empty. Otherwise try a different query.</p>
+  <p class="help">{{ t('expert.test.none') }}</p>
   {% endif %}
 </div>
 {% endif %}

@@ -1,29 +1,29 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>Configuration published</h2>
-<p class="success">Your API is now live on this configuration.</p>
+<h2>{{ t('expert.published.title') }}</h2>
+<p class="success">{{ t('expert.published.lead') }}</p>
 {% if capability_warnings %}
 <ul class="warning" id="capability-warnings">
-  {% for warning in capability_warnings %}<li>{{ warning }}</li>{% endfor %}
+  {% for warning in capability_warnings %}<li lang="en">{{ warning }}</li>{% endfor %}
 </ul>
 {% endif %}
 
 <div class="panel">
-  <h3>What you can do next</h3>
+  <h3>{{ t('expert.published.next') }}</h3>
   <ul>
-    <li>Visit the public API at <a href="/v1/livez"><code class="muted">/v1/livez</code></a> to confirm it is reachable.</li>
-    <li>Try <a href="/v1/search?q=*"><code class="muted">/v1/search?q=*</code></a> to run a first search.</li>
-    <li>Share <a href="/v1/openapi.json"><code class="muted">/v1/openapi.json</code></a> with your integrators.</li>
-    <li>Manage keys, monitor usage and re-run the wizard any time from the dashboard.</li>
+    <li>{{ t('expert.published.livez') }} <a href="/v1/livez"><code class="muted">/v1/livez</code></a></li>
+    <li>{{ t('expert.published.search') }} <a href="/v1/search?q=*"><code class="muted">/v1/search?q=*</code></a></li>
+    <li>{{ t('expert.published.openapi') }} <a href="/v1/openapi.json"><code class="muted">/v1/openapi.json</code></a></li>
+    <li>{{ t('expert.published.dashboard') }}</li>
   </ul>
 </div>
 
 {% if shared_key %}
 <div class="secret-box">
-  <p><strong>Your first public API key</strong>: {{ shared_key.key_id }}</p>
-  <p class="help">Its secret was shown once, when it was created. If it was lost, revoke the key and mint a new one from the dashboard.</p>
+  <p><strong>{{ t('expert.published.key') }}</strong> {{ shared_key.key_id }}</p>
+  <p class="help">{{ t('expert.published.key_help') }}</p>
 </div>
 {% endif %}
 
-<p><a href="/admin/ui">Back to the dashboard</a></p>
+<p><a href="/admin/ui">{{ t('errors.back') }}</a></p>
 {% endblock %}

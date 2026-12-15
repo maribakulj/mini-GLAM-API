@@ -209,6 +209,8 @@ def _walk(node: Any, prefix: str, out: dict[str, list[Any]], depth: int) -> None
         if not node and prefix:
             out.setdefault(prefix, []).append(_EMPTY)
         for key, value in node.items():
+            if not prefix and str(key).startswith("@"):
+                continue  # Silene's own annotation (``@sets``), not the source's
             path = f"{prefix}.{key}" if prefix else str(key)
             if path in out or len(out) < MAX_PATHS:
                 _walk(value, path, out, depth + 1)

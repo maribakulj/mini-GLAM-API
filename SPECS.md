@@ -746,6 +746,108 @@ Exporte la config en YAML ou JSON.
 
 Importe une config existante.
 
+### 13.17 `GET /admin/v1/dashboard`
+
+Rend le tableau de bord (spec V1 §13.1, lot L6-d), la même donnée que la
+page `/admin/ui` : `generated_at` et `zones`, sept zones dans cet ordre
+(`publication`, `source`, `collections`, `sync`, `usage`, `security`,
+`maintenance`). Chaque zone porte `id`, `level` (le plus grave de ses
+indicateurs, `inconnu` si elle n'en a aucun) et `indicators`. Chaque
+indicateur porte `id`, `level` (`ok`, `conseil`, `incident`, `inconnu`),
+`message` (`<id>.<état>`, clé stable traduite par l'interface),
+`measured_at` (date ISO 8601 de la mesure, `null` seulement pour
+`inconnu`), `value` (les grandeurs mesurées), `action` et `href` (l'action
+proposée, ou `null`). Un indicateur `ok` exige une mesure exécutée et
+datée ; ce qui n'est pas mesuré vaut `inconnu`. Aucun nombre de notices
+privées n'est déduit.
+
+### 13.18 `POST` et `DELETE /admin/v1/support-level/acknowledgement`
+
+`POST` acquitte un niveau C mesuré (décision I-2), corps
+`{"reason": "<10 à 1000 caractères>"}` : nouvelle révision portant
+`publication.level_override` (`reason`, `acknowledged_at`, `source`
+apposée par le serveur), par le seul chemin d'application ; `409
+level_c_not_measured` si la dernière vérification de la source n'a pas
+mesuré le niveau C. `DELETE` retire l'acquittement (nouvelle révision) ;
+`409 conflict` s'il n'y en a pas, `400 support_level_refused` tant qu'une
+source de niveau C est servie.
+
+### 13.19 `/admin/v1/retirement` (retirer Silene)
+
+La page « Retirer Silene » (`/admin/ui/retire`, spec V1 §13.4, lot L6-g)
+et ces routes, clé d'administration requise. Aucune n'écrit dans la
+source.
+
+- `GET /admin/v1/retirement` : où en est chaque action (`publication`,
+  `keys` comptées par état, `jobs` avec `halted`, `mirror`), le type
+  d'installation (`desktop`, `server`, `other`), le dossier de données et
+  `erase` (`available`, `reason`).
+- `POST /admin/v1/retirement/unpublish` : statut `unpublished` par une
+  nouvelle révision de configuration (motif `unpublish`). Ce n'est pas la
+  suspension d'urgence : aucun statut n'est gardé pour reprendre
+  (`resume_status` nul) ; republier repasse par l'assistant. Idempotent.
+- `POST /admin/v1/retirement/revoke-keys` : toutes les clés partenaires
+  révoquées d'un coup, leurs sessions supprimées, l'époque de publication
+  avancée ; les clés d'administration restent.
+- `POST /admin/v1/retirement/stop-jobs` : toutes les synchronisations non
+  terminées annulées, et plus aucune lancée (planificateur, maintenance,
+  opérateur : `409 jobs_halted`) jusqu'à
+  `POST /admin/v1/retirement/resume-jobs`, y compris après un
+  redémarrage. Une sauvegarde en attente ou en cours continue, et de
+  nouvelles restent possibles : c'est l'export de l'exploitant.
+- `POST /admin/v1/retirement/delete-mirror` : arrête d'abord les
+  synchronisations, puis supprime toute la copie en une transaction ;
+  chaque identifiant déjà servi, et lui seul, reçoit une notice de
+  suppression OAI-PMH (décision I-7). `409 no_mirror` hors mode miroir,
+  `409 jobs_running` si une synchronisation ne s'est pas arrêtée.
+- `GET /admin/v1/retirement/export-config` : la configuration active en
+  YAML, sans secret. La sauvegarde complète est `POST /admin/v1/backups`.
+- `POST /admin/v1/retirement/erase`, corps `{"confirm": "ERASE"}` (ou
+  `EFFACER`) : l'application de bureau seulement (décision I-38). `202`,
+  puis le lanceur arrête son serveur, efface son dossier de données et se
+  ferme. Refus sans rien effacer : `409 erase_unavailable` (pas le
+  lanceur de bureau), `400 erase_not_confirmed` (mot absent ou faux),
+  `409 erase_refused` avec `details.reason` (`not_desktop_home`,
+  `missing`, `symlink`, `not_a_directory`, `foreign_layout`,
+  `mount_point`, `special_file`) : le dossier n'est pas celui du bureau,
+  contient un lien ou autre chose que ce que Silene écrit.
+
+Sur un serveur, la page donne les commandes : `silene backup create`,
+puis `uninstall.sh --purge --backup-to DIR` (archive Linux).
+
+### 13.20 `/admin/v1/config/revisions` et `/admin/v1/config/import` (historique)
+
+L'historique des révisions de configuration (OPS-01, décisions I-31,
+I-32, I-39, lot L6-b), clé d'administration requise ; la page
+`/admin/ui/config/history` et `silene config` font de même.
+
+- `GET /admin/v1/config/revisions` : les révisions gardées (numéro, date,
+  `origin`, `reason`, `key_id`, statut et révision de publication),
+  l'active, et l'état de la graine (`SILENE_CONFIG_SEED` : déclarée,
+  changée depuis son dernier import).
+- `GET /admin/v1/config/revisions/{n}` : une révision, secrets masqués ;
+  `404 not_found` sinon.
+- `POST /admin/v1/config/revisions/{n}/rollback`, corps facultatif
+  `{"reason": "...", "confirm": {"active": a, "target": "n"}}` : une
+  révision n+1 au contenu de n, jamais un numéro réutilisé.
+- `POST /admin/v1/config/import`, même corps : une révision n+1 au
+  contenu de la graine déclarée (jamais d'un chemin reçu par l'API ;
+  `409 seed_not_declared` sans graine).
+
+Règles communes : l'état de service de l'active est gardé (publié,
+suspendu avec sa raison, dépublié) ; la base d'état
+(`storage.sqlite_path`) aussi (I-39) : quand la cible en nommait une
+autre, la réponse le dit dans `warnings` et `installation_kept`
+(`path`, `kept`, `named`), rien n'est refusé. Une cible plus large que
+l'active sur un axe (accès, périmètre, champs, capacités anonymes,
+OAI-PMH, source, autre) est refusée sans la confirmation de la paire
+exacte (`409 rollback_widens`, `409 import_widens`, avec `details.confirm`
+et `details.axes`). Une cible qui lit le secret de la source dans une
+variable d'environnement que l'active n'utilise pas pour la même origine
+est refusée (`409 credentials_not_carried`). Une révision écrite depuis
+par un autre processus est `409 conflict`. Chaque révision porte le
+`key_id` et le motif de qui l'a écrite.
+
 ---
 
 ## 14. Politique de dérive de schéma et erreurs de mapping
@@ -1076,6 +1178,14 @@ moteur de politique de requête, sur toutes les surfaces publiques.
   listes et `GetRecord`/`Identify` OAI-PMH (D-4). Seule la politique
   émet les objets de périmètre que les adaptateurs acceptent. Une notice
   hors périmètre reçoit un `404` identique à celui d'une notice absente.
+- **Collections publiées** (I-37) : chaque entrée de
+  `publication.scope.collections` porte `id`, `label`, `predicate`
+  facultatif et `published` (vrai par défaut). En mode miroir le magasin
+  garde toutes les collections de la source ; seules les publiées sont
+  servies. Une notice servie qui ne figure plus dans aucune collection
+  publiée devient une suppression OAI-PMH (I-7) à l'ouverture suivante de
+  la publication, quoi qui l'ait fermée entre-temps (redémarrage,
+  suspension, dépublication) ; recochée, elle n'est plus supprimée.
 - **Champs** : chaque champ public porte ses usages approuvés
   (`display`, `search`, `filter`, `facet`, `sort`, `suggest`). Les listes
   de tris, facettes, filtres, `include_fields`, les champs de recherche
@@ -1260,6 +1370,7 @@ Le système doit toujours répondre avec un code métier stable.
 - `publication_suspended` (suspension d'urgence)
 - `capability_check_failed` (l'index ne peut pas servir la configuration)
 - `support_level_refused` (niveau D, ou niveau C sans acquittement expert, décision I-2)
+- `level_c_not_measured` (acquittement demandé sans niveau C mesuré par la dernière vérification, lot L6-d)
 - `publication_changed` (la publication a été restreinte pendant la requête : réessayer, décision DP-12)
 - `conflict` (reprise sans suspension)
 - `imports_unavailable` (Silene lit un moteur : les imports exigent `backend.type: mirror`, décisions D-2 et I-15)
@@ -1301,11 +1412,38 @@ La commande `silene update` (décision I-12, lot L7-b) rend ses refus
 sous des codes stables, en JSON avec `--json` : `update_insufficient_space`,
 `update_schema_newer`, `update_service_running`, `update_refused`,
 `backup_invalid` (rien n'a changé), `update_migration_failed` (données
-restaurées), `update_restore_failed` et `update_restore_marker_failed`
-(intervention humaine ; le second : sauvegarde restaurée, mais marqueur de
-suspension non écrit, décision I-19). Au démarrage qui suit une
-restauration manuelle, `restore_suspension_failed` refuse le démarrage
-quand la publication ne peut être suspendue (décision I-19).
+restaurées), `update_restore_failed` (intervention humaine).
+
+Les sauvegardes et restaurations (`silene backup`, `/admin/v1/backups`,
+`/admin/v1/restore`, décisions I-10, I-33, I-34, lot L6-c) ajoutent :
+`backup_not_found`, `backup_insufficient_space` et
+`restore_insufficient_space` (507, rien n'est écrit), `backup_schema_newer`,
+`backup_config_invalid`, `backup_without_configuration`, `backup_in_use`,
+`restore_pending` (une restauration est déjà préparée),
+`restore_cross_device`, `restore_staging_failed` (rien de ce que Silene sert
+n'a changé), `restore_failed` (bascule abandonnée, état précédent gardé),
+`restore_not_applied` (démarrage refusé hors `silene run`/`start`/lanceur
+tant qu'une restauration préparée attend), `restart_unavailable` (aucun
+superviseur ne relancerait Silene) et `credentials_missing` (409 : les
+identifiants de la source manquent, comme après une restauration sur une
+autre installation, d'une archive téléversée ou d'une archive qui nomme
+une autre origine de source : aucune référence `*_env` ni fichier de
+secret de cette installation n'y est gardée, OPS-01). Une archive reçue
+par `POST /admin/v1/backups/upload` est marquée `uploaded` et n'est
+jamais tenue pour une archive de cette installation, quel que soit
+l'identifiant que porte son manifeste. L'historique de configuration
+(§13.20) ajoute `credentials_not_carried` (409), `seed_not_declared`
+(409), `rollback_widens` et `import_widens` (409) ;
+`config_service_running` (409) refuse `silene config rollback|import` et
+`silene init --force` tant qu'un serveur sert le même dossier de données,
+et un serveur qui ne peut prendre son verrou de service refuse de
+démarrer (`serving_lock_unavailable`).
+
+Retirer Silene (`/admin/v1/retirement`, §13.19, lot L6-g) ajoute :
+`jobs_halted` (409 : synchronisations arrêtées, à reprendre d'abord),
+`jobs_running` (409), `no_mirror` (409 : pas de copie hors mode miroir),
+`erase_unavailable` (409), `erase_not_confirmed` (400) et `erase_refused`
+(409, avec `details.reason`) ; un refus d'effacement n'efface rien.
 
 Les erreurs des connecteurs suivent une taxonomie fermée de sept sortes
 (`app/connectors/errors.py`, spec V1 §3.3) : accès refusé, non supporté,
@@ -1318,7 +1456,7 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`
-- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`, `publication_in_service`, `other_sources_declared`, `sync_pending`
+- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`, `publication_in_service`, `other_sources_declared`, `sync_pending`, `level_c_not_measured`
 - `413` → `payload_too_large`
 - `422` → `empty_generation`, `mapping_invalid`, `not_omeka_s`
 - `429` → `quota_exceeded`
@@ -1364,6 +1502,17 @@ Détection par :
 ---
 
 ## 26. Interface utilisateur minimale de l’installateur
+
+> **Note (décision I-36, lot L6-f).** Les sept écrans ci-dessous sont
+> tenus par la *configuration experte* (`/admin/ui/setup/backend`), qui
+> reste le chemin des moteurs de recherche (Elasticsearch, OpenSearch,
+> Solr). Pour les sources reconnues par le mode simple (Omeka S,
+> OAI-PMH en mode générique, fichiers CSV et Dublin Core XML), l’assistant
+> simple (`/admin/ui/setup`) couvre les mêmes besoins en langage métier,
+> en sept écrans (0 à 6) décrits par `docs/specs/silene-v1.md` §5.2 :
+> accueil et vérification du système, connexion, collections, notices et
+> copie, publication, vérification, mise en service. La réécriture de
+> cette section attend la validation de la spécification V1.
 
 Le logiciel doit avoir au minimum les écrans suivants :
 

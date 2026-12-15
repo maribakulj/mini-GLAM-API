@@ -18,14 +18,25 @@ Lot L7-d (unsigned preview installers, decisions D-6, I-12, I-19, I-24):
 - at every start, before anything else touches the data, a pending
   schema migration runs behind a backup (I-12), like ``silene run``;
   a failure restores the backup and refuses the start with the reason;
-- the server is ``app.main:app`` with its lifespan, so a manual restore's
-  marker (I-19) suspends the publication before the first request, and
-  a refused lifespan stops the launcher instead of opening a dead window;
+- the server is ``app.main:app`` with its lifespan, so a refused
+  lifespan stops the launcher instead of opening a dead window;
 - ``--selfcheck`` runs ``silene selfcheck`` (SQLite, FTS5, paths, lock)
   with the bundle's own interpreter, then exits;
 - ``--headless`` (or ``SILENE_DESKTOP_HEADLESS=1``) serves on loopback
   without a window, a dialog or a one-time link: the installers' CI test
   runs the installed app this way, with no Python on the ``PATH``.
+
+Lot L6-c (decision I-33): a restore prepared from the console is
+switched in before the migration, at every start; the launcher marks in
+memory that it restarts its own server, so the console offers "restart
+now" here.
+
+Lot L6-g (decision I-38): « Effacer toutes les données de ce poste » on
+the « Retirer Silene » page is offered by this launcher alone; once asked,
+the server stops, the databases, the lock and the log file are released,
+the desktop data directory is checked again and erased
+(:mod:`app.maintenance.erasure`), the result is printed (and shown in a
+dialog when windowed), and the launcher exits.
 
 Lot L7-e (decisions I-28, I-29):
 
@@ -57,7 +68,7 @@ import socket
 import sys
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -65,14 +76,12 @@ import uvicorn
 
 from app.auth.session_cookie import is_loopback_literal
 from app.config.manager import ConfigManager
-from app.config.models import AppConfig
 from app.env import env, env_flag, var_name
 from app.errors import AppError
 from app.runtime_paths import (
     describe_bootstrap_key_source,
     desktop_home_dir,
     get_bootstrap_admin_key,
-    get_config_path,
     get_state_db_path,
 )
 from app.storage.sqlite_store import SQLiteStore
@@ -83,13 +92,14 @@ logger = logging.getLogger("silene.desktop")
 DEFAULT_PORT_RANGE_START = 8765
 DEFAULT_PORT_RANGE_SIZE = 64
 LOOPBACK = "127.0.0.1"
-# Lifespan included (I-19 marker, scheduler): a slow first start of a
+# Lifespan included (configuration, scheduler): a slow first start of a
 # cold bundle can take more than a few seconds.
 SERVER_START_TIMEOUT = 60.0
 
 EXIT_START_REFUSED = 1  # migration failed or refused, server did not start
 EXIT_PORT_BUSY = 2
 EXIT_NO_DISPLAY = 3  # windowed launch: neither a window nor a dialog (I-29)
+EXIT_ERASE_FAILED = 4  # the erasure asked from the console stopped midway (I-38)
 
 # How long --webview-check waits for the wizard in the window, and how
 # long the launcher waits for its server to stop.
@@ -188,7 +198,7 @@ def find_free_port(
     """
     for offset in range(count):
         candidate = start + offset
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        with _probe_socket() as s:
             try:
                 s.bind((host, candidate))
             except OSError:
@@ -200,9 +210,24 @@ def find_free_port(
         return int(s.getsockname()[1])
 
 
+def _probe_socket() -> socket.socket:
+    """A socket that binds the way uvicorn will.
+
+    Uvicorn sets ``SO_REUSEADDR``, so a port whose last connection sits in
+    TIME_WAIT is servable; without the same option the probe called it
+    busy and a quick relaunch of the app failed. A port another process
+    listens on stays busy. Not on Windows, where the option lets a socket
+    take a port that is in use (and TIME_WAIT does not block a bind).
+    """
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if not sys.platform.startswith("win"):
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    return s
+
+
 def port_is_free(port: int, host: str = LOOPBACK) -> bool:
     """Whether ``port`` can be bound now (an explicit ``--port``)."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+    with _probe_socket() as s:
         try:
             s.bind((host, port))
         except OSError:
@@ -210,17 +235,35 @@ def port_is_free(port: int, host: str = LOOPBACK) -> bool:
     return True
 
 
-def migrate_before_start() -> None:
-    """Back up, then migrate, before anything else opens the data (I-12).
+def apply_prepared_restore() -> None:
+    """Switch a prepared restore in, before anything opens the data (I-33).
 
-    Same rule as ``silene run``: nothing pending writes nothing; a
-    pending migration runs behind a backup and, on failure, the backup
-    is restored. Raises :class:`AppError` (``update_*``) when the start
-    must be refused; the caller says why and does not serve.
+    An abandoned restore (two failures) keeps the previous state and is
+    reported; the start goes on.
+    """
+    from app.runtime_paths import get_home_dir
+    from app.update import restore
+
+    outcome = restore.apply_at_start(get_home_dir())
+    if outcome is None:
+        return
+    logger.warning("desktop_restore %s", json.dumps(outcome.as_dict()))
+    print(f"Restore of {outcome.archive}: {outcome.status}")
+
+
+def migrate_before_start() -> None:
+    """A prepared restore, then back up and migrate, before anything opens the data.
+
+    Same rule as ``silene run`` (decisions I-33, I-12): a prepared restore
+    is switched in first; nothing pending writes nothing; a pending
+    migration runs behind a backup and, on failure, the backup is
+    restored. Raises :class:`AppError` (``update_*``) when the start must
+    be refused; the caller says why and does not serve.
     """
     from app.update.backup import Layout
     from app.update.migrate import migrate_with_backup
 
+    apply_prepared_restore()
     outcome = migrate_with_backup(Layout.current())
     if outcome.status == "migrated":
         logger.info(
@@ -239,14 +282,17 @@ def prepare_state() -> tuple[SQLiteStore, str]:
     Returns the store and the bootstrap admin key.
     """
     migrate_before_start()
-    config_path = get_config_path()
-    manager = ConfigManager(config_path, require_existing=False)
-    if not config_path.exists():
-        cfg = AppConfig()
-        cfg.storage.sqlite_path = str(get_state_db_path(cfg.storage.sqlite_path))
-        manager.save(cfg)
+    return _initialize_state()
 
-    cfg = manager.load() if config_path.exists() else AppConfig()
+
+def _initialize_state() -> tuple[SQLiteStore, str]:
+    # Revision 1 if there is none (decision I-31): the defaults, on a
+    # workstation (no seed there).
+    from app.dependencies import container
+    from app.publication import history
+
+    history.initialize()
+    cfg = container.config_manager.config
     db_path = get_state_db_path(cfg.storage.sqlite_path)
     store = SQLiteStore(db_path)
     store.initialize()
@@ -270,10 +316,9 @@ def prepare_state_and_mint_otp(*, ttl_seconds: int = 300) -> tuple[str, str]:
 def _server_config(host: str, port: int, app: Any = "app.main:app") -> uvicorn.Config:
     """The launcher's uvicorn: ``app.main:app`` with its lifespan, loopback.
 
-    No reload, lifespan on (it applies a pending restore marker, I-19,
-    before the first request), ``proxy_headers=False`` as in ``silene
-    run``: only ``network.trusted_proxies`` decides whose
-    ``X-Forwarded-*`` counts.
+    No reload, lifespan on (configuration revisions, scheduler),
+    ``proxy_headers=False`` as in ``silene run``: only
+    ``network.trusted_proxies`` decides whose ``X-Forwarded-*`` counts.
     """
     return uvicorn.Config(
         app,
@@ -285,17 +330,109 @@ def _server_config(host: str, port: int, app: Any = "app.main:app") -> uvicorn.C
     )
 
 
+def restart_in_process() -> None:
+    """The launcher starts its server again after a restart (decision I-33).
+
+    The server has stopped (its lifespan released the serving lock): the
+    jobs stop and every database handle closes, a prepared restore is
+    switched in and a migration runs as at any start, then everything is
+    read again from disk.
+    """
+    from app.dependencies import container
+
+    container.close_data()
+    migrate_before_start()
+    container.reopen()
+    _initialize_state()
+
+
+def erase_after_stop(home: Path) -> Any:
+    """The server has stopped for an erasure asked from the console (decision I-38).
+
+    Every database handle and the instance lock are released, the log
+    file under ``home`` is closed, then :func:`app.maintenance.erasure.erase`
+    checks ``home`` again and deletes it. Returns its
+    :class:`~app.maintenance.erasure.ErasureReport` (also kept as
+    ``erasure.control.last_report``); a refusal deletes nothing.
+    """
+    from app.dependencies import container
+    from app.maintenance import erasure
+
+    container.close_data()
+    erasure.detach_logs(home)
+    try:
+        report = erasure.erase(home)
+    except AppError as exc:
+        report = erasure.ErasureReport(str(home), False, 0, 0, exc.message)
+    erasure.control.last_report = report
+    return report
+
+
+def erasure_message(report: Any) -> str:
+    """What the operator reads once the launcher erased, or failed to (I-38)."""
+    if report.erased:
+        return (
+            f"Silene erased its data ({report.files} files) in {report.home} and closed.\n"
+            "Remove the program with your system's uninstaller if you have not yet."
+        )
+    return (
+        f"Silene could not erase all of its data in {report.home}: {report.error}\n"
+        "Silene stopped; delete what remains of that directory yourself."
+    )
+
+
+def _say_erasure(report: Any, *, windowed: bool) -> int:
+    """Print the erasure's result (original streams), and show it in a dialog when windowed."""
+    message = erasure_message(report)
+    for stream in (sys.__stdout__, sys.stdout):
+        if stream is not None:
+            with contextlib.suppress(Exception):
+                print(message, file=stream, flush=True)
+            break
+    if windowed:
+        show_native_dialog("Silene", message)
+    return 0 if report.erased else EXIT_ERASE_FAILED
+
+
+def _stopper(server: uvicorn.Server) -> Callable[[], None]:
+    """What stops ``server`` at its next loop turn (a restart asked, I-33)."""
+
+    def stop() -> None:
+        server.should_exit = True
+
+    return stop
+
+
 def _run_server(host: str, port: int) -> bool:
     """``--headless``: uvicorn in this (main) thread; ``True`` if it started.
 
     ``uvicorn.Server.run`` rather than ``uvicorn.run``: the latter exits
     the process with status 3 when the start fails (a refused lifespan, a
     port taken meanwhile), which is :data:`EXIT_NO_DISPLAY` here. Stopped
-    by SIGINT/SIGTERM.
+    by SIGINT/SIGTERM. A restart asked from the console (I-33) stops the
+    server, applies what the next start applies, and serves again.
     """
-    server = uvicorn.Server(_server_config(host, port))
-    server.run()
-    return bool(server.started)
+    from app.maintenance import erasure
+    from app.maintenance.restart import control
+
+    while True:
+        server = uvicorn.Server(_server_config(host, port))
+        control.register(_stopper(server), desktop=True)
+        try:
+            server.run()
+        finally:
+            control.unregister()
+        if not server.started:
+            return False
+        target = erasure.control.consume()
+        if target is not None:
+            # Erasing this computer's data (I-38): done, the launcher exits.
+            erase_after_stop(target)
+            return True
+        if not control.consume():
+            return True
+        logger.warning("desktop_restart host=%s port=%s", host, port)
+        restart_in_process()
 
 
 class BackgroundServer:
@@ -303,13 +440,50 @@ class BackgroundServer:
 
     ``uvicorn.Server`` in a thread installs no signal handler; the
     launcher stops it by ``should_exit``, which runs the lifespan's
-    shutdown and closes the listening socket.
+    shutdown and closes the listening socket. A restart asked from the
+    console (I-33) stops it the same way; the thread then applies what
+    the next start applies and serves again on the same address, the
+    window left open.
     """
 
     def __init__(self, host: str, port: int, app: Any = "app.main:app") -> None:
         # The same server as _run_server's, in a thread.
+        self.host, self.port, self.app = host, port, app
         self.server = uvicorn.Server(_server_config(host, port, app))
-        self.thread = threading.Thread(target=self.server.run, daemon=True, name="silene-uvicorn")
+        self._stopping = False
+        self.thread = threading.Thread(target=self._serve, daemon=True, name="silene-uvicorn")
+
+    def _serve(self) -> None:
+        from app.maintenance import erasure
+        from app.maintenance.restart import control
+
+        while True:
+            control.register(self._request_stop, desktop=True)
+            try:
+                self.server.run()
+            finally:
+                control.unregister()
+            if self._stopping or not self.server.started:
+                return
+            target = erasure.control.consume()
+            if target is not None:
+                # Erasing this computer's data (I-38): the report is kept
+                # as erasure.control.last_report for launch() to show.
+                erase_after_stop(target)
+                _close_windows()
+                return
+            if not control.consume():
+                return
+            logger.warning("desktop_restart host=%s port=%s", self.host, self.port)
+            try:
+                restart_in_process()
+            except Exception:
+                logger.exception("desktop_restart_failed")
+                return
+            self.server = uvicorn.Server(_server_config(self.host, self.port, self.app))
+
+    def _request_stop(self) -> None:
+        self.server.should_exit = True
 
     def start(self) -> None:
         self.thread.start()
@@ -323,9 +497,19 @@ class BackgroundServer:
 
     def stop(self, timeout: float = SERVER_STOP_TIMEOUT) -> bool:
         """Stop serving; ``True`` once the thread is gone (port closed)."""
+        self._stopping = True
         self.server.should_exit = True
         self.thread.join(timeout)
         return not self.thread.is_alive()
+
+
+def _close_windows() -> None:
+    """Close the launcher's window(s), from the server thread (an erasure, I-38)."""
+    with contextlib.suppress(Exception):
+        import webview
+
+        for window in list(webview.windows):
+            window.destroy()
 
 
 def _start_server(host: str, port: int, app: Any = "app.main:app") -> BackgroundServer:
@@ -481,7 +665,7 @@ def _serve_headless(host: str, port: int) -> int:
     server that did not start (refused lifespan, port taken) returns
     :data:`EXIT_START_REFUSED`, never uvicorn's own 3 (:data:`EXIT_NO_DISPLAY`).
     """
-    config = ConfigManager(get_config_path(), require_existing=True).config
+    config = ConfigManager(require_existing=True).config
     key_source = describe_bootstrap_key_source(config.auth.bootstrap_admin_key)
     print(
         f"Silene (headless) on http://{host}:{port}/admin/login: sign in with the "
@@ -492,6 +676,11 @@ def _serve_headless(host: str, port: int) -> int:
         logger.error("desktop_server_not_started host=%s port=%s", host, port)
         print("Silene cannot start: the server did not start (see the log).", file=sys.stderr)
         return EXIT_START_REFUSED
+    from app.maintenance import erasure
+
+    report, erasure.control.last_report = erasure.control.last_report, None
+    if report is not None:
+        return _say_erasure(report, windowed=False)
     return 0
 
 
@@ -524,7 +713,7 @@ def mark_desktop_process(host: str) -> None:
 
 def _key_source() -> str:
     with contextlib.suppress(Exception):
-        config = ConfigManager(get_config_path(), require_existing=True).config
+        config = ConfigManager(require_existing=True).config
         return describe_bootstrap_key_source(config.auth.bootstrap_admin_key)
     return describe_bootstrap_key_source("")
 
@@ -889,8 +1078,7 @@ def launch(
     )
     if not _wait_for_server(host, selected_port, server):
         # Never a window on a dead address: the lifespan refused the
-        # start (e.g. a restore marker it could not apply, I-19) or the
-        # server never answered.
+        # start or the server never answered.
         logger.error("desktop_server_not_started host=%s port=%s", host, selected_port)
         _stop_server(server)
         if not webview_check:
@@ -905,7 +1093,13 @@ def launch(
 
     if webview_check:
         return _webview_check(server, magic_url, otp, trail)
-    return _show_window(server, home, magic_url)
+    code = _show_window(server, home, magic_url)
+    from app.maintenance import erasure
+
+    report, erasure.control.last_report = erasure.control.last_report, None
+    if report is not None:
+        return _say_erasure(report, windowed=True)
+    return code
 
 
 def run_selfcheck() -> int:

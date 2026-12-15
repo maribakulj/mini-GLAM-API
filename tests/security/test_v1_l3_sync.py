@@ -29,6 +29,7 @@ from app.config.models import AppConfig
 from app.dependencies import container
 from app.errors import AppError
 from app.jobs.executor import Job, JobExecutor, JobRepository
+from app.runtime_paths import staging_dir
 from app.storage.sqlite_store import SQLiteStore
 from app.store.mirror import MirrorStore
 from app.sync import harvest
@@ -522,7 +523,10 @@ def test_an_undeclared_visibility_fails_the_job_before_any_request(
 
 
 def _upload(tmp_path: Path, name: str, data: bytes) -> str:
-    path = tmp_path / name
+    # Staged where the upload route puts it (L6 review, finding 8).
+    staging = staging_dir()
+    staging.mkdir(parents=True, exist_ok=True)
+    path = staging / name
     path.write_bytes(data)
     return str(path)
 
@@ -753,7 +757,7 @@ def test_the_admin_ui_run_button_queues_a_job(
     src = container.store.add_import_source(label="o", kind="oaipmh", url=OAI_URL)
     resp = client.post(f"/admin/ui/imports/{src.id}/run", data={"csrf_token": admin_ui_session})
     assert resp.status_code == 202
-    assert "queued as job" in resp.text
+    assert "queued as task" in resp.text
     assert [j.source_id for j in container.jobs.repository.recent()] == [f"source-{src.id}"]
 
 

@@ -634,4 +634,5 @@ def test_check_backend_explains_an_unsupported_solr(
     monkeypatch.setattr(container, "adapter", _solr(_schema_handler(GOOD_FIELDS, version="8.11.4")))
     assert cmd_check_backend(None) == 3  # type: ignore[arg-type]
     err = capsys.readouterr().err
-    assert "not supported" in err and "Solr 9.x or 10.x" in err
+    assert "not supported" in err and "9.x and 10.x" in err
+    assert "(code: unsupported_backend_version)" in err

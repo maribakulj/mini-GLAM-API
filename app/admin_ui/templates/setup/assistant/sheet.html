@@ -1,0 +1,22 @@
+{% extends "setup/assistant/_layout.html" %}
+{% block step %}
+<article class="panel" id="support-sheet">
+  <h3>{{ t('assistant.sheet.title') }}</h3>
+  <p>{{ t('assistant.sheet.lead') }}</p>
+  <dl>
+    <dt>{{ t('assistant.sheet.why') }}</dt><dd>{{ t('assistant.sheet.reason.' ~ sheet.reason) }}</dd>
+    <dt>{{ t('assistant.sheet.address') }}</dt><dd><code class="muted">{{ sheet.address or t('assistant.sheet.unknown') }}</code></dd>
+    <dt>{{ t('assistant.sheet.software') }}</dt><dd>{{ sheet.product or t('assistant.sheet.unknown') }}</dd>
+    <dt>{{ t('assistant.sheet.version') }}</dt><dd>{{ sheet.version or t('assistant.sheet.unknown') }}</dd>
+    {% if sheet.tested %}<dt>{{ t('assistant.sheet.tested') }}</dt><dd>{{ sheet.tested }}</dd>{% endif %}
+    <dt>{{ t('assistant.sheet.interface') }}</dt><dd>{{ t(sheet.interface_key) }}</dd>
+    <dt>{{ t('assistant.sheet.access') }}</dt><dd>{{ t(sheet.access_key) }}</dd>
+    <dt>{{ t('assistant.sheet.ask') }}</dt><dd>{{ t('assistant.sheet.ask.body') }}</dd>
+  </dl>
+  <p class="help">{{ t('assistant.sheet.never') }}</p>
+  <p class="help">{{ t('assistant.system.version_value').replace('{version}', sheet.silene_version) }} · {{ sheet.day }}</p>
+</article>
+<p class="no-print"><a href="{{ prefix }}/support-sheet.txt" download>{{ t('assistant.sheet.download') }}</a></p>
+<p class="help no-print">{{ t('assistant.sheet.print') }}</p>
+<p class="no-print"><a href="{{ prefix }}/connect">{{ t('assistant.back.connect') }}</a></p>
+{% endblock %}

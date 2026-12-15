@@ -1,3 +1,6 @@
+# Vendored third-party files are kept byte for byte (axe-core, lot L6-a:
+# its digest is checked by tests/security/test_v1_l6a_browser.py).
+exclude: ^tests/browser/vendor/
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.6.0

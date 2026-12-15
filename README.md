@@ -2,7 +2,7 @@
 
 **A plug-and-play, safely-exposed public API for the collections of small heritage institutions (GLAM: Galleries, Libraries, Archives, Museums).**
 
-Silene exists for a simple reason: small GLAM institutions have *data* — a catalog, an ILS, a DAMS, an Elasticsearch index — but rarely a software team. They still deserve to publish a clean, stable, secured public API on top of that data, without hiring a developer and without rewriting the backend they already run.
+Silene exists for a simple reason: small GLAM institutions have *data* — an Omeka S site, an OAI-PMH repository, a spreadsheet export, an Elasticsearch, OpenSearch or Solr index — but rarely a software team. They still deserve to publish a clean, stable, secured public API on top of that data, without hiring a developer and without rewriting the backend they already run.
 
 Silene is the middle layer that makes this possible. It sits between the public and the existing backend, learns how to read it through **standard configuration menus** (no code, no custom query DSL to learn), and exposes a normalized, safe API in front of it.
 
@@ -14,15 +14,17 @@ Silene is the middle layer that makes this possible. It sits between the public 
 
 > Silene does not replace your source search engine, ILS, DAMS, or portal. It is a **normalizing, protective facade** that plugs on top of what you already run, and that can later serve as the base for an MCP connector (see SPECS §4).
 
-> **"But I don't have anything yet" (Sprint 30 note).** If your institution
-> does not already run an SIGB / DAMS / archive CMS, Silene is *not*
-> the right answer by itself — it is a publication layer, not a
-> content management system. The usual low-cost pairing is to install
+> **"But I don't have anything yet."** If your institution does not
+> already run a SIGB / DAMS / archive CMS, Silene is *not* the right
+> answer by itself — it is a publication layer, not a content
+> management system. The usual low-cost pairing is to install
 > [Omeka S](https://omeka.org/s/) (free, open-source, widely used for
-> small heritage collections) and point Silene at its built-in OAI-PMH
-> endpoint with the Sprint 22 `oaipmh` importer. Omeka handles the
-> CMS + storage side; Silene handles the public API + aggregator-facing
-> OAI-PMH + IIIF passthrough. No additional dev needed.
+> small heritage collections) and point the Silene *setup assistant*
+> at it: Silene reads Omeka S through its REST API (lot L4), copies the
+> records into its own store and publishes only what you approve.
+> Omeka handles the CMS + storage side; Silene handles the public API
+> + aggregator-facing OAI-PMH + IIIF passthrough. No additional dev
+> needed.
 
 ### Who it is for
 
@@ -44,7 +46,12 @@ render in English or French depending on a `?lang=fr` / `?lang=en`
 query parameter, a `silene_lang` cookie, or the browser's
 `Accept-Language` header. A `SILENE_DEFAULT_LANG=fr` environment
 variable lets a francophone deployment (Koha / PMB / AtoM / Mnesys /
-Ligeo) boot directly in French.
+Ligeo) boot directly in French. Since lot L6-e the whole admin console
+is in both languages too: every page goes through one catalogue (EN and
+FR, the same keys, checked by a static test), dates and numbers follow
+the language (`15 Dec 2026, 14:05 UTC` / `15 déc. 2026, 14:05 UTC`,
+`12,345` / `12 345`), and the API keeps its English messages and stable
+codes (decision I-35).
 
 ### Current delivery
 
@@ -67,7 +74,9 @@ roadmap in early sprints are now in the codebase:
    installs them on a clean runner, runs ``silene selfcheck`` with no
    Python on the ``PATH``, launches them headless and reaches the setup
    assistant, then opens the real window on the one-time link
-   (``--webview-check``, decision I-28) before uninstalling. No Linux
+   (``--webview-check``, decision I-28) before uninstalling, which keeps
+   the data; then they install it again and erase the data from Silene
+   (*Remove Silene*, decision I-38) before the last uninstall. No Linux
    desktop package: a Linux workstation uses the server archive in user
    mode (decision I-26). Signing
    (SignPath for Windows, Developer ID for macOS) happens in dedicated
@@ -195,44 +204,39 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 
 ## Architecture
 
+Silene reads from one source per installation (`backend.type`): a
+search engine it queries live and never writes to, or its own store,
+filled by imports and synchronisations (decisions D-1, D-2).
+
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                                Public caller                                │
-└──────────────┬──────────────────────────────────────────────────────────────┘
-               │ HTTPS
-┌──────────────▼──────────────────────────────────────────────────────────────┐
-│                             FastAPI application                             │
-│                                                                             │
-│   ┌─────────────┐    ┌──────────────────┐    ┌───────────────────────┐      │
-│   │ Public API  │──▶ │ QueryPolicyEngine│──▶ │ ElasticsearchAdapter  │      │
-│   │ /v1/*       │    │  (enforces       │    │  (retries, typed      │      │
-│   │             │    │   SecurityProfile)│   │   errors, version gate)│     │
-│   └──────┬──────┘    └────────┬─────────┘    └────────────┬──────────┘      │
-│          │                    │                           │                 │
-│          │              ┌─────▼───────┐           ┌───────▼────────┐        │
-│          └─────────────▶│ SchemaMapper│           │ httpx (no      │        │
-│                         │ (public     │           │ redirects)     │        │
-│                         │  Record)    │           └───────┬────────┘        │
-│                         └─────────────┘                   │                 │
-│   ┌──────────────┐    ┌──────────────────┐                │                 │
-│   │ Admin API    │──▶ │ ConfigManager    │                │                 │
-│   │ /admin/v1/*  │    │ (YAML, redacts   │                │                 │
-│   └──────┬───────┘    │  secrets)        │                │                 │
-│          │            └──────────────────┘                │                 │
-│   ┌──────▼───────┐    ┌──────────────────┐                │                 │
-│   │ Admin UI     │    │ SQLiteStore      │                │                 │
-│   │ /admin/*     │    │ (keys, sessions, │                │                 │
-│   │ (Jinja2)     │    │  usage, quotas)  │                │                 │
-│   └──────────────┘    └──────────────────┘                │                 │
-│                                                           │                 │
-│   Cross-cutting: security headers • CORS • rate limit •   │                 │
-│   structured logs (structlog) • Prometheus /metrics        │                │
-└────────────────────────────────────────────────────────────│────────────────┘
-                                                             ▼
-                                                     ┌──────────────┐
-                                                     │Elasticsearch │
-                                                     │  (read-only) │
-                                                     └──────────────┘
+                 Public caller (portal, partner, aggregator)
+                                    │ HTTPS
+┌───────────────────────────────────▼─────────────────────────────────────┐
+│                         FastAPI application                             │
+│                                                                         │
+│  Public API /v1/*  ──▶  QueryPolicyEngine  ──▶  BackendAdapter          │
+│  OAI-PMH /v1/oai        (publication policy,     (typed errors,         │
+│        │                 SecurityProfile)         version gate)         │
+│        └──▶ SchemaMapper (public Record)              │                 │
+│                                                       │                 │
+│  Admin API /admin/v1/*  ──▶ configuration, keys,      │                 │
+│  Admin UI  /admin/*         sessions, usage, quotas   │                 │
+│  (wizard, Omeka S           (SQLite state DB)         │                 │
+│   assistant, imports)  ──▶ importers and sync jobs    │                 │
+│                                       │               │                 │
+└───────────────────────────────────────┼───────────────┼─────────────────┘
+                     writes (only here) │               │ reads (one source,
+                                        ▼               ▼  `backend.type`)
+           ┌──────────────────────────────┐   ┌───────────────────────────┐
+           │ Silene's own store           │   │ Elasticsearch 7.17 / 8.15 │
+           │ SQLite FTS5, type `mirror`   │   │ OpenSearch 1.3 / 2.19     │
+           │ fed by Omeka S REST, OAI-PMH,│   │ Apache Solr 9.11 / 10.1   │
+           │ CSV, MARC, LIDO, EAD files   │   │ read-only, never written  │
+           └──────────────────────────────┘   └───────────────────────────┘
+             (also read by the adapter when `backend.type: mirror`)
+
+Cross-cutting: security headers • CORS • rate limit • structured logs
+(structlog) • Prometheus /metrics
 ```
 
 ---
@@ -277,16 +281,25 @@ The first `silene init` on a fresh machine will either honour `SILENE_BOOTSTRAP_
 
 | Command | Purpose |
 | --- | --- |
-| `silene init [--force]` | Create a baseline config + state DB + bootstrap admin key |
-| `silene run [--host H] [--port P] [--reload]` | Start the service (default `127.0.0.1:8000`) |
+| `silene init [--force]` | Write configuration revision 1 (the legacy `config/silene.yaml`, else the seed, else the defaults) + state DB + bootstrap admin key; `--force` writes a new revision with the defaults; refused while a server runs on the home (`config_service_running`) |
+| `silene run [--host H] [--port P] [--reload]` | Start the service (default `127.0.0.1:8000`). A restore prepared from the console is switched in first, before any database opens; exit 75 after "restart now" (decision I-33) |
 | `silene check-config` | Validate the on-disk config (cross-field rules included) |
 | `silene check-backend` | Probe the configured backend: its health, product and version (fails on an unsupported version) |
-| `silene print-paths` | Show effective config / state-db / bootstrap-key paths |
+| `silene print-paths` | Show effective config (active revision) / state-db / bootstrap-key paths |
+| `silene config status [--json]` | Active configuration revision, seed declared and whether it changed since its last import, legacy file left aside |
+| `silene config revisions [--json]` | The revisions kept, newest first (`*` marks the active one) |
+| `silene config rollback N [--confirm-widening A:T] [--reason R] [--json]` | Revision n+1 with the content of revision N. Service stopped (refused while a server runs on the home: use the API or the History page). Exit 3 when it would expose more (`--confirm-widening` with the pair the refusal names), 4 refused |
+| `silene config import [FILE] [--confirm-widening A:T] [--reason R] [--json]` | Revision n+1 with the content of the seed (or FILE). Service stopped; exit codes as for `rollback` |
 | `silene selfcheck --json` | Check what the mirror store needs: SQLite 3.37+ with FTS5, a local (not network-shared) `SILENE_HOME`, a free instance lock; exit 1 otherwise |
 | `silene update migrate [--label L] [--json]` | Back up (`SILENE_HOME/backups/auto-*.silene-backup`), then migrate the state database and mirror store; restore the backup on failure (decision I-12). `silene run`/`start` do the same at start. Service stopped |
-| `silene update restore --backup PATH [--json] [--rollback]` | Put a `.silene-backup` back (checksums verified, newer format refused). Service stopped. The publication is suspended at the next start (`restored_from_backup`, decision I-19) unless `--rollback` (the automatic rollback of `update apply`) |
-| `silene update mark-restored --archive NAME [--json]` | Leave the publication suspended at the next start after a restore made by other means (`install.sh --rollback` from a pre-upgrade copy; decision I-19) |
-| `silene update capabilities [--json]` | The update contract this version speaks (`silene-update`, version 2), read by `install.sh` before it hands an upgrade over; reads no data |
+| `silene backup create [--label L] [--without-mirror] [--json]` | A manual backup now (`SILENE_HOME/backups/manual-*.silene-backup`), the service running or not (hot copies through SQLite's backup API). Refused, before anything is written, when the disk lacks room (`backup_insufficient_space`). Never deleted by Silene (decision I-34) |
+| `silene backup list [--json]` | The backups, newest first, with the retention advice (more than 10 manual backups, free space below the largest one, the pre-migration backup that would no longer fit) |
+| `silene backup verify NAME\|PATH [--json]` | Every member against its SHA-256; a changed byte, a member the manifest does not list or a newer format is refused |
+| `silene backup restore [NAME\|PATH] [--cancel] [--json]` | Service stopped: back up the present state (`auto-pre-restore-*`), then switch the archive in, in one journalled step. Service running: prepare it (checked, staged), applied at the next start. Either way the publication is suspended by a new configuration revision written in that switch (`restored_from_backup`, decisions I-19, I-33). The backend credentials carry over only from an archive of this installation, not uploaded, to a backend of the same origin; otherwise they are to re-enter. `--cancel` drops a prepared restore. Exit 2 refused (nothing changed), 1 abandoned (the previous state kept) |
+| `silene backup delete NAME [--json]` | Delete a backup (refused for the pre-restore backup of a prepared restore) |
+| `silene update restore --backup PATH [--json] [--rollback]` | `silene backup restore` with the service stopped, for `install.sh` and `update apply`. `--rollback` (the automatic rollback of `update apply`, its own backup) takes no pre-restore backup and writes no suspension |
+| `silene update mark-restored --archive NAME [--json]` | Suspend the publication by a new configuration revision after a restore made by other means (`install.sh --rollback` from a pre-upgrade copy; decisions I-19, I-33) |
+| `silene update capabilities [--json]` | The update contract this version speaks (`silene-update`, version 3), read by `install.sh` before it hands an upgrade over; reads no data |
 | `silene update apply --new VERSION [...]` | Server archive upgrade, run as root by `install.sh --upgrade`: stop, migrate as the service user, switch `/opt/silene/current`, install the new systemd unit once the migration succeeded, check `/v1/livez`, roll back on failure (exit 0 updated, 1 migration failed, 2 rolled back, 3 needs a human, 4 refused). See INSTALL.md |
 
 Equivalent `make` targets (`make setup`, `make init`, `make dev` for the auto-reload loop, `make run` for a production-style local start, `make check-config`, `make check-backend`, `make print-paths`, `make test`) are provided for convenience.
@@ -295,7 +308,50 @@ Equivalent `make` targets (`make setup`, `make init`, `make dev` for the auto-re
 
 ## Configuration
 
-Config lives in a single YAML file (default: `config/silene.yaml`). A fully annotated example ships in `examples/config.yaml`.
+The configuration is a YAML document kept as **immutable revisions**
+under `SILENE_HOME/config/revisions/<n>/` (the YAML and a manifest: date,
+admin key, reason, digest, publication revision); `config/active.json`
+names the active one (decisions I-31, I-32). A fully annotated example
+ships in `examples/config.yaml`.
+
+- **Revision 1.** At the first start (or `silene init`), an existing
+  `config/silene.yaml` (an installation older than the revisions) becomes
+  revision 1 and is renamed `config/silene.yaml.imported`; otherwise the
+  **seed** named by `SILENE_CONFIG_SEED` does (imported unpublished:
+  publishing stays an explicit, checked action); otherwise the defaults.
+  A backup is taken first when there is data (I-12).
+- **Every change** (admin API, console, wizard, suspension) writes revision
+  n+1: staged in a temporary directory, renamed, then the pointer is
+  replaced (`os.replace`). A crash leaves the old revision or the new one,
+  whole, with the secrets it cites (`secrets/backend_password.<n>`, never
+  overwritten); the next start removes what an interrupted write left.
+  20 revisions are kept; a secret goes when no kept revision cites it.
+  Files are `0600`, directories `0700`, symbolic links refused (the seed
+  may be one: a Kubernetes ConfigMap is).
+- **The seed only creates revision 1.** A later edit of it is reported
+  (dashboard, `silene config status`, `GET /admin/v1/config/revisions`,
+  a `config_seed_changed` log line at start) and applied only when an
+  operator imports it: `silene config import`, `POST
+  /admin/v1/config/import` or the *History* page. A restart never
+  undoes a suspension or an unpublication made in the console.
+- **Rollback** writes revision n+1 with the content of revision k (config
+  and secrets together), through the same checks as any change; the
+  publication revision only moves forward and the active service state
+  is kept (unpublished stays unpublished, suspended stays suspended with
+  its reason; the access mode of k applies at resume). A rollback or an
+  import that exposes more than the active configuration (access mode,
+  scope, field x use, anonymous capabilities, OAI, source, or any field
+  not reviewed as neutral) answers `409 rollback_widens` /
+  `409 import_widens` with the axes, until it is confirmed for that exact
+  pair (active revision, target); a change landed meanwhile makes the
+  confirmation a `409 conflict`. A rollback or an import never moves the
+  state database: the active `storage.sqlite_path` is kept, with a
+  warning when the target named another (decision I-39); move it through
+  the expert configuration or `SILENE_STATE_DB_PATH`, and restore a
+  backup to get earlier keys back.
+- Each request answers under one revision (DP-12); each job records the
+  revision it was submitted under, and a synchronisation caught by a
+  revision it cannot serve (another backend, another projection) stops.
 
 ### Top-level sections
 
@@ -350,10 +406,10 @@ outside (8.x, 9.10, 10.0, 11) it is C, and an account refused on
 - **Wizard.** Step 1 offers *Apache Solr (9.x or 10.x)*; the address is
   the server without `/solr` (`http://localhost:8983`): one ending in
   `/solr` is refused with the corrected address, and an API key is
-  refused (basic or bearer). *Test connection* reads the system
+  refused (basic or bearer). *Test the connection* reads the system
   information once and records the registry evidence; step 2 asks for the
-  core or collection and, left empty, *Scan the backend* lists the cores
-  (one is picked for you). *Detect a backend* probes `localhost:8983` at
+  core or collection and, left empty, *Scan the engine* lists the cores
+  (one is picked for you). *Detect an engine* probes `localhost:8983` at
   `/solr/admin/info/system`, within the same budget as detection.
 - **Checks before publication.** Sorts and facets need docValues, or an
   indexed, uninvertible field that is not tokenized text (without an
@@ -480,7 +536,9 @@ publication:
   the supported range, missing capability) is refused with `400
   support_level_refused` unless `publication.level_override` acknowledges
   it (`reason`, `acknowledged_at`; it moves the revision and shows in the
-  dashboard's Security zone). The server stamps an accepted
+  dashboard's Security zone, where an expert enters it: a reason of 10 to
+  1000 characters and a confirmation, offered only once a check measured
+  level C; also `POST /admin/v1/support-level/acknowledgement`). The server stamps an accepted
   acknowledgement with `source`, a digest of the backend type, URL, index,
   version and the C reasons: another source or other reasons need a new
   acknowledgement (submit it without `source`). **D** (no usable
@@ -782,9 +840,33 @@ All admin routes require `x-api-key: <admin-key>`.
 | `PATCH /admin/v1/keys/{key_id}` | `{"action": "activate\|suspend\|revoke\|rotate"}` |
 | `DELETE /admin/v1/keys/{key_id}` | Soft-delete: revoke + invalidate sessions |
 | `PUT  /admin/v1/keys/{key_id}/access` | `{"capabilities": [...], "quota": n\|null}` |
-| `GET  /admin/v1/publication` | Status, revision and resume status |
+| `GET  /admin/v1/publication` | Status, revision, resume status and active configuration revision |
+| `GET  /admin/v1/config/revisions` | Configuration revisions kept (newest first), the active one, the seed's state (`changed` since its last import) |
+| `GET  /admin/v1/config/revisions/{n}` | One revision: manifest and configuration, secrets masked |
+| `POST /admin/v1/config/revisions/{n}/rollback` | Revision n+1 with the content of n; body `{"reason", "confirm": {"active", "target"}}`; `409 rollback_widens` (axes, pair to confirm), `409 conflict`, `409 target_unservable` |
+| `POST /admin/v1/config/import` | Revision n+1 with the content of the declared seed (`SILENE_CONFIG_SEED`, never a path from the request); `409 import_widens`, `409 seed_not_declared` |
+| `GET  /admin/v1/backups` | Backups (newest first), retention rule and indicators (`backups.manual_count`, `backups.free_space`, `backups.pre_migration_space`, `restore.abandoned`: `ok`, `conseil`, `incident`, `inconnu`), the restore state, whether "restart now" is available, the credentials to re-enter |
+| `POST /admin/v1/backups` | A manual backup as a job: `202 {"job_id"}`; body `{"label", "include_mirror"}`; `507 backup_insufficient_space` when the disk lacks room |
+| `POST /admin/v1/backups/upload?label=` | An archive brought from another installation (the raw request body): kept as a manual backup once every member verifies, nothing kept otherwise |
+| `GET  /admin/v1/backups/{name}`, `/download` | One backup's summary (its manifest: date, version, revisions, publication, OAI identity, secrets omitted, same installation or not); the archive itself |
+| `POST /admin/v1/backups/{name}/verify` | Every member against its checksum |
+| `DELETE /admin/v1/backups/{name}` | Delete it (`409 backup_in_use` for the pre-restore backup of a prepared restore). Silene never deletes a manual backup itself |
+| `GET  /admin/v1/restore` | The prepared restore, an abandoned one (`failed`), the last one, the restart state |
+| `POST /admin/v1/restore` | Prepare a restore while serving, `{"backup": name}`: the present state backed up (`auto-pre-restore-*`), the archive checked and staged; `202`, applied at the next start (decision I-33); `409 restore_pending` |
+| `DELETE /admin/v1/restore` | Cancel a prepared restore, or clear the incident of an abandoned one |
+| `POST /admin/v1/restart` | "Restart now": `202`, the server drains and exits 75, started again by its supervisor; `409 restart_unavailable` unless `SILENE_SUPERVISOR` is set (`systemd`, `container`) or the desktop launcher runs it |
 | `POST /admin/v1/publication/suspend` | Emergency suspension of every public surface (idempotent) |
 | `POST /admin/v1/publication/resume` | Restore the status in force before the suspension (`409` if not suspended) |
+| `GET  /admin/v1/retirement` | "Remove Silene" (spec V1 §13.4, lot L6-g): where each step stands (`publication`, partner `keys` by state, `jobs` with `halted`, `mirror`), the installation (`desktop`, `server`, `other`), the data directory, whether erasing is offered here (`erase.available`, `erase.reason`) |
+| `POST /admin/v1/retirement/unpublish` | Status `unpublished`, as a new configuration revision (reason `unpublish`); not the emergency suspension: nothing to resume, publishing again goes through the assistant. Idempotent |
+| `POST /admin/v1/retirement/revoke-keys` | Revoke every partner key at once (sessions deleted, publication epoch moved on); administration keys stay |
+| `POST /admin/v1/retirement/stop-jobs`, `/resume-jobs` | Cancel every unfinished synchronisation and queue none (scheduler, maintenance, operator: `409 jobs_halted`) until resumed, across restarts; backups (queued or under way) still run |
+| `POST /admin/v1/retirement/delete-mirror` | Stop the synchronisations, then delete the whole copy in one transaction: an OAI-PMH `deleted` header for each identifier already served, and for it alone (decision I-7); `409 no_mirror` outside mirror mode, `409 jobs_running` |
+| `GET  /admin/v1/retirement/export-config` | The active configuration as YAML, without secrets (the full backup is `POST /admin/v1/backups`) |
+| `POST /admin/v1/retirement/erase` | Desktop app only (decision I-38), `{"confirm": "ERASE"}` (or `EFFACER`): `202`, the launcher stops its server, erases its data directory and exits. Refusals erase nothing: `409 erase_unavailable`, `400 erase_not_confirmed`, `409 erase_refused` (`details.reason`: not the desktop directory, a link inside, files Silene did not write...) |
+| `GET  /admin/v1/dashboard` | The dashboard (spec V1 §13.1): `generated_at` and seven `zones` (`publication`, `source`, `collections`, `sync`, `usage`, `security`, `maintenance`), each with its `level` (the worst of its indicators) and `indicators`: `id`, `level` (`ok`, `conseil`, `incident`, `inconnu`), `message` (`<id>.<state>`, translated by the console), `measured_at` (`null` only when `inconnu`), `value`, `action` and its `href` |
+| `POST /admin/v1/support-level/acknowledgement` | Acknowledge a measured level C, `{"reason"}` (10 to 1000 characters): a new revision with `publication.level_override`, stamped with the source; `409 level_c_not_measured` unless the last check measured C |
+| `DELETE /admin/v1/support-level/acknowledgement` | Withdraw it (a new revision); `409 conflict` when there is none, `400 support_level_refused` while a C source is served |
 | `GET  /admin/v1/support-level` | Last support-level assessment (A-D), the level C acknowledgement and any automatic suspension reason |
 | `POST /admin/v1/support-level/check` | Measure the source now; a serving publication at level D is suspended |
 | `GET  /admin/v1/jobs`, `GET /admin/v1/jobs/{id}` | Long operations (spec V1 §10.2): state (`queued`, `running`, `paused`, `validating`, `ready`, `activated`, `failed`, `cancelled`), counters, checkpoint, bounded errors, partial success, whether it can resume |
@@ -819,22 +901,85 @@ curl -s -X PATCH -H "x-api-key: $ADMIN_KEY" -H 'content-type: application/json' 
 
 ## Admin web UI
 
+The console has two modes (lot L6-e, decisions I-35, I-36). The
+**simple mode** — dashboard, setup, network, API keys, maintenance,
+help — speaks without technical vocabulary (no index, keyword, DSL,
+environment variable, JSON or YAML, checked by a static test). The
+**expert mode** — expert configuration (the generic 8-step wizard for
+Elasticsearch, OpenSearch and Solr), configuration, history, mapping,
+imports, usage, expert glossary — is grouped apart in the navigation
+under an *Expert* label, and each of its pages carries an *Expert mode*
+banner. An error is shown by its code, from the `errors.<code>` (or
+`errors.<code>.<subject>`) entry of the catalogue, in the operator's
+language; a code missing from the catalogue gives a generic translated
+text naming the code and a log line (`error_code_not_in_catalogue`),
+never the bare English message. In expert mode the code and the API's
+English message are shown beside the translated text.
+
 Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforced):
 
 - `/admin/login` — bootstrap form (rate-limited).
 - `/admin/setup-otp/{token}` — one-time magic-link login minted by
   `silene start` (Sprint 16). Single-use, 5-minute TTL, hashed at
   rest. Use the CLI instead of hand-crafting URLs.
-- `/admin/ui` — dashboard (service + backend health, publication status
-  and revision with a *Suspend publication* / *Resume publication*
-  button, support level A-D with *Check the source now*, a Security zone
-  showing a level C acknowledgement or an automatic suspension, usage
-  summary).
-- `/admin/ui/setup` — **setup wizard** (8 steps, SPECS §26): a guided
+- `/admin/ui` — **dashboard** (lot L6-d, spec V1 §13.1), French and
+  English, in seven zones: *Publication* (not published, local, checked
+  from outside, suspended, error; *Suspend* / *Resume publication*),
+  *Source* (connection and last success, level A-D with *Check the
+  source now*, schema alert, credentials), *Collections* (records
+  published and excluded by the last synchronisation, configuration
+  revision), *Synchronisation* (direct or mirror, last success, delay
+  against `visibility_max_age_hours`, progress, errors), *Usage* (public
+  requests over a day and a week, 429 and 5xx apart, p50 and p95
+  latency, active keys), *Security* (HTTPS declared and checked, access
+  mode, visibility rule, visibility freshness, expiry of secrets and
+  certificates, the level C acknowledgement form) and *Maintenance*
+  (version, update check, last backup and its age, retention and free
+  space, prepared restore, self-check, data locations). Each indicator is
+  `ok`, `conseil` (advice), `incident` or `inconnu` (unknown) with the
+  date it was measured and an action; `ok` only after a check that ran,
+  and what was not measured says so. The same data is `GET
+  /admin/v1/dashboard`.
+- `/admin/ui/config/history` — **History** (expert mode): the
+  configuration revisions kept, a *Roll back to this revision* button on
+  each, the seed's state with an *Import the seed* button; a widening
+  shows its axes and asks for a confirmation of the pair first.
+- `/admin/ui/maintenance` — **Maintenance**: *Back up now*, the backups
+  (download, verify, restore, delete, each confirmed first), the
+  retention advice, the backups folder; a restore is prepared (the
+  present state backed up first) and applied at the next start, with a
+  *Restart Silene now* button only when something starts Silene again
+  (else the commands to restart by hand). An archive from elsewhere is
+  copied into the backups folder shown on the page, or sent with
+  `POST /admin/v1/backups/upload`. The dashboard, the wizard and this
+  page name the source **credentials to re-enter** after a restore (a
+  backup never holds a secret).
+- `/admin/ui/retire` — **Remove Silene** (*Retirer Silene*, lot L6-g,
+  spec V1 §13.4), French and English, in the order to follow: what is
+  served now (publication, partner keys, synchronisations, copy);
+  *Unpublish* (status `unpublished`, a new revision, not a suspension);
+  *Revoke every partner key*; *Stop the synchronisations* (kept across
+  restarts, *Resume the synchronisations*); *Delete the copy* (a deletion notice for each
+  identifier already served, OAI-PMH clients learn of it; the source is
+  untouched); *Export* (the settings without secrets, a backup); where
+  the data are kept, with the warning that they hold the source
+  credentials and the keys, and what Silene cannot reach (copies
+  harvested by others, caches, their backups). Each action asks for a
+  confirmation first. Erasing the data: in the desktop app, a typed
+  word (`ERASE` or `EFFACER`) stops Silene, erases its data folder and
+  closes it (decision I-38); on a server, the page gives the commands
+  (`silene backup create`, `uninstall.sh --purge --backup-to DIR`).
+  The same actions are `/admin/v1/retirement/*`.
+- `/admin/ui/setup` — **setup**: screen 0 of the setup assistant
+  below (the interface language, previewed for this browser only until
+  *Make it the default* saves it in the active configuration; a local
+  trial or a service; the system check) and the way to the expert
+  configuration.
+- `/admin/ui/setup/backend` — **expert configuration** (8 steps, SPECS §26): a guided
   flow covering backend → source → mapping → access (publication
   status and visibility) → fields (one row per field, one checkbox per
   approved use) → first public key → live test → review & publish. Step 1 includes a
-  *Detect a backend on this machine* button that probes loopback only
+  *Detect an engine on this machine* button that probes loopback only
   (decision I-3): ports 9200 and 9201, and Solr's 8983 at
   `/solr/admin/info/system`; list docker-compose or internal hostnames in
   `SILENE_DISCOVERY_HOSTS` to probe them too (a `host:8983` entry is
@@ -849,7 +994,7 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   bounded probes (16 requests, 4 at a time, 2 s each, 10 s in all;
   `SILENE_DISCOVERY_MAX_REQUESTS`, `_CONCURRENCY`, `_TIMEOUT`,
   `_DEADLINE`) and evidence that never includes a response body. Nothing reaches
-  `config/silene.yaml` until the operator clicks *Publish*; drafts are
+  the configuration until the operator clicks *Publish*; drafts are
   per-admin and survive disconnects. *Publish* first asks the index
   (`_field_caps`) whether every sort, facet, explicit search field,
   the tie-breaker and the OAI datestamp exist and can serve their use;
@@ -857,31 +1002,79 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   non-date datestamp blocks publication with one message per field.
   An identifier stored only in `_id` and mapped fields missing from
   the index are reported as warnings.
-- `/admin/ui/setup/omeka` — **Omeka S assistant** (lot L4-d, spec V1
-  §5), linked from the setup wizard: four short steps without technical
-  vocabulary, in English and French. *Address*: the site, a public site
-  under `/s/<site>` or its `/api`, checked by the registry's anonymous,
-  bounded detection; only a confirmed or probable Omeka S goes on
-  (`422 not_omeka_s` otherwise, with nothing set up). *Information to
-  show*: the first time, the configuration moves to
-  `backend: {type: mirror}` unpublished, with Omeka's anonymous API as
-  the public scope (`verified_public_surface`), the `omeka-s-dcterms-v1`
-  mapping profile and nothing approved for display, and one `omeka_s`
-  source is declared; the L4-c proposal is shown on a fresh sample with
-  three records before and after, and the operator ticks what to show
-  (nothing is ticked by default, MAP-02). The ticked fields are mapped
-  and approved for display (and for search, for title, description,
-  creators, contributors and subjects) in one `apply_config`. *Copy*: a
-  full synchronisation job, on a page that refreshes until it ends; a
-  failure (`source_changed`, an unreachable site...) is a plain message
-  with a *Run the copy* button. *Publication*: once the copy matches the
-  configuration and holds at least one item (`409 sync_pending`,
-  `409 mirror_empty` otherwise), the status chosen (private by default,
-  partners or public) is applied and a record URL is given to try. The
-  assistant never replaces a publication served from an engine
-  (`409 publication_in_service`) nor takes over a configuration that
-  declares other sources (`409 other_sources_declared`); coming back
-  with the same address resumes the same source.
+- `/admin/ui/setup` to `/admin/ui/setup/sources/{id}/service` — the
+  **setup assistant** (lot L6-f, spec V1 §5.2, §5.3; decisions I-36,
+  I-37): seven screens without technical vocabulary, in French and in
+  English, from an address or a file to a public API that answers.
+  Where it stands is kept per source in the state database (never a
+  secret); until the go-live the live configuration is the draft,
+  unpublished, and every change writes a revision.
+  0. *Welcome* (`/admin/ui/setup`): language; a **local trial** (this
+     computer only) or a **service**; the system check (data folder,
+     free space against what a first copy needs, folder private and
+     writable, local store with full-text search, port, version). A
+     blocking check keeps the assistant from going on
+     (`409 system_not_ready`), with what to do.
+  1. *Connection* (`/admin/ui/setup/connect`): an address, or a file
+     (CSV or Dublin Core XML, sent as a form upload, kept under
+     `SILENE_HOME/tmp` until its copy ends). The registry's anonymous,
+     bounded detection routes the address: **Omeka S** (4.1 ≤ v < 4.3)
+     takes the simple path; an **OAI-PMH** repository takes it in
+     generic mode once the operator confirms that what the repository
+     shows without a password is meant for publication; an
+     **Elasticsearch, OpenSearch or Solr** cluster is explained and sent
+     to the expert configuration (never a failure, I-36); anything else
+     (software not recognised, a password asked, a version not tested,
+     software without a simple path) gets the §5.3 message and the
+     **support sheet**.
+  2. *Collections* (`…/sources/{id}/collections`): Omeka S item sets,
+     OAI-PMH sets, or the file; each with a measured count (by the
+     source or by the copy, never a subtraction) and a few titles;
+     *records without collection* is an entry like the others. Nothing
+     is ticked; one collection at least, or a collection measured empty
+     accepted explicitly. Silene copies the **whole source**; the
+     collections ticked are the **publication scope**
+     (`publication.scope.collections[].published`): changing them is a
+     new revision, never a new copy, and a record moved out of every
+     published collection stops being served after the next
+     synchronisation (I-37).
+  3. *Records* (`…/records`, then `…/copy`): the mapping proposal on
+     three records, before and after; the operator ticks what to show
+     (nothing ticked by default, MAP-02); a stable identifier is required
+     (`400 record_identifier_missing`); fields Silene could not place are
+     counted (*N pieces of information need your choice*). Then the copy,
+     a full synchronisation job, followed on request (no automatic
+     refresh).
+  4. *Publication* (`…/publication`): private (default), partners or
+     public, checked against the visibility of the source; refused while
+     the copy does not match the choices (`409 sync_pending`).
+  5. *Verification* (`…/verification`): the candidate configuration,
+     whole, on the copy Silene would serve (INS-12): validity,
+     visibility, published collections, copy freshness, identifier, a
+     real search, a facet count and a record lookup through the
+     publication policy. Warnings (records set aside, records outside
+     every collection, a key to create) are accepted apart. The report is
+     bound to the candidate's fingerprint (configuration, source, copy).
+  6. *Go-live* (`…/service`): *Publish* is offered only for a
+     verification of the candidate as it stands (`409
+     verification_required` otherwise, INS-11, e.g. after a mapping
+     change); one `apply_config`; publishing an unchanged configuration
+     writes nothing. A record and a search are then read through the
+     live publication, with the public URLs to try; a local trial says
+     it answers on this computer only.
+
+  The assistant never replaces a publication served from an engine
+  (`409 publication_in_service`), never lifts a suspension, never takes
+  over a configuration that declares another source (`409
+  other_sources_declared`); coming back with the same address resumes
+  the same source, and *Start again with another source* withdraws one not yet in
+  service. **Support sheet** (`/admin/ui/setup/support-sheet`, printable,
+  and `/admin/ui/setup/support-sheet.txt`): for the person who runs the
+  source, in the operator's language: the software recognised and its
+  probable version, the interface to enable and the minimal access to
+  grant (from the registry), the address cut of any user, password,
+  query string or fragment. It reads nothing of the configuration, the
+  keys or the environment.
 - `/admin/ui/imports` — **Data imports** (Sprint 22-26), into
   **Silene's own store** (decisions D-1, D-2, lot L3), never into the
   engine Silene reads. With `backend: {type: mirror}` (decision I-15),
@@ -991,16 +1184,18 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   Every source can carry an optional **Run schedule** (``hourly`` /
   ``every 6 hours`` / ``daily`` / ``weekly``; Sprint 27): a due source
   is queued as a synchronisation job.
-- `/admin/ui/help` — glossary of the technical terms used across the
-  console, written for non-technical operators.
-- `/admin/ui/config` — editable configuration form.
+- `/admin/ui/help` — glossary of the words of the simple mode, written
+  for non-technical operators; `/admin/ui/help/expert` — the glossary of
+  the expert mode (engine, index, mapping, facet, profiles...).
+- `/admin/ui/config` — editable configuration form (expert mode).
 - `/admin/ui/network` — **network assistant** (lot L7-b, spec V1 §4.2):
   declare the public address, the reverse proxy and extra host names;
   copy the Caddy, nginx or Apache configuration generated for that name;
   run the checks from the server (DNS, `/v1/livez` through the public
   address, the answer coming from this Silene, the proxy's headers seen
-  as declared). The dashboard shows "Ready locally, external
-  publication not validated" until they pass. See INSTALL.md.
+  as declared). Until they pass, the dashboard's Security zone says HTTPS
+  is declared but not checked, and a served publication reads "ready
+  locally; the external publication is not validated". See INSTALL.md.
 - `/admin/ui/mapping` — mapping and allowlists overview.
 - `/admin/ui/keys` — create / suspend / revoke API keys.
 - `/admin/ui/usage` — recent activity (latest 100 rows).
@@ -1015,18 +1210,21 @@ Defaults (relative to `SILENE_HOME`, which defaults to the process CWD):
 
 | Path | Default |
 | --- | --- |
-| Config file | `config/silene.yaml` |
+| Configuration revisions | `config/revisions/<n>/silene.yaml`, active one named by `config/active.json` |
 | State DB | `data/silene_state.sqlite3` |
 | Bootstrap admin key sidecar | `data/bootstrap_admin.key` |
-| Backend secret files | `secrets/backend_password`, `secrets/backend_token` |
-| OAI resumption-token key | `data/oai_token.key` (delete it to rotate the key and invalidate open harvests) |
+| Backend secret files | `secrets/backend_password.<n>`, `secrets/backend_token.<n>` (written with revision n) |
+| OAI resumption-token key | `data/oai_token.key` (delete it to rotate the key and invalidate open harvests; never in a backup) |
+| Backups | `backups/manual-*.silene-backup` (the operator's), `backups/auto-*` (before a migration or a restore; 7 kept) |
+| Restores | `restore/` (a prepared restore, the journal of its switch, the last outcome, the state it replaced) |
+| Installation identity | `data/installation_id` (in each backup's manifest: a secret is reused only by its own installation) |
 
 Environment overrides:
 
 | Variable | Purpose |
 | --- | --- |
 | `SILENE_HOME` | Base dir for default paths |
-| `SILENE_CONFIG_PATH` | Absolute override for the config file |
+| `SILENE_CONFIG_SEED` | A YAML file that only creates configuration revision 1 (read-only; may be a link); later edits are reported and imported on request. `SILENE_CONFIG_PATH` is refused (renamed) |
 | `SILENE_STATE_DB_PATH` | Absolute override for the SQLite state DB |
 | `SILENE_BOOTSTRAP_KEY_PATH` | Absolute override for the sidecar key file |
 | `SILENE_BOOTSTRAP_ADMIN_KEY` | Explicit bootstrap key (highest priority). Changing it and restarting replaces the stored `admin` key; an unchanged value never undoes a rotation or revocation made through the admin API |
@@ -1034,6 +1232,7 @@ Environment overrides:
 | `SILENE_DISCOVERY_HOSTS` | Extra `host[:port]` entries the wizard's *Detect* button probes besides loopback (port 8983: probed as Solr) |
 | `SILENE_DISCOVERY_MAX_REQUESTS` / `_CONCURRENCY` / `_TIMEOUT` / `_DEADLINE` | Detection and discovery probe budget (defaults 16, 4, 2 s, 10 s) |
 | `SILENE_OAI_TOKEN_KEY` | Hex HMAC key for OAI-PMH resumption tokens; set the same value on every node of a multi-node deployment |
+| `SILENE_SUPERVISOR` | `systemd` or `container`: something starts Silene again when it exits (the server archive's unit, Docker `restart: unless-stopped`, Kubernetes), so the console offers "restart now" (exit 75) to apply a prepared restore. Unset: the console shows the commands instead |
 | `SILENE_ENV` | `development` (default) or `production` — stricter bootstrap rules (HSTS follows `network.public_base_url`) |
 | `SILENE_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
 
@@ -1061,7 +1260,39 @@ SILENE_IT_BACKEND_URL=http://localhost:9200 SILENE_IT_BACKEND_TYPE=elasticsearch
 SILENE_IT_BACKEND_URL=http://localhost:8983 SILENE_IT_BACKEND_TYPE=solr \
   pytest -m integration --no-cov tests/real_backend
                            # against a real, standalone Solr
+python -m playwright install chromium   # once: the browser the locked playwright expects
+pytest -m browser --no-cov tests/browser
+                           # axe and keyboard tests in Chromium, real uvicorn
 ```
+
+The `tests/browser` suite (marker `browser`, lot L6-a, decision I-9)
+drives Chromium with Playwright against `uvicorn app.main:app` started in
+a subprocess (`tests/_uvicorn.py`), never `TestClient`. It runs
+[axe-core](https://github.com/dequelabs/axe-core) (vendored and pinned
+by SHA-256 in `tests/browser/vendor/`, MPL-2.0, never distributed) with
+the `wcag2a`, `wcag2aa`, `wcag21aa` and `wcag22aa` rules on every admin
+page, signed in or not, in French and in English, every screen of the
+setup assistant included: a `serious` or `critical`
+violation fails, the others go to the report written under
+`SILENE_AXE_REPORT_DIR` when it is set. The keyboard tests check the
+skip link on the first Tab, the tab order of the navigation and of every
+page, a visible focus outline and the absence of a keyboard trap. The
+language tests (L6-e) check that every page in French shows no phrase of
+the English catalogue nor an English-only word, and that every page in
+English shows no phrase of the French catalogue (text and visible
+attributes, outside elements marked with another `lang`).
+The assistant tests (L6-f, `tests/browser/test_l6f_assistant.py`) go
+through the seven screens in French and in English for a CSV file, an
+OAI-PMH repository (recorded responses replayed on a real socket: two
+sets, a deleted record) and Omeka S (recorded 4.2.1 responses,
+`tests/_replay.py`), each page checked by axe, the keyboard, the
+language and the simple-mode vocabulary tests, until the public API
+answers. `tests/browser/test_l6f_qualification_omeka.py` (marker
+`qualification`) drives the same path against a real Omeka S named by
+`SILENE_QUAL_OMEKA_URL`, in the qualification workflow.
+Without Playwright or a Chromium it can launch, the suite is skipped;
+`SILENE_TEST_BROWSER=required` (the CI `browser` job, a release gate)
+turns that into a failure.
 
 The `tests/real_backend` suite is skipped unless `SILENE_IT_BACKEND_URL` is
 set (`SILENE_IT_BACKEND_TYPE` is `elasticsearch`, `opensearch` or `solr`).
@@ -1093,7 +1324,11 @@ workstation stays a human step. See `docs/perf/` for a recorded run.
 `scripts/docker-e2e.sh` runs the whole Docker journey: build the image
 (or take `IMAGE`, already built), start it with its own `silene run`,
 configure and publish through the Admin API, search with a public key,
-restart, and — with `PREVIOUS_IMAGE` (verified with cosign when
+restart, back up in the container and restore the archive into a fresh
+volume (keys, configuration and OAI identity back, the publication
+suspended until resumed; then a restore prepared from the admin API and
+applied by "restart now" under `--restart unless-stopped`), and — with
+`PREVIOUS_IMAGE` (verified with cosign when
 `PREVIOUS_IDENTITY` is set) or `PREVIOUS_REF=origin/main` —
 first start the previous release on the same state volume so the new
 image migrates it in place: a schema change must leave a verified
@@ -1126,8 +1361,10 @@ scripts against fakes of `gh`, `cosign`, `skopeo` and `docker`.
 `scripts/server-archive/` builds and tests the Linux server archive:
 `build.sh` (also `make server-archive`), `test-install.sh` (offline
 install in a container: dry run, install, `selfcheck` without Python in
-`PATH`, `/v1/livez`, uninstall) and `test-systemd.sh` (install, upgrade,
-rollback and uninstall under systemd). The `server-archive` workflow runs
+`PATH`, `/v1/livez`, uninstall with an exported backup, `--purge`) and
+`test-systemd.sh` (install, upgrade, rollback, then uninstall with an
+exported backup, with and without `--purge`, and the backup restored on
+a new install: the publication comes back suspended). The `server-archive` workflow runs
 them for x86_64 and aarch64; `tests/security/test_v1_l7a_server_archive.py`
 pins the unit's hardening and the installer's guarantees.
 
@@ -1136,7 +1373,10 @@ them (lot L7-d): `install-test-windows.ps1` (per-user MSI) and
 `install-test-macos.sh` (`.pkg`) install the package, run the installed
 app's `--selfcheck` with no Python on the `PATH`, launch it `--headless`
 and probe the assistant with `probe.sh` (sign-in page, admin key, setup
-wizard, `/v1/livez`) before stopping and uninstalling it.
+wizard, `/v1/livez`) before stopping and uninstalling it; the uninstall
+keeps the data, then they install it again and erase the data from
+Silene (`POST /admin/v1/retirement/erase`, decision I-38) before the
+last uninstall.
 `tests/security/test_v1_l7d_desktop.py` pins the workflows (Briefcase
 targets, pinned runners, install test, preview names, no secret) and
 tests the launcher (selfcheck, headless, backup before migration, restore
@@ -1148,6 +1388,7 @@ The suite ships **~840 tests** (count grows with each sprint; run
 ```
 tests/
 ├── conftest.py                             # fake adapter, tmp home, deterministic admin key
+├── browser/                                # Chromium + axe + keyboard against a real uvicorn (L6-a)
 ├── contract/test_contract.py               # OpenAPI + response-model shape
 ├── integration/
 │   ├── test_admin_api.py                   # admin HTTP surface
@@ -1192,7 +1433,8 @@ Silene/
 │   ├── rate_limit/                  # InMemoryRateLimiter (named constants)
 │   ├── schemas/                     # Pydantic response models (Record, SearchResponse)
 │   ├── storage/                     # SQLiteStore (keys, sessions, quotas, usage)
-│   ├── update/                      # backups, migration behind a backup, server-archive upgrade + rollback
+│   ├── maintenance/                 # backups and restores for the API/console/CLI, retention, restart, credentials to re-enter
+│   ├── update/                      # backup format, journalled restore, migration behind a backup, server-archive upgrade + rollback
 │   ├── cli.py                       # `silene` entry point
 │   ├── desktop.py                   # desktop launcher (window, --headless, --selfcheck)
 │   ├── dependencies.py              # DI container with threadsafe reload()

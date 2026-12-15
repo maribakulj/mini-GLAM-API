@@ -167,7 +167,7 @@ def migrate_with_backup(
         archive = backup.create(
             layout,
             label=label or f"pre-update-{__version__}",
-            free=free or backup._free_bytes,
+            free=free or backup.free_bytes,
             extra={"reason": "pre-update", "target_version": __version__},
         )
         if on_backup is not None:
@@ -192,9 +192,12 @@ def _restore_after(archive: Path, layout: backup.Layout, step: Step, exc: Except
         "cause": type(exc).__name__,
     }
     try:
-        # Same process, the backup taken a moment ago: no publication
-        # marker (decision I-19); the read guard of I-15 suffices.
-        backup.restore(archive, layout)
+        # Same process, the backup taken a moment ago: an update's own
+        # rollback, no suspension (decisions I-19, I-33); the read guard
+        # of I-15 suffices. The instance lock is the caller's.
+        from app.update import restore
+
+        restore.restore_now(archive, layout.home, rollback=True, locked=True)
     except Exception as restore_exc:
         details["restore_error"] = type(restore_exc).__name__
         raise AppError(

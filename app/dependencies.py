@@ -16,6 +16,7 @@ from app.auth.api_keys import ApiKeyManager
 from app.config.credential_binding import bind_backend_credentials
 from app.config.manager import ConfigManager
 from app.config.models import AppConfig
+from app.config.revisions import RevisionNote
 from app.connectors.contracts import Capabilities
 from app.errors import AppError
 from app.jobs.executor import Job, JobExecutor, JobRepository
@@ -75,6 +76,10 @@ class ContainerState:
     mapping_health: MappingHealthService
     policy: QueryPolicyEngine
     adapter: BackendAdapter
+    # The configuration revision ``config`` is (OPS-01, I-11): a request
+    # pinned on this snapshot, and a job submitted under it, carry it.
+    # ``None`` before revision 1 exists.
+    config_revision: int | None = None
     # Publication epoch this snapshot belongs to (decision DP-12). It moves
     # only by swapping in a new snapshot, under the reload lock, so a
     # request always pins a state and its epoch together.
@@ -133,6 +138,7 @@ def _build_state(
     return ContainerState(
         config_manager=config_manager,
         config=config,
+        config_revision=config_manager.revision,
         store=store,
         api_keys=ApiKeyManager(store, bootstrap_key),
         rate_limiter=rate_limiter,
@@ -218,6 +224,32 @@ class Container:
         if not is_loopback_literal(host):
             raise ValueError(f"{host!r} is not a loopback address")
         self._desktop_loopback_bind = host
+
+    def close_data(self) -> None:
+        """Stop the jobs and close every database handle of this process.
+
+        The desktop launcher's restart (decision I-33): its server has
+        stopped; a prepared restore is switched in next, which renames
+        the databases (impossible on Windows while a handle is open).
+        :meth:`reopen` reads everything again afterwards.
+        """
+        with self._reload_lock:
+            jobs, self._jobs = self._jobs, None
+            if jobs is not None:
+                jobs.stop()
+            self.release_store()
+            self._mirror = None
+            self._state.store.close_all()
+            _close_adapter(self._state.adapter)
+
+    def reopen(self) -> None:
+        """Read the configuration and the databases again, from disk (I-33)."""
+        with self._reload_lock:
+            config_manager = ConfigManager(require_existing=False)
+            self._state = _build_state(config_manager)
+            self._public_lockout = _build_public_lockout(config_manager.config)
+            self.support_assessment = None
+            self._capabilities = None
 
     def release_store(self) -> None:
         """Close the mirror store and free the instance lock.
@@ -369,10 +401,19 @@ class Container:
             if current is None:
                 current = JobExecutor(
                     JobRepository(lambda: self._state.store),
-                    factories={"mirror_sync": self._sync_task},
+                    factories={"mirror_sync": self._sync_task, "backup": self._backup_task},
+                    config_revision=lambda: self._state.config_revision,
+                    # Stopped by "stop the synchronisations" (L6-g); backups run.
+                    haltable={"mirror_sync"},
                 )
                 self._jobs = current
             return current
+
+    @staticmethod
+    def _backup_task(job: Job) -> Any:
+        from app.maintenance.backups import BackupTask
+
+        return BackupTask(job.params)
 
     def _sync_task(self, job: Job) -> MirrorSyncTask:
         from app.sync.task import MirrorSyncTask
@@ -484,13 +525,26 @@ class Container:
         return self.state.last_purge_state
 
     # --- Atomic reload -------------------------------------------------
-    def reload(self, config: AppConfig, *, expected: AppConfig | None = None) -> None:
-        """Swap to ``config``.
+    @property
+    def config_revision(self) -> int | None:
+        """The configuration revision of :attr:`state` (OPS-01, OPS-02)."""
+        return self.state.config_revision
+
+    def reload(
+        self,
+        config: AppConfig,
+        *,
+        expected: AppConfig | None = None,
+        note: RevisionNote | None = None,
+    ) -> None:
+        """Swap to ``config``, written first as a new revision (``note``).
 
         With ``expected``, a compare-and-swap: refused (``409 conflict``)
         when the live configuration is no longer ``expected``, so a change
         prepared from a stale base (e.g. checked against the index while an
-        emergency suspension landed) can never undo the newer one.
+        emergency suspension landed) can never undo the newer one. The
+        revision store does the same on disk: a revision is only written
+        on top of the one this process serves.
         """
         with self._reload_lock:
             previous = self._state
@@ -502,8 +556,11 @@ class Container:
                     status_code=409,
                 )
             # Refuse to carry stored backend credentials to a new origin
-            # (audit 2026-12, C4) and restore masked "***" secrets.
-            config = bind_backend_credentials(previous.config_manager.config, config)
+            # (audit 2026-12, C4) and restore masked "***" secrets. A
+            # configuration read from a file on the server (a revision, the
+            # seed) carries the credentials stored for its own backend.
+            if note is None or not note.from_server_file:
+                config = bind_backend_credentials(previous.config_manager.config, config)
             # The revision is the server's: it moves with the publication
             # block, whoever reloads (ETags, OAI tokens; TST-08).
             config = with_revision(previous.config_manager.config, config)
@@ -523,7 +580,7 @@ class Container:
                     status_code=409,
                 )
             try:
-                previous.config_manager.save(config)
+                previous.config_manager.save(config, note=note)
             except Exception:
                 _close_adapter(new_state.adapter)
                 raise
@@ -534,7 +591,12 @@ class Container:
                 # Any publication change may restrict it: requests already
                 # running are not answered under the old policy (DP-12).
                 epoch += 1
-            new_state = replace(new_state, config=previous.config_manager.config, epoch=epoch)
+            new_state = replace(
+                new_state,
+                config=previous.config_manager.config,
+                config_revision=previous.config_manager.revision,
+                epoch=epoch,
+            )
             # Single assignment: readers see either ``previous`` or
             # ``new_state`` — nothing in between.
             self._state = new_state

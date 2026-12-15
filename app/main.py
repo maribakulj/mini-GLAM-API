@@ -18,16 +18,25 @@ from starlette.concurrency import run_in_threadpool
 
 import app.connectors.registry as connector_registry
 from app import __version__
+from app.admin_api.backups import router as admin_backups_router
+from app.admin_api.config_history import router as admin_config_history_router
+from app.admin_api.dashboard import router as admin_dashboard_router
 from app.admin_api.imports import router as admin_imports_router, submit_source
 from app.admin_api.jobs import router as admin_jobs_router
 from app.admin_api.keys import router as admin_keys_router
 from app.admin_api.mapping import router as admin_mapping_router
 from app.admin_api.releases import router as admin_releases_router
+from app.admin_api.retirement import router as admin_retirement_router
 from app.admin_api.routes import router as admin_router
+from app.admin_ui.assistant_routes import router as admin_ui_assistant_router
+from app.admin_ui.dashboard_routes import router as admin_ui_dashboard_router
+from app.admin_ui.history_routes import router as admin_ui_history_router
+from app.admin_ui.maintenance_routes import router as admin_ui_maintenance_router
 from app.admin_ui.network_routes import router as admin_ui_network_router
-from app.admin_ui.omeka_routes import router as admin_ui_omeka_router
+from app.admin_ui.retirement_routes import router as admin_ui_retirement_router
 from app.admin_ui.routes import router as admin_ui_router
 from app.admin_ui.setup_service import SetupDraftService
+from app.config.revisions import ServingLock
 from app.dependencies import container
 from app.env import env_str
 from app.errors import AppError, to_error_response
@@ -126,41 +135,90 @@ def build_scheduler() -> Scheduler:
         submit=_scheduled_submit,
         is_enabled=lambda: container.config_manager.config.mirror_mode,
         maintain=maintain_live,
+        is_halted=lambda: container.jobs.halted is not None,
     )
 
 
-def apply_pending_restore() -> None:
-    """Suspend a serving publication after a manual restore (decision I-19).
+def refuse_unapplied_restore() -> None:
+    """A prepared restore is switched in before the data opens (decision I-33).
 
-    Runs before the scheduler and before any request is served. A failed
-    suspension stops the start (the marker stays for the next one).
+    ``silene run``, ``silene start`` and the desktop launcher apply it in
+    their pre-start; a process started otherwise (``uvicorn`` alone) finds
+    it still there and refuses to serve the state about to be replaced.
     """
-    from app.publication import service as publication_service
-    from app.publication.models import SERVING_STATUSES
     from app.runtime_paths import get_home_dir
-    from app.update import restore_marker
+    from app.update import restore
 
     try:
-        why = restore_marker.apply_pending(
-            get_home_dir(),
-            serving=lambda: container.config_manager.config.publication.status in SERVING_STATUSES,
-            suspend=lambda reason: publication_service.suspend(reason),
-        )
+        restore.refuse_if_pending(get_home_dir())
     except AppError as exc:
-        logger.error("restore_suspension_failed", code=exc.code, message=exc.message)
+        logger.error("restore_not_applied", code=exc.code, message=exc.message)
         raise RuntimeError(f"Silene cannot start: {exc.message} (code: {exc.code})") from exc
-    if why is not None:
-        logger.warning(
-            "restore_pending_applied",
-            reason=why,
-            status=container.config_manager.config.publication.status,
-        )
+
+
+def prepare_configuration() -> None:
+    """The configuration revisions at start (OPS-01, decision I-31).
+
+    An interrupted write is cleaned up; without a revision, the legacy
+    file or the seed becomes revision 1 (after a backup when there is
+    data). A refusal stops the start with its reason.
+    """
+    from app.publication import history
+
+    try:
+        history.startup()
+    except AppError as exc:
+        logger.error("config_start_refused", code=exc.code, message=exc.message)
+        raise RuntimeError(f"Silene cannot start: {exc.message} (code: {exc.code})") from exc
+
+
+# A command that writes the configuration (``silene config``, ``silene
+# init --force``, a restore's check) holds the serving lock for a moment:
+# a starting server waits that long for it, then refuses to start.
+SERVING_LOCK_WAIT_SECONDS = 10.0
+_SERVING_LOCK_STEP_SECONDS = 0.1
+
+
+def hold_serving_lock() -> ServingLock:
+    """Held while this process serves: ``silene config`` writes only without it.
+
+    Taken shared (several servers of one home may run on POSIX). Still
+    held exclusively elsewhere after :data:`SERVING_LOCK_WAIT_SECONDS`, the
+    start is refused: serving without it would let a command rewrite the
+    configuration under a running server (on Windows, where locks are
+    exclusive, another server of this home holds it).
+    """
+    lock = ServingLock(container.config_manager.store.config_dir)
+    deadline = time.monotonic() + SERVING_LOCK_WAIT_SECONDS
+    while not lock.acquire(shared=True):
+        if time.monotonic() >= deadline:
+            logger.error("serving_lock_unavailable", path=str(lock.path))
+            raise RuntimeError(
+                f"Silene cannot start: the serving lock {lock.path} is held by another "
+                "process (a `silene config` or `silene init --force` command, or another "
+                "server of this data directory). Wait for it to end, or stop the other "
+                "server, then start again (code: serving_lock_unavailable)"
+            )
+        time.sleep(_SERVING_LOCK_STEP_SECONDS)
+    return lock
 
 
 @contextlib.asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
-    # Before anything runs or is served (I-19).
-    await asyncio.to_thread(apply_pending_restore)
+    serving = await asyncio.to_thread(hold_serving_lock)
+    try:
+        async with _serving():
+            yield
+    finally:
+        serving.release()
+
+
+@contextlib.asynccontextmanager
+async def _serving() -> AsyncIterator[None]:
+    # Before anything runs or is served: no restore left to switch in
+    # (I-33), then the configuration (I-31).
+    await asyncio.to_thread(refuse_unapplied_restore)
+    await asyncio.to_thread(prepare_configuration)
     task = asyncio.create_task(_purge_loop())
     scheduler = build_scheduler()
     scheduler.start()
@@ -208,6 +266,12 @@ configure_tracing(app)
 
 app.include_router(public_router)
 app.include_router(admin_router)
+# /admin/v1/config/revisions and /config/import (lot L6-b, I-31, I-32).
+app.include_router(admin_config_history_router)
+# /admin/v1/backups, /admin/v1/restore, /admin/v1/restart (lot L6-c, I-33, I-34).
+app.include_router(admin_backups_router)
+# /admin/v1/dashboard and the level C acknowledgement (lot L6-d, §13.1).
+app.include_router(admin_dashboard_router)
 # /admin/v1/keys lives in its own module (Sprint 13) to keep the CRUD
 # surface isolated from the setup/config routes.
 app.include_router(admin_keys_router)
@@ -218,11 +282,21 @@ app.include_router(admin_imports_router)
 # /admin/v1/imports/{id}/proposal (lot L4-c): mapping proposal by sample.
 app.include_router(admin_mapping_router)
 app.include_router(admin_jobs_router)
+# /admin/v1/retirement (lot L6-g, §13.4, I-38): unpublish, revoke, stop, delete.
+app.include_router(admin_retirement_router)
 app.include_router(admin_ui_router)
-# /admin/ui/setup/omeka (lot L4-d): the simple Omeka S assistant.
-app.include_router(admin_ui_omeka_router)
+# /admin/ui (lot L6-d): the dashboard's seven zones.
+app.include_router(admin_ui_dashboard_router)
+# /admin/ui/setup/connect, /sources/{id}/... (lot L6-f): the simple assistant.
+app.include_router(admin_ui_assistant_router)
 # /admin/ui/network (lot L7-b): public address, proxies, Host (spec V1 §4.2).
 app.include_router(admin_ui_network_router)
+# /admin/ui/config/history (lot L6-b): the History page.
+app.include_router(admin_ui_history_router)
+# /admin/ui/maintenance (lot L6-c): backups and restores.
+app.include_router(admin_ui_maintenance_router)
+# /admin/ui/retire (lot L6-g, I-38): the « Retirer Silene » page.
+app.include_router(admin_ui_retirement_router)
 # Sprint 28: public landing page at GET / + /about. Registered after the
 # admin routers so operator surfaces keep precedence on name-clashes.
 app.include_router(landing_router)

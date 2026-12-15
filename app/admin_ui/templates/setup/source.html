@@ -1,32 +1,22 @@
 {% extends "setup/_layout.html" %}
 {% block wizard %}
+{% set solr = draft.backend.type == 'solr' %}
 <div class="panel">
-  <h3>Step 2 — Pick the source</h3>
-  <p class="help">
-    An index or collection is the pool of records Silene will expose.
-    Click "Scan the backend" to list what's available on the server you
-    connected to. If nothing is listed, make sure your credentials have
-    read access.
-  </p>
+  <h3>{{ t('expert.source.title') }}</h3>
+  <p class="help">{{ t('expert.source.lead') }}</p>
 
   <form class="stack" method="post" action="/admin/ui/setup/source">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
 
     <label>
-      {% if draft.backend.type == 'solr' %}Solr core or collection{% else %}Index name{% endif %}
+      {{ t('expert.source.name.solr') if solr else t('expert.source.name') }}
       <input name="index" value="{{ draft.source.index }}" required placeholder="records" />
-      {% if draft.backend.type == 'solr' %}
-      <p class="help">The name of the Solr core (standalone Solr) or collection or alias
-        (SolrCloud), as shown in the Solr admin page. Leave it empty and click
-        "Scan the backend" to list them: a single one is picked for you.</p>
-      {% else %}
-      <p class="help">You can type it manually or pick from the list below.</p>
-      {% endif %}
+      <p class="help">{{ t('expert.source.name_help.solr') if solr else t('expert.source.name_help') }}</p>
     </label>
 
     {% if draft.available_indices %}
     <div>
-      <strong>{% if draft.backend.type == 'solr' %}Cores or collections{% else %}Indices{% endif %} reported by the backend:</strong>
+      <strong>{{ t('expert.source.listed.solr') if solr else t('expert.source.listed') }}</strong>
       <ul>
         {% for idx in draft.available_indices %}
           <li><code class="muted">{{ idx }}</code></li>
@@ -36,9 +26,9 @@
     {% endif %}
 
     <div class="actions">
-      <button type="submit" name="action" value="scan" formnovalidate>Scan the backend</button>
-      <button type="submit" name="action" value="next">Save &amp; next</button>
-      <a href="/admin/ui/setup/backend"><button type="button" class="secondary">Back</button></a>
+      <button type="submit" name="action" value="scan" formnovalidate>{{ t('expert.source.scan') }}</button>
+      <button type="submit" name="action" value="next">{{ t('expert.save_next') }}</button>
+      <a class="button secondary" href="/admin/ui/setup/backend">{{ t('expert.back') }}</a>
     </div>
   </form>
 </div>

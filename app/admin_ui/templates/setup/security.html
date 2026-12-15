@@ -1,74 +1,55 @@
 {% extends "setup/_layout.html" %}
 {% block wizard %}
 <div class="panel">
-  <h3>Step 4 — Security profile</h3>
-  <p class="help">
-    A security profile caps how much a public caller can ask for in a
-    single request (page size, number of facets, pagination depth).
-    <strong>Prudent</strong> is the default — pick <strong>Standard</strong>
-    only when you know your backend handles bigger queries well.
-  </p>
+  <h3>{{ t('expert.security.title') }}</h3>
+  <p class="help">{{ t('expert.security.lead') }}</p>
 
   <form class="stack" method="post" action="/admin/ui/setup/security">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
 
+    {% for profile in ['prudent', 'standard'] %}
     <label>
-      <input type="radio" name="security_profile" value="prudent"
-        {% if draft.security_profile == 'prudent' %}checked{% endif %} />
-      <strong>Prudent</strong> — page size ≤ 20, max 3 facets, pagination capped. Recommended for new deployments.
+      <input type="radio" name="security_profile" value="{{ profile }}"
+        {% if draft.security_profile == profile %}checked{% endif %} />
+      <strong>{{ t('expert.security.profile.' ~ profile) }}</strong> — {{ t('expert.security.profile.' ~ profile ~ '.help') }}
     </label>
-    <label>
-      <input type="radio" name="security_profile" value="standard"
-        {% if draft.security_profile == 'standard' %}checked{% endif %} />
-      <strong>Standard</strong> — page size ≤ 100, 5 facets. Suitable for established aggregator partners.
-    </label>
+    {% endfor %}
 
     <fieldset>
-      <legend>Who can use the public API once published?</legend>
+      <legend>{{ t('expert.security.access') }}</legend>
+      {% for status in ['private', 'partners', 'public'] %}
       <label>
-        <input type="radio" name="publication_status" value="private"
-          {% if draft.publication_status == 'private' %}checked{% endif %} />
-        <strong>Private</strong> — only keys with preview access. Recommended until you have checked the results.
+        <input type="radio" name="publication_status" value="{{ status }}"
+          {% if draft.publication_status == status %}checked{% endif %} />
+        <strong>{{ t('expert.security.access.' ~ status) }}</strong> — {{ t('expert.security.access.' ~ status ~ '.help') }}
       </label>
-      <label>
-        <input type="radio" name="publication_status" value="partners"
-          {% if draft.publication_status == 'partners' %}checked{% endif %} />
-        <strong>Partners</strong> — every call needs a partner key.
-      </label>
-      <label>
-        <input type="radio" name="publication_status" value="public"
-          {% if draft.publication_status == 'public' %}checked{% endif %} />
-        <strong>Public</strong> — anyone, without a key.
-      </label>
+      {% endfor %}
     </fieldset>
 
     {% set vis = draft.visibility or {} %}
     <fieldset>
-      <legend>How does Silene tell public records from internal ones?</legend>
-      <p class="help">
-        Having access to the catalogue does not mean everything in it may be
-        published. Without an answer here, publication stays blocked.
-      </p>
+      <legend>{{ t('expert.security.visibility') }}</legend>
+      <p class="help">{{ t('expert.security.visibility.lead') }}</p>
       <label>
         <input type="radio" name="visibility_strategy" value="field_predicate"
           {% if vis.strategy == 'field_predicate' %}checked{% endif %} />
-        A field of each record says it is public
+        {{ t('expert.security.visibility.field_predicate') }}
       </label>
-      <label>Field <input name="visibility_field" value="{{ vis.field or '' }}" placeholder="visibility" /></label>
-      <label>Public values, comma separated <input name="visibility_values" value="{{ (vis.get('values') or []) | join(', ') }}" placeholder="public" /></label>
-      <p class="help">Records without this field, or with another value, are never shown.</p>
+      <label>{{ t('expert.security.visibility.field') }} <input name="visibility_field" value="{{ vis.field or '' }}" placeholder="visibility" /></label>
+      <label>{{ t('expert.security.visibility.values') }} <input name="visibility_values" value="{{ (vis.get('values') or []) | join(', ') }}" placeholder="public" /></label>
+      <p class="help">{{ t('expert.security.visibility.field_help') }}</p>
       <label>
         <input type="radio" name="visibility_strategy" value="verified_public_surface"
           {% if vis.strategy == 'verified_public_surface' %}checked{% endif %} />
-        This source only holds public records
+        {{ t('expert.security.visibility.verified') }}
       </label>
-      <label>How was this checked? <textarea name="visibility_evidence" rows="2" placeholder="Read-only account limited to the public alias, confirmed by the catalogue administrator">{{ vis.evidence or '' }}</textarea></label>
-      <p class="help">An index called "public" is not proof on its own.</p>
+      <label>{{ t('expert.security.visibility.evidence') }} <textarea name="visibility_evidence" rows="2" placeholder="{{ t('expert.security.visibility.evidence_example') }}">{{ vis.evidence or '' }}</textarea></label>
+      <p class="help">{{ t('expert.security.visibility.verified_help') }}</p>
     </fieldset>
 
     <div class="actions">
-      <button type="submit" name="action" value="next">Save &amp; next</button>
-      <a href="/admin/ui/setup/mapping"><button type="button" class="secondary">Back</button></a>
+      <button type="submit" name="action" value="next">{{ t('expert.save_next') }}</button>
+      <a class="button secondary" href="/admin/ui/setup/mapping">{{ t('expert.back') }}</a>
     </div>
   </form>
 </div>

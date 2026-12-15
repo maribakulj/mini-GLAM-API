@@ -249,11 +249,11 @@ def test_save_still_strips_secrets_from_disk(tmp_path) -> None:
     # (leaving ``"***"`` on disk) instead of mask=False (stripping entirely).
     import yaml
 
-    cfg_path = tmp_path / "silene.yaml"
-    manager = ConfigManager(path=cfg_path)
+    manager = ConfigManager(tmp_path)
     cfg = AppConfig()
     cfg.auth.bootstrap_admin_key = "on-disk-secret"
     manager.save(cfg)
+    cfg_path = manager.path  # the active revision's file (lot L6-b)
 
     parsed = yaml.safe_load(cfg_path.read_text())
     assert "bootstrap_admin_key" not in parsed.get("auth", {})

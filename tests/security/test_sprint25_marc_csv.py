@@ -555,4 +555,4 @@ def test_imports_ui_add_rejects_unknown_marc_flavor(
         },
     )
     assert resp.status_code == 400
-    assert "Unknown MARC flavor" in resp.text
+    assert "Unknown MARC flavour." in resp.text

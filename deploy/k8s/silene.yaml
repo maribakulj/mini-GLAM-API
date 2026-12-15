@@ -8,7 +8,16 @@
 #   - /v1/livez   for liveness (public, constant body)
 #   - /v1/readyz  for readiness (anonymous: 503 while the backend is down or red)
 #   - non-root `silene` UID 1000 (matches the Dockerfile)
-#   - a PVC for /var/lib/silene/data so SQLite survives pod restarts
+#   - a PVC for the whole SILENE_HOME (/var/lib/silene): databases,
+#     configuration revisions, secrets, backups and logs survive pod
+#     restarts; nothing else is mounted inside it
+#   - the ConfigMap as the seed (SILENE_CONFIG_SEED), read-only, outside
+#     SILENE_HOME: it only creates configuration revision 1. Later edits
+#     of it are reported (dashboard, `silene config status`, GET
+#     /admin/v1/config/revisions) and applied only when an operator
+#     imports them (`silene config import`, POST /admin/v1/config/import,
+#     or the History page); a restart never undoes a suspension made in
+#     the console (decision I-31)
 #
 # For horizontal scaling, SQLite is single-writer. See ADR-001; when you
 # cross a single-pod ceiling, migrate the state store (Postgres) before
@@ -41,7 +50,7 @@ stringData:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: silene-config
+  name: silene-seed
   namespace: silene
 data:
   silene.yaml: |
@@ -88,7 +97,7 @@ data:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: silene-state
+  name: silene-home
   namespace: silene
 spec:
   accessModes: ["ReadWriteOnce"]
@@ -138,10 +147,14 @@ spec:
               value: production
             - name: SILENE_HOME
               value: /var/lib/silene
-            - name: SILENE_CONFIG_PATH
-              value: /var/lib/silene/config/silene.yaml
+            - name: SILENE_CONFIG_SEED
+              value: /etc/silene/seed/silene.yaml
             - name: SILENE_LOG_LEVEL
               value: INFO
+            # The kubelet starts a container that exits again: the console
+            # may offer "restart now" (a prepared restore, decision I-33).
+            - name: SILENE_SUPERVISOR
+              value: container
             - name: SILENE_BOOTSTRAP_ADMIN_KEY
               valueFrom:
                 secretKeyRef:
@@ -192,10 +205,10 @@ spec:
               cpu: 500m
               memory: 512Mi
           volumeMounts:
-            - name: state
-              mountPath: /var/lib/silene/data
-            - name: config
-              mountPath: /var/lib/silene/config
+            - name: home
+              mountPath: /var/lib/silene
+            - name: seed
+              mountPath: /etc/silene/seed
               readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
@@ -203,12 +216,12 @@ spec:
             capabilities:
               drop: ["ALL"]
       volumes:
-        - name: state
+        - name: home
           persistentVolumeClaim:
-            claimName: silene-state
-        - name: config
+            claimName: silene-home
+        - name: seed
           configMap:
-            name: silene-config
+            name: silene-seed
 ---
 apiVersion: v1
 kind: Service

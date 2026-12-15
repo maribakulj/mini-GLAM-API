@@ -15,7 +15,8 @@ request only: it is never written to the store, logged or persisted.
   public item sets and the classes these items refer to, asked for by id
   (never the whole list of item sets);
 * a file source has no stored file to read (its upload is removed once
-  its job ends): ``409 sample_unavailable``.
+  its job ends): ``409 sample_unavailable``; the simple assistant (lot
+  L6-f) samples the file it keeps until the copy (``file_path``).
 
 A sample proves nothing about the records it did not read: neither the
 absence of private data nor the global uniqueness of an identifier.
@@ -23,6 +24,7 @@ absence of private data nor the global uniqueness of an identifier.
 
 from __future__ import annotations
 
+import contextlib
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -118,6 +120,24 @@ def _omeka(
     return out[:limit]
 
 
+def _file(params: dict[str, Any], limit: int) -> list[tuple[str, dict[str, Any]]]:
+    """The first records of a file the assistant keeps until its copy (lot L6-f)."""
+    from itertools import islice
+
+    from app.runtime_paths import staged_file
+    from app.sync.files import iter_path
+
+    try:
+        path = staged_file(params["file_path"])
+    except AppError:
+        raise _unavailable(str(params.get("file_format") or "file")) from None
+    if not path.is_file():
+        raise _unavailable(str(params.get("file_format") or "file"))
+    # Closed once the first records are read: the file is not held open.
+    with contextlib.closing(iter_path(str(params.get("file_format") or ""), path)) as records:
+        return list(islice(records, limit))
+
+
 def sample_source(
     kind: str,
     params: dict[str, Any],
@@ -135,6 +155,8 @@ def sample_source(
     :class:`AppError` the readers raise (``backend_unavailable``...).
     """
     limit = max(1, min(int(limit), MAX_LIMIT))
+    if params.get("file_path"):
+        return Sample(kind, _file(params, limit))
     if kind == "omeka_s":
         reader = _omeka
     elif kind in OAIPMH_KINDS:

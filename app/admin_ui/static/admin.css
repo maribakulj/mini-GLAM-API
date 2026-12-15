@@ -1,8 +1,33 @@
 body { font-family: Arial, sans-serif; margin: 0; background: #f7f7f8; color: #1d1d1f; }
 header { background: #223; color: #fff; padding: 1rem 1.5rem; }
-nav { background: #fff; border-bottom: 1px solid #ddd; padding: 0.7rem 1.5rem; display: flex; gap: 1rem; align-items: center; }
+nav { background: #fff; border-bottom: 1px solid #ddd; padding: 0.7rem 1.5rem; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
 main { padding: 1.2rem 1.5rem 2rem; }
-a { color: #1557b0; text-decoration: none; }
+/* The target of the skip link: focused by script, never by Tab. */
+main:focus { outline: none; }
+/* Links are underlined: colour alone does not tell them apart (WCAG 1.4.1). */
+a { color: #1557b0; text-decoration: underline; }
+nav > a { text-decoration: none; }
+nav > a:hover, nav > a[aria-current] { text-decoration: underline; }
+nav > a[aria-current="page"] { font-weight: bold; }
+.lang-switch { margin-left: auto; }
+/* Expert mode (lot L6-e): its links are grouped under a label, set
+   apart from the simple ones, and its pages carry a banner. */
+.nav-expert { display: inline-flex; gap: 1rem; align-items: center; flex-wrap: wrap; border-left: 2px solid #767676; padding-left: 1rem; }
+.nav-expert > a { text-decoration: none; }
+.nav-expert > a:hover, .nav-expert > a[aria-current] { text-decoration: underline; }
+.nav-expert > a[aria-current="page"] { font-weight: bold; }
+.nav-expert-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: #555; }
+.expert-banner { background: #fff8dd; border: 1px solid #e6cc6e; padding: 0.6rem; margin: 0 0 1rem; }
+.error-detail { font-size: 0.85rem; color: #444; margin: 0.4rem 0 0; }
+
+/* --- Accessibility (lot L6-a) --------------------------------------------- */
+/* Keyboard focus is always visible, whatever the element (WCAG 2.4.7). */
+:focus-visible { outline: 3px solid #1557b0; outline-offset: 2px; }
+/* First thing Tab reaches: hidden until focused, then on top of the page. */
+.skip-link { position: absolute; left: 0.5rem; top: -10rem; z-index: 10; background: #fff; color: #1557b0; border: 2px solid #1557b0; padding: 0.5rem 0.8rem; }
+.skip-link:focus { top: 0.5rem; }
+/* A link that looks like a button (never a button inside a link). */
+a.button { display: inline-block; padding: 0.5rem; font-size: 0.95rem; border: 1px solid #767676; border-radius: 2px; background: #efefef; color: #1d1d1f; text-decoration: none; }
 .card { background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 0.8rem; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 0.8rem; margin-bottom: 1rem; }
 form.stack { display: grid; gap: 0.7rem; max-width: 680px; }
@@ -26,7 +51,35 @@ th, td { border: 1px solid #ddd; padding: 0.5rem; text-align: left; font-size: 0
 .field-row small { color: #666; }
 .panel { background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
 .actions { display: flex; gap: 0.5rem; margin-top: 1rem; }
-.actions .secondary { background: #f0f0f0; color: #333; border: 1px solid #bbb; }
+.actions .secondary { background: #f0f0f0; color: #333; border: 1px solid #767676; }
 code.muted { background: #eee; padding: 0.1rem 0.3rem; border-radius: 3px; font-size: 0.85rem; }
 .warning { background: #fff8dd; border: 1px solid #e6cc6e; padding: 0.6rem; }
 pre { background: #f4f4f6; border: 1px solid #ddd; padding: 0.7rem; overflow-x: auto; font-size: 0.85rem; }
+/* Former inline styles: the CSP (style-src 'self') never applied them. */
+.badge { padding: 0.1rem 0.4rem; }
+.spaced { margin-bottom: 1rem; }
+.spaced-top { margin-top: 1rem; }
+
+/* --- Dashboard (lot L6-d) -------------------------------------------------- */
+/* A level is always said in words; the colour only repeats it (WCAG 1.4.1). */
+.level { display: inline-block; font-weight: bold; font-size: 0.85rem; padding: 0.05rem 0.4rem; border: 1px solid; border-radius: 3px; }
+.level-ok { background: #e7f8e7; color: #1f5e1f; border-color: #5fae5f; }
+.level-conseil { background: #fff8dd; color: #5c4a00; border-color: #c9a93a; }
+.level-incident { background: #fdeaea; color: #8a1c1c; border-color: #d27070; }
+.level-inconnu { background: #eeeeee; color: #333333; border-color: #8a8a8a; }
+.zone { margin-bottom: 1rem; }
+.zone-summary { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; list-style: none; padding: 0; }
+.indicators { list-style: none; padding: 0; margin: 0; }
+.indicator { padding: 0.45rem 0; border-bottom: 1px solid #eee; line-height: 1.5; }
+.indicator:last-child { border-bottom: none; }
+.measured { color: #555; font-size: 0.85rem; }
+.paths { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.8rem; }
+.paths dd { margin: 0; }
+.level-c textarea { font: inherit; padding: 0.5rem; }
+.level-c .check { display: flex; gap: 0.5rem; align-items: flex-start; }
+.level-c .check label { display: inline; }
+/* The support sheet prints alone (lot L6-f, INS-13). */
+@media print {
+  header, nav, .skip-link, .no-print, .wizard-steps { display: none; }
+  .panel { border: none; }
+}

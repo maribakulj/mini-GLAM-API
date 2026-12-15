@@ -86,7 +86,7 @@ def test_h7_create_key_rejects_invalid_label(bad_label: str, client, admin_ui_se
         data={"key_id": bad_label, "csrf_token": admin_ui_session},
     )
     assert response.status_code == 400
-    assert "must be 1-64 characters" in response.text
+    assert "1 to 64 characters" in response.text
 
 
 @pytest.mark.parametrize("label", ["abc", "team-01", "svc.prod", "api_key_1"])
@@ -96,7 +96,7 @@ def test_h7_create_key_accepts_valid_labels(label: str, client, admin_ui_session
         data={"key_id": label, "csrf_token": admin_ui_session},
     )
     assert response.status_code == 200
-    assert "Copy it now" in response.text
+    assert "Copy its secret now" in response.text
 
 
 def test_h7_status_action_rejects_invalid_path_param(client, admin_ui_session) -> None:

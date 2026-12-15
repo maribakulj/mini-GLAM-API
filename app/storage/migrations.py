@@ -128,7 +128,7 @@ def _m006_setup_drafts(conn: sqlite3.Connection) -> None:
     One row per ``key_id`` (the public admin label). The wizard persists
     its state here so an operator can step out of the flow and resume
     later, and so a brief screen refresh does not wipe progress. The
-    draft is NOT a config: nothing here reaches ``silene.yaml`` until the
+    draft is NOT a config: nothing here reaches the configuration until the
     final step calls ``container.reload()``.
     """
     conn.execute(
@@ -357,6 +357,47 @@ def _m016_drop_import_runs(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE IF EXISTS import_runs")
 
 
+def _m017_jobs_config_revision(conn: sqlite3.Connection) -> None:
+    """Lot L6-b (OPS-02): the configuration revision a job was submitted under."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)").fetchall()}
+    if "config_revision" not in columns:
+        conn.execute("ALTER TABLE jobs ADD COLUMN config_revision INTEGER")
+
+
+def _m018_assistant_state(conn: sqlite3.Connection) -> None:
+    """Lot L6-f: where the simple assistant stands (spec V1 §5.2, INS-11).
+
+    One row: the assistant sets up the single live configuration, whoever
+    signs in. Never a secret: the assistant takes no credentials.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS assistant_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            payload TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+
+
+def _m019_jobs_halt(conn: sqlite3.Connection) -> None:
+    """Lot L6-g (spec V1 §13.4): synchronisations stopped until resumed.
+
+    One row while they are stopped: when, by whom. The scheduler and the
+    executor read it, so a restart keeps them stopped.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS jobs_halt (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            halted_at TEXT NOT NULL,
+            key_id TEXT
+        )
+        """
+    )
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline", _m001_baseline),
     Migration(2, "ui_sessions_expires_at", _m002_ui_sessions_expires_at),
@@ -378,6 +419,9 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(14, "api_keys_capabilities_quota", _m014_api_keys_capabilities_quota),
     Migration(15, "jobs", _m015_jobs),
     Migration(16, "drop_import_runs", _m016_drop_import_runs),
+    Migration(17, "jobs_config_revision", _m017_jobs_config_revision),
+    Migration(18, "assistant_state", _m018_assistant_state),
+    Migration(19, "jobs_halt", _m019_jobs_halt),
 )
 
 

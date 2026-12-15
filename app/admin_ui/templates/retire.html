@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ t('retire.title') }}</h2>
+<p class="help">{{ t('retire.lead') }}</p>
+
+{% include "_notices.html" %}
+
+{% if erasing %}
+<div class="panel" id="retire-erasing">
+  <h3>{{ t('retire.erasing.title') }}</h3>
+  <p role="status">{{ t('retire.erasing.lead') }}</p>
+</div>
+{% endif %}
+
+{% if confirm %}
+<div class="panel" id="retire-confirm">
+  <h3>{{ t('retire.confirm.' ~ confirm | replace('-', '_') ~ '.title') }}</h3>
+  <p class="warning" role="alert">{{ t('retire.confirm.' ~ confirm | replace('-', '_') ~ '.lead') }}</p>
+  <form class="inline-form" method="post" action="/admin/ui/retire/{{ confirm }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <input type="hidden" name="confirm" value="yes" />
+    <button type="submit">{{ t('retire.confirm.' ~ confirm | replace('-', '_') ~ '.submit') }}</button>
+  </form>
+  <a href="/admin/ui/retire">{{ t('retire.confirm.cancel') }}</a>
+</div>
+{% endif %}
+
+<div class="panel" id="retire-impact">
+  <h3>{{ t('retire.impact.title') }}</h3>
+  <ul>
+    <li>{{ t('retire.impact.source') }}</li>
+    <li>{{ t('retire.impact.keys') }}</li>
+    <li>{{ t('retire.impact.copy') }}</li>
+    <li>{{ t('retire.impact.api') }}</li>
+    <li>{{ t('retire.impact.third_parties') }}</li>
+  </ul>
+</div>
+
+{% if state %}
+<div class="panel" id="retire-unpublish">
+  <h3>{{ t('retire.unpublish.title') }}</h3>
+  {% if state.publication.status == 'unpublished' %}
+  <p role="status">{{ t('retire.unpublish.none') }}</p>
+  {% else %}
+  <p>{{ t('retire.unpublish.lead') }}</p>
+  <p class="help">{{ t('retire.unpublish.status').format(status=t('retire.status.' ~ state.publication.status)) }}</p>
+  <form class="inline-form" method="post" action="/admin/ui/retire/unpublish">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <button type="submit">{{ t('retire.unpublish.submit') }}</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="panel" id="retire-keys">
+  <h3>{{ t('retire.keys.title') }}</h3>
+  {% set active = state['keys'].partner_active + state['keys'].partner_suspended %}
+  {% if active == 0 %}
+  <p role="status">{{ t('retire.keys.none') }}</p>
+  {% else %}
+  <p>{{ t('retire.keys.lead').format(count=fmt_number(active)) }}</p>
+  <form class="inline-form" method="post" action="/admin/ui/retire/revoke-keys">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <button type="submit">{{ t('retire.keys.submit') }}</button>
+  </form>
+  {% endif %}
+  <p class="help">{{ t('retire.keys.admin') }}</p>
+</div>
+
+<div class="panel" id="retire-jobs">
+  <h3>{{ t('retire.jobs.title') }}</h3>
+  {% if state.jobs.halted %}
+  <p role="status">{{ t('retire.jobs.halted').format(date=fmt_date(state.jobs.halted.halted_at)) }}</p>
+  {% if state.jobs.unfinished %}<p class="warning">{{ t('retire.jobs.stopping').format(count=fmt_number(state.jobs.unfinished)) }}</p>{% endif %}
+  <form class="inline-form" method="post" action="/admin/ui/retire/resume-jobs">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <button type="submit">{{ t('retire.jobs.resume') }}</button>
+  </form>
+  {% else %}
+  <p>{{ t('retire.jobs.lead').format(count=fmt_number(state.jobs.unfinished)) }}</p>
+  <form class="inline-form" method="post" action="/admin/ui/retire/stop-jobs">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <button type="submit">{{ t('retire.jobs.submit') }}</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="panel" id="retire-copy">
+  <h3>{{ t('retire.copy.title') }}</h3>
+  {% if state.mirror.mode != 'mirror' %}
+  <p role="status">{{ t('retire.copy.direct') }}</p>
+  {% elif state.mirror.sources == 0 %}
+  <p role="status">{{ t('retire.copy.none') }}</p>
+  {% else %}
+  <p>{{ t('retire.copy.lead').format(records=fmt_number(state.mirror.records), sources=fmt_number(state.mirror.sources)) }}</p>
+  <form class="inline-form" method="post" action="/admin/ui/retire/delete-mirror">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <button type="submit">{{ t('retire.copy.submit') }}</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="panel" id="retire-export">
+  <h3>{{ t('retire.export.title') }}</h3>
+  <p>{{ t('retire.export.lead') }}</p>
+  <p><a href="/admin/ui/retire/export-config" download="silene-config.yaml">{{ t('retire.export.config') }}</a></p>
+  <form class="inline-form" method="post" action="/admin/ui/retire/backup">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <button type="submit">{{ t('retire.export.backup') }}</button>
+  </form>
+  <p class="help">{{ t('retire.export.backup.where') }} <a href="/admin/ui/maintenance">{{ t('retire.export.backup.link') }}</a></p>
+</div>
+
+<div class="panel" id="retire-data">
+  <h3>{{ t('retire.data.title') }}</h3>
+  <p>{{ t('retire.data.where') }} <code>{{ state.data_directory }}</code></p>
+  <p class="warning" role="note">{{ t('retire.data.secrets') }}</p>
+  <p>{{ t('retire.data.uninstaller') }}</p>
+</div>
+
+<div class="panel" id="retire-erase">
+  <h3>{{ t('retire.erase.title') }}</h3>
+  {% if state.erase.available %}
+  <p class="warning">{{ t('retire.erase.lead') }}</p>
+  <form class="stack" method="post" action="/admin/ui/retire/erase">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <label for="retire-erase-confirmation">{{ t('retire.erase.label').format(word=erase_word) }}</label>
+    <input id="retire-erase-confirmation" name="confirmation" type="text" autocomplete="off" spellcheck="false" required />
+    <div class="actions"><button type="submit">{{ t('retire.erase.submit') }}</button></div>
+  </form>
+  {% elif state.installation == 'desktop' %}
+  <p class="warning" role="status">{{ t('retire.erase.refused.' ~ state.erase.reason) }}</p>
+  {% else %}
+  <p>{{ t('retire.erase.server') }}</p>
+  <ol>
+    <li>{{ t('retire.erase.server.backup') }} <code>silene backup create</code></li>
+    <li>{{ t('retire.erase.server.archive') }} <code>sudo /opt/silene/current/uninstall.sh --purge --backup-to /root/silene-export</code></li>
+    <li>{{ t('retire.erase.server.other') }} <code>{{ state.data_directory }}</code></li>
+  </ol>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

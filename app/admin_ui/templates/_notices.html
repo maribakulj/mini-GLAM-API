@@ -1,0 +1,12 @@
+{# The message and the error of a page (decision I-35): the error in the
+   operator's language; in expert mode, its code and the API's English
+   message beside it. #}
+{% if message %}<p class="success" role="status">{{ message }}</p>{% endif %}
+{% if error %}
+<div class="error" role="alert" id="page-error">
+  <p>{{ error }}</p>
+  {% if expert and (error.code or error.detail) %}
+  <p class="error-detail">{% if error.code %}{{ t('errors.code').format(code=error.code) }}{% endif %}{% if error.code and error.detail %} · {% endif %}{% if error.detail %}{{ t('errors.detail') }} <span lang="en">{{ error.detail }}</span>{% endif %}</p>
+  {% endif %}
+</div>
+{% endif %}

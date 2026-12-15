@@ -1,0 +1,39 @@
+{% extends "setup/assistant/_layout.html" %}
+{% block step %}
+{% if src is defined %}
+<div class="panel" id="assistant-publication">
+  <h3>{{ t('assistant.publication.title') }}</h3>
+  {% if not visibility_known %}
+  <p class="error" role="alert" id="assistant-visibility">{{ t('assistant.publication.visibility_unknown') }}</p>
+  {% elif not ready %}
+  <p>{{ t('assistant.publication.not_ready') }} <a href="{{ prefix }}/sources/{{ source_id }}/copy">{{ t('assistant.publication.to_copy') }}</a></p>
+  {% else %}
+  <p>{{ t('assistant.publication.summary').replace('{count}', fmt_number(count or 0)) }}</p>
+  <ul>
+    <li>{{ t('assistant.publication.collections') }} {% for c in collections %}{{ c.label }}{% if not loop.last %}, {% endif %}{% endfor %}</li>
+    <li>{{ t('assistant.publication.fields') }} {% for name in shown %}{{ label(name) }}{% if not loop.last %}, {% endif %}{% endfor %}</li>
+  </ul>
+  <form class="stack" method="post" action="{{ prefix }}/sources/{{ source_id }}/publication">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <fieldset>
+      <legend>{{ t('assistant.publication.access') }}</legend>
+      {% for choice in choices %}
+      <label>
+        <input type="radio" name="access" value="{{ choice }}"{% if choice == access %} checked{% endif %} />
+        {{ t('assistant.publication.' ~ choice) }}
+      </label>
+      {% endfor %}
+    </fieldset>
+    <p class="help">{{ t('assistant.publication.not_yet') }}</p>
+    <div class="actions">
+      <button type="submit">{{ t('assistant.publication.submit') }}</button>
+      <a href="{{ prefix }}/sources/{{ source_id }}/records">{{ t('assistant.copy.back') }}</a>
+    </div>
+  </form>
+  {% endif %}
+</div>
+{% else %}
+<p><a href="{{ prefix }}/connect">{{ t('assistant.back.connect') }}</a></p>
+<p><a href="/admin/ui">{{ t('assistant.back.dashboard') }}</a></p>
+{% endif %}
+{% endblock %}

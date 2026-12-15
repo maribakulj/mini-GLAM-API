@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
+  <responseDate>2026-12-14T10:00:00Z</responseDate>
+  <request verb="ListRecords" metadataPrefix="oai_dc" set="cartes">http://oai.example.org/oai</request>
+  <ListRecords>
+    <record>
+      <header><identifier>oai:valbrume:vb-0003</identifier><datestamp>2026-12-01T09:00:00Z</datestamp><setSpec>cartes</setSpec></header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <dc:identifier>vb-0003</dc:identifier>
+          <dc:title>Carte du littoral</dc:title>
+          <dc:creator>Anonyme</dc:creator>
+          <dc:description>Une carte marine de la côte.</dc:description>
+          <dc:date>1750</dc:date>
+          <dc:subject>cartographie</dc:subject>
+          <dc:type>image</dc:type>
+          <dc:language>fre</dc:language>
+        </oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header><identifier>oai:valbrume:vb-0004</identifier><datestamp>2026-12-01T09:00:00Z</datestamp><setSpec>photos</setSpec><setSpec>cartes</setSpec></header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <dc:identifier>vb-0004</dc:identifier>
+          <dc:title>Plan du port</dc:title>
+          <dc:creator>Lamarcq, Eulalie</dc:creator>
+          <dc:description>Un plan levé pour le port.</dc:description>
+          <dc:date>1890</dc:date>
+          <dc:subject>cartographie</dc:subject>
+          <dc:type>image</dc:type>
+          <dc:language>fre</dc:language>
+        </oai_dc:dc>
+      </metadata>
+    </record>
+    <record><header status="deleted"><identifier>oai:valbrume:vb-0006</identifier><datestamp>2026-12-02T09:00:00Z</datestamp><setSpec>cartes</setSpec></header></record>
+  </ListRecords>
+</OAI-PMH>

@@ -126,8 +126,11 @@ def test_translate_app_error_matches_specific_field_hint() -> None:
     )
     out = translate_app_error(exc)
     assert out["code"] == "invalid_parameter"
-    assert "label" in out["user_message"].lower()
-    assert "1-64" in out["suggestion"]
+    assert out["key"] == "errors.invalid_parameter.key_id"
+    assert "key name" in out["user_message"].lower()
+    assert "1 to 64" in out["user_message"]
+    # The API message stays English and untouched (I-35).
+    assert out["message"] == "Key label is not valid"
 
 
 def test_translate_app_error_falls_back_to_code_hint() -> None:
@@ -138,16 +141,19 @@ def test_translate_app_error_falls_back_to_code_hint() -> None:
         status_code=503,
     )
     out = translate_app_error(exc)
-    assert "search backend" in out["user_message"].lower()
-    assert "elasticsearch" in out["suggestion"].lower() or "opensearch" in out["suggestion"].lower()
+    assert out["key"] == "errors.backend_unavailable"
+    assert "could not reach the source" in out["user_message"].lower()
+    assert out["details"] == {"reason": "timeout"}
 
 
 def test_translate_app_error_generic_fallback() -> None:
     exc = AppError("made_up_code", "boom", {}, status_code=500)
     out = translate_app_error(exc)
-    # No hint match: still gives a usable sentence + suggestion.
-    assert out["user_message"]
-    assert out["suggestion"]
+    # A code missing from the catalogue still gives a usable sentence
+    # naming the code, never the bare English message.
+    assert out["key"] == "errors.unknown"
+    assert "made_up_code" in out["user_message"]
+    assert "boom" not in out["user_message"]
 
 
 def test_format_for_terminal_handles_pydantic_validation() -> None:

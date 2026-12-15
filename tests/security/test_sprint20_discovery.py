@@ -244,8 +244,8 @@ def test_discover_route_renders_candidates(
     )
     assert resp.status_code == 200
     assert "http://localhost:9200" in resp.text
-    assert "needs auth" in resp.text
-    assert "Found 1 reachable" in resp.text
+    assert "needs credentials" in resp.text
+    assert "Engines answering: 1." in resp.text
 
 
 def test_discover_route_reports_no_backends(
@@ -259,7 +259,7 @@ def test_discover_route_reports_no_backends(
         data={"csrf_token": admin_ui_session},
     )
     assert resp.status_code == 200
-    assert "No backend answered" in resp.text
+    assert "No engine answered." in resp.text
 
 
 def test_discover_use_route_patches_draft(client: TestClient, admin_ui_session: str) -> None:

@@ -40,7 +40,7 @@ import logging
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from typing import Any
+from typing import IO, Any
 
 from defusedxml.ElementTree import fromstring as _safe_fromstring
 
@@ -227,7 +227,31 @@ def parse_iso2709_record(record_bytes: bytes) -> MarcRecord:
 def iter_iso2709_records(data: bytes) -> Iterator[MarcRecord]:
     """Yield every MARC record parsed from a binary ``.mrc`` blob."""
 
-    for chunk in _split_records(data):
+    yield from _parsed(_split_records(data))
+
+
+_STREAM_CHUNK = 1024 * 1024
+
+
+def _stream_records(handle: IO[bytes]) -> Iterator[bytes]:
+    """As :func:`_split_records`, reading ``handle`` a chunk at a time."""
+    pending = b""
+    while chunk := handle.read(_STREAM_CHUNK):
+        pending += chunk
+        *records, pending = pending.split(bytes([_RECORD_TERMINATOR]))
+        yield from (record for record in records if record)
+    # Files produced by some SIGB exports forget the trailing 0x1D.
+    if pending.strip(b"\x00\n\r "):
+        yield pending
+
+
+def iter_iso2709_stream(handle: IO[bytes]) -> Iterator[MarcRecord]:
+    """As :func:`iter_iso2709_records`, from a binary file read as a stream."""
+    yield from _parsed(_stream_records(handle))
+
+
+def _parsed(chunks: Iterator[bytes]) -> Iterator[MarcRecord]:
+    for chunk in chunks:
         try:
             yield parse_iso2709_record(chunk)
         except AppError:
@@ -283,6 +307,11 @@ def iter_marcxml_records(data: bytes) -> Iterator[MarcRecord]:
             {"scope": "marc"},
             status_code=502,
         ) from exc
+    yield from iter_marcxml_root(root)
+
+
+def iter_marcxml_root(root: ET.Element) -> Iterator[MarcRecord]:
+    """The records of a parsed MARCXML ``<collection>`` or bare ``<record>``."""
     if root.tag == "{http://www.loc.gov/MARC21/slim}record":
         yield _marcxml_record_to_marc_record(root)
         return

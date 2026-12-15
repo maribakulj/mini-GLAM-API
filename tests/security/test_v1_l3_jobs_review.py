@@ -27,6 +27,7 @@ from fastapi.testclient import TestClient
 from app.dependencies import container
 from app.errors import AppError
 from app.jobs.executor import Job, JobContext, JobExecutor, JobRepository
+from app.runtime_paths import staging_dir
 from app.storage.sqlite_store import SQLiteStore
 
 OAI_URL = "https://oai.example.org/oai"
@@ -371,7 +372,11 @@ def test_activating_while_a_job_runs_does_not_wait_forever(state: SQLiteStore) -
 
 
 def _upload_file(tmp_path: Path) -> Path:
-    path = tmp_path / "upload-test"
+    # Staged where the upload route puts it: a job reads or deletes a file
+    # only under SILENE_HOME/tmp (L6 review, finding 8).
+    staging = staging_dir()
+    staging.mkdir(parents=True, exist_ok=True)
+    path = staging / "upload-test"
     path.write_bytes(b"id\n1\n")
     return path
 

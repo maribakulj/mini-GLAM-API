@@ -3,8 +3,7 @@
 <h2>{{ t('imports.page.title') }}</h2>
 <p class="help">{{ t('imports.page.help') }}</p>
 
-{% if message %}<p class="success">{{ message }}</p>{% endif %}
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% include "_notices.html" %}
 
 <div class="panel">
   <h3>{{ t('imports.add.heading') }}</h3>
@@ -12,78 +11,53 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
     <label>
       {{ t('imports.add.label') }}
-      <input name="label" required maxlength="128" placeholder="My catalogue" />
+      <input name="label" required maxlength="128" placeholder="{{ t('imports.add.label_placeholder') }}" />
       <p class="help">{{ t('imports.add.label_help') }}</p>
     </label>
     <label>
-      Importer kind
+      {{ t('imports.add.kind') }}
       <select name="kind">
-        <option value="oaipmh" selected>OAI-PMH — Dublin Core (universal SIGB/OAI)</option>
-        <option value="oaipmh_lido">OAI-PMH — LIDO (museums)</option>
-        <option value="oaipmh_marcxml">OAI-PMH — MARCXML (Koha, Aleph, Symphony…)</option>
-        <option value="oaipmh_ead">OAI-PMH — EAD (archives, AtoM, Ligeo…)</option>
-        <option value="lido_file">LIDO — flat XML file (uploaded)</option>
-        <option value="marc_file">MARC — binary .mrc (ISO 2709)</option>
-        <option value="marcxml_file">MARCXML — flat XML file</option>
-        <option value="csv_file">CSV — flat spreadsheet (header-named columns)</option>
-        <option value="ead_file">EAD — flat XML file (finding aid)</option>
-        <option value="dc_xml_file">Dublin Core — flat XML file</option>
-        <option value="omeka_s">Omeka S — public REST API (installation address)</option>
+        {% for kind in ['oaipmh', 'oaipmh_lido', 'oaipmh_marcxml', 'oaipmh_ead', 'lido_file', 'marc_file', 'marcxml_file', 'csv_file', 'ead_file', 'dc_xml_file', 'omeka_s'] %}
+        <option value="{{ kind }}"{% if loop.first %} selected{% endif %}>{{ t('imports.kind.' ~ kind) }}</option>
+        {% endfor %}
       </select>
-      <p class="help">
-        Pick OAI-PMH — Dublin Core for any SIGB / catalogue with OAI.
-        Pick the LIDO variants for museum DAMS (Axiell, Micromusée, TMS, Mobydoc).
-        Pick MARC / MARCXML for libraries that export their catalogue as MARC
-        files (Koha, PMB, Orphée, Aleph, Symphony). Pick EAD for archive
-        finding aids (AtoM, Mnesys, Ligeo, ArchivesSpace, PLEADE). Pick CSV
-        when your software only exports spreadsheets — save as UTF-8 CSV
-        with an <code class="muted">id</code> column.
-      </p>
+      <p class="help">{{ t('imports.add.kind_help') }}</p>
     </label>
     <label>
-      OAI-PMH endpoint URL
+      {{ t('imports.add.url') }}
       <input name="url" placeholder="https://catalogue.example.org/oai" />
-      <p class="help">
-        For OAI-PMH: the base URL that answers <code class="muted">?verb=Identify</code>.
-        A file source needs none: its file is uploaded to
-        <code class="muted">POST /admin/v1/imports/upload?source_id=…</code>.
-      </p>
+      <p class="help">{{ t('imports.add.url_help') }}</p>
     </label>
     <label>
-      Metadata prefix <small>(OAI-PMH Dublin Core / LIDO only)</small>
+      {{ t('imports.add.prefix') }} <small>{{ t('imports.add.prefix_scope') }}</small>
       <select name="metadata_prefix">
-        <option value="oai_dc" selected>oai_dc (Dublin Core — universal)</option>
-        <option value="lido">lido (LIDO — museums)</option>
-        <option value="marcxml">marcxml (MARC)</option>
+        {% for prefix in ['oai_dc', 'lido', 'marcxml'] %}
+        <option value="{{ prefix }}"{% if loop.first %} selected{% endif %}>{{ t('imports.prefix.' ~ prefix) }}</option>
+        {% endfor %}
       </select>
-      <p class="help">
-        Used only for the Dublin Core OAI-PMH kind. The other kinds
-        pin the prefix automatically or use the MARC flavor instead.
-      </p>
+      <p class="help">{{ t('imports.add.prefix_help') }}</p>
     </label>
     <label>
-      MARC flavor <small>(MARC / MARCXML kinds only)</small>
+      {{ t('imports.add.flavor') }} <small>{{ t('imports.add.flavor_scope') }}</small>
       <select name="marc_flavor">
-        <option value="marc21" selected>MARC21 — LC / Koha default</option>
-        <option value="unimarc">UNIMARC — BnF, PMB, many francophone libraries</option>
+        <option value="marc21" selected>{{ t('imports.flavor.marc21') }}</option>
+        <option value="unimarc">{{ t('imports.flavor.unimarc') }}</option>
       </select>
-      <p class="help">Controls how tags are mapped onto the public record shape
-        (245$a vs 200$a for title, 100$a vs 700$a for author, …).</p>
+      <p class="help">{{ t('imports.add.flavor_help') }}</p>
     </label>
     <label>
-      Set (optional, OAI-PMH only)
+      {{ t('imports.add.set') }}
       <input name="set_spec" placeholder="photos:collection42" />
-      <p class="help">An OAI-PMH set identifier to restrict the harvest to a subset.</p>
+      <p class="help">{{ t('imports.add.set_help') }}</p>
     </label>
     <label>
-      Schema profile
+      {{ t('imports.add.profile') }}
       <select name="schema_profile">
-        <option value="library" selected>Library</option>
-        <option value="museum">Museum</option>
-        <option value="archive">Archive</option>
-        <option value="custom">Custom</option>
+        {% for profile in ['library', 'museum', 'archive', 'custom'] %}
+        <option value="{{ profile }}"{% if loop.first %} selected{% endif %}>{{ t('imports.profile.' ~ profile) }}</option>
+        {% endfor %}
       </select>
-      <p class="help">LIDO imports usually pair with the <em>museum</em> profile.</p>
+      <p class="help">{{ t('imports.add.profile_help') }}</p>
     </label>
     <label>
       {{ t('imports.add.schedule') }}
@@ -94,51 +68,48 @@
         <option value="daily">{{ t('imports.add.schedule.daily') }}</option>
         <option value="weekly">{{ t('imports.add.schedule.weekly') }}</option>
       </select>
-      <p class="help">
-        When set, Silene automatically runs the importer at the
-        chosen cadence. Leave on <em>Manual only</em> for one-off
-        catalogues; pick a cadence for live SIGB/DAMS feeds that
-        should stay fresh without the operator having to click.
-      </p>
+      <p class="help">{{ t('imports.add.schedule_help') }}</p>
     </label>
     <div class="actions">
-      <button type="submit">Add source</button>
+      <button type="submit">{{ t('imports.add.submit') }}</button>
     </div>
   </form>
 </div>
 
 <div class="panel">
-  <h3>Configured sources</h3>
+  <h3>{{ t('imports.sources.heading') }}</h3>
   {% if not sources %}
-    <p class="help">No sources yet. Add one above.</p>
+    <p class="help">{{ t('imports.table.empty') }}</p>
   {% else %}
     <table>
       <thead>
         <tr>
-          <th>Label</th><th>Endpoint</th><th>Prefix</th><th>Set</th>
-          <th>Profile</th><th>Schedule</th><th>Last run</th><th>Next run</th>
-          <th>Actions</th>
+          <th scope="col">{{ t('imports.table.label') }}</th><th scope="col">{{ t('imports.table.endpoint') }}</th>
+          <th scope="col">{{ t('imports.table.prefix') }}</th><th scope="col">{{ t('imports.table.set') }}</th>
+          <th scope="col">{{ t('imports.table.profile') }}</th><th scope="col">{{ t('imports.table.schedule') }}</th>
+          <th scope="col">{{ t('imports.table.last_run') }}</th><th scope="col">{{ t('imports.table.next_run') }}</th>
+          <th scope="col">{{ t('imports.table.actions') }}</th>
         </tr>
       </thead>
       <tbody>
       {% for src in sources %}
         <tr>
           <td>{{ src.label }}</td>
-          <td><code class="muted">{{ src.url }}</code></td>
-          <td>{{ src.metadata_prefix }}</td>
+          <td>{% if src.url %}<code class="muted">{{ src.url }}</code>{% else %}—{% endif %}</td>
+          <td>{{ src.metadata_prefix or '—' }}</td>
           <td>{{ src.set_spec or '—' }}</td>
-          <td>{{ src.schema_profile }}</td>
-          <td>{{ src.schedule or 'manual' }}</td>
-          <td>{{ src.last_run_at or 'never' }}</td>
-          <td>{{ src.next_run_at or '—' }}</td>
+          <td>{{ t('imports.profile.' ~ src.schema_profile) }}</td>
+          <td>{{ t('imports.add.schedule.' ~ src.schedule|default('manual', true)) }}</td>
+          <td>{% if src.last_run_at %}{{ fmt_date(src.last_run_at) }}{% else %}{{ t('imports.table.never') }}{% endif %}</td>
+          <td>{{ fmt_date(src.next_run_at) }}</td>
           <td>
             <form class="inline-form" method="post" action="/admin/ui/imports/{{ src.id }}/run">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-              <button type="submit">Run now</button>
+              <button type="submit">{{ t('imports.table.run_now') }}</button>
             </form>
             <form class="inline-form" method="post" action="/admin/ui/imports/{{ src.id }}/delete">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-              <button type="submit" class="secondary">Delete</button>
+              <button type="submit" class="secondary">{{ t('imports.table.delete') }}</button>
             </form>
           </td>
         </tr>
@@ -150,28 +121,30 @@
 
 {% if recent_runs %}
 <div class="panel">
-  <h3>Recent synchronisations</h3>
+  <h3>{{ t('imports.runs.heading') }}</h3>
   <table>
     <thead>
       <tr>
-        <th>Source</th><th>Started</th><th>Finished</th><th>Status</th>
-        <th>Ingested</th><th>Failed</th><th>Error</th>
+        <th scope="col">{{ t('imports.runs.source') }}</th><th scope="col">{{ t('imports.runs.started') }}</th>
+        <th scope="col">{{ t('imports.runs.finished') }}</th><th scope="col">{{ t('imports.runs.status') }}</th>
+        <th scope="col">{{ t('imports.runs.ingested') }}</th><th scope="col">{{ t('imports.runs.failed') }}</th>
+        <th scope="col">{{ t('imports.runs.error') }}</th>
       </tr>
     </thead>
     <tbody>
     {% for run in recent_runs %}
       <tr>
         <td>{{ run.source_label }}</td>
-        <td>{{ run.started_at }}</td>
-        <td>{{ run.ended_at or '—' }}</td>
+        <td>{{ fmt_date(run.started_at) }}</td>
+        <td>{{ fmt_date(run.ended_at) }}</td>
         <td>
-          {% if run.status in ('activated', 'ready') %}<span class="success" style="padding:0.1rem 0.4rem">{{ run.status }}</span>
-          {% elif run.status == 'failed' %}<span class="error" style="padding:0.1rem 0.4rem">{{ run.status }}</span>
-          {% else %}{{ run.status }}{% endif %}
+          {% if run.status in ('activated', 'ready') %}<span class="success badge">{{ t('imports.state.' ~ run.status) }}</span>
+          {% elif run.status == 'failed' %}<span class="error badge">{{ t('imports.state.' ~ run.status) }}</span>
+          {% else %}{{ t('imports.state.' ~ run.status) }}{% endif %}
         </td>
-        <td>{{ run.records_ingested }}</td>
-        <td>{{ run.records_failed }}</td>
-        <td>{{ run.error_message or '' }}</td>
+        <td>{{ fmt_number(run.records_ingested) }}</td>
+        <td>{{ fmt_number(run.records_failed) }}</td>
+        <td>{% if run.error %}{{ run.error }} <code>{{ run.error.code }}</code>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
