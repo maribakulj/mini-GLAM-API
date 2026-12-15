@@ -289,7 +289,7 @@ Contenu :
 Sous-lots :
 - [x] **L4-a** (b91cbca) Jeu `silene-synthetic-v1` (`scripts/qualification/make_dataset.py --seed 20261214`, CC0, canaris `SILENECANARY…`) et harnais Omeka S (installation scriptée de 4.2.1 et 4.1.1 sur PHP + MariaDB, clé d'amorçage pour le seul peuplement, projection Omeka : item privé, valeur privée, média privé, jeu d'items privé) ; workflow `qualification.yml` ; fixtures enregistrées depuis l'instance.
 - [x] **L4-b** (9d701f3, b6f5aea) Connecteur Omeka S : signature `omeka_s_rest_signature` (détection confirmée, version par l'en-tête `Omeka-S-Version`), source `omeka_s` lue en anonyme sur l'API REST (items, jeux d'items, médias publics), pagination bornée, synchronisation complète vers le magasin (suppressions par absence), visibilité `public_api_scope`, profil de mapping `omeka-s-dcterms-v1`.
-- [ ] **L4-c** Auto-mapping par échantillon (MAP-01, MAP-02) : profil puis heuristiques, catégories `profil vérifié` / `heuristique forte` / `ambigu` / `absent`, aucun champ approuvé d'office ; aperçu avant/après sur de vraies notices.
+- [x] **L4-c** (8d05cd3) Auto-mapping par échantillon (MAP-01, MAP-02) : profil puis heuristiques, catégories `profil vérifié` / `heuristique forte` / `ambigu` / `absent`, aucun champ approuvé d'office ; aperçu avant/après sur de vraies notices.
 - [ ] **L4-d** Assistant simplifié Omeka S (adresse → détection → aperçu → publication) et installation locale documentée.
 - [ ] **L4-e** Qualification : `pytest -m qualification tests/qualification/omeka_s` contre l'instance (0 canari exposé sur toutes les surfaces, bascule de visibilité TST-08, suppression TST-16), rapport JSON, `tested_versions` du registre.
 - Écarts L4-a/L4-b :
@@ -297,6 +297,13 @@ Sous-lots :
   - l'instance a révélé trois faits qui orientent le connecteur : `o:title` montre un premier titre privé (jamais lu : le titre vient des valeurs `dcterms:title` publiques) ; la recherche plein texte d'Omeka révèle l'existence de valeurs privées (Silene ne relaie jamais une recherche à Omeka, il synchronise) ; Omeka ignore `offset`/`limit` (pagination par `page`/`per_page`) ;
   - une suppression à la source pendant une lecture décalerait les pages et ferait manquer une notice, que la génération complète supprimerait : chaque page porte `Omeka-S-Total-Results`, et une lecture dont le compte bouge échoue (`409 source_changed`) ;
   - ni les médias ni les liens entre ressources ne sont publiés en V1 (un lien vers une ressource privée disparaît en anonyme, mais un titre lié peut être privé ; les vignettes n'ont pas été vérifiées sur des fichiers).
+- Écarts L4-c :
+  - « appliquer » relit un échantillon frais : refuser un champ obligatoire dont le chemin est vide n'a pas d'autre preuve honnête ;
+  - un champ ambigu n'est jamais prérempli (MAP-02 : préremplissage en confiance haute seulement) ;
+  - les notices hors du périmètre publié ne sont ni profilées ni montrées (`before: null`), seulement comptées ;
+  - le profil `oai-dc-v1` nommé par le registre n'est pas livré : une source OAI-PMH n'a que les heuristiques ;
+  - l'échantillon prend les N premières notices, sans diversification par type ou collection (§7.1, étape 2) ;
+  - le mapping reste global à la configuration : appliqué depuis une source, il vaut pour toutes.
 - **BLOQUÉ (humain)** : l'observation d'un utilisateur non technique (panel, L8).
 
 ## L5 — Profils restants
