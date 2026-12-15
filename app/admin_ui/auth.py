@@ -29,7 +29,9 @@ def _csrf_for_session(session_token: str) -> str:
 
 
 def create_ui_session_for_api_key(api_key: str) -> str:
-    identity = container.api_keys.get_identity(api_key)
+    # Only admin-role keys may open a console session: a consumer key
+    # gets the same 401 as a wrong key so the form is not a role oracle.
+    identity = container.api_keys.get_admin_identity(api_key)
     if not identity:
         raise AppError("invalid_api_key", "Invalid admin API key", status_code=401)
     ttl_hours = container.config_manager.config.auth.admin_session_ttl_hours

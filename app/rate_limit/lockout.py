@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections import defaultdict, deque
+from collections import deque
 
 
 class PublicAuthLockout:
@@ -25,8 +25,9 @@ class PublicAuthLockout:
     def __init__(self, *, threshold: int, window_seconds: int) -> None:
         self.threshold = max(0, int(threshold))
         self.window_seconds = max(1, int(window_seconds))
-        self._events: dict[str, deque[float]] = defaultdict(deque)
+        self._events: dict[str, deque[float]] = {}
         self._lock = threading.RLock()
+        self._last_sweep = time.monotonic()
 
     def record_failure(self, subject: str) -> None:
         """Store a 401 timestamp for ``subject`` (typically the client IP)."""
@@ -34,7 +35,10 @@ class PublicAuthLockout:
             return
         now = time.monotonic()
         with self._lock:
-            bucket = self._events[subject]
+            self._maybe_sweep(now)
+            bucket = self._events.get(subject)
+            if bucket is None:
+                bucket = self._events[subject] = deque()
             self._evict(bucket, now)
             bucket.append(now)
 
@@ -48,11 +52,34 @@ class PublicAuthLockout:
                 return False
             now = time.monotonic()
             self._evict(bucket, now)
+            if not bucket:
+                del self._events[subject]
+                return False
             return len(bucket) >= self.threshold
 
     def reset(self, subject: str) -> None:
         with self._lock:
             self._events.pop(subject, None)
+
+    def inherit(self, previous: PublicAuthLockout | None) -> None:
+        """Keep the failure history of the lockout this one replaces."""
+        if previous is None or previous is self:
+            return
+        with previous._lock:
+            snapshot = {k: deque(v) for k, v in previous._events.items()}
+        with self._lock:
+            self._events.update(snapshot)
+
+    def _maybe_sweep(self, now: float) -> None:
+        # Drop subjects with no failure inside the window, at most once per
+        # window, so distinct IPs cannot grow the dict without bound.
+        if now - self._last_sweep < self.window_seconds:
+            return
+        self._last_sweep = now
+        cutoff = now - self.window_seconds
+        stale = [k for k, b in self._events.items() if not b or b[-1] <= cutoff]
+        for key in stale:
+            del self._events[key]
 
     def _evict(self, bucket: deque[float], now: float) -> None:
         cutoff = now - self.window_seconds

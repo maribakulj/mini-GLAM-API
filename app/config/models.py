@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # Structural public fields that are synthesized by the mapper regardless of
 # the declared mapping block; they always count as "mapped".
@@ -55,6 +57,44 @@ class SecurityProfile(BaseModel):
     max_depth: int = 2000
 
 
+# Audit 2026-12 (D-3): ``password_env`` / ``token_env`` may only name
+# variables meant for backend credentials — otherwise an admin could make
+# the service send any process secret (cloud keys, EGG's own signing key)
+# to the backend as its password. Allowed: ``EGG_BACKEND_*`` plus names
+# listed at startup in ``EGG_SECRET_ENV_ALLOWLIST`` (comma-separated).
+SECRET_ENV_PREFIX = "EGG_BACKEND_"  # noqa: S105 - name prefix
+_ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,127}$")
+
+
+def _check_secret_env_name(name: str | None) -> str | None:
+    if name is None or name == "":
+        return None
+    if not _ENV_NAME_RE.match(name):
+        raise ValueError(f"invalid environment variable name {name!r}")
+    extra = {n.strip() for n in os.getenv("EGG_SECRET_ENV_ALLOWLIST", "").split(",") if n.strip()}
+    if not name.startswith(SECRET_ENV_PREFIX) and name not in extra:
+        raise ValueError(
+            f"{name!r} is not allowed as a backend secret variable: use a name starting "
+            f"with {SECRET_ENV_PREFIX} or list it in EGG_SECRET_ENV_ALLOWLIST"
+        )
+    return name
+
+
+_SECRET_FILE_PATTERN = r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$"  # noqa: S105 - regex
+
+
+def _read_secret_file(name: str | None) -> str | None:
+    if not name:
+        return None
+    from app.runtime_paths import get_secrets_dir
+
+    try:
+        value = (get_secrets_dir() / name).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return value or None
+
+
 class BackendAuthConfig(BaseModel):
     """How the adapter authenticates to the search backend.
 
@@ -78,32 +118,89 @@ class BackendAuthConfig(BaseModel):
     token_env: str | None = Field(
         default=None, description="Env var name holding the bearer/api_key"
     )
+    # Audit 2026-12 (D-5): inline secrets are never written to the YAML,
+    # so ``ConfigManager.save`` stores them in a 0600 file under
+    # ``EGG_HOME/secrets`` and references it here. Bare file names only:
+    # an admin cannot point the backend credentials at an arbitrary file.
+    password_file: str | None = Field(default=None, pattern=_SECRET_FILE_PATTERN)
+    token_file: str | None = Field(default=None, pattern=_SECRET_FILE_PATTERN)
+
+    @field_validator("password_env", "token_env")
+    @classmethod
+    def _restrict_env_names(cls, value: str | None) -> str | None:
+        return _check_secret_env_name(value)
 
     @model_validator(mode="after")
     def _validate_mode(self) -> BackendAuthConfig:
         if self.mode == "basic":
             if not self.username:
                 raise ValueError("backend.auth.mode='basic' requires a username")
-            if not (self.password or self.password_env):
+            if not (self.password or self.password_env or self.password_file):
                 raise ValueError(
-                    "backend.auth.mode='basic' requires either password or password_env"
+                    "backend.auth.mode='basic' requires password, password_env or password_file"
                 )
-        elif self.mode in {"bearer", "api_key"}:
-            if not (self.token or self.token_env):
-                raise ValueError(
-                    f"backend.auth.mode={self.mode!r} requires either token or token_env"
-                )
+        elif self.mode in {"bearer", "api_key"} and not (
+            self.token or self.token_env or self.token_file
+        ):
+            raise ValueError(
+                f"backend.auth.mode={self.mode!r} requires token, token_env or token_file"
+            )
         return self
 
     def resolve_password(self) -> str | None:
         if self.password_env:
             return os.getenv(self.password_env)
-        return self.password
+        return self.password or _read_secret_file(self.password_file)
 
     def resolve_token(self) -> str | None:
         if self.token_env:
             return os.getenv(self.token_env)
-        return self.token
+        return self.token or _read_secret_file(self.token_file)
+
+
+# One index, alias or wildcard pattern per comma-separated part, in the
+# characters Elasticsearch accepts and none that could leave the
+# ``/{index}/`` path segment (``/``, ``?``, ``#``, ``%``, ``..``,
+# whitespace): the name is interpolated into every backend URL (review,
+# finding 6).
+_INDEX_PART = re.compile(r"[a-z0-9*][a-z0-9._+*-]*")
+
+
+def check_index_name(value: str) -> str:
+    """Return ``value`` if it is a safe index expression, else ``ValueError``."""
+    if not value or len(value.encode()) > 255:
+        raise ValueError("backend.index must be 1 to 255 bytes long")
+    for part in value.split(","):
+        if not _INDEX_PART.fullmatch(part):
+            raise ValueError(
+                "backend.index must be lowercase index, alias or pattern names "
+                "(a-z, 0-9, '.', '_', '-', '+', '*'), separated by commas"
+            )
+    return value
+
+
+def check_backend_url(value: str) -> str:
+    """Return ``value`` if it is a credential-free http(s) URL, else ``ValueError``.
+
+    Credentials in the URL (``https://user:pass@host``) would be exported
+    with the configuration and shown in the admin UI (review, finding 14):
+    they belong in ``backend.auth``, which is masked and stored apart.
+    """
+    try:
+        parts = urlsplit(value)
+        port_ok = parts.port is None or parts.port > 0
+    except ValueError as exc:
+        raise ValueError(f"backend.url is not a valid URL: {exc}") from None
+    if parts.scheme not in {"http", "https"} or not parts.hostname or not port_ok:
+        raise ValueError("backend.url must be an http:// or https:// URL with a host")
+    if parts.username is not None or parts.password is not None:
+        raise ValueError(
+            "backend.url must not hold credentials: set them in backend.auth "
+            "(basic or bearer), which is masked and stored apart"
+        )
+    if parts.query or parts.fragment:
+        raise ValueError("backend.url must not have a query string or fragment")
+    return value
 
 
 class BackendConfig(BaseModel):
@@ -118,6 +215,16 @@ class BackendConfig(BaseModel):
     retry_backoff_cap_seconds: float = 5.0
     retry_deadline_seconds: float = 30.0
     auth: BackendAuthConfig = Field(default_factory=BackendAuthConfig)
+
+    @field_validator("index")
+    @classmethod
+    def _safe_index(cls, value: str) -> str:
+        return check_index_name(value)
+
+    @field_validator("url")
+    @classmethod
+    def _safe_url(cls, value: str) -> str:
+        return check_backend_url(value)
 
 
 class CacheConfig(BaseModel):
@@ -176,6 +283,15 @@ class CorsConfig(BaseModel):
 
     mode: CorsMode = "off"
     allow_origins: list[str] = Field(default_factory=list)
+
+    @field_validator("mode", mode="before")
+    @classmethod
+    def _yaml_off_is_a_string(cls, value: object) -> object:
+        # YAML 1.1 (PyYAML) reads a bare ``mode: off`` as boolean False,
+        # which every shipped example used to do. Map exactly that case
+        # back to the literal; ``True`` stays an error.
+        return "off" if value is False else value
+
     allow_methods: list[str] = Field(default_factory=lambda: ["GET"])
     allow_headers: list[str] = Field(default_factory=lambda: ["x-api-key", "content-type"])
 
@@ -207,6 +323,215 @@ class FieldMapping(BaseModel):
     criticality: Criticality = "optional"
 
 
+class OaiConfig(BaseModel):
+    """Outbound OAI-PMH provider (``/v1/oai``).
+
+    Off by default (audit 2026-12, C3): when enabled the endpoint obeys
+    the same public auth mode and rate limit as ``/v1/search``, so an
+    ``api_key_required`` deployment does not leak its whole collection
+    through an anonymous harvest.
+    """
+
+    model_config = _StrictModel
+
+    enabled: bool = False
+    # Backend date field that carries each record's OAI datestamp. Used
+    # for from/until filtering, harvest ordering and the <datestamp>
+    # element alike (phase 2, R2.4). ``None`` → the direct source of the
+    # ``timestamps.updated_at`` mapping rule.
+    datestamp_field: str | None = None
+    # Identify (phase 2, R2.8). ``repository_identifier`` is the domain-like
+    # name used in ``oai:<repository_identifier>:<local id>`` identifiers
+    # (oai-identifier scheme); ``admin_email`` is mandatory in OAI-PMH.
+    # Both are required once ``enabled`` is true (decision DP-8).
+    repository_name: str | None = Field(default=None, max_length=200)
+    repository_identifier: str | None = None
+    admin_email: str | None = None
+    # Public base URL announced in Identify ``<baseURL>`` and in every
+    # ``<request>``. ``None`` → rebuilt from the request's scheme and Host
+    # header, which a reverse proxy or a spoofed Host can change; set it
+    # behind a proxy so harvesters always see one stable URL (review,
+    # finding 16).
+    base_url: str | None = None
+
+    @field_validator("base_url")
+    @classmethod
+    def _check_base_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            parts = urlsplit(value)
+        except ValueError:
+            parts = None
+        if (
+            parts is None
+            or parts.scheme not in {"http", "https"}
+            or not parts.hostname
+            or parts.username is not None
+            or parts.query
+            or parts.fragment
+        ):
+            raise ValueError(
+                "oai.base_url must be an http(s) URL without credentials, query or fragment"
+            )
+        return value
+
+    @field_validator("repository_identifier")
+    @classmethod
+    def _check_repository_identifier(cls, value: str | None) -> str | None:
+        pattern = r"^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z][A-Za-z0-9-]*)+$"
+        if value is not None and (len(value) > 253 or not re.match(pattern, value)):
+            raise ValueError(
+                "oai.repository_identifier must be a domain-like name such as "
+                "'collections.example.org' (OAI identifier scheme)"
+            )
+        return value
+
+    @field_validator("admin_email")
+    @classmethod
+    def _check_admin_email(cls, value: str | None) -> str | None:
+        if value is not None and not re.match(
+            r"^[^@\s<>]{1,64}@[^@\s<>]{1,190}\.[^@\s<>]+$", value
+        ):
+            raise ValueError("oai.admin_email is not a valid e-mail address")
+        return value
+
+    @model_validator(mode="after")
+    def _require_identity_when_enabled(self) -> OaiConfig:
+        if self.enabled:
+            missing = [
+                name for name in ("repository_identifier", "admin_email") if not getattr(self, name)
+            ]
+            if missing:
+                raise ValueError(f"oai.enabled requires oai.{' and oai.'.join(missing)}")
+        return self
+
+    @field_validator("datestamp_field")
+    @classmethod
+    def _check_datestamp_field(cls, value: str | None) -> str | None:
+        if value is not None and not re.match(r"^[A-Za-z0-9@][A-Za-z0-9_.@-]{0,127}$", value):
+            raise ValueError(f"oai.datestamp_field: invalid backend field name {value!r}")
+        return value
+
+
+# Public filter parameters accepted by ``QueryPolicyEngine``.
+PUBLIC_FILTER_FIELDS: frozenset[str] = frozenset(
+    {"type", "collection", "language", "institution", "subject"}
+)
+
+_BACKEND_FIELD_RE = re.compile(r"^[A-Za-z0-9@][A-Za-z0-9_.@-]{0,127}$")
+_SEARCH_FIELD_RE = re.compile(
+    r"^[A-Za-z0-9_@][A-Za-z0-9_.@-]{0,127}(\^[0-9]{1,3}(\.[0-9]{1,2})?)?$"
+)
+
+
+class QueryFieldsConfig(BaseModel):
+    """How public query parameters translate into backend field names.
+
+    Audit 2026-12 (P3.1): public names (``type``, ``subject``,
+    ``title_asc`` …) used to reach Elasticsearch verbatim, so a filter or
+    sort only worked when the index used exactly the public schema, and
+    ``simple_query_string`` searched ``*`` (every field, including
+    internal ones). Every backend field name is now declared here.
+    """
+
+    model_config = _StrictModel
+
+    # Public filter / facet / sort field → backend field. Identity when
+    # absent (e.g. map ``title`` → ``title.keyword`` for sorting on ES 8).
+    fields: dict[str, str] = Field(default_factory=dict)
+    # Interval-overlap date filtering targets these two fields; the
+    # ``date_asc`` / ``date_desc`` sorts use ``date_sort``.
+    date_start: str = "date.start"
+    date_end: str = "date.end"
+    date_sort: str = "date.start"
+    # Full-text targets for ``q``. Empty → the backend sources declared
+    # in ``mapping`` (never ``*``).
+    search_fields: list[str] = Field(default_factory=list)
+    # Field read by ``/v1/suggest``.
+    suggest_field: str = "title"
+    # Unique keyword field appended to every sort (``search_after``
+    # needs a total order). ``None`` → the backend source of the public
+    # ``id``. Never ``_id``: ES 8 rejects fielddata on it by default.
+    tiebreaker: str | None = None
+
+    def backend_field(self, public_name: str) -> str:
+        """Backend field for a public filter / facet / sort name."""
+        return self.fields.get(public_name, public_name)
+
+    def sort_backend_field(self, sort_name: str | None) -> tuple[str, str] | None:
+        """``(backend field, order)`` of a symbolic sort; ``None`` for relevance.
+
+        ``<field>_asc`` / ``<field>_desc``; any other allowlisted name is a
+        bare field sorted ascending. ``date`` uses ``date_sort`` unless
+        ``fields`` maps it explicitly.
+        """
+        if not sort_name or sort_name == "relevance":
+            return None
+        if sort_name.endswith("_desc"):
+            name, order = sort_name[:-5], "desc"
+        elif sort_name.endswith("_asc"):
+            name, order = sort_name[:-4], "asc"
+        else:
+            name, order = sort_name, "asc"
+        if name == "date" and name not in self.fields:
+            return self.date_sort, order
+        return self.backend_field(name), order
+
+    @model_validator(mode="after")
+    def _validate_names(self) -> QueryFieldsConfig:
+        single = [self.date_start, self.date_end, self.date_sort, self.suggest_field]
+        single += [self.tiebreaker] if self.tiebreaker else []
+        single += list(self.fields.values())
+        bad = [name for name in single if not _BACKEND_FIELD_RE.match(name)]
+        bad += [name for name in self.search_fields if not _SEARCH_FIELD_RE.match(name)]
+        if bad:
+            raise ValueError(f"query_fields: invalid backend field name(s): {bad}")
+        return self
+
+
+def search_fields_from_mapping(mapping: dict[str, FieldMapping]) -> list[str]:
+    """Backend sources referenced by ``mapping`` — the default ``q`` targets."""
+    out: list[str] = []
+    for rule in mapping.values():
+        names = [rule.source] if rule.source else []
+        names += list(rule.sources)
+        if rule.mode == "template":
+            names += list(rule.allowed_fields)
+        for name in names:
+            if name and name not in out and _BACKEND_FIELD_RE.match(name):
+                out.append(name)
+    return out
+
+
+class CollectionConfig(BaseModel):
+    """Public identity of the collection served by ``/v1/collections``.
+
+    Audit 2026-12 (P3.4): the endpoint used to echo the raw backend index
+    name; it now only publishes this operator-chosen id and label.
+    """
+
+    model_config = _StrictModel
+
+    id: str = Field(default="main", pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+    label: str = Field(default="Main collection", min_length=1, max_length=200)
+
+
+class ImportsConfig(BaseModel):
+    """Backend writes (harvest imports + scheduler).
+
+    Off by default (audit 2026-12, D1): EGG-API is a read-only facade
+    unless the operator explicitly opts in. While disabled every write
+    path — admin API ``run``, admin UI ``Run now`` and the background
+    scheduler — refuses with ``imports_disabled`` and nothing reaches
+    ``bulk_index``.
+    """
+
+    model_config = _StrictModel
+
+    enabled: bool = False
+
+
 class AppConfig(BaseModel):
     model_config = _StrictModel
 
@@ -235,6 +560,43 @@ class AppConfig(BaseModel):
     cors: CorsConfig = Field(default_factory=CorsConfig)
     cache: CacheConfig = Field(default_factory=CacheConfig)
     rate_limit: RateLimitConfig = Field(default_factory=RateLimitConfig)
+    oai: OaiConfig = Field(default_factory=OaiConfig)
+    imports: ImportsConfig = Field(default_factory=ImportsConfig)
+    collection: CollectionConfig = Field(default_factory=CollectionConfig)
+    query_fields: QueryFieldsConfig = Field(default_factory=QueryFieldsConfig)
+
+    def effective_tiebreaker(self) -> str:
+        if self.query_fields.tiebreaker:
+            return self.query_fields.tiebreaker
+        rule = self.mapping.get("id")
+        if rule is not None and rule.mode == "direct" and rule.source:
+            return rule.source
+        return "id"
+
+    def effective_id_field(self) -> str | None:
+        """Backend field holding the published record id, if one can be named.
+
+        ``None`` when the ``id`` rule is not a plain field copy (template,
+        literal...) or reads ``_id``: records are then looked up by ``_id``.
+        """
+        rule = self.mapping.get("id")
+        if rule is None:
+            return "id"
+        if rule.mode == "direct" and rule.source and not rule.source.startswith("_"):
+            return rule.source
+        return None
+
+    def effective_oai_datestamp_field(self) -> str | None:
+        if self.oai.datestamp_field:
+            return self.oai.datestamp_field
+        rule = self.mapping.get("timestamps.updated_at")
+        if rule is not None and rule.mode == "direct" and rule.source:
+            return rule.source
+        return None
+
+    def effective_search_fields(self) -> list[str]:
+        return list(self.query_fields.search_fields) or search_fields_from_mapping(self.mapping)
+
     allowed_sorts: list[str] = Field(
         default_factory=lambda: ["relevance", "date_desc", "date_asc", "title_asc"]
     )
@@ -260,6 +622,11 @@ class AppConfig(BaseModel):
         # the token-level validation (public_mode, cors.mode, samesite,
         # criticality, mapping mode) via Literal aliases; this validator
         # covers the constraints that span multiple fields.
+        if self.oai.enabled and self.effective_oai_datestamp_field() is None:
+            raise ValueError(
+                "oai.enabled requires a datestamp field: set oai.datestamp_field or map "
+                "timestamps.updated_at directly to a backend date field"
+            )
         if self.security_profile not in self.profiles:
             raise ValueError(
                 f"security_profile {self.security_profile!r} is not defined in "
@@ -287,6 +654,19 @@ class AppConfig(BaseModel):
         if unmapped:
             raise ValueError(
                 f"allowed_include_fields references fields absent from mapping: {unmapped}"
+            )
+        # query_fields may only translate public names the API accepts.
+        sort_fields = {
+            name.rsplit("_", 1)[0] if name.endswith(("_asc", "_desc")) else name
+            for name in self.allowed_sorts
+            if name != "relevance"
+        }
+        known = PUBLIC_FILTER_FIELDS | set(self.allowed_facets) | sort_fields
+        unknown = sorted(set(self.query_fields.fields) - known)
+        if unknown:
+            raise ValueError(
+                f"query_fields.fields translates unknown public field(s): {unknown} "
+                f"(known: {sorted(known)})"
             )
         # Required/recommended mapping rules must declare a source (or sources
         # for first_non_empty, or a constant/template) — otherwise they can

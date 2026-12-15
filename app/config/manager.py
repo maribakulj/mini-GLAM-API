@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import stat
 from pathlib import Path
 from typing import ClassVar
@@ -8,8 +9,10 @@ from typing import ClassVar
 import yaml
 from pydantic import ValidationError
 
+from app.config.file_transaction import FileTransaction
 from app.config.models import AppConfig
 from app.runtime_paths import get_config_path
+from app.user_errors import safe_error_text
 
 
 class ConfigManager:
@@ -88,20 +91,87 @@ class ConfigManager:
         return data
 
     def save(self, config: AppConfig) -> None:
-        self._config = config
+        """Persist ``config`` and its secret sidecars atomically, then go live.
+
+        The YAML and the backend secret files it references are written as
+        one :class:`FileTransaction` (phase 2, R2.12): staged as 0600 temp
+        files, then swapped in; if any step fails, every file is restored
+        and the in-memory config is unchanged. The YAML itself never holds
+        a secret, but may hold sensitive values (backend URL, partner
+        origins), hence 0600 too.
+        """
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        config, secret_files = self._plan_backend_secrets(config)
         data = self.redact(config.model_dump(mode="python"), mask=False)
-        self.path.write_text(yaml.safe_dump(data, sort_keys=False))
-        # The config file may contain sensitive values (backend URL with
-        # embedded credentials, API-key pepper references, CORS allowlists
-        # revealing partner origins). Restrict it to the owner on POSIX;
-        # the chmod is a no-op on Windows, which is acceptable.
-        with contextlib.suppress(OSError):
-            self.path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+        body = yaml.safe_dump(data, sort_keys=False)
+        with FileTransaction() as tx:
+            for path, content in secret_files.items():
+                tx.write(path, content)
+            for path in self._orphaned_secret_files(config):
+                tx.delete(path)
+            tx.write(self.path, body)
+            tx.commit()
+        self._secure_secrets_dir()
+        self._config = config
+
+    # Sidecar names for inline backend secrets (under EGG_HOME/secrets).
+    BACKEND_PASSWORD_FILE: ClassVar[str] = "backend_password"  # noqa: S105 - file name
+    BACKEND_TOKEN_FILE: ClassVar[str] = "backend_token"  # noqa: S105 - file name
+
+    def _plan_backend_secrets(self, config: AppConfig) -> tuple[AppConfig, dict[Path, str]]:
+        """Move inline backend secrets to 0600 sidecars (audit 2026-12, D-5).
+
+        Returns the config to persist (inline secrets replaced by
+        ``*_file`` references) and the sidecar files to write with it.
+        Nothing touches the disk here: :meth:`save` commits both together.
+        """
+        auth = config.backend.auth
+        if not (auth.password or auth.token):
+            return config, {}
+        from app.runtime_paths import get_secrets_dir
+
+        updated = config.model_copy(deep=True)
+        new_auth = updated.backend.auth
+        secrets_dir = get_secrets_dir()
+        files: dict[Path, str] = {}
+        if auth.password and auth.password != self.MASK_SENTINEL:
+            files[secrets_dir / self.BACKEND_PASSWORD_FILE] = auth.password
+            new_auth.password_file = self.BACKEND_PASSWORD_FILE
+        if auth.token and auth.token != self.MASK_SENTINEL:
+            files[secrets_dir / self.BACKEND_TOKEN_FILE] = auth.token
+            new_auth.token_file = self.BACKEND_TOKEN_FILE
+        return updated, files
+
+    def _orphaned_secret_files(self, config: AppConfig) -> list[Path]:
+        """Sidecars EGG wrote that the new config no longer references (R2.13).
+
+        Switching from basic to bearer auth (or to none) must not leave
+        the old password on disk. Only EGG's own sidecar names are
+        managed; operator-provided ``*_file`` secrets are never deleted.
+        """
+        from app.runtime_paths import get_secrets_dir
+
+        auth = config.backend.auth
+        referenced = {auth.password_file, auth.token_file}
+        return [
+            get_secrets_dir() / name
+            for name in (self.BACKEND_PASSWORD_FILE, self.BACKEND_TOKEN_FILE)
+            if name not in referenced
+        ]
+
+    @staticmethod
+    def _secure_secrets_dir() -> None:
+        from app.runtime_paths import get_secrets_dir
+
+        secrets_dir = get_secrets_dir()
+        if secrets_dir.is_dir():
+            with contextlib.suppress(OSError):
+                os.chmod(secrets_dir, stat.S_IRWXU)
 
     def validate_data(self, data: dict[str, object]) -> tuple[bool, str | None]:
         try:
             AppConfig.model_validate(data)
             return True, None
         except ValidationError as exc:
-            return False, str(exc)
+            # Never echo submitted values, secrets included (review, finding 11).
+            return False, safe_error_text(exc)

@@ -23,6 +23,7 @@ as a comma-separated one from LibreOffice.
 from __future__ import annotations
 
 import csv
+import io
 import logging
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -70,22 +71,55 @@ def _split_cell(column: str, raw: str, list_separator: str) -> Any:
     return raw
 
 
+# Encodings an operator can pick for a CSV source (audit 2026-12, P3.10).
+# Spreadsheet exports on Windows are typically cp1252; everything else
+# should be UTF-8. Decoding is strict: mojibake is never ingested.
+SUPPORTED_CSV_ENCODINGS: frozenset[str] = frozenset(
+    {"utf-8", "utf-8-sig", "cp1252", "latin-1", "iso-8859-15", "mac-roman"}
+)
+DEFAULT_CSV_ENCODING = "utf-8"
+
+
+def csv_encoding_for(raw: str | None) -> str:
+    """Encoding declared on a source (stored in ``metadata_prefix``)."""
+    value = (raw or "").strip().lower()
+    return value if value in SUPPORTED_CSV_ENCODINGS else DEFAULT_CSV_ENCODING
+
+
+def _decode(data: bytes, encoding: str) -> str:
+    codec = "utf-8-sig" if encoding in {"utf-8", "utf-8-sig"} else encoding
+    try:
+        return data.decode(codec)
+    except UnicodeDecodeError as exc:
+        raise AppError(
+            "invalid_parameter",
+            f"CSV file is not valid {encoding} (byte {exc.start}). Re-save it as UTF-8, "
+            "or declare its encoding on the source (e.g. cp1252 for Excel on Windows).",
+            {"scope": "csv", "encoding": encoding, "offset": exc.start},
+            status_code=400,
+        ) from exc
+
+
 def parse_csv_bytes(
-    data: bytes, *, list_separator: str = DEFAULT_LIST_SEPARATOR
+    data: bytes,
+    *,
+    list_separator: str = DEFAULT_LIST_SEPARATOR,
+    encoding: str = DEFAULT_CSV_ENCODING,
 ) -> Iterator[dict[str, Any]]:
     """Yield one backend document per non-empty CSV row.
 
     The first row is treated as the header. Column names become keys
     on the emitted doc. Rows missing an ``id`` column are skipped —
-    nothing downstream can reference them.
+    nothing downstream can reference them. Quoted cells may span
+    several lines (the reader sees the raw stream, not split lines).
     """
 
-    text = data.decode("utf-8-sig", errors="replace")
+    text = _decode(data, encoding)
     if not text.strip():
         return
     sample = text[:4096]
     dialect = _detect_dialect(sample)
-    reader = csv.reader(text.splitlines(), dialect=dialect)
+    reader = csv.reader(io.StringIO(text, newline=""), dialect=dialect)
     try:
         header = next(reader)
     except StopIteration:
@@ -93,7 +127,7 @@ def parse_csv_bytes(
     header = [h.strip() for h in header]
     if not any(h.lower() == "id" for h in header):
         raise AppError(
-            "backend_unavailable",
+            "invalid_parameter",
             "CSV file must have a column named 'id' (any case).",
             {"scope": "csv", "columns": header},
             status_code=400,
@@ -129,6 +163,7 @@ def ingest_csv_file(
     bulk_index: Any,
     list_separator: str = DEFAULT_LIST_SEPARATOR,
     chunk_size: int = 500,
+    encoding: str = DEFAULT_CSV_ENCODING,
 ) -> CsvImportResult:
     target = Path(path)
     if not target.is_file():
@@ -140,7 +175,7 @@ def ingest_csv_file(
     chunk: list[dict[str, Any]] = []
     try:
         data = target.read_bytes()
-        for doc in parse_csv_bytes(data, list_separator=list_separator):
+        for doc in parse_csv_bytes(data, list_separator=list_separator, encoding=encoding):
             chunk.append(doc)
             if len(chunk) >= chunk_size:
                 added, failed_here = bulk_index(chunk)

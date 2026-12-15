@@ -23,9 +23,10 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.adapters.base import BackendAdapter
+from app.adapters.base import BackendAdapter, hit_document
 from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.adapters.opensearch.adapter import OpenSearchAdapter
+from app.config.credential_binding import bind_backend_credentials
 from app.config.models import AppConfig, BackendAuthConfig
 from app.errors import AppError
 from app.logging import get_logger
@@ -214,7 +215,12 @@ class SetupDraft:
         backend = payload.get("backend") or default.backend
         source = payload.get("source") or default.source
         exposure_raw = payload.get("exposure") or {}
-        exposure = {k: list(exposure_raw.get(k) or v) for k, v in default_exposure().items()}
+        # An explicitly empty list ("expose no facet") is an answer, not a
+        # missing value: only absent keys fall back to the defaults (P3.13).
+        exposure = {
+            k: list(exposure_raw[k] or []) if k in exposure_raw else list(v)
+            for k, v in default_exposure().items()
+        }
         return cls(
             backend=dict(backend),
             source=dict(source),
@@ -260,7 +266,7 @@ class SetupDraftService:
 # ---------------------------------------------------------------------------
 
 
-def build_probe_adapter(draft: SetupDraft) -> BackendAdapter:
+def build_probe_adapter(draft: SetupDraft, live: AppConfig) -> BackendAdapter:
     """Instantiate an adapter from the in-progress draft.
 
     Used by the wizard's "Test connection" and "Scan fields" actions so
@@ -268,6 +274,12 @@ def build_probe_adapter(draft: SetupDraft) -> BackendAdapter:
     config and reloading the container. Never goes through
     ``container.adapter``: the running service keeps its production
     settings.
+
+    The draft's credentials are bound to the live backend origin exactly
+    like a published config (phase 2 review, finding 1): a secret held on
+    the server (``*_env``, ``*_file``, stored value) is never sent to a URL
+    typed in the wizard; only credentials typed in the same draft follow a
+    new origin.
     """
     backend = draft.backend or {}
     btype = backend.get("type") or "elasticsearch"
@@ -290,6 +302,10 @@ def build_probe_adapter(draft: SetupDraft) -> BackendAdapter:
             {"field": "backend.auth"},
             status_code=400,
         ) from exc
+    candidate = live.model_copy(deep=True)
+    candidate.backend.url = url
+    candidate.backend.auth = auth_cfg
+    auth_cfg = bind_backend_credentials(live, candidate).backend.auth
     kwargs: dict[str, Any] = {"auth_config": auth_cfg}
     if btype == "opensearch":
         return OpenSearchAdapter(url, str(index), **kwargs)
@@ -342,10 +358,9 @@ def extract_index_choices(scan_payload: dict[str, Any]) -> tuple[list[str], dict
 def draft_to_config(draft: SetupDraft, *, preserve: AppConfig | None = None) -> AppConfig:
     """Assemble a valid :class:`AppConfig` from a draft.
 
-    ``preserve`` is the currently-active config, if any; its
-    ``auth.bootstrap_admin_key``, ``storage.sqlite_path``, ``profiles``
-    dictionary and ``cors`` block are kept so promoting a draft never
-    regresses operator-only settings the wizard does not expose.
+    ``preserve`` is the currently-active config, if any. The draft is
+    merged onto it: only the settings the wizard collects change, so
+    promoting a draft never regresses operator-only settings.
     """
     if preserve is None:
         preserve = AppConfig()
@@ -372,32 +387,28 @@ def draft_to_config(draft: SetupDraft, *, preserve: AppConfig | None = None) -> 
         if mandatory not in filtered_includes:
             filtered_includes.append(mandatory)
 
-    payload: dict[str, Any] = {
-        "backend": {
-            "type": (draft.backend or {}).get("type") or preserve.backend.type,
-            "url": (draft.backend or {}).get("url") or preserve.backend.url,
-            "index": (draft.source or {}).get("index") or preserve.backend.index,
-            "auth": (draft.backend or {}).get("auth") or {"mode": "none"},
-        },
-        "storage": {"sqlite_path": preserve.storage.sqlite_path},
-        "schema_profile": (draft.schema_profile or preserve.schema_profile),
-        "security_profile": draft.security_profile or preserve.security_profile,
-        "profiles": {name: prof.model_dump() for name, prof in preserve.profiles.items()},
-        "auth": {
-            "public_mode": draft.public_mode or preserve.auth.public_mode,
-            "admin_cookie_secure": preserve.auth.admin_cookie_secure,
-            "admin_cookie_samesite": preserve.auth.admin_cookie_samesite,
-            "admin_session_ttl_hours": preserve.auth.admin_session_ttl_hours,
-        },
-        "proxy": preserve.proxy.model_dump(),
-        "cors": preserve.cors.model_dump(),
-        "cache": preserve.cache.model_dump(),
-        "rate_limit": preserve.rate_limit.model_dump(),
-        "allowed_sorts": list(exposure.get("allowed_sorts") or preserve.allowed_sorts),
-        "allowed_facets": list(exposure.get("allowed_facets") or preserve.allowed_facets),
-        "allowed_include_fields": filtered_includes,
-        "mapping": sorted_mapping,
-    }
+    # Merge onto the live config instead of rebuilding from an allow-list:
+    # every setting the wizard does not own (default_language, bootstrap
+    # key, lockout thresholds, backend timeouts, retention, oai, …) is
+    # kept as-is (audit 2026-12, P2.5).
+    payload: dict[str, Any] = preserve.model_dump(mode="python")
+    draft_backend = draft.backend or {}
+    backend = payload["backend"]
+    backend["type"] = draft_backend.get("type") or preserve.backend.type
+    backend["url"] = draft_backend.get("url") or preserve.backend.url
+    backend["index"] = (draft.source or {}).get("index") or preserve.backend.index
+    # The draft's auth only applies when the operator answered the backend
+    # step (a URL was entered); otherwise the live credentials stay.
+    if draft_backend.get("url") and draft_backend.get("auth"):
+        backend["auth"] = draft_backend["auth"]
+    payload["schema_profile"] = draft.schema_profile or preserve.schema_profile
+    payload["security_profile"] = draft.security_profile or preserve.security_profile
+    payload["auth"]["public_mode"] = draft.public_mode or preserve.auth.public_mode
+    # Unchecking every box means "none", not "keep the previous list".
+    for key in ("allowed_sorts", "allowed_facets"):
+        payload[key] = list(exposure[key]) if key in exposure else list(getattr(preserve, key))
+    payload["allowed_include_fields"] = filtered_includes
+    payload["mapping"] = sorted_mapping
     return AppConfig.model_validate(payload)
 
 
@@ -420,7 +431,6 @@ def run_probe_search(adapter: BackendAdapter, query: str) -> dict[str, Any]:
         date_to=None,
         has_digital=None,
         has_iiif=None,
-        cursor=None,
     )
     raw = adapter.search(nq)
     hits = (raw.get("hits") or {}).get("hits") or []
@@ -433,8 +443,8 @@ def run_probe_search(adapter: BackendAdapter, query: str) -> dict[str, Any]:
         total = len(hits)
     samples = []
     for hit in hits[:3]:
-        src = (hit.get("_source") or {}) if isinstance(hit, dict) else {}
-        samples.append({"id": src.get("id"), "title": src.get("title")})
+        src = hit_document(hit) if isinstance(hit, dict) else {}
+        samples.append({"id": src.get("id") or src.get("_id"), "title": src.get("title")})
     return {"query": query, "total": total, "samples": samples}
 
 

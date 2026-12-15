@@ -15,6 +15,8 @@ preference survives navigation.
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -39,36 +41,47 @@ _env = Environment(
 )
 
 
-def _liveness_status(t) -> dict[str, Any]:
-    """Cheap live-check suitable for a public landing page.
+# The landing page is public and unauthenticated: it must neither reveal
+# the backend flavour/version nor let anonymous traffic drive one backend
+# call per page view (audit 2026-12, P3.4). Reachability is cached.
+_PROBE_TTL_SECONDS = 30.0
+_probe_lock = threading.Lock()
+_probe_cache: dict[str, Any] = {"adapter": None, "at": 0.0, "reachable": None}
 
-    The backend probe is wrapped in a broad ``try/except`` because the
-    landing page must render even when ES / OS is unreachable — the
-    status tile simply shows a warning pill in that case.
-    """
 
-    status: dict[str, Any] = {
-        "live_label": t("landing.status.online"),
-        "live_class": "ok",
-        "backend_label": t("landing.status.unknown"),
-        "backend_class": "warn",
-    }
+def _backend_reachable() -> bool:
+    adapter = container.adapter
+    now = time.monotonic()
+    with _probe_lock:
+        if (
+            _probe_cache["adapter"] is adapter
+            and _probe_cache["reachable"] is not None
+            and now - float(_probe_cache["at"]) < _PROBE_TTL_SECONDS
+        ):
+            return bool(_probe_cache["reachable"])
     try:
-        info = container.adapter.detect()
-        version = info.get("version") if isinstance(info, dict) else None
-        flavor = info.get("flavor") if isinstance(info, dict) else None
-        if version or flavor:
-            pretty = " ".join(p for p in (flavor, str(version or "")) if p)
-            status["backend_label"] = pretty.strip() or t("landing.status.reachable")
-            status["backend_class"] = "ok"
-        else:
-            status["backend_label"] = t("landing.status.reachable")
-            status["backend_class"] = "ok"
+        adapter.detect()
+        reachable = True
     except Exception:
         logger.debug("landing_backend_probe_failed", exc_info=True)
-        status["backend_label"] = t("landing.status.unreachable")
-        status["backend_class"] = "warn"
-    return status
+        reachable = False
+    with _probe_lock:
+        _probe_cache.update(adapter=adapter, at=now, reachable=reachable)
+    return reachable
+
+
+def _liveness_status(t) -> dict[str, Any]:
+    """Cheap live-check suitable for a public landing page."""
+
+    reachable = _backend_reachable()
+    return {
+        "live_label": t("landing.status.online"),
+        "live_class": "ok",
+        "backend_label": t(
+            "landing.status.reachable" if reachable else "landing.status.unreachable"
+        ),
+        "backend_class": "ok" if reachable else "warn",
+    }
 
 
 def _render(template_name: str, request: Request) -> HTMLResponse:
@@ -82,6 +95,7 @@ def _render(template_name: str, request: Request) -> HTMLResponse:
         supported_langs=SUPPORTED_LANGS,
         t=t,
         status=_liveness_status(t),
+        oai_enabled=container.config_manager.config.oai.enabled,
     )
     response = HTMLResponse(content=html)
     # Persist the operator's language pick when they used ``?lang=``.

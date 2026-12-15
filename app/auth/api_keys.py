@@ -10,6 +10,7 @@ class ApiKey:
     key_id: str
     key: str
     created_at: str
+    role: str = "public"
 
 
 class ApiKeyManager:
@@ -18,11 +19,13 @@ class ApiKeyManager:
         self._store.ensure_admin_key(bootstrap_admin_key)
         self.default_admin_key = bootstrap_admin_key
 
-    def create(self, key_id: str) -> ApiKey:
+    def create(self, key_id: str, role: str = "public") -> ApiKey:
         if not key_id:
             raise ValueError("Key label is required")
-        secret, record = self._store.create_api_key(key_id)
-        return ApiKey(key_id=record.key_id, key=secret, created_at=record.created_at)
+        secret, record = self._store.create_api_key(key_id, role=role)
+        return ApiKey(
+            key_id=record.key_id, key=secret, created_at=record.created_at, role=record.role
+        )
 
     def list_keys(self) -> list[ApiKeyRecord]:
         return self._store.list_api_keys()
@@ -76,7 +79,18 @@ class ApiKeyManager:
 
     # --- Validation --------------------------------------------------------
     def validate(self, key: str | None) -> bool:
+        """True for any active key, whatever its role. Never use for admin gates."""
         return self._store.validate_api_key(key) is not None
 
     def get_identity(self, key: str | None) -> ApiKeyRecord | None:
         return self._store.validate_api_key(key)
+
+    def get_admin_identity(self, key: str | None) -> ApiKeyRecord | None:
+        """Return the identity only when ``key`` is an active *admin* key."""
+        identity = self._store.validate_api_key(key)
+        if identity is None or identity.role != "admin":
+            return None
+        return identity
+
+    def validate_admin(self, key: str | None) -> bool:
+        return self.get_admin_identity(key) is not None

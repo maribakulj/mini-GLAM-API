@@ -1,0 +1,566 @@
+"""End-to-end tests against a real search backend (audit 2026-12 P4.1, phase 2 R2.17).
+
+Everything else in the suite runs against ``FakeAdapter`` or
+``httpx.MockTransport``, which is how the original audit found request
+shapes that a real cluster rejects. These tests only run when
+``EGG_IT_BACKEND_URL`` points at a disposable cluster (security disabled).
+CI runs them once per supported backend version (the ``integration``
+matrix); ``EGG_IT_EXPECT_VERSION`` makes the run fail if the cluster is
+not the version the matrix announces:
+
+    EGG_IT_BACKEND_URL=http://localhost:9200 EGG_IT_BACKEND_TYPE=opensearch \
+    EGG_IT_EXPECT_VERSION=2.19 pytest -m integration --no-cov tests/real_backend
+
+``EGG_IT_ES_URL`` is accepted as an alias of ``EGG_IT_BACKEND_URL``. Each
+run creates its own indices and deletes them afterwards.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import uuid
+import xml.etree.ElementTree as ET
+from collections.abc import Iterator
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.adapters.factory import build_adapter
+from app.config.models import AppConfig, FieldMapping
+from app.dependencies import container
+from app.mappers.schema_mapper import SchemaMapper
+from app.query_policy.engine import QueryPolicyEngine
+from tests._xsd import xsd_errors
+
+BACKEND_URL = (os.getenv("EGG_IT_BACKEND_URL") or os.getenv("EGG_IT_ES_URL") or "").rstrip("/")
+BACKEND_TYPE = os.getenv("EGG_IT_BACKEND_TYPE", "elasticsearch")
+EXPECTED_VERSION = os.getenv("EGG_IT_EXPECT_VERSION", "")
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not BACKEND_URL, reason="EGG_IT_BACKEND_URL not set (needs a real backend)"),
+]
+
+_OAI = "{http://www.openarchives.org/OAI/2.0/}"
+
+_MAPPING = {
+    "mappings": {
+        "properties": {
+            "id": {"type": "keyword"},
+            "type": {"type": "keyword"},
+            "title": {"type": "text", "fields": {"keyword": {"type": "keyword"}}},
+            "description": {"type": "text"},
+            "creator_csv": {"type": "text"},
+            "subject": {"type": "keyword"},
+            "date": {
+                "properties": {
+                    "start": {"type": "date"},
+                    "end": {"type": "date"},
+                    "display": {"type": "keyword"},
+                }
+            },
+            "modified": {"type": "date"},
+        }
+    }
+}
+
+# Ids that used to break URL building or path handling (audit C2).
+_TRICKY_IDS = ["a/b?c=d#e", "..", "x%2F..%2F_search", "café ñ"]
+
+
+def _docs() -> list[dict[str, Any]]:
+    docs: list[dict[str, Any]] = []
+    for i in range(30):
+        year = 1800 + i * 5
+        docs.append(
+            {
+                "id": f"rec-{i:03d}",
+                "type": "map" if i % 3 == 0 else "book",
+                "title": f"Title {chr(65 + (29 - i) % 26)}{i:03d}",
+                "description": "atlas of the coast" if i % 3 == 0 else "a printed book",
+                "creator_csv": "Doe, J.;Roe, R.",
+                "subject": ["geography"] if i % 3 == 0 else ["literature"],
+                "date": {
+                    "start": f"{year}-01-01",
+                    "end": f"{year + 2}-12-31",
+                    "display": str(year),
+                },
+                "modified": f"2024-0{1 + i % 9}-1{i % 9}T10:00:00+02:00",
+            }
+        )
+    for j, rid in enumerate(_TRICKY_IDS):
+        docs.append({"id": rid, "type": "book", "title": f"Tricky {j}", "subject": ["edge"]})
+    return docs
+
+
+@pytest.fixture(scope="module")
+def es_index() -> Iterator[str]:
+    index = f"egg-it-{uuid.uuid4().hex[:10]}"
+    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
+        es.put(f"/{index}", json=_MAPPING).raise_for_status()
+        cfg = _config(index)
+        adapter = build_adapter(cfg)
+        cfg.imports.enabled = True
+        ingested, failed = adapter.bulk_index(_docs())
+        assert (ingested, failed) == (len(_docs()), 0)
+        es.post(f"/{index}/_refresh").raise_for_status()
+        try:
+            yield index
+        finally:
+            es.delete(f"/{index}")
+
+
+def _config(index: str) -> AppConfig:
+    cfg = AppConfig.model_validate(
+        {
+            "backend": {"type": BACKEND_TYPE, "url": BACKEND_URL, "index": index, "max_retries": 0},
+            "allowed_facets": ["type", "subject"],
+            "allowed_sorts": ["relevance", "title_asc", "date_desc", "date_asc"],
+            "query_fields": {"fields": {"title": "title.keyword"}},
+            "oai": {
+                "enabled": True,
+                "datestamp_field": "modified",
+                "repository_identifier": "it.example.org",
+                "admin_email": "it@example.org",
+            },
+        }
+    )
+    cfg.mapping["subjects"] = FieldMapping(source="subject", mode="direct")
+    cfg.mapping["timestamps.updated_at"] = FieldMapping(source="modified")
+    cfg.profiles[cfg.security_profile].page_size_max = 10
+    cfg.profiles[cfg.security_profile].page_size_default = 10
+    cfg.profiles[cfg.security_profile].allow_empty_query = True
+    return cfg
+
+
+@pytest.fixture
+def live(es_index: str) -> Iterator[TestClient]:
+    """Point the (per-test reset) container at the real cluster."""
+    from app.main import app
+
+    cfg = _config(es_index)
+    container.config_manager._config = cfg
+    container.adapter = build_adapter(cfg)
+    container.mapper = SchemaMapper(cfg)
+    container.policy = QueryPolicyEngine(cfg)
+    with TestClient(app) as client:
+        yield client
+
+
+def test_backend_is_the_announced_distribution_and_version(es_index: str) -> None:
+    """The matrix tests what the README announces, not whatever was pulled."""
+    detected = build_adapter(_config(es_index)).detect()
+    version = detected["version"]
+    distribution = version.get("distribution") or "elasticsearch"
+    assert distribution == BACKEND_TYPE
+    if EXPECTED_VERSION:
+        assert str(version["number"]).startswith(EXPECTED_VERSION + "."), version
+
+
+def test_search_full_text_and_facets(live: TestClient) -> None:
+    resp = live.get("/v1/search", params=[("q", "atlas"), ("facet", "type"), ("facet", "subject")])
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["total"] == 10
+    assert body["facets"]["type"] == {"map": 10}
+    assert body["facets"]["subject"] == {"geography": 10}
+
+
+def test_filters_and_keyword_sort(live: TestClient) -> None:
+    resp = live.get("/v1/search", params={"type": "map", "sort": "title_asc", "page_size": 10})
+    assert resp.status_code == 200, resp.text
+    titles = [r["title"] for r in resp.json()["results"]]
+    assert len(titles) == 10
+    assert titles == sorted(titles)
+
+
+def test_date_sort_and_interval_filter(live: TestClient) -> None:
+    resp = live.get(
+        "/v1/search",
+        params={"sort": "date_desc", "date_from": "1900", "date_to": "1920", "page_size": 10},
+    )
+    assert resp.status_code == 200, resp.text
+    ids = [r["id"] for r in resp.json()["results"]]
+    # [start, start+2y] overlaps [1900, 1920]: years 1900..1920 → i = 20..24.
+    assert ids == [f"rec-{i:03d}" for i in (24, 23, 22, 21, 20)]
+
+
+# Starlette's TestClient unquotes the already-decoded path a second time
+# (uvicorn decodes raw_path once), so ids holding a literal ``%`` cannot be
+# exercised through it; the adapter-level lookup below covers them.
+@pytest.mark.parametrize("record_id", [i for i in _TRICKY_IDS if "%" not in i])
+def test_record_lookup_with_tricky_ids(live: TestClient, record_id: str) -> None:
+    from urllib.parse import quote
+
+    # Dots are percent-encoded too, or clients collapse ``..`` segments.
+    resp = live.get(f"/v1/records/{quote(record_id, safe='').replace('.', '%2E')}")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["id"] == record_id
+
+
+@pytest.mark.parametrize("record_id", _TRICKY_IDS)
+def test_adapter_get_record_with_tricky_ids(es_index: str, record_id: str) -> None:
+    adapter = build_adapter(_config(es_index))
+    doc = adapter.get_record(record_id)
+    assert doc is not None and doc["id"] == record_id
+
+
+def test_missing_record_is_404(live: TestClient) -> None:
+    assert live.get("/v1/records/does-not-exist").status_code == 404
+
+
+def test_oai_list_identifiers_follows_resumption_tokens(live: TestClient) -> None:
+    seen: list[str] = []
+    params: dict[str, str] = {"verb": "ListIdentifiers", "metadataPrefix": "oai_dc"}
+    for _ in range(10):
+        resp = live.get("/v1/oai", params=params)
+        assert resp.status_code == 200, resp.text
+        assert xsd_errors(resp.text) == []
+        root = ET.fromstring(resp.text)
+        assert root.find(f"{_OAI}error") is None, resp.text
+        seen += [e.text or "" for e in root.iter(f"{_OAI}identifier")]
+        token = root.find(f"{_OAI}ListIdentifiers/{_OAI}resumptionToken")
+        if token is None or not (token.text or ""):
+            break
+        params = {"verb": "ListIdentifiers", "resumptionToken": token.text or ""}
+    # The tricky-id documents carry no datestamp: not harvested (DP-2).
+    assert len(seen) == len([d for d in _docs() if "modified" in d])
+    assert len(set(seen)) == len(seen)
+
+
+def test_oai_get_record_datestamp_is_utc(live: TestClient) -> None:
+    resp = live.get(
+        "/v1/oai",
+        params={
+            "verb": "GetRecord",
+            "metadataPrefix": "oai_dc",
+            "identifier": "oai:it.example.org:rec-001",
+        },
+    )
+    root = ET.fromstring(resp.text)
+    stamp = root.find(f"{_OAI}GetRecord/{_OAI}record/{_OAI}header/{_OAI}datestamp")
+    assert stamp is not None
+    assert stamp.text == "2024-02-11T08:00:00Z"
+
+
+def _harvest_ids(live: TestClient, **params: str) -> list[str]:
+    query = {"verb": "ListIdentifiers", "metadataPrefix": "oai_dc", **params}
+    seen: list[str] = []
+    while True:
+        resp = live.get("/v1/oai", params=query)
+        assert resp.status_code == 200, resp.text
+        assert xsd_errors(resp.text) == []
+        root = ET.fromstring(resp.text)
+        error = root.find(f"{_OAI}error")
+        if error is not None:
+            assert error.get("code") == "noRecordsMatch", resp.text
+            return seen
+        seen += [(e.text or "").rsplit(":", 1)[-1] for e in root.iter(f"{_OAI}identifier")]
+        token = root.find(f"{_OAI}ListIdentifiers/{_OAI}resumptionToken")
+        if token is None or not token.text:
+            return seen
+        query = {"verb": "ListIdentifiers", "resumptionToken": token.text}
+
+
+def test_oai_incremental_harvest_returns_exactly_the_modified_record(
+    live: TestClient, es_index: str
+) -> None:
+    """Phase 2, R2.10: full harvest, one modification, ``from=`` harvest."""
+    import time
+    from datetime import datetime, timezone
+
+    full = _harvest_ids(live)
+    assert len(full) == 30
+    start = datetime.now(timezone.utc).replace(microsecond=0)
+    original = next(d for d in _docs() if d["id"] == "rec-029")["modified"]
+    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
+        try:
+            es.post(
+                f"/{es_index}/_update/rec-029?refresh=true",
+                json={"doc": {"modified": start.isoformat()}},
+            ).raise_for_status()
+            time.sleep(1.1)  # the frozen upper bound is the start of the current second
+            since = start.strftime("%Y-%m-%dT%H:%M:%SZ")
+            assert _harvest_ids(live, **{"from": since}) == ["rec-029"]
+            day = start.strftime("%Y-%m-%d")
+            assert _harvest_ids(live, **{"from": day}) == ["rec-029"]
+            assert sorted(_harvest_ids(live, until="2024-12-31")) == sorted(
+                i for i in full if i != "rec-029"
+            )
+        finally:
+            es.post(
+                f"/{es_index}/_update/rec-029?refresh=true", json={"doc": {"modified": original}}
+            ).raise_for_status()
+
+
+def test_oai_identify_reports_the_real_earliest_datestamp(live: TestClient) -> None:
+    resp = live.get("/v1/oai", params={"verb": "Identify"})
+    assert xsd_errors(resp.text) == []
+    earliest = ET.fromstring(resp.text).find(f".//{_OAI}earliestDatestamp")
+    assert earliest is not None and earliest.text == "2024-01-10T08:00:00Z"
+
+
+def test_external_write_is_visible_to_a_revalidating_client(
+    live: TestClient, es_index: str
+) -> None:
+    """Phase 2, R2.11: an ES write made outside EGG defeats the old 304."""
+    path = "/v1/records/rec-007"
+    first = live.get(path)
+    etag = first.headers["ETag"]
+    assert live.get(path, headers={"If-None-Match": etag}).status_code == 304
+    original = first.json()["title"]
+    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
+        try:
+            es.post(
+                f"/{es_index}/_update/rec-007?refresh=true",
+                json={"doc": {"title": "Changed outside EGG"}},
+            ).raise_for_status()
+            after = live.get(path, headers={"If-None-Match": etag})
+            assert after.status_code == 200
+            assert after.json()["title"] == "Changed outside EGG"
+            search = live.get("/v1/search", params={"q": "Changed"})
+            assert [r["id"] for r in search.json()["results"]] == ["rec-007"]
+        finally:
+            es.post(
+                f"/{es_index}/_update/rec-007?refresh=true", json={"doc": {"title": original}}
+            ).raise_for_status()
+
+
+@pytest.fixture
+def id_only(es_index: str) -> Iterator[TestClient]:
+    """Phase 2, R2.15: an index whose identifier exists only in ``_id``."""
+    from app.main import app
+
+    index = f"{es_index}-idonly"
+    mapping = {
+        "mappings": {
+            "properties": {
+                "type": {"type": "keyword"},
+                "title": {"type": "text"},
+                "date": {"properties": {"start": {"type": "date"}}},
+                "modified": {"type": "date"},
+            }
+        }
+    }
+    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
+        es.put(f"/{index}", json=mapping).raise_for_status()
+        for i in range(3):
+            es.put(
+                f"/{index}/_doc/ark:%2F12148%2Fbtv{i}",
+                json={
+                    "type": "map",
+                    "title": f"Carte {i}",
+                    "date": {"start": f"190{i}-01-01"},
+                    "modified": "2024-03-01T00:00:00Z",
+                },
+            ).raise_for_status()
+        es.post(f"/{index}/_refresh").raise_for_status()
+        cfg = _config(index)
+        cfg.query_fields.fields = {}
+        container.config_manager._config = cfg
+        container.adapter = build_adapter(cfg)
+        container.mapper = SchemaMapper(cfg)
+        container.policy = QueryPolicyEngine(cfg)
+        try:
+            with TestClient(app) as client:
+                yield client
+        finally:
+            es.delete(f"/{index}")
+
+
+def test_id_only_index_search_sort_and_lookup(id_only: TestClient) -> None:
+    for sort in ("relevance", "date_desc"):
+        resp = id_only.get("/v1/search", params={"q": "carte", "sort": sort})
+        assert resp.status_code == 200, resp.text
+        ids = sorted(r["id"] for r in resp.json()["results"])
+        assert ids == [f"ark:/12148/btv{i}" for i in range(3)]
+    resp = id_only.get("/v1/records/ark:%2F12148%2Fbtv1")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["id"] == "ark:/12148/btv1"
+
+
+def test_id_only_index_refuses_oai_explicitly(id_only: TestClient) -> None:
+    resp = id_only.get("/v1/oai", params={"verb": "ListRecords", "metadataPrefix": "oai_dc"})
+    assert resp.status_code == 500
+    assert resp.json()["error"]["code"] == "invalid_configuration"
+
+
+def test_capability_check_against_real_mappings(es_index: str) -> None:
+    """Phase 2, R2.16: ``_field_caps`` verdicts on a real index."""
+    from app.admin_ui.capability_check import check_capabilities
+
+    cfg = _config(es_index)
+    cfg.oai.enabled = False
+    adapter = build_adapter(cfg)
+    assert [i for i in check_capabilities(cfg, adapter) if i.blocking] == []
+
+    cfg.query_fields.fields = {}  # ``title_asc`` now sorts on the text field
+    cfg.allowed_facets = ["type", "creator_csv", "nowhere"]
+    cfg.query_fields.search_fields = ["title^2", "missing_text"]
+    found = {(i.field, i.problem) for i in check_capabilities(cfg, adapter) if i.blocking}
+    assert found == {
+        ("title", "not_sortable"),
+        ("creator_csv", "not_sortable"),
+        ("nowhere", "absent"),
+        ("missing_text", "absent"),
+    }
+
+
+def test_capability_check_on_id_only_index(id_only: TestClient) -> None:
+    from app.admin_ui.capability_check import check_capabilities
+
+    cfg = container.config_manager.config
+    cfg.allowed_facets = ["type"]
+    cfg.allowed_sorts = ["relevance", "date_desc"]
+    issues = check_capabilities(cfg, container.adapter)
+    assert ("id", "absent", True) in {(i.field, i.problem, i.blocking) for i in issues}  # OAI on
+    cfg.oai.enabled = False
+    issues = check_capabilities(cfg, container.adapter)
+    assert [(i.field, i.problem) for i in issues if i.blocking] == []
+    assert ("id", "tiebreaker_absent") in {(i.field, i.problem) for i in issues}
+
+
+def test_tricky_ids_through_a_real_uvicorn_process(es_index: str, tmp_path: Any) -> None:
+    """Phase 2, R2.18: raw HTTP → uvicorn → real backend, no TestClient."""
+    from urllib.parse import quote
+
+    from tests._uvicorn import raw_get, running_app
+
+    cfg = _config(es_index)
+    cfg.auth.public_mode = "anonymous_allowed"
+    with running_app(cfg, tmp_path / "home") as port:
+        for record_id in _TRICKY_IDS:
+            raw = "/v1/records/" + quote(record_id, safe="").replace(".", "%2E")
+            status, body = raw_get(port, raw)
+            assert status == 200, (record_id, body)
+            assert body["id"] == record_id
+        status, body = raw_get(port, "/v1/search?q=" + quote("café"))
+        assert status == 200, body
+
+
+@contextlib.contextmanager
+def _live_index(
+    es_index: str, suffix: str, mapping: dict[str, Any], docs: dict[str, dict[str, Any]]
+) -> Iterator[TestClient]:
+    """A throwaway index holding ``docs``, served with ``page_size_max`` 1."""
+    from app.main import app
+    from app.rate_limit.limiter import InMemoryRateLimiter
+
+    index = f"{es_index}-{suffix}"
+    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
+        es.put(f"/{index}", json=mapping).raise_for_status()
+        try:
+            for doc_id, doc in docs.items():
+                es.put(f"/{index}/_doc/{doc_id}", json=doc).raise_for_status()
+            es.post(f"/{index}/_refresh").raise_for_status()
+            cfg = _config(index)
+            cfg.profiles[cfg.security_profile].page_size_max = 1
+            container.config_manager._config = cfg
+            container.adapter = build_adapter(cfg)
+            container.mapper = SchemaMapper(cfg)
+            container.policy = QueryPolicyEngine(cfg)
+            container.rate_limiter = InMemoryRateLimiter(max_requests=1000, window_seconds=60)
+            with TestClient(app) as client:
+                yield client
+        finally:
+            es.delete(f"/{index}")
+
+
+def test_records_without_a_tiebreaker_value_never_break_the_harvest(es_index: str) -> None:
+    """Review finding 2: 4 of 6 records lack the tie-breaker value."""
+    docs: dict[str, dict[str, Any]] = {}
+    for i in range(6):
+        docs[f"d{i}"] = {"type": "book", "modified": "2024-01-01T00:00:00Z"}
+        if i < 2:
+            docs[f"d{i}"]["id"] = f"k{i}"
+    with _live_index(es_index, "mixed", _MAPPING, docs) as client:
+        assert _harvest_ids(client) == ["k0", "k1"]
+
+
+def test_date_nanos_datestamp_is_refused_instead_of_listing_nothing(es_index: str) -> None:
+    """Review finding 3: a date_nanos datestamp used to give noRecordsMatch."""
+    mapping = {
+        "mappings": {
+            "properties": {
+                "id": {"type": "keyword"},
+                "type": {"type": "keyword"},
+                "modified": {"type": "date_nanos"},
+            }
+        }
+    }
+    docs = {
+        f"r{i}": {
+            "id": f"r{i}",
+            "type": "book",
+            "modified": f"2024-01-0{i + 1}T00:00:00.123456789Z",
+        }
+        for i in range(3)
+    }
+    with _live_index(es_index, "nanos", mapping, docs) as client:
+        response = client.get(
+            "/v1/oai", params={"verb": "ListIdentifiers", "metadataPrefix": "oai_dc"}
+        )
+        assert response.status_code == 500
+        assert response.json()["error"]["code"] == "invalid_configuration"
+
+
+def test_record_with_a_generated_underscore_id_is_found_by_its_published_id(
+    es_index: str,
+) -> None:
+    """Review finding 4: an external indexer let the backend pick ``_id``."""
+    record = {"id": "rec-1", "type": "book", "title": "Atlas", "modified": "2024-01-01T00:00:00Z"}
+    with _live_index(es_index, "auto", _MAPPING, {"Xy12generated": record}) as client:
+        search = client.get("/v1/search", params={"q": "Atlas", "page_size": 1}).json()
+        assert [r["id"] for r in search["results"]] == ["rec-1"]
+        assert client.get("/v1/records/rec-1").json()["id"] == "rec-1"
+        assert client.get("/v1/records/Xy12generated").status_code == 404
+        listed = client.get(
+            "/v1/oai", params={"verb": "ListIdentifiers", "metadataPrefix": "oai_dc"}
+        ).text
+        identifier = ET.fromstring(listed).find(".//{*}header/{*}identifier")
+        assert identifier is not None and identifier.text
+        got = client.get(
+            "/v1/oai",
+            params={"verb": "GetRecord", "metadataPrefix": "oai_dc", "identifier": identifier.text},
+        )
+        assert got.status_code == 200 and "idDoesNotExist" not in got.text
+
+
+def test_get_record_announces_the_datestamp_the_lists_do(es_index: str) -> None:
+    """Review finding 8: an ``epoch_second`` datestamp, as number and string."""
+    mapping = {
+        "mappings": {
+            "properties": {
+                "id": {"type": "keyword"},
+                "type": {"type": "keyword"},
+                "modified": {"type": "date", "format": "epoch_second||strict_date_optional_time"},
+            }
+        }
+    }
+    docs = {
+        "a": {"id": "a", "type": "book", "modified": 1700000000},
+        "b": {"id": "b", "type": "book", "modified": "1700000000"},
+    }
+    with _live_index(es_index, "epoch", mapping, docs) as client:
+        listed: dict[str, str] = {}
+        params: dict[str, str] = {"verb": "ListIdentifiers", "metadataPrefix": "oai_dc"}
+        while True:
+            root = ET.fromstring(client.get("/v1/oai", params=params).text)
+            for header in root.iter(f"{_OAI}header"):
+                listed[header.findtext(f"{_OAI}identifier") or ""] = (
+                    header.findtext(f"{_OAI}datestamp") or ""
+                )
+            token = root.findtext(f".//{_OAI}resumptionToken")
+            if not token:
+                break
+            params = {"verb": "ListIdentifiers", "resumptionToken": token}
+        assert set(listed.values()) == {"2023-11-14T22:13:20Z"}
+        for identifier, datestamp in listed.items():
+            got = client.get(
+                "/v1/oai",
+                params={"verb": "GetRecord", "metadataPrefix": "oai_dc", "identifier": identifier},
+            )
+            assert ET.fromstring(got.text).findtext(f".//{_OAI}datestamp") == datestamp

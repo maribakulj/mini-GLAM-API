@@ -7,6 +7,199 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Audit 2026-12 remediation
+
+Every item below has a regression test in
+`tests/security/test_audit_2026_12.py`; the full list with commits is in
+[docs/remediation-plan.md](./docs/remediation-plan.md).
+
+#### Breaking changes — read before upgrading
+
+- **No public cursor** (decision D3). `cursor` is now an unknown
+  parameter (`400`) and `next_cursor` is gone from JSON, sparse and
+  JSON-LD search responses and from OpenAPI. Every search is bounded by
+  `max_depth`; exhaustive traversal is reserved to OAI-PMH harvesting.
+- **OAI-PMH** needs `oai.datestamp_field` (or a direct
+  `timestamps.updated_at` mapping) to be enabled. `from`/`until` are
+  applied by the backend, lists are in datestamp order, and records
+  without a datestamp are no longer listed (they used to receive the
+  current time). Resumption tokens are now `v1.<payload>.<hmac>`, expire
+  after 24 h and are bound to verb, list and sort: tokens issued before
+  the upgrade are rejected with `badResumptionToken`. Enabling OAI also
+  requires `oai.repository_identifier` and `oai.admin_email` (Identify no
+  longer publishes `egg-api` / `admin@localhost`), and local identifiers
+  are %-encoded per the oai-identifier scheme.
+
+- **Backend writes are off by default.** New `imports.enabled: false`.
+  While off, `POST /admin/v1/imports/{id}/run` and the UI *Run now*
+  answer `409 imports_disabled` and the scheduler does not start. Set it
+  to `true` to keep using importers.
+- **OAI-PMH provider is opt-in.** New `oai.enabled: false`; once enabled it
+  follows `auth.public_mode` (harvesters need a key in
+  `api_key_required` mode) and the public rate limit.
+- **API keys have a role.** `public` (default) or `admin`. Existing keys
+  other than the bootstrap `admin` key become `public` and lose access to
+  `/admin/*`, the admin UI, `/metrics` and `/v1/readyz`.
+- **`password_env` / `token_env`** must name a variable starting with
+  `EGG_BACKEND_`, or one listed in `EGG_SECRET_ENV_ALLOWLIST`.
+- **Sorts end with a keyword tiebreaker, not `_id`** (Elasticsearch 8
+  rejects `_id` sorts, so every search failed with 502). It defaults to
+  the backend field mapped to `id`; set `query_fields.tiebreaker` if that
+  field is not a `keyword`. The tiebreaker is sent with
+  `unmapped_type: keyword`, so an index whose identifier exists only in
+  `_id` still searches (the record id is then taken from `_id`; ex-aequo
+  order is not guaranteed). OAI-PMH refuses such an index with
+  `invalid_configuration` (500), as it does a non-date datestamp field:
+  a complete harvest needs a total order (DP-4).
+- **The wizard verifies the index before publishing.** *Publish* now
+  queries `_field_caps` and refuses, with one message per field, a sort
+  or facet on a field that is absent or not aggregatable (a `text` field
+  without `keyword`), an explicit search field that does not exist, or
+  an OAI datestamp that is not a `date`. An unreachable backend blocks
+  publication instead of publishing an unverified configuration.
+- **`total` is exact past 10 000 results.** Searches now send
+  `track_total_hits: true`; Elasticsearch and OpenSearch otherwise stop
+  counting at 10 000 and `total` was silently capped there.
+- **Nested backend fields map.** A mapping source such as `date.start`
+  now reads the nested object Elasticsearch returns in `_source`
+  (`{"date": {"start": …}}`); it used to look up a flat `date.start` key
+  and silently publish an empty field. A literal flat key still wins.
+- **Query names go through `query_fields`.** Filters, facets, sorts and
+  dates use the configured backend fields, `q` searches an explicit
+  `search_fields` list (never `*`), and date sorts use `date.start`.
+- **`/v1/suggest`** rejects unknown or repeated parameters, `q` over 100
+  characters and `limit` over 25.
+- **`/v1/collections`** returns the configured `collection.id`/`label`, no
+  longer the raw index name.
+- **ETags** are now `W/"<kind>-<hash>"`, a digest of the representation
+  actually sent: every revalidation queries the backend, so writes made
+  outside EGG are visible (the former write counter only saw EGG's own
+  imports and could answer `304` forever). `If-None-Match: *` never
+  yields `304`.
+- **REST imports**: `metadata_prefix` defaults per importer kind and is
+  validated; runs where documents failed report `partial` or `failed`.
+
+#### Security
+
+- Record ids are sent as one encoded path segment of `/{index}/_doc/`
+  (no path traversal to other indices or endpoints); ids with `/` route
+  correctly, control characters and ids over 512 characters get `400`.
+- Stored backend credentials are dropped when `backend.url` moves to a new
+  origin; the `***` mask round-trip no longer saves `***` as a password.
+- Wizard-entered backend secrets survive a restart through `0600` files in
+  `EGG_HOME/secrets/` (`password_file` / `token_file`).
+- The wizard's first API key secret is shown once and never stored in the
+  draft; drafts expire after 24 h; wizard steps cannot be skipped.
+- Setup OTPs are redeemed atomically; reload and wizard publish are
+  transactional.
+- `X-Forwarded-For` is applied before the lockout middleware.
+- Public errors no longer describe the backend; the landing page no longer
+  shows its flavour or version.
+- URL credentials and secret-looking fields are scrubbed from all logs.
+- State DB, journals and key files are created `0600` under `EGG_HOME`.
+- Unknown routes share the `unmatched` metrics label; idle rate-limit and
+  lockout buckets are evicted, and survive a config reload.
+- One request id per request, in the `X-Request-ID` header, error bodies,
+  logs and the usage log; unhandled errors return a JSON `500`.
+- Wizard connection probes and the pre-publish capability check never send
+  server-held backend secrets to an origin typed in the wizard.
+- `backend.index` is validated (config, wizard and adapter): lowercase
+  index, alias or pattern names (`a-z 0-9 . _ - + *`) separated by commas.
+  A name holding `/`, `?`, `#`, `%` or whitespace used to be interpolated
+  into backend URLs and could reach write endpoints such as `_doc`.
+  Cross-cluster names (`cluster:index`) are refused.
+- `backend.url` must be an `http(s)://` URL with a host and no
+  credentials, query or fragment. `https://user:pass@host` used to be
+  exported by `GET /admin/v1/export-config` and stored in wizard drafts;
+  credentials belong in `backend.auth`.
+- Changing `EGG_BOOTSTRAP_ADMIN_KEY` (or the sidecar file) and restarting
+  now replaces the stored `admin` key; the old value used to stay valid
+  forever. An unchanged value still never undoes a rotation or revocation
+  made through the API (state schema migration 13). The production start
+  error no longer recommends `auth.bootstrap_admin_key`, which saving the
+  configuration removes.
+- Wizard and admin UI failures no longer log a traceback or show the raw
+  exception: a pydantic error repeated every submitted value, the backend
+  password included. Logs keep the error type, field paths and messages
+  and the raising line; `POST /admin/v1/config/validate` answers the same
+  value-free text.
+
+#### Fixed
+
+- OAI-PMH provider: escaped attributes, XML-illegal characters stripped,
+  `from`/`until`/`set` validated, unknown or repeated arguments refused,
+  empty final resumption token, forged tokens → `badResumptionToken`,
+  UTC datestamps.
+- OAI-PMH harvester: response size cap, repeated-token detection, 6 h
+  deadline, `noRecordsMatch` is an empty harvest.
+- CSV importer keeps multi-line cells and decodes with an explicit
+  encoding.
+- Bulk indexing never sends documents without an id.
+- Messy backend values are coerced instead of failing with `500`.
+- The UI *Run now* import no longer blocks the event loop.
+- Wizard: unticking every facet or sort is kept as an empty list.
+- OAI-PMH lists no longer stop at the first record without a tiebreaker
+  value: such records are excluded from harvesting, like records without a
+  datestamp.
+- A `date_nanos` datestamp field is refused with `invalid_configuration`
+  (and blocks wizard publication) instead of making every list answer
+  `noRecordsMatch`.
+- `/v1/records/{id}`, the IIIF manifest and OAI `GetRecord` look a record
+  up under the id search results publish (the `id` mapping source, by a
+  `term` query) before falling back to `_id`: records whose `_id` was
+  generated by an external indexer are no longer `404`, a record never
+  answers under two identifiers, and two documents sharing an id give an
+  explicit `502`.
+- A backend answering `429 Too Many Requests` is retried, then reported as
+  `503` + `Retry-After`: an OAI-PMH resumption token is no longer declared
+  `badResumptionToken` because the cluster was overloaded.
+- OAI-PMH: `metadataPrefix`, `set`, `from` and `until` values outside the
+  OAI-PMH schema are a `badArgument` (checked before `noSetHierarchy`)
+  and are never echoed in `<request>`, which made such responses invalid
+  against the XSD. `ListMetadataFormats` for an unknown or undated item
+  answers `idDoesNotExist`. Error messages no longer quote the identifier.
+- OAI-PMH `GetRecord` announces the datestamp the lists show: it is read
+  from the backend's sort value instead of `_source`, which disagreed for
+  `epoch_second` and other non-ISO date formats (a 1970 date, or
+  `idDoesNotExist` for a listed record).
+- `has_digital` / `has_iiif` filters go through `query_fields.fields`
+  like every other public name. The pre-publish check also warns (without
+  blocking) when the backend field of an optional parameter is missing or
+  unfit: the `type`/`collection`/`language`/`institution`/`subject` and
+  flag filters, `date_from`/`date_to`, and `/v1/suggest`.
+- `/v1/search`: an explicit `format=json` is no longer overridden by an
+  `Accept: application/ld+json` header; a repeated single-valued parameter
+  (`q`, `page`, `sort`, `format`, …) is a `400` instead of last-wins
+  (facets and filters still take several values).
+- A record found in an index whose `_source` is disabled is an explicit
+  `502` instead of a `404`.
+- Every `429` carries `Retry-After`: the public quota and the 401 lockout
+  (their window length) and the admin login limiter.
+- New optional `oai.base_url`: when set, Identify `<baseURL>` and every
+  `<request>` use it instead of a URL rebuilt from the `Host` header.
+
+#### Tooling
+
+- `scripts/check-lockfiles.sh` and a CI `lockfile` job fail when
+  `requirements*.txt` drift from `pyproject.toml`.
+- New `tests/real_backend` suite (formerly `tests/es8`) against a real
+  backend (marker `integration`). The CI `integration` job is a matrix:
+  Elasticsearch 7.17 and 8.15, OpenSearch 1.3 and 2.19, each checked to
+  be the announced version. `EGG_IT_ES_URL` becomes `EGG_IT_BACKEND_URL`
+  (old name still read) plus `EGG_IT_BACKEND_TYPE`. Only these versions
+  are announced as supported (DP-5).
+- Heritage corpus (`tests/fixtures/corpus/heritage.json`: library,
+  museum and archive records with diacritics, non-Latin scripts,
+  multi-valued fields, partial and BCE dates, missing fields) and a
+  20 000-record volume scenario (exact totals, depth limit, complete
+  OAI-PMH harvest) in `tests/real_backend`, run on every backend of the
+  matrix.
+- `scripts/docker-e2e.sh` and the CI `docker-e2e` job: build, start,
+  configure, publish, search, restart, and in-place migration of a state
+  volume created by the previous release.
+- CI tests Python 3.13; installs from the lockfile.
+
+
 ### Architecture
 
 - **ADR 002 — Separation between EGG-API runtime and document

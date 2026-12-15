@@ -36,6 +36,11 @@ def build_adapter(config: AppConfig) -> BackendAdapter:
             retry_deadline_seconds=backend.retry_deadline_seconds,
             max_buckets_per_facet=profile.max_buckets_per_facet,
             auth_config=backend.auth,
+            query_fields=config.query_fields.model_copy(
+                update={"tiebreaker": config.effective_tiebreaker()}
+            ),
+            search_fields=config.effective_search_fields(),
+            id_field=config.effective_id_field(),
         )
     if backend.type == "opensearch":
         return OpenSearchAdapter(
@@ -48,6 +53,11 @@ def build_adapter(config: AppConfig) -> BackendAdapter:
             retry_deadline_seconds=backend.retry_deadline_seconds,
             max_buckets_per_facet=profile.max_buckets_per_facet,
             auth_config=backend.auth,
+            query_fields=config.query_fields.model_copy(
+                update={"tiebreaker": config.effective_tiebreaker()}
+            ),
+            search_fields=config.effective_search_fields(),
+            id_field=config.effective_id_field(),
         )
     # BackendType is a Literal, so this branch is unreachable at runtime;
     # keeping the raise makes the factory robust to future additions to

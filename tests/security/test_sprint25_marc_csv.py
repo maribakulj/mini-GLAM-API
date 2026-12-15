@@ -528,7 +528,7 @@ def test_imports_api_identify_refuses_marc_file(
 
 
 def test_imports_api_run_marc_file_end_to_end(
-    client: TestClient, admin_headers: dict[str, str], tmp_path: Path
+    imports_enabled: None, client: TestClient, admin_headers: dict[str, str], tmp_path: Path
 ) -> None:
     path = tmp_path / "e2e.mrc"
     path.write_bytes(_marc21_book())

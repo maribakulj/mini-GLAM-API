@@ -5,6 +5,7 @@ from dataclasses import asdict
 import yaml
 from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import PlainTextResponse
+from pydantic import ValidationError
 
 from app.auth.dependencies import require_admin_key
 from app.config.models import AppConfig
@@ -50,7 +51,16 @@ def get_config() -> dict[str, object]:
 @router.put("/config")
 def put_config(payload: dict[str, object]) -> dict[str, object]:
     """Persist a full configuration replacement."""
-    cfg = AppConfig.model_validate(payload)
+    try:
+        cfg = AppConfig.model_validate(payload)
+    except ValidationError as exc:
+        # An invalid document is the caller's error, not a 500.
+        raise AppError(
+            "invalid_parameter",
+            "Configuration is invalid",
+            {"errors": exc.errors(include_url=False, include_input=False, include_context=False)},
+            status_code=400,
+        ) from exc
     container.reload(cfg)
     return {"status": "updated"}
 

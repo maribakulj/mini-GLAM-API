@@ -22,6 +22,8 @@ from app.config.models import AppConfig
 from app.dependencies import container
 from app.schemas.query import NormalizedQuery
 
+TIEBREAK = {"id": {"order": "asc", "unmapped_type": "keyword"}}
+
 # ---------------------------------------------------------------------------
 # R8 — Secret redaction
 # ---------------------------------------------------------------------------
@@ -89,17 +91,19 @@ def adapter() -> ElasticsearchAdapter:
 @pytest.mark.parametrize(
     ("sort", "expected"),
     [
-        (None, [{"_score": "desc"}, {"_id": "asc"}]),
-        ("relevance", [{"_score": "desc"}, {"_id": "asc"}]),
-        ("date_desc", [{"date": "desc"}, {"_id": "asc"}]),
-        ("date_asc", [{"date": "asc"}, {"_id": "asc"}]),
-        ("title_asc", [{"title": "asc"}, {"_id": "asc"}]),
+        (None, [{"_score": "desc"}, TIEBREAK]),
+        ("relevance", [{"_score": "desc"}, TIEBREAK]),
+        # Date sorts use the same normalized field as the date filters
+        # (audit 2026-12, P3.1: query_fields.date_sort).
+        ("date_desc", [{"date.start": "desc"}, TIEBREAK]),
+        ("date_asc", [{"date.start": "asc"}, TIEBREAK]),
+        ("title_asc", [{"title": "asc"}, TIEBREAK]),
     ],
 )
 def test_r2_parse_sort_translates_symbolic_names(
     sort: str | None, expected: list[dict[str, str]]
 ) -> None:
-    assert ElasticsearchAdapter._parse_sort(sort) == expected
+    assert ElasticsearchAdapter("http://es.local", "records")._parse_sort(sort) == expected
 
 
 # ---------------------------------------------------------------------------
@@ -114,26 +118,9 @@ def test_r1_translate_query_always_emits_sort_without_cursor(
     # ``hit.sort`` on the first page was absent and ``next_cursor`` could
     # never be bootstrapped.
     body = adapter.translate_query(NormalizedQuery(q="x", page=1, page_size=10))
-    assert body["sort"] == [{"_score": "desc"}, {"_id": "asc"}]
+    assert body["sort"] == [{"_score": "desc"}, TIEBREAK]
     assert body["from"] == 0
     assert "search_after" not in body
-
-
-def test_r1_translate_query_sort_survives_cursor_transition(
-    adapter: ElasticsearchAdapter,
-) -> None:
-    # The symbolic sort (``date_desc``) must be preserved when the caller
-    # switches to cursor mode — a client paging through a date-sorted feed
-    # cannot afford to silently swap sort order mid-scroll.
-    from app.adapters.elasticsearch.adapter import _encode_cursor
-
-    cursor = _encode_cursor(["2024-01-01", "doc-1"])
-    body = adapter.translate_query(
-        NormalizedQuery(q="x", page=1, page_size=10, sort="date_desc", cursor=cursor)
-    )
-    assert body["sort"] == [{"date": "desc"}, {"_id": "asc"}]
-    assert body["search_after"] == ["2024-01-01", "doc-1"]
-    assert "from" not in body
 
 
 # ---------------------------------------------------------------------------
@@ -179,44 +166,14 @@ def test_r2_no_date_filter_when_bounds_absent(adapter: ElasticsearchAdapter) -> 
 
 
 # ---------------------------------------------------------------------------
-# R-new — ETag index epoch rotates cached 304s after a successful ingest
+# R-new — a successful ingest rotates the ETag (now: because the body changes)
 # ---------------------------------------------------------------------------
 
 
-def test_etag_folds_in_index_epoch(client: TestClient) -> None:
-    response = client.get("/v1/search?q=x")
-    etag = response.headers["ETag"]
-    # Weak ETag carries the ``:v{epoch}`` suffix so every call that the
-    # cache layer treats as equivalent is also scoped to the current
-    # backend-write epoch.
-    assert etag.startswith('W/"search:')
-    assert f":v{container.index_epoch}" in etag
-
-
-def test_ingest_bumps_index_epoch_and_rotates_etag(client: TestClient) -> None:
-    # 1. Capture the ETag for a given query.
-    before = client.get("/v1/search?q=x").headers["ETag"]
-    epoch_before = container.index_epoch
-
-    # 2. Simulate a successful backend write via the ingestion helper.
-    ingested, _ = container.ingest([{"id": "probe-1", "type": "record", "title": "Probe"}])
-    assert ingested >= 1, "FakeAdapter must report at least one ingested doc"
-    assert container.index_epoch == epoch_before + 1
-
-    # 3. The same query now serves a different ETag — the client's old
-    # ``If-None-Match`` header will no longer match, so the browser
-    # re-fetches instead of reading a stale 304 from cache.
-    after = client.get("/v1/search?q=x").headers["ETag"]
-    assert before != after
-    assert f":v{container.index_epoch}" in after
-
-
-def test_failed_ingest_does_not_bump_epoch(client: TestClient) -> None:
-    # An empty batch commits nothing — the epoch must stay put so
-    # bench-marking / retry loops don't uselessly rotate caches.
-    epoch_before = container.index_epoch
-    container.ingest([])
-    assert container.index_epoch == epoch_before
+def test_etag_is_a_weak_digest_of_the_body(client: TestClient) -> None:
+    etag = client.get("/v1/search?q=x").headers["ETag"]
+    assert etag.startswith('W/"search-')
+    assert client.get("/v1/search?q=x").headers["ETag"] == etag
 
 
 # ---------------------------------------------------------------------------

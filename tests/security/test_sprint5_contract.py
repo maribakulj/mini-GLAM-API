@@ -101,8 +101,9 @@ def test_s5_3_cache_control_public_for_anonymous_mode(client) -> None:
     response = client.get("/v1/search?q=abc")
     assert response.status_code == 200
     assert response.headers["Cache-Control"].startswith("public, ")
-    # Sprint 5: Vary: x-api-key was removed in favor of explicit private caching.
-    assert "Vary" not in response.headers
+    # Sprint 5: Vary: x-api-key was removed in favor of explicit private
+    # caching; only content negotiation varies (audit 2026-12, P3.3).
+    assert response.headers["Vary"] == "Accept"
 
 
 def test_s5_3_cache_control_private_for_api_key_modes(client, admin_headers) -> None:
@@ -111,7 +112,7 @@ def test_s5_3_cache_control_private_for_api_key_modes(client, admin_headers) -> 
         response = client.get("/v1/search?q=abc", headers=admin_headers)
         assert response.status_code == 200
         assert response.headers["Cache-Control"].startswith("private, ")
-        assert "Vary" not in response.headers
+        assert response.headers["Vary"] == "Accept"
     finally:
         container.config_manager.config.auth.public_mode = "anonymous_allowed"
 

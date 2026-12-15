@@ -13,6 +13,9 @@ backend:
   # Inline ``password`` / ``token`` are accepted in memory (e.g. via
   # PUT /admin/v1/config) but are stripped from the YAML on save — use
   # ``password_env`` / ``token_env`` to keep the secret off disk.
+  # Env names must start with EGG_BACKEND_ (or be listed at startup in
+  # EGG_SECRET_ENV_ALLOWLIST). Inline secrets entered in the admin UI are
+  # stored in EGG_HOME/secrets (0600) and referenced via *_file.
   auth:
     mode: none
     # username: elastic
@@ -69,10 +72,56 @@ proxy:
   allowed_hosts: []
 
 cors:
-  mode: off  # off | allowlist | wide_open
+  mode: "off"  # off | allowlist | wide_open (quote "off": bare off is a YAML boolean)
   allow_origins: []
   allow_methods: ["GET"]
   allow_headers: ["x-api-key", "content-type"]
+
+# Outbound OAI-PMH provider at /v1/oai. Off by default; once enabled it
+# follows auth.public_mode and the public rate limit like /v1/search, so
+# aggregators need an API key when public_mode is api_key_required.
+oai:
+  enabled: false
+  # Backend date field holding each record's last-modification time. It
+  # drives from/until filtering, harvest order and <datestamp>. Defaults to
+  # the direct source of the `timestamps.updated_at` mapping rule; OAI
+  # refuses to start without one. Records lacking it are not harvested.
+  # datestamp_field: modified
+  # Required when enabled: Identify identity (OAI-PMH, oai-identifier).
+  # repository_identifier: collections.example.org
+  # admin_email: oai-admin@example.org
+  # repository_name: Example heritage collections   # default: collection.label
+  # base_url: https://collections.example.org/v1/oai  # default: from the Host header
+
+# Backend writes (importers + scheduler). Off by default: EGG stays a
+# read-only facade until you opt in. While false, "Run now" (UI and
+# admin API) answers 409 imports_disabled and the scheduler never starts.
+imports:
+  enabled: false
+
+# How public query names reach the backend. Identity by default; map a
+# text field to its keyword sub-field to sort/facet on it with ES 8.
+# `q` searches `search_fields` (default: the sources used in `mapping`,
+# never `*`). Date filters use interval overlap on date_start/date_end.
+# `tiebreaker` is the unique keyword field appended to every sort so that
+# pagination is stable; ES 8 refuses to sort on `_id`, so it defaults to the
+# backend field mapped to `id` (or `id`).
+# Public identity of the collection listed by /v1/collections (the raw
+# backend index name is never published).
+collection:
+  id: main
+  label: Main collection
+
+query_fields:
+  fields: {}
+    # title: title.keyword
+    # type: type.keyword
+  date_start: date.start
+  date_end: date.end
+  date_sort: date.start
+  search_fields: []
+  suggest_field: title
+  # tiebreaker: id
 
 cache:
   enabled: true

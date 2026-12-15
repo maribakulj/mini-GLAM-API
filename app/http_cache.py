@@ -5,20 +5,15 @@ Implements ``Cache-Control`` and **weak** ``ETag`` validation with
 ``CacheConfig.public_max_age_seconds``; when ``CacheConfig.enabled`` is
 ``False`` the helper is a no-op.
 
-The ETags are weak (``W/"…"`` per RFC 7232) because they're derived from
-the *request shape* (normalized query key, record id) rather than a hash
-of the response body. That gives semantic equivalence across equivalent
-requests without committing to byte-level identity — which would require
-hashing the rendered body and defeat the fast-path win of 304 responses
-for unchanged queries.
-
-Staleness is bounded by the ``index_epoch`` counter on the DI container:
-every successful backend write (``Container.ingest``) bumps it, and
-every public ETag folds it in as a ``:vN`` suffix. So an ingest rotates
-*every* cached 304 atomically — clients transparently re-fetch the
-next call. Operators who want an even tighter window (sub-ingest
-freshness) should lower ``CacheConfig.public_max_age_seconds`` or
-disable caching entirely.
+The ETag is a digest of the representation actually sent (phase 2,
+R2.11, decision DP-3): the route always queries the backend and renders
+the body first, then compares. A revalidation therefore always reflects
+the current index, including writes made outside EGG (another indexer, a
+reindex); the ``304`` only saves bandwidth, never a backend call. The
+earlier scheme derived the tag from the request shape plus an internal
+write counter, so a client revalidating with ``If-None-Match`` could get
+``304`` forever after an external write. Freshness without revalidation
+is bounded by ``max-age``.
 
 The ``Cache-Control`` directive follows the auth mode:
 
@@ -33,9 +28,29 @@ The ``Cache-Control`` directive follows the auth mode:
 
 from __future__ import annotations
 
+import hashlib
+from typing import Any
+
 from fastapi import Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 
 from app.dependencies import container
+
+# Headers every cacheable response (and its 304) must carry.
+CACHE_HEADERS: tuple[str, ...] = ("Cache-Control", "ETag", "Vary")
+
+
+def etag_for(kind: str, media_type: str, body: bytes) -> str:
+    """Weak ETag over the exact bytes and media type of a representation."""
+    digest = hashlib.sha256(media_type.encode("ascii") + b"\0" + body).hexdigest()[:32]
+    return f'W/"{kind}-{digest}"'
+
+
+def copy_cache_headers(source: Response, target: Response) -> None:
+    for header in CACHE_HEADERS:
+        if header in source.headers:
+            target.headers[header] = source.headers[header]
 
 
 def _strip_weak_prefix(tag: str) -> str:
@@ -53,7 +68,10 @@ def _etag_matches(header_value: str, etag: str) -> bool:
     """
     target = _strip_weak_prefix(etag)
     candidates = [c.strip() for c in header_value.split(",") if c.strip()]
-    return any(c == "*" or _strip_weak_prefix(c) == target for c in candidates)
+    # ``*`` is deliberately not honoured: it would turn a request for a
+    # resource we have not looked up yet (possibly missing) into a 304.
+    # A full 200 is always a correct answer to a conditional GET.
+    return any(_strip_weak_prefix(c) == target for c in candidates)
 
 
 def _cache_control_directive(max_age: int) -> str:
@@ -62,29 +80,33 @@ def _cache_control_directive(max_age: int) -> str:
     return f"{directive}, max-age={max_age}"
 
 
-def apply_cache_headers(
-    request: Request,
-    response: Response,
-    etag: str,
-) -> Response | None:
-    """Set Cache-Control + ETag; return a 304 Response if the client has it.
+def json_body(payload: Any) -> bytes:
+    """Serialize exactly as FastAPI's ``JSONResponse`` would."""
+    return JSONResponse(content=jsonable_encoder(payload)).body
 
-    Returns ``None`` when the response should be built normally. Callers must
-    still produce the body in the non-304 branch.
-    """
+
+def cacheable_response(
+    request: Request,
+    *,
+    kind: str,
+    body: bytes,
+    media_type: str,
+    headers: dict[str, str] | None = None,
+) -> Response:
+    """Build the response for an already-rendered body; ``304`` if unchanged."""
+    response = Response(content=body, media_type=media_type, headers=headers)
     cache_cfg = container.config_manager.config.cache
     if not cache_cfg.enabled:
-        return None
-
+        return response
     max_age = max(0, int(cache_cfg.public_max_age_seconds))
-    cache_control = _cache_control_directive(max_age)
-    response.headers["Cache-Control"] = cache_control
+    response.headers["Cache-Control"] = _cache_control_directive(max_age)
+    etag = etag_for(kind, media_type, body)
     response.headers["ETag"] = etag
-
+    # The representation depends on content negotiation (JSON vs JSON-LD).
+    response.headers["Vary"] = "Accept"
     inm = request.headers.get("if-none-match")
     if inm and _etag_matches(inm, etag):
         not_modified = Response(status_code=304)
-        not_modified.headers["Cache-Control"] = cache_control
-        not_modified.headers["ETag"] = etag
+        copy_cache_headers(response, not_modified)
         return not_modified
-    return None
+    return response

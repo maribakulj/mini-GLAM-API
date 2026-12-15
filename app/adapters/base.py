@@ -25,6 +25,22 @@ from typing import Any, Protocol, runtime_checkable
 from app.schemas.query import NormalizedQuery
 
 
+def hit_document(hit: dict[str, Any]) -> dict[str, Any]:
+    """The document a backend hit carries, with its ``_id`` (R2.15).
+
+    Callers outside the adapters never read ``_source`` themselves: an index
+    whose identifier exists only in ``_id`` still maps (the mapper falls
+    back to ``_id`` when the ``id`` rule finds nothing, and never exposes
+    ``_``-prefixed keys in ``raw_fields``).
+    """
+    source = hit.get("_source") if isinstance(hit, dict) else None
+    document = dict(source) if isinstance(source, dict) else {}
+    hit_id = hit.get("_id") if isinstance(hit, dict) else None
+    if hit_id is not None:
+        document.setdefault("_id", hit_id)
+    return document
+
+
 @runtime_checkable
 class BackendAdapter(Protocol):
     """Read-only search backend the public API talks to."""
@@ -66,8 +82,33 @@ class BackendAdapter(Protocol):
     def search(self, query: NormalizedQuery) -> dict[str, Any]:
         """Run a full-text search and return the raw backend response."""
 
+    def harvest_page(
+        self,
+        *,
+        datestamp_field: str,
+        from_inclusive: str | None,
+        until_exclusive: str,
+        search_after: list[Any] | None,
+        size: int,
+    ) -> dict[str, Any]:
+        """OAI-PMH page ordered by (datestamp, tie-breaker). Internal only."""
+
+    def datestamp_stats(self, datestamp_field: str) -> dict[str, Any]:
+        """``{"earliest": epoch ms | None, "missing": int}`` for OAI Identify."""
+
+    def field_caps(self, fields: list[str]) -> dict[str, dict[str, Any]]:
+        """``{field: {"types", "searchable", "aggregatable"}}`` for mapped fields."""
+
     def get_record(self, record_id: str) -> dict[str, Any] | None:
-        """Fetch a single record's ``_source`` payload, or ``None`` if missing."""
+        """Fetch a single record (``_source`` plus ``_id``), or ``None`` if missing."""
+
+    def record_datestamp(self, document: dict[str, Any], datestamp_field: str) -> Any | None:
+        """The backend's sort value of ``datestamp_field`` for ``document``.
+
+        The same value OAI-PMH lists are ordered and filtered on (epoch
+        milliseconds for an Elasticsearch date), so GetRecord announces the
+        datestamp the lists do. ``None`` when the record has none.
+        """
 
     def get_facets(self, query: NormalizedQuery) -> dict[str, dict[str, int]]:
         """Aggregations-only search used by the ``/v1/facets`` endpoint."""

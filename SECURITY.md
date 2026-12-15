@@ -67,5 +67,12 @@ Out of scope:
 ## Hardening baseline
 
 The current security posture is summarised in the `Security model` section
-of the README and in `docs/post-audit.md`. Known gaps being worked on are
+of the README and in `docs/post-audit.md`. The December 2026 audit and
+its fixes (with one regression test per finding) are tracked in
+`docs/remediation-plan.md`.
+
+Defaults an operator should know: backend writes (`imports.enabled`) and
+the OAI-PMH provider (`oai.enabled`) are off; API keys are `public` unless
+created with `role: admin`; only `admin` keys reach `/admin/*`,
+`/metrics` and `/v1/readyz`. Known gaps being worked on are
 tracked under the `security` label in the issue tracker.

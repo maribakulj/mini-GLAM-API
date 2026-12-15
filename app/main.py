@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import re
 import time
 from pathlib import Path
 
@@ -73,6 +74,7 @@ async def _purge_loop() -> None:
                 container.config_manager.config.storage.usage_events_retention_days
             )
             sessions = await run_in_threadpool(container.store.purge_expired_ui_sessions)
+            await run_in_threadpool(container.store.purge_expired_setup_drafts)
             events = await run_in_threadpool(
                 container.store.purge_usage_events_older_than, retention_days
             )
@@ -106,16 +108,19 @@ async def _lifespan(_: FastAPI):
     # daemon so shutdown is atomic even if the hosting process dies
     # mid-tick, and ``EGG_SCHEDULER=off`` lets ops turn it off per
     # deployment (e.g. when running a read-only replica).
+    # Audit 2026-12 (D1): backend writes are opt-in, so the scheduler only
+    # starts when ``imports.enabled`` is true; ``run_pending`` re-checks
+    # the flag every tick so a reload that turns imports off takes effect.
     scheduler = None
-    if os.getenv("EGG_SCHEDULER", "on").strip().lower() != "off":
+    if container.imports_enabled() and os.getenv("EGG_SCHEDULER", "on").strip().lower() != "off":
         from app.scheduler import Scheduler
 
         scheduler = Scheduler(
             store=container.store,
-            # Go through ``container.ingest`` instead of the raw adapter
-            # call so a successful scheduled run bumps the ETag epoch and
-            # clients see fresh data at the next /v1/search.
+            # Go through ``container.ingest``, the single guarded write
+            # path (imports.enabled is re-checked on every batch).
             bulk_index=container.ingest,
+            is_enabled=container.imports_enabled,
             tick_seconds=float(os.getenv("EGG_SCHEDULER_TICK_SECONDS", "60") or 60),
         )
         scheduler.start()
@@ -143,24 +148,6 @@ app = FastAPI(
     lifespan=_lifespan,
 )
 
-# Rewrite request.client.host and request.url.scheme from X-Forwarded-* when
-# the request arrives from a configured trusted hop. Without this, every
-# client behind the reverse proxy shares the proxy's IP for rate-limiting
-# and audit logs.
-_proxy_cfg = container.config_manager.config.proxy
-_trusted = _proxy_cfg.trusted_proxies
-if _trusted:
-    trusted_hosts = "*" if _trusted == ["*"] else ",".join(_trusted)
-    app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_hosts)
-
-# Reject requests whose ``Host`` header does not match the configured list.
-# Starlette compares case-insensitively and supports a single ``*`` suffix
-# wildcard (``*.example.org``). Empty list → middleware skipped (local dev
-# and tests run against 127.0.0.1/testserver where host validation would
-# only create friction).
-_allowed_hosts = [h for h in _proxy_cfg.allowed_hosts if h]
-if _allowed_hosts:
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
 
 # Expose the container on ``app.state`` so handlers/tests can take it via
 # ``Depends(get_container)`` (see app.dependencies.get_container) instead of
@@ -243,15 +230,32 @@ async def security_headers_middleware(request: Request, call_next):
     return response
 
 
-def _route_template(request: Request, fallback: str) -> str:
+_UNMATCHED_ENDPOINT = "unmatched"
+_KNOWN_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
+
+
+_CONVERTOR_SUFFIX_RE = re.compile(r":[A-Za-z_]+\}")
+
+
+def _route_template(request: Request) -> str:
     """Return the path template of the matched route (e.g. ``/v1/records/{id}``).
 
     Using ``request.url.path`` as a Prometheus label value would explode the
-    time-series cardinality whenever a path parameter is present.
+    time-series cardinality whenever a path parameter is present, and any
+    scanner probing random URLs would mint one series per probe: requests
+    that match no route share the ``unmatched`` label (audit 2026-12, P3.5).
     """
     route = request.scope.get("route")
     path = getattr(route, "path", None) if route is not None else None
-    return path or fallback
+    if not path:
+        return _UNMATCHED_ENDPOINT
+    # ``{record_id:recordid}`` -> ``{record_id}``: convertor names are an
+    # implementation detail and must not leak into dashboards.
+    return _CONVERTOR_SUFFIX_RE.sub("}", path)
+
+
+def _method_label(method: str) -> str:
+    return method if method in _KNOWN_METHODS else "OTHER"
 
 
 @app.middleware("http")
@@ -270,12 +274,13 @@ async def public_auth_lockout_middleware(request: Request, call_next):
         rate_limit_hits.labels(scope="public_auth_lockout").inc()
         return JSONResponse(
             status_code=429,
+            headers={"Retry-After": str(lockout.window_seconds)},
             content={
                 "error": {
                     "code": "rate_limited",
                     "message": "Too many invalid credentials from this IP.",
                     "details": {"scope": "public_auth"},
-                    "request_id": request.headers.get("x-request-id", "generated"),
+                    "request_id": get_request_id(request),
                 }
             },
         )
@@ -304,6 +309,7 @@ async def usage_audit_middleware(request: Request, call_next):
         response = await call_next(request)
         status_code = response.status_code
         error_code = None
+        response.headers["X-Request-ID"] = request_id
         return response
     finally:
         # Never log the raw API key. Resolve it to the key_id (public label);
@@ -331,15 +337,16 @@ async def usage_audit_middleware(request: Request, call_next):
         duration_s = time.monotonic() - started
         latency_ms = int(duration_s * 1000)
         raw_path = request.url.path
-        endpoint = _route_template(request, fallback=raw_path)
+        endpoint = _route_template(request)
+        method_label = _method_label(request.method)
         status_label = str(status_code)
 
         # Prometheus counters & histogram — labels use the route template to
         # keep cardinality bounded.
-        request_count.labels(endpoint=endpoint, method=request.method, status=status_label).inc()
-        request_duration.labels(endpoint=endpoint, method=request.method).observe(duration_s)
+        request_count.labels(endpoint=endpoint, method=method_label, status=status_label).inc()
+        request_duration.labels(endpoint=endpoint, method=method_label).observe(duration_s)
         if status_code == 429:
-            scope = "public" if endpoint.startswith("/v1") else "admin"
+            scope = "public" if raw_path.startswith("/v1/") else "admin"
             rate_limit_hits.labels(scope=scope).inc()
 
         logger.info(
@@ -376,6 +383,35 @@ async def usage_audit_middleware(request: Request, call_next):
         structlog.contextvars.clear_contextvars()
 
 
+def _install_edge_middlewares(app_instance: FastAPI) -> None:
+    """Register the proxy / host middlewares as the OUTERMOST layers.
+
+    Starlette runs the last-added middleware first. These used to be added
+    before the ``@app.middleware`` functions above, so the lockout and
+    audit middlewares read ``request.client`` before X-Forwarded-For was
+    applied: behind a reverse proxy every client shared the proxy's IP and
+    a handful of bad keys locked everyone out (audit 2026-12, P2.1).
+    Keep this call after every other middleware registration.
+    """
+    proxy_cfg = container.config_manager.config.proxy
+    # Reject requests whose ``Host`` header does not match the configured
+    # list (case-insensitive, single ``*`` suffix wildcard). Empty list ->
+    # skipped (local dev and tests use 127.0.0.1/testserver).
+    allowed_hosts = [h for h in proxy_cfg.allowed_hosts if h]
+    if allowed_hosts:
+        app_instance.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
+    # Rewrite request.client.host / scheme from X-Forwarded-* when the
+    # request arrives from a configured trusted hop. Added last, so it runs
+    # first.
+    trusted = proxy_cfg.trusted_proxies
+    if trusted:
+        trusted_hosts = "*" if trusted == ["*"] else ",".join(trusted)
+        app_instance.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_hosts)
+
+
+_install_edge_middlewares(app)
+
+
 @app.get("/metrics")
 def metrics(request: Request) -> Response:
     """Expose Prometheus metrics in text exposition format.
@@ -395,14 +431,18 @@ def metrics(request: Request) -> Response:
         bearer = auth_header.split(" ", 1)[1].strip()
     x_api_key = request.headers.get("x-api-key")
 
-    if expected_token and bearer != expected_token and not container.api_keys.validate(x_api_key):
+    if (
+        expected_token
+        and bearer != expected_token
+        and not container.api_keys.validate_admin(x_api_key)
+    ):
         raise AppError(
             "invalid_api_key",
             "/metrics requires a bearer token or admin API key",
             status_code=401,
         )
     # Refuse unauthenticated scraping in prod when no token is configured.
-    if not expected_token and is_production() and not container.api_keys.validate(x_api_key):
+    if not expected_token and is_production() and not container.api_keys.validate_admin(x_api_key):
         raise AppError(
             "invalid_api_key",
             "/metrics is not exposed without EGG_METRICS_TOKEN in production",
@@ -418,6 +458,29 @@ async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     return to_error_response(request, exc)
 
 
+@app.exception_handler(Exception)
+async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Uniform JSON 500 that still carries the request id (P3.7).
+
+    Starlette routes this handler through its outermost error middleware,
+    after the audit middleware has unwound, so the header is set here.
+    """
+    request_id = get_request_id(request)
+    logger.error("unhandled_exception", request_id=request_id, exc_info=exc)
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": {
+                "code": "internal_error",
+                "message": "Internal server error",
+                "details": {},
+                "request_id": request_id,
+            }
+        },
+        headers={"X-Request-ID": request_id},
+    )
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     return JSONResponse(
@@ -427,7 +490,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
                 "code": "invalid_parameter",
                 "message": "Validation error",
                 "details": {"errors": exc.errors()},
-                "request_id": request.headers.get("x-request-id", "generated"),
+                "request_id": get_request_id(request),
             }
         },
     )

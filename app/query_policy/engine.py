@@ -13,13 +13,24 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+from datetime import date
 from typing import ClassVar
 
 from fastapi import Request
 
-from app.config.models import AppConfig, SecurityProfile
+from app.config.models import PUBLIC_FILTER_FIELDS, AppConfig, SecurityProfile
 from app.errors import AppError
 from app.schemas.query import NormalizedQuery
+
+_DATE_BOUND_RE = re.compile(r"^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$")
+
+
+def _date_sort_key(value: str) -> tuple[int, int, int]:
+    parts = [int(p) for p in value.split("-")]
+    while len(parts) < 3:
+        parts.append(1)
+    return parts[0], parts[1], parts[2]
 
 
 class QueryPolicyEngine:
@@ -31,7 +42,6 @@ class QueryPolicyEngine:
         "facet",
         "include_fields",
         "format",
-        "cursor",
         "type",
         "collection",
         "language",
@@ -43,7 +53,7 @@ class QueryPolicyEngine:
         "has_iiif",
     }
 
-    filter_params: ClassVar[set[str]] = {"type", "collection", "language", "institution", "subject"}
+    filter_params: ClassVar[set[str]] = set(PUBLIC_FILTER_FIELDS)
 
     # Hard caps protecting the backend from oversized inputs, independent of
     # the per-profile policy knobs.
@@ -51,6 +61,7 @@ class QueryPolicyEngine:
     MAX_FILTER_VALUES: ClassVar[int] = 50
     MAX_FILTER_VALUE_LENGTH: ClassVar[int] = 256
     MAX_INCLUDE_FIELDS: ClassVar[int] = 20
+    MAX_RECORD_ID_BYTES: ClassVar[int] = 512
 
     def __init__(self, config: AppConfig) -> None:
         self.config = config
@@ -67,6 +78,18 @@ class QueryPolicyEngine:
             )
 
         qp = request.query_params
+        # Only facets and filters take several values. Any other repeated
+        # parameter was resolved last-wins, so a proxy or cache keying on the
+        # first occurrence saw another query than the backend (review,
+        # finding 16).
+        multi_valued = {"facet"} | self.filter_params
+        repeated = sorted(
+            name for name in set(qp.keys()) - multi_valued if len(qp.getlist(name)) > 1
+        )
+        if repeated:
+            raise AppError(
+                "invalid_parameter", "Repeated query parameter(s)", {"repeated": repeated}
+            )
         q = qp.get("q")
         if not q and not self.profile.allow_empty_query:
             raise AppError(
@@ -96,11 +119,11 @@ class QueryPolicyEngine:
                 "page_size exceeds policy",
                 {"max": self.profile.page_size_max, "requested": page_size},
             )
-        # Deep pagination is forbidden via ``from+size`` but fine via the
-        # ``cursor`` token — ES ``search_after`` is unbounded by design.
-        cursor = qp.get("cursor") or None
+        # No deep pagination workaround in the public API (AGENTS.md,
+        # decision D3): ``max_depth`` bounds every search. Exhaustive
+        # traversal is reserved to the OAI-PMH provider.
         requested_depth = page * page_size
-        if cursor is None and requested_depth > self.profile.max_depth:
+        if requested_depth > self.profile.max_depth:
             raise AppError(
                 "unsupported_operation",
                 "Deep pagination is not supported",
@@ -166,6 +189,15 @@ class QueryPolicyEngine:
                 )
             filters[name] = values
 
+        date_from = self._parse_date_bound("date_from", qp.get("date_from"))
+        date_to = self._parse_date_bound("date_to", qp.get("date_to"))
+        if date_from and date_to and _date_sort_key(date_from) > _date_sort_key(date_to):
+            raise AppError(
+                "invalid_parameter",
+                "date_from must not be after date_to",
+                {"date_from": date_from, "date_to": date_to},
+            )
+
         return NormalizedQuery(
             q=q,
             page=page,
@@ -174,12 +206,74 @@ class QueryPolicyEngine:
             facets=facets,
             include_fields=include_fields,
             filters=filters,
-            date_from=qp.get("date_from"),
-            date_to=qp.get("date_to"),
+            date_from=date_from,
+            date_to=date_to,
             has_digital=self._parse_bool(qp.get("has_digital")),
             has_iiif=self._parse_bool(qp.get("has_iiif")),
-            cursor=cursor,
         )
+
+    SUGGEST_PARAMS: ClassVar[frozenset[str]] = frozenset({"q", "limit"})
+    MAX_SUGGEST_Q_LENGTH: ClassVar[int] = 100
+    MAX_SUGGEST_LIMIT: ClassVar[int] = 25
+
+    def parse_suggest(self, request: Request) -> tuple[str, int]:
+        """Validate ``/v1/suggest`` parameters (audit 2026-12, P3.2).
+
+        Same gate as ``parse``: unknown or repeated parameters are refused,
+        ``q`` is bounded and free of control characters, ``limit`` is
+        capped by both the hard maximum and the profile's page size.
+        """
+        qp = request.query_params
+        unknown = set(qp.keys()) - self.SUGGEST_PARAMS
+        if unknown:
+            raise AppError(
+                "invalid_parameter", "Unknown query parameter(s)", {"unknown": sorted(unknown)}
+            )
+        repeated = sorted(name for name in self.SUGGEST_PARAMS if len(qp.getlist(name)) > 1)
+        if repeated:
+            raise AppError(
+                "invalid_parameter", "Repeated query parameter(s)", {"repeated": repeated}
+            )
+        prefix = (qp.get("q") or "").strip()
+        if not prefix:
+            raise AppError("missing_parameter", "q is required", {"parameter": "q"})
+        if len(prefix) > self.MAX_SUGGEST_Q_LENGTH:
+            raise AppError(
+                "invalid_parameter",
+                "q is too long",
+                {"max_length": self.MAX_SUGGEST_Q_LENGTH, "actual_length": len(prefix)},
+            )
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in prefix):
+            raise AppError("invalid_parameter", "q contains control characters")
+        max_limit = min(self.MAX_SUGGEST_LIMIT, self.profile.page_size_max)
+        raw_limit = qp.get("limit", "10")
+        try:
+            limit = int(raw_limit)
+        except ValueError as exc:
+            raise AppError("invalid_parameter", "limit must be an integer") from exc
+        if limit < 1 or limit > max_limit:
+            raise AppError(
+                "invalid_parameter", f"limit must be in [1, {max_limit}]", {"limit": limit}
+            )
+        return prefix, limit
+
+    @classmethod
+    def validate_record_id(cls, record_id: str) -> str:
+        """Reject identifiers no backend document can carry.
+
+        Elasticsearch caps ``_id`` at 512 bytes; control characters have no
+        business in an identifier and break logs and headers. Encoding for
+        the backend URL is the adapter's job; this is the policy gate.
+        """
+        if not record_id or len(record_id.encode("utf-8")) > cls.MAX_RECORD_ID_BYTES:
+            raise AppError(
+                "invalid_parameter",
+                "record id must be 1-512 bytes",
+                {"max_bytes": cls.MAX_RECORD_ID_BYTES},
+            )
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in record_id):
+            raise AppError("invalid_parameter", "record id contains control characters")
+        return record_id
 
     def compute_cache_key(self, nq: NormalizedQuery) -> str:
         # Pydantic v2's ``model_dump_json`` has no ``sort_keys``; use json.dumps
@@ -192,6 +286,30 @@ class QueryPolicyEngine:
         if data.get("q"):
             data["q"] = "[redacted]"
         return data
+
+    @staticmethod
+    def _parse_date_bound(name: str, value: str | None) -> str | None:
+        """Accept ``YYYY``, ``YYYY-MM`` or ``YYYY-MM-DD``; reject anything else.
+
+        Unvalidated values used to reach the backend ``range`` clause, which
+        rejected them with an error echoed back to the caller (P2.2).
+        """
+        if value is None or value == "":
+            return None
+        match = _DATE_BOUND_RE.match(value)
+        if match:
+            year, month, day = match.group(1), match.group(2), match.group(3)
+            try:
+                date(int(year), int(month or 1), int(day or 1))
+            except ValueError:
+                match = None
+        if not match:
+            raise AppError(
+                "invalid_parameter",
+                f"{name} must be YYYY, YYYY-MM or YYYY-MM-DD",
+                {"parameter": name, "value": value[:64]},
+            )
+        return value
 
     @staticmethod
     def _parse_bool(value: str | None) -> bool | None:

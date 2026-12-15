@@ -300,6 +300,13 @@ def test_imports_ui_add_rejects_unknown_schedule(client: TestClient, admin_ui_se
 _OAI_NS = "{http://www.openarchives.org/OAI/2.0/}"
 
 
+@pytest.fixture(autouse=True)
+def _enable_oai_provider() -> None:
+    # The provider is opt-in since the 2026-12 audit (C3).
+    container.config_manager.config.oai.enabled = True
+    container.config_manager.config.oai.datestamp_field = "modified"
+
+
 def _xml(resp) -> ET.Element:
     assert resp.status_code == 200, resp.text
     assert resp.headers["content-type"].startswith("text/xml")
@@ -368,14 +375,26 @@ def test_oai_list_records_unsupported_prefix(client: TestClient) -> None:
 
 
 def test_oai_resumption_token_round_trip(client: TestClient) -> None:
+    from datetime import datetime, timezone
+
     from app.oai_provider import _Token  # internal helper exercised here
 
-    token = _Token(cursor="abc123", metadata_prefix="oai_dc").encode()
-    # Decode returns an equivalent token.
-    decoded = _Token.decode(token)
+    # Tokens are signed (phase 2, R2.2): encode/decode round-trips only for
+    # the verb and list context they were issued for.
+    now = datetime(2024, 2, 1, tzinfo=timezone.utc)
+    token = _Token(
+        verb="ListRecords",
+        metadata_prefix="oai_dc",
+        search_after=[1704067200000, "doc-1"],
+        bound="2024-02-01T00:00:00Z",
+        expires=int(now.timestamp()) + 60,
+        context="ctx",
+    ).encode()
+    decoded = _Token.decode(token, verb="ListRecords", context="ctx", now=now)
     assert decoded is not None
-    assert decoded.cursor == "abc123"
+    assert decoded.search_after == [1704067200000, "doc-1"]
     assert decoded.metadata_prefix == "oai_dc"
+    assert _Token.decode(token, verb="ListIdentifiers", context="ctx", now=now) is None
 
     # Corrupt token surfaces badResumptionToken on the wire.
     resp = client.get(
@@ -412,23 +431,9 @@ def test_oai_list_records_serializes_dublin_core(
     # fields (creators, subjects, …) are exercised via the direct
     # ``_dublin_core_block`` unit test below so this integration check
     # stays tolerant of the host deployment's mapping config.
-    def _fake_search(_nq):
-        return {
-            "hits": {
-                "total": {"value": 1},
-                "hits": [
-                    {
-                        "_source": {
-                            "id": "rec-1",
-                            "type": "book",
-                            "title": "Hello, OAI",
-                        }
-                    }
-                ],
-            }
-        }
-
-    monkeypatch.setattr(container.adapter, "search", _fake_search)
+    container.adapter.oai_docs = [
+        {"id": "rec-1", "type": "book", "title": "Hello, OAI", "modified": "2024-01-01T00:00:00Z"}
+    ]
     resp = client.get("/v1/oai", params={"verb": "ListRecords", "metadataPrefix": "oai_dc"})
     assert resp.status_code == 200
     body = resp.text
@@ -476,11 +481,7 @@ def test_dublin_core_block_emits_all_mapped_fields() -> None:
 
 
 def test_oai_list_records_empty_repo(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        container.adapter,
-        "search",
-        lambda _nq: {"hits": {"total": {"value": 0}, "hits": []}},
-    )
+    container.adapter.oai_docs = []
     resp = client.get("/v1/oai", params={"verb": "ListRecords", "metadataPrefix": "oai_dc"})
     root = _xml(resp)
     err = root.find(f"{_OAI_NS}error")

@@ -27,6 +27,12 @@ class ApiKeyRecord:
     created_at: str
     prefix: str
     last_used_at: str | None = None
+    # ``admin`` keys reach /admin/*, the admin UI and /metrics; ``public``
+    # keys only identify a consumer of /v1/* (audit 2026-12, C1).
+    role: str = "public"
+
+
+KEY_ROLES: frozenset[str] = frozenset({"admin", "public"})
 
 
 @dataclass
@@ -72,6 +78,31 @@ class ImportRun:
     error_message: str | None
 
 
+def _ensure_private_db(db_path: Path) -> None:
+    """Create the state DB (and tighten its journals) as 0600.
+
+    The DB holds key hashes, admin sessions and setup drafts. SQLite
+    creates ``-wal`` / ``-shm`` with the main file's mode, so creating the
+    main file 0600 before the first connect covers them too; existing
+    files are tightened best-effort (audit 2026-12, P3.12).
+    """
+    if str(db_path) == ":memory:":
+        return
+    try:
+        fd = os.open(db_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        pass
+    except OSError:
+        return
+    else:
+        os.close(fd)
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        candidate = Path(f"{db_path}{suffix}")
+        if candidate.exists():
+            with contextlib.suppress(OSError):
+                os.chmod(candidate, 0o600)
+
+
 class SQLiteStore:
     """Thread-local SQLite store.
 
@@ -92,6 +123,7 @@ class SQLiteStore:
     def __init__(self, db_path: Path, *, pepper: bytes | None = None) -> None:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        _ensure_private_db(self.db_path)
         self._local = threading.local()
         if pepper is None:
             env = os.getenv("EGG_API_KEY_PEPPER", "").strip()
@@ -168,38 +200,77 @@ class SQLiteStore:
         candidates.append((self._hash_key(key), _VARIANT_SHA256))
         return candidates
 
-    def ensure_admin_key(self, key: str, key_id: str = "admin") -> None:
+    def ensure_admin_key(self, key: str, key_id: str = "admin") -> bool:
+        """Install the bootstrap admin key; return True when the stored one changed.
+
+        The bootstrap value (env, config or sidecar file) is compared with
+        the one applied last time, not with the stored key (review,
+        finding 10):
+
+        - changed since the last start: it replaces the stored admin key
+          and re-activates it, so rotating ``EGG_BOOTSTRAP_ADMIN_KEY``
+          really retires the old value;
+        - unchanged: nothing happens, so a rotation or revocation made
+          through the admin API survives restarts.
+
+        On the first start after the upgrade nothing is known about earlier
+        values: the current one is recorded, and applied only if no admin
+        key exists yet.
+        """
         now = datetime.now(timezone.utc).isoformat()
         digest, variant = self._hash_with_variant(key)
         with self._connect() as conn:
+            row = conn.execute(
+                "SELECT bootstrap_digest FROM api_keys WHERE key_id = ?", (key_id,)
+            ).fetchone()
+            if row is None:
+                conn.execute(
+                    """
+                    INSERT INTO api_keys(key_id, key_hash, prefix, status, created_at,
+                                         hash_variant, role, bootstrap_digest)
+                    VALUES (?, ?, ?, 'active', ?, ?, 'admin', ?)
+                    """,
+                    (key_id, digest, key[:8], now, variant, digest),
+                )
+                return True
+            conn.execute("UPDATE api_keys SET role = 'admin' WHERE key_id = ?", (key_id,))
+            previous = row["bootstrap_digest"]
+            if previous == digest:
+                return False
+            if previous is None:
+                conn.execute(
+                    "UPDATE api_keys SET bootstrap_digest = ? WHERE key_id = ?", (digest, key_id)
+                )
+                return False
             conn.execute(
-                """
-                INSERT OR IGNORE INTO api_keys(key_id, key_hash, prefix, status, created_at, hash_variant)
-                VALUES (?, ?, ?, 'active', ?, ?)
-                """,
-                (key_id, digest, key[:8], now, variant),
+                "UPDATE api_keys SET key_hash = ?, prefix = ?, hash_variant = ?, "
+                "status = 'active', bootstrap_digest = ? WHERE key_id = ?",
+                (digest, key[:8], variant, digest, key_id),
             )
+            return True
 
-    def create_api_key(self, key_id: str) -> tuple[str, ApiKeyRecord]:
+    def create_api_key(self, key_id: str, role: str = "public") -> tuple[str, ApiKeyRecord]:
+        if role not in KEY_ROLES:
+            raise ValueError(f"Unknown key role: {role!r}")
         secret = secrets.token_urlsafe(24)
         now = datetime.now(timezone.utc).isoformat()
         digest, variant = self._hash_with_variant(secret)
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO api_keys(key_id, key_hash, prefix, status, created_at, hash_variant)
-                VALUES (?, ?, ?, 'active', ?, ?)
+                INSERT INTO api_keys(key_id, key_hash, prefix, status, created_at, hash_variant, role)
+                VALUES (?, ?, ?, 'active', ?, ?, ?)
                 """,
-                (key_id, digest, secret[:8], now, variant),
+                (key_id, digest, secret[:8], now, variant, role),
             )
         return secret, ApiKeyRecord(
-            key_id=key_id, status="active", created_at=now, prefix=secret[:8]
+            key_id=key_id, status="active", created_at=now, prefix=secret[:8], role=role
         )
 
     def list_api_keys(self) -> list[ApiKeyRecord]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT key_id, status, created_at, prefix, last_used_at FROM api_keys ORDER BY key_id"
+                "SELECT key_id, status, created_at, prefix, last_used_at, role FROM api_keys ORDER BY key_id"
             ).fetchall()
         return [ApiKeyRecord(**dict(row)) for row in rows]
 
@@ -269,7 +340,7 @@ class SQLiteStore:
         hashes = [digest for digest, _ in self._candidate_hashes(secret)]
         placeholders = ",".join("?" for _ in hashes)
         # placeholders is a fixed count of literal question marks.
-        sql = f"SELECT key_id, status, created_at, prefix, last_used_at FROM api_keys WHERE key_hash IN ({placeholders})"  # noqa: S608
+        sql = f"SELECT key_id, status, created_at, prefix, last_used_at, role FROM api_keys WHERE key_hash IN ({placeholders})"  # noqa: S608
         with self._connect() as conn:
             row = conn.execute(sql, tuple(hashes)).fetchone()
             if not row:
@@ -364,8 +435,13 @@ class SQLiteStore:
         return int(cur.rowcount or 0)
 
     # -- Setup wizard drafts (Sprint 14) -------------------------------------
+    # Drafts may hold a backend password typed into the wizard until it is
+    # published; an abandoned draft must not keep it forever (P2.6).
+    SETUP_DRAFT_MAX_AGE_HOURS = 24
+
     def load_setup_draft(self, key_id: str) -> tuple[dict[str, object], str] | None:
-        """Return ``(payload, step)`` for ``key_id`` or ``None`` if absent."""
+        """Return ``(payload, step)`` for ``key_id``; ``None`` if absent or expired."""
+        self.purge_expired_setup_drafts()
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT payload, step FROM setup_drafts WHERE key_id = ?",
@@ -398,6 +474,14 @@ class SQLiteStore:
                 """,
                 (key_id, serialized, step, now_iso),
             )
+
+    def purge_expired_setup_drafts(self, max_age_hours: int | None = None) -> int:
+        """Delete drafts untouched for ``max_age_hours`` (default 24 h)."""
+        hours = self.SETUP_DRAFT_MAX_AGE_HOURS if max_age_hours is None else max_age_hours
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM setup_drafts WHERE updated_at < ?", (cutoff,))
+        return int(cur.rowcount or 0)
 
     def delete_setup_draft(self, key_id: str) -> None:
         with self._connect() as conn:
@@ -438,24 +522,23 @@ class SQLiteStore:
         now = datetime.now(timezone.utc)
         now_iso = now.isoformat()
         with self._connect() as conn:
-            row = conn.execute(
+            # Single conditional UPDATE: SQLite serializes writers, so exactly
+            # one concurrent caller sees rowcount == 1. The former
+            # SELECT-then-UPDATE let parallel requests all redeem the same
+            # token (audit 2026-12, P2.4).
+            cur = conn.execute(
                 """
-                SELECT key_id, expires_at, consumed_at
-                FROM setup_otps WHERE token_hash = ?
+                UPDATE setup_otps SET consumed_at = ?
+                WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > ?
                 """,
-                (digest,),
-            ).fetchone()
-            if row is None:
-                return None
-            if row["consumed_at"] is not None:
-                return None
-            if row["expires_at"] <= now_iso:
-                return None
-            conn.execute(
-                "UPDATE setup_otps SET consumed_at = ? WHERE token_hash = ?",
-                (now_iso, digest),
+                (now_iso, digest, now_iso),
             )
-        return str(row["key_id"])
+            if cur.rowcount != 1:
+                return None
+            row = conn.execute(
+                "SELECT key_id FROM setup_otps WHERE token_hash = ?", (digest,)
+            ).fetchone()
+        return str(row["key_id"]) if row is not None else None
 
     def purge_expired_setup_otps(self) -> int:
         now_iso = datetime.now(timezone.utc).isoformat()

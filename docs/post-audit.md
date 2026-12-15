@@ -31,7 +31,7 @@ addressed it. Numbering follows the audit sections (§1 critiques, §2
 | 2.7 | Plain SHA-256 on API key hashes | ✅ fixed (opt-in) | S4.6/S4.7 |
 | 2.8 | No auto-purge for sessions or `usage_events` | ✅ fixed | S4.3/S4.4 |
 | 2.9 | Pydantic traces leaked into admin UI errors | ✅ fixed | S2.3 |
-| 2.10 | Naive secrets redaction (single path) | 🟡 partial | tracked |
+| 2.10 | Naive secrets redaction (single path) | ✅ fixed (logs) | audit 2026-12 P3.6 (structlog redaction processor) |
 
 ## Moyen (§3)
 
@@ -44,7 +44,7 @@ addressed it. Numbering follows the audit sections (§1 critiques, §2
 | 3.5 | 302 from backend surfaced as 503 | ℹ️ kept 503 (correct per adapter spec) | — |
 | 3.6 | `mode="python"` on `yaml.safe_dump` | 🟡 deferred | low risk |
 | 3.7 | Ad-hoc schema migration | ✅ fixed | S4.1/S4.2 |
-| 3.8 | `Container.reload()` partial atomicity | 🟡 accepted | mitigated via `_reload_lock` + client close |
+| 3.8 | `Container.reload()` partial atomicity | ✅ fixed | audit 2026-12 P2.5 (bind → build → save → swap) |
 | 3.9 | `_apply_mode` if/elif dispatch | ✅ fixed | S5.2 |
 | 3.10 | `_VALID_*` sets instead of Literal/Enum | ✅ fixed | S5.1 |
 | 3.11 | `client_host` may be None | ✅ fixed (via S2.4 trusted-proxies) | S2.4 |
@@ -56,7 +56,7 @@ addressed it. Numbering follows the audit sections (§1 critiques, §2
 |---|---------|--------|--------|
 | 4.1 | `configuration_error` → `bad_gateway` on malformed record | ✅ fixed | S1.3 (S5.4 confirmation) |
 | 4.2 | `/v1/suggest` + `/v1/manifest/{id}` = 501 stubs | ✅ fixed | S5.5 (retired) + S8.3 (re-implemented) |
-| 4.3 | No cursor pagination | ✅ fixed | S8.1 |
+| 4.3 | No cursor pagination | ℹ️ by design | Public cursor removed (decision D3, phase 2 R2.1); deep traversal only via OAI-PMH |
 | 4.4 | `Record` fields with no mapper path (`contributors`, `media`, `raw_identifiers`) | ✅ fixed | S5.6 |
 | 4.5 | `Record.id: str` required with no fallback | ✅ fixed | S1.3 |
 | 4.6 | No content-negotiation (only JSON) | ✅ fixed | S5.8 (CSV) + S8.4 (JSON-LD) |
@@ -71,7 +71,7 @@ addressed it. Numbering follows the audit sections (§1 critiques, §2
 | 5.3 | No event-loop blocking test | ✅ fixed | S3.8 |
 | 5.4 | `test_c3_invalid_key_falls_back_to_client_host` incomplete | ✅ fixed | S1.1 tests |
 | 5.5 | CORS tests only cover `off` | ✅ fixed | S5.10 |
-| 5.6 | No integration with real ES | 🟡 deferred | compose stack exists for manual runs |
+| 5.6 | No integration with real ES | ✅ fixed | audit 2026-12 P4.1 (`tests/real_backend`, CI `integration` matrix) |
 | 5.7 | `test_rate_limiting_behavior` mutates globals | 🟡 acceptable | isolated via autouse fixture |
 | 5.8 | No coverage floor | ✅ fixed | S0 (80% gate) |
 
@@ -96,7 +96,7 @@ addressed it. Numbering follows the audit sections (§1 critiques, §2
 | 8.2 | No `StorageBackend` abstraction | ✅ fixed | S7.3 (4 Protocols) |
 | 8.3 | No `BackendAdapter` Protocol | ✅ fixed | S7.1 |
 | 8.4 | Not async end-to-end | 🟡 deferred (ADR-001 rationale) | Option B open |
-| 8.5 | Config reload rebuilds everything | 🟡 accepted | mitigated by `_reload_lock` + client close |
+| 8.5 | Config reload rebuilds everything | 🟡 accepted | transactional since P2.5; limiter/lockout state carried over (P3.5) |
 | 8.6 | No tracing | ✅ fixed (opt-in) | S6.1 |
 | 8.7 | Multi-backend gap | ✅ fixed | S7.4 (OpenSearch) + factory |
 | 8.8 | Unused `quota_counters` table | ✅ fixed | S4.9 (dropped) |
@@ -108,14 +108,17 @@ for a future minor release:
 
 - **3.6** (`mode="python"` on YAML dump): fragile only if a `Path` /
   `datetime` ever creeps into config; dodged by the current schema.
-- **3.8** / **8.5** (`Container.reload()` not fully atomic): serialized
-  under a lock and the old `httpx.Client` is explicitly closed; a full
-  shared-nothing handler shape is tracked for post-1.0.
-- **5.6** (real ES integration): `docker compose up` gives an ES 8
-  sandbox, but no automated end-to-end test exists yet. Acceptable for
-  MVP; an ES-backed integration tier is a v1.x item.
-- **2.10** (secrets redaction single path): add `pydantic.SecretStr`
-  across sensitive config fields when new secret values are added.
+- **8.5** (config reload rebuilds everything): the rebuild is now
+  transactional (a failed reload changes nothing) and keeps rate-limit and
+  lockout counters; a shared-nothing handler shape is tracked for post-1.0.
 - **8.4** (fully async): ADR-001 documents why Option A (threadpool)
   was picked. Revisit when the single-node RPS ceiling becomes a
   concern.
+
+## Audit 2026-12
+
+A second, adversarial audit (December 2026) found four critical issues
+(key roles, record-id path traversal, unauthenticated OAI provider,
+credentials sent to a new backend origin) and some thirty high/medium
+ones. Each one, its regression test (`tests/security/test_audit_2026_12.py`)
+and its commit are tracked in [`remediation-plan.md`](./remediation-plan.md).

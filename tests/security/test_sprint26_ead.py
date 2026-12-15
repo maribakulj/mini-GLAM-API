@@ -531,7 +531,7 @@ def test_imports_api_accepts_oaipmh_ead(client: TestClient, admin_headers: dict[
 
 
 def test_imports_api_run_ead_file_end_to_end(
-    client: TestClient, admin_headers: dict[str, str], tmp_path: Path
+    imports_enabled: None, client: TestClient, admin_headers: dict[str, str], tmp_path: Path
 ) -> None:
     path = tmp_path / "fa.xml"
     path.write_bytes(_ead_2002())

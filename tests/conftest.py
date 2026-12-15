@@ -17,6 +17,7 @@ from app.dependencies import container
 from app.mappers.schema_mapper import SchemaMapper
 from app.query_policy.engine import QueryPolicyEngine
 from app.rate_limit.limiter import InMemoryRateLimiter
+from app.rate_limit.lockout import PublicAuthLockout
 from app.storage.sqlite_store import SQLiteStore
 from tests._fakes import FakeAdapter
 
@@ -63,6 +64,12 @@ def reset_container(tmp_path, monkeypatch) -> None:
     container.api_keys = ApiKeyManager(container.store, cfg.auth.bootstrap_admin_key)
     container.mapper = SchemaMapper(cfg)
     container.policy = QueryPolicyEngine(cfg)
+    # The 401 lockout lives outside the state snapshot: reset it too so a
+    # test that locks "testclient" out cannot leak into the next one.
+    container.public_lockout = PublicAuthLockout(
+        threshold=cfg.auth.public_401_lockout_threshold,
+        window_seconds=cfg.auth.public_401_lockout_window_seconds,
+    )
     yield
 
 
@@ -97,3 +104,9 @@ def admin_ui_session(client: TestClient, admin_headers: dict[str, str]) -> str:
     session_token = client.cookies.get("egg_admin_session")
     assert session_token, "login should set the session cookie"
     return _csrf_for_session(session_token)
+
+
+@pytest.fixture
+def imports_enabled() -> None:
+    """Opt into backend writes (off by default since the 2026-12 audit, D1)."""
+    container.config_manager.config.imports.enabled = True

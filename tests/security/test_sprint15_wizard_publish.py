@@ -37,6 +37,15 @@ from app.dependencies import container
 from app.errors import AppError
 
 
+@pytest.fixture(autouse=True)
+def _index_serves_every_field(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Publication tests; the capability check has its own (R2.16)."""
+    from app.admin_ui import capability_check
+    from tests._fakes import PermissiveCapsAdapter
+
+    monkeypatch.setattr(capability_check, "build_adapter", lambda _cfg: PermissiveCapsAdapter())
+
+
 def _form_post(client: TestClient, path: str, pairs: list[tuple[str, str]], **kwargs: object):
     """Post a form body that can repeat the same key (e.g. checkboxes).
 
@@ -53,7 +62,9 @@ def _form_post(client: TestClient, path: str, pairs: list[tuple[str, str]], **kw
 # ---------------------------------------------------------------------------
 
 
-def _seed_mapped_draft() -> None:
+def _seed_mapped_draft(step: str = "done") -> None:
+    # Seeds a draft that already went through every step: the wizard's
+    # step guards check the furthest step reached (audit 2026-12, P3.13).
     container.store.save_setup_draft(
         "admin",
         {
@@ -75,7 +86,7 @@ def _seed_mapped_draft() -> None:
                 "allowed_include_fields": ["id", "type", "title"],
             },
         },
-        "security",
+        step,
     )
 
 
@@ -199,9 +210,9 @@ def test_keys_create_stashes_key_in_draft(client: TestClient, admin_ui_session: 
     assert "partner_demo" in resp.text
     payload, _ = container.store.load_setup_draft("admin")  # type: ignore[misc]
     assert payload["first_key"]["key_id"] == "partner_demo"
-    # The secret is only shown to the operator on creation; the draft
-    # holds it until publication, at which point it is wiped.
-    assert payload["first_key"]["key"]
+    # The secret is only shown to the operator on creation and is never
+    # persisted in the draft (audit 2026-12, P2.6).
+    assert "key" not in payload["first_key"]
 
 
 def test_keys_skip_advances_to_test(client: TestClient, admin_ui_session: str) -> None:
@@ -246,7 +257,7 @@ def test_test_run_exercises_probe_and_stores_result(
     import app.admin_ui.routes as routes_mod
 
     original = routes_mod.build_probe_adapter
-    routes_mod.build_probe_adapter = lambda _d: container.adapter  # type: ignore[assignment]
+    routes_mod.build_probe_adapter = lambda _d, _live: container.adapter  # type: ignore[assignment]
     try:
         resp = client.post(
             "/admin/ui/setup/test",
@@ -295,6 +306,12 @@ def test_publish_swaps_container_and_clears_draft(
             "action": "next",
         },
     )
+    # The security step rewinds the wizard to "exposure"; walk the rest.
+    from app.admin_ui.setup_service import SetupDraftService
+
+    svc = SetupDraftService(container.store)
+    draft, _ = svc.load("admin")
+    svc.save("admin", draft, "done")
     resp = client.post(
         "/admin/ui/setup/publish",
         data={"csrf_token": admin_ui_session},
@@ -358,21 +375,21 @@ def test_run_probe_search_returns_summary_shape() -> None:
 def test_build_probe_adapter_requires_url() -> None:
     draft = SetupDraft()
     with pytest.raises(AppError, match="URL is required"):
-        build_probe_adapter(draft)
+        build_probe_adapter(draft, AppConfig())
 
 
 def test_build_probe_adapter_picks_opensearch_for_opensearch_type() -> None:
     draft = SetupDraft()
     draft.backend["type"] = "opensearch"
     draft.backend["url"] = "http://os:9200"
-    adapter = build_probe_adapter(draft)
+    adapter = build_probe_adapter(draft, AppConfig())
     assert isinstance(adapter, OpenSearchAdapter)
 
 
 def test_build_probe_adapter_defaults_to_elasticsearch() -> None:
     draft = SetupDraft()
     draft.backend["url"] = "http://es:9200"
-    adapter = build_probe_adapter(draft)
+    adapter = build_probe_adapter(draft, AppConfig())
     assert isinstance(adapter, ElasticsearchAdapter)
 
 
@@ -381,7 +398,7 @@ def test_build_probe_adapter_rejects_misconfigured_auth() -> None:
     draft.backend["url"] = "http://es:9200"
     draft.backend["auth"] = {"mode": "basic"}  # missing username/password
     with pytest.raises(AppError, match="auth is misconfigured"):
-        build_probe_adapter(draft)
+        build_probe_adapter(draft, AppConfig())
 
 
 def test_setup_service_rejects_unknown_step() -> None:
@@ -441,7 +458,7 @@ def test_test_run_failure_surfaces_error(client: TestClient, admin_ui_session: s
     _seed_mapped_draft()
     import app.admin_ui.routes as routes_mod
 
-    def _boom(_d):  # type: ignore[no-untyped-def]
+    def _boom(_d, _live):  # type: ignore[no-untyped-def]
         raise RuntimeError("probe is unreachable")
 
     original = routes_mod.build_probe_adapter

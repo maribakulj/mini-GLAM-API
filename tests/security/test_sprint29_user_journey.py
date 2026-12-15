@@ -29,7 +29,7 @@ def _write_csv(path: Path) -> None:
 
 
 def test_first_time_operator_journey(
-    client: TestClient, admin_ui_session: str, tmp_path: Path
+    imports_enabled: None, client: TestClient, admin_ui_session: str, tmp_path: Path
 ) -> None:
     """Walk the product exactly like a new operator would.
 
@@ -47,7 +47,10 @@ def test_first_time_operator_journey(
     7. Hit ``/v1/search`` — public API still serves records.
     """
 
-    # 1. Landing is public and lists the nine importers.
+    # 1. Landing is public and lists the nine importers. The operator
+    #    has opted into the OAI provider (off by default since C3).
+    container.config_manager.config.oai.enabled = True
+    container.config_manager.config.oai.datestamp_field = "modified"
     landing = client.get("/")
     assert landing.status_code == 200
     assert "admin/ui/setup" in landing.text

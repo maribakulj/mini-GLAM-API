@@ -21,6 +21,12 @@
     {% if draft.first_key %}<tr><th>First public key</th><td>{{ draft.first_key.key_id }}</td></tr>{% endif %}
   </table>
 
+  {% if capability_issues %}
+  <ul class="error" id="capability-issues">
+    {% for issue in capability_issues %}<li>{{ issue }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+
   <form class="inline-form" method="post" action="/admin/ui/setup/publish">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
     <button type="submit">Publish this configuration</button>

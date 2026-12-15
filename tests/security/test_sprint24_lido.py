@@ -522,6 +522,7 @@ def test_imports_api_rejects_unknown_kind(
 
 
 def test_imports_api_run_lido_file_end_to_end(
+    imports_enabled: None,
     client: TestClient,
     admin_headers: dict[str, str],
     tmp_path: Path,

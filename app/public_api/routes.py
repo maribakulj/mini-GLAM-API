@@ -6,16 +6,43 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Request, Response
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse
+from starlette.convertors import Convertor, register_url_convertor
 
+from app.adapters.base import hit_document
 from app.auth.dependencies import enforce_public_auth, require_admin_key
 from app.dependencies import container
 from app.errors import AppError
-from app.http_cache import apply_cache_headers
+from app.http_cache import cacheable_response, json_body
 from app.public_api.jsonld import JSONLD_MEDIA_TYPE, record_to_jsonld, search_to_jsonld
 from app.schemas.record import Record, SearchResponse
 
+
+class _RecordIdConvertor(Convertor[str]):
+    """Match a whole record id, slashes and control characters included.
+
+    Record ids are opaque backend identifiers that may contain ``/`` (ARK,
+    Handle, ``prefix/local`` schemes). Starlette's builtin ``path`` convertor
+    uses ``.*``, which stops at a newline and would turn ``a%0Ab`` into a
+    routing 404 instead of the explicit 400 the query policy returns for
+    control characters, so the class is ``[\\s\\S]``.
+    """
+
+    regex = r"[\s\S]+"
+
+    def convert(self, value: str) -> str:
+        return value
+
+    def to_string(self, value: str) -> str:
+        return value
+
+
+register_url_convertor("recordid", _RecordIdConvertor())
+
 router = APIRouter(prefix="/v1", tags=["public"])
+
+# Delay suggested to OAI-PMH harvesters when the backend is down.
+OAI_RETRY_AFTER_SECONDS = 60
 
 
 # Columns surfaced in the CSV export for /v1/search. Keeping the list
@@ -109,11 +136,12 @@ def search(
     keys. CSV exports use their own fixed column set; JSON-LD keeps the
     full shape so the ``@context`` mapping stays consistent.
     """
-    fmt = (request.query_params.get("format") or "json").lower()
-    # Accept-header negotiation overrides only when ``format`` was left at
-    # the default — a caller with an explicit ``format=json`` still wins
-    # over their Accept header (principle of least surprise).
-    if fmt == "json" and JSONLD_MEDIA_TYPE in request.headers.get("accept", ""):
+    explicit = request.query_params.get("format")
+    fmt = (explicit or "json").lower()
+    # Accept-header negotiation applies only when ``format`` is absent: an
+    # explicit ``format=json`` wins over the Accept header (it used to be
+    # overridden; review, finding 16).
+    if explicit is None and JSONLD_MEDIA_TYPE in request.headers.get("accept", ""):
         fmt = "jsonld"
     if fmt not in {"json", "csv", "jsonld"}:
         raise AppError(
@@ -123,46 +151,24 @@ def search(
         )
 
     nq = container.policy.parse(request)
-    # ``index_epoch`` rotates whenever an ingest commits, so a cached 304
-    # never outlives the backend state it was computed against. See
-    # ``app.http_cache`` for the weak-ETag contract.
-    etag = f'W/"search:{fmt}:{container.policy.compute_cache_key(nq)}:v{container.index_epoch}"'
-    cached = apply_cache_headers(request, response, etag)
-    if cached is not None:
-        return cached
-
+    # The backend is always queried: the ETag is a digest of the rendered
+    # representation, so a revalidation sees writes made outside EGG too
+    # (phase 2, R2.11, decision DP-3).
     payload = container.adapter.search(nq)
     hits = payload.get("hits", {}).get("hits", [])
-    results = [container.mapper.map_record(h.get("_source", {})) for h in hits]
+    results = [container.mapper.map_record(hit_document(h)) for h in hits]
 
     if fmt == "csv":
-        body = _render_csv(results)
-        csv_response = PlainTextResponse(
-            content=body,
+        return cacheable_response(
+            request,
+            kind="search",
+            body=_render_csv(results).encode("utf-8"),
             media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="search.csv"'},
         )
-        # Propagate the cache metadata set by apply_cache_headers; the fresh
-        # response object does not inherit headers from the search handler's
-        # placeholder `response`.
-        for header in ("Cache-Control", "ETag"):
-            if header in response.headers:
-                csv_response.headers[header] = response.headers[header]
-        csv_response.headers["Content-Disposition"] = 'attachment; filename="search.csv"'
-        return csv_response
 
     facets = container.adapter.extract_facets(payload) if nq.facets else {}
     total_value = payload.get("hits", {}).get("total", {}).get("value", len(results))
-    # Emit next_cursor when we returned a full page via search_after: the
-    # trailing hit's sort tail is the token for the next call. The encode
-    # helper is adapter-local; we reach for it lazily to keep the public
-    # route free of backend-specific imports.
-    next_cursor: str | None = None
-    if hits and len(hits) >= nq.page_size:
-        last_sort = hits[-1].get("sort")
-        if last_sort:
-            from app.adapters.elasticsearch.adapter import _encode_cursor
-
-            next_cursor = _encode_cursor(last_sort)
     if fmt == "jsonld":
         body_payload = search_to_jsonld(
             results,
@@ -170,46 +176,38 @@ def search(
             page=nq.page,
             page_size=nq.page_size,
             facets=facets,
-            next_cursor=next_cursor,
         )
-        jsonld_response = Response(
-            content=json.dumps(body_payload),
+        return cacheable_response(
+            request,
+            kind="search",
+            body=json.dumps(body_payload).encode("utf-8"),
             media_type=JSONLD_MEDIA_TYPE,
         )
-        for header in ("Cache-Control", "ETag"):
-            if header in response.headers:
-                jsonld_response.headers[header] = response.headers[header]
-        return jsonld_response
     if nq.include_fields:
-        # Sparse-fieldset mode: bypass SearchResponse so FastAPI's
-        # response_model doesn't backfill the pruned Record defaults.
-        # ``id`` + ``type`` are structural and always kept.
+        # Sparse-fieldset mode: bypass SearchResponse so the pruned Record
+        # defaults are not backfilled. ``id`` + ``type`` are structural.
         allowed_keys = set(nq.include_fields) | {"id", "type"}
-        pruned_results = [r.model_dump(include=allowed_keys, mode="json") for r in results]
-        envelope = {
+        envelope: dict[str, Any] = {
             "total": total_value,
             "page": nq.page,
             "page_size": nq.page_size,
-            "results": pruned_results,
+            "results": [r.model_dump(include=allowed_keys, mode="json") for r in results],
             "facets": facets,
-            "next_cursor": next_cursor,
         }
-        sparse_response = JSONResponse(content=envelope)
-        for header in ("Cache-Control", "ETag"):
-            if header in response.headers:
-                sparse_response.headers[header] = response.headers[header]
-        return sparse_response
-    return SearchResponse(
-        total=total_value,
-        page=nq.page,
-        page_size=nq.page_size,
-        results=results,
-        facets=facets,
-        next_cursor=next_cursor,
+    else:
+        envelope = SearchResponse(
+            total=total_value,
+            page=nq.page,
+            page_size=nq.page_size,
+            results=results,
+            facets=facets,
+        ).model_dump(mode="json")
+    return cacheable_response(
+        request, kind="search", body=json_body(envelope), media_type="application/json"
     )
 
 
-@router.get("/records/{record_id}")
+@router.get("/records/{record_id:recordid}")
 def get_record(
     record_id: str,
     request: Request,
@@ -223,28 +221,27 @@ def get_record(
     JSON shape documented in the :class:`~app.schemas.record.Record`
     component.
     """
-    etag = f'W/"record:{record_id}:v{container.index_epoch}"'
-    cached = apply_cache_headers(request, response, etag)
-    if cached is not None:
-        return cached
+    container.policy.validate_record_id(record_id)
+    record_fmt = "jsonld" if JSONLD_MEDIA_TYPE in request.headers.get("accept", "") else "json"
     raw = container.adapter.get_record(record_id)
     if raw is None:
         raise AppError("not_found", "Record not found", status_code=404)
     # map_record raises AppError("bad_gateway", 502) if the backend record
-    # is missing a usable id; that surfaces as the right status without this
-    # extra guard.
+    # is missing a usable id.
     record = container.mapper.map_record(raw)
-    if JSONLD_MEDIA_TYPE in request.headers.get("accept", ""):
-        body_payload = record_to_jsonld(record)
-        jsonld_response = Response(
-            content=json.dumps(body_payload),
+    if record_fmt == "jsonld":
+        return cacheable_response(
+            request,
+            kind="record",
+            body=json.dumps(record_to_jsonld(record)).encode("utf-8"),
             media_type=JSONLD_MEDIA_TYPE,
         )
-        for header in ("Cache-Control", "ETag"):
-            if header in response.headers:
-                jsonld_response.headers[header] = response.headers[header]
-        return jsonld_response
-    return record
+    return cacheable_response(
+        request,
+        kind="record",
+        body=json_body(record.model_dump(mode="json")),
+        media_type="application/json",
+    )
 
 
 @router.get("/facets")
@@ -255,11 +252,8 @@ def facets(
 ):
     """Return facet counts only (no hits), useful for sidebar UIs."""
     nq = container.policy.parse(request)
-    etag = f'W/"facets:{container.policy.compute_cache_key(nq)}:v{container.index_epoch}"'
-    cached = apply_cache_headers(request, response, etag)
-    if cached is not None:
-        return cached
-    return {"facets": container.adapter.get_facets(nq)}
+    body = json_body({"facets": container.adapter.get_facets(nq)})
+    return cacheable_response(request, kind="facets", body=body, media_type="application/json")
 
 
 @router.get("/suggest")
@@ -273,17 +267,7 @@ def suggest(
     facets, no ranking surfacing. Re-added in Sprint 8 after being cut
     in Sprint 5 for lacking backend plumbing.
     """
-    prefix = (request.query_params.get("q") or "").strip()
-    if not prefix:
-        raise AppError("missing_parameter", "q is required", {"parameter": "q"})
-    try:
-        limit = int(request.query_params.get("limit", "10"))
-    except ValueError as exc:
-        raise AppError(
-            "invalid_parameter", "limit must be an integer", {"reason": str(exc)}
-        ) from exc
-    if limit < 1 or limit > 25:
-        raise AppError("invalid_parameter", "limit must be in [1, 25]", {"limit": limit})
+    prefix, limit = container.policy.parse_suggest(request)
     suggestions = container.adapter.suggest(prefix, limit=limit)
     return {"q": prefix, "suggestions": suggestions}
 
@@ -328,12 +312,16 @@ def whoami(
 
 @router.get("/collections")
 def collections(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
-    """Return publicly exposed collections (SPECS §12.1)."""
-    sources = container.adapter.list_sources()
-    return {"collections": [{"id": name, "label": name} for name in sources]}
+    """Return publicly exposed collections (SPECS §12.1).
+
+    Published from config, never from the backend: the raw index name is
+    an internal detail (audit 2026-12, P3.4).
+    """
+    coll = container.config_manager.config.collection
+    return {"collections": [{"id": coll.id, "label": coll.label}]}
 
 
-@router.get("/manifest/{record_id}")
+@router.get("/manifest/{record_id:recordid}")
 def iiif_manifest_redirect(
     record_id: str, _: None = Depends(enforce_public_auth)
 ) -> RedirectResponse:
@@ -345,6 +333,7 @@ def iiif_manifest_redirect(
     pointer to the upstream manifest. Returns 404 when the record
     has no IIIF link in its mapping or the record itself is missing.
     """
+    container.policy.validate_record_id(record_id)
     raw = container.adapter.get_record(record_id)
     if raw is None:
         raise AppError(
@@ -397,20 +386,44 @@ def public_schema(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
 
 
 @router.get("/oai")
-def oai_pmh_endpoint(request: Request) -> Response:
+def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=None)) -> Response:
     """OAI-PMH 2.0 provider at ``/v1/oai``.
 
-    Unauthenticated by protocol contract: aggregators (Europeana,
-    Gallica, Isidore, BASE, OpenAIRE) expect to harvest without
-    credentials. The handler lives in :mod:`app.oai_provider`; this
-    thin wrapper reconstructs the request URL for the ``<request>``
-    element and returns the XML body with the canonical content type.
+    Opt-in (``oai.enabled``) and subject to the public auth mode and rate
+    limit. The handler lives in :mod:`app.oai_provider`; this thin
+    wrapper reconstructs the request URL for the ``<request>`` element
+    and returns the XML body with the canonical content type. A backend
+    outage is answered with ``503`` + ``Retry-After`` (OAI-PMH §3.1.2.2
+    flow control), never with an OAI error that would make the harvester
+    drop its resumption token.
     """
 
     from app.oai_provider import build_request_url, handle
 
-    scheme = request.url.scheme
-    host = request.headers.get("host") or request.url.netloc
-    request_url = build_request_url(scheme=scheme, host=host, path=str(request.url.path))
-    body = handle(request_url=request_url, query_params=dict(request.query_params))
+    if not container.config_manager.config.oai.enabled:
+        raise AppError("not_found", "OAI-PMH provider is disabled", status_code=404)
+    # Same gate as every other public read: auth mode + rate limit.
+    enforce_public_auth(request, x_api_key)
+
+    configured = container.config_manager.config.oai.base_url
+    if configured:
+        request_url = configured
+    else:
+        scheme = request.url.scheme
+        host = request.headers.get("host") or request.url.netloc
+        request_url = build_request_url(scheme=scheme, host=host, path=str(request.url.path))
+    try:
+        body = handle(
+            request_url=request_url,
+            query_params=dict(request.query_params),
+            query_items=list(request.query_params.multi_items()),
+        )
+    except AppError as exc:
+        if exc.status_code != 503:
+            raise
+        return PlainTextResponse(
+            "The repository backend is temporarily unavailable; retry later.",
+            status_code=503,
+            headers={"Retry-After": str(OAI_RETRY_AFTER_SECONDS)},
+        )
     return Response(content=body, media_type="text/xml; charset=utf-8")

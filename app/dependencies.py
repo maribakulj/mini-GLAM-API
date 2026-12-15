@@ -11,8 +11,10 @@ from fastapi import Request
 from app.adapters.base import BackendAdapter
 from app.adapters.factory import build_adapter
 from app.auth.api_keys import ApiKeyManager
+from app.config.credential_binding import bind_backend_credentials
 from app.config.manager import ConfigManager
 from app.config.models import AppConfig
+from app.errors import AppError
 from app.mappers.schema_mapper import MappingHealthService, SchemaMapper
 from app.query_policy.engine import QueryPolicyEngine
 from app.rate_limit.limiter import InMemoryRateLimiter
@@ -63,13 +65,20 @@ class ContainerState:
     )
 
 
+def _inherit_limiter(new: object, old: object) -> None:
+    inherit = getattr(new, "inherit", None)
+    if callable(inherit):
+        inherit(old)
+
+
 def _build_state(
     config_manager: ConfigManager,
     *,
+    config: AppConfig | None = None,
     previous: ContainerState | None = None,
 ) -> ContainerState:
-    """Compose a fresh state snapshot from a config."""
-    config = config_manager.config
+    """Compose a fresh state snapshot from ``config`` (default: the manager's)."""
+    config = config if config is not None else config_manager.config
     store = SQLiteStore(get_state_db_path(config.storage.sqlite_path))
     store.initialize()
 
@@ -80,20 +89,27 @@ def _build_state(
             "[EGG-API] Generated a bootstrap admin key (saved to the sidecar file). "
             "Set EGG_BOOTSTRAP_ADMIN_KEY to pin it across restarts.\n"
         )
+    rate_limiter = build_rate_limiter(
+        max_requests=config.rate_limit.public_max_requests,
+        window_seconds=config.rate_limit.public_window_seconds,
+        scope="public",
+    )
+    login_rate_limiter = build_rate_limiter(
+        max_requests=config.rate_limit.admin_login_max_requests,
+        window_seconds=config.rate_limit.admin_login_window_seconds,
+        scope="admin_login",
+    )
+    if previous is not None:
+        # A reload must not hand every client (or a login brute-forcer)
+        # a fresh quota (audit 2026-12, P3.5).
+        _inherit_limiter(rate_limiter, previous.rate_limiter)
+        _inherit_limiter(login_rate_limiter, previous.login_rate_limiter)
     return ContainerState(
         config_manager=config_manager,
         store=store,
         api_keys=ApiKeyManager(store, bootstrap_key),
-        rate_limiter=build_rate_limiter(
-            max_requests=config.rate_limit.public_max_requests,
-            window_seconds=config.rate_limit.public_window_seconds,
-            scope="public",
-        ),
-        login_rate_limiter=build_rate_limiter(
-            max_requests=config.rate_limit.admin_login_max_requests,
-            window_seconds=config.rate_limit.admin_login_window_seconds,
-            scope="admin_login",
-        ),
+        rate_limiter=rate_limiter,
+        login_rate_limiter=login_rate_limiter,
         mapper=SchemaMapper(config),
         mapping_health=MappingHealthService(),
         policy=QueryPolicyEngine(config),
@@ -128,36 +144,30 @@ class Container:
         config_manager = ConfigManager(require_existing=False)
         self._state: ContainerState = _build_state(config_manager)
         self._public_lockout = _build_public_lockout(config_manager.config)
-        # Monotonic counter bumped whenever a backend write commits. Public
-        # ETags fold it into their value, so a successful import automatically
-        # rotates every cached 304 without the caller having to track
-        # per-query freshness. Kept outside ``ContainerState`` because it
-        # must survive config reloads — the index did not suddenly become
-        # stale just because the operator saved a new YAML.
-        self._index_epoch = 0
-        self._index_epoch_lock = threading.Lock()
-
-    @property
-    def index_epoch(self) -> int:
-        """Current backend-write epoch; folded into public weak ETags."""
-        return self._index_epoch
 
     def ingest(self, docs: list[dict[str, Any]]) -> tuple[int, int]:
-        """Index ``docs`` via the adapter and bump the ETag epoch on success.
+        """Index ``docs`` via the adapter: the single backend write path.
 
-        Every backend write path (scheduler, manual ``Run now``, future
-        UI upload) should go through this helper rather than calling
-        ``adapter.bulk_index`` directly — that is how ``/v1/search``
-        responses served from the cache layer stay fresh after an
-        import cycle. The epoch bump is conditional on at least one
-        successfully ingested document to avoid rotating ETags when a
-        whole batch failed (no state actually changed).
+        Every write (scheduler, manual ``Run now``) goes through this
+        helper so the ``imports.enabled`` guard cannot be bypassed. Cached
+        HTTP representations need no invalidation: ETags are digests of
+        the rendered body (phase 2, R2.11).
         """
-        ingested, failed = self.adapter.bulk_index(docs)
-        if ingested > 0:
-            with self._index_epoch_lock:
-                self._index_epoch += 1
-        return ingested, failed
+        self.require_imports_enabled()
+        return self.adapter.bulk_index(docs)
+
+    def imports_enabled(self) -> bool:
+        return bool(self.config_manager.config.imports.enabled)
+
+    def require_imports_enabled(self) -> None:
+        """Raise ``imports_disabled`` unless backend writes are opted in (D1)."""
+        if not self.imports_enabled():
+            raise AppError(
+                "imports_disabled",
+                "Backend writes are disabled. Set `imports.enabled: true` in the "
+                "configuration to run imports.",
+                status_code=409,
+            )
 
     @property
     def public_lockout(self) -> PublicAuthLockout:
@@ -327,20 +337,45 @@ class Container:
     def reload(self, config: AppConfig) -> None:
         with self._reload_lock:
             previous = self._state
-            previous.config_manager.save(config)
-            new_state = _build_state(previous.config_manager, previous=previous)
+            # Refuse to carry stored backend credentials to a new origin
+            # (audit 2026-12, C4) and restore masked "***" secrets.
+            config = bind_backend_credentials(previous.config_manager.config, config)
+            # Build first, persist second, swap last (audit 2026-12, P2.5):
+            # a config that cannot be turned into a working state (bad
+            # sqlite_path, missing prod key…) raises here and leaves both
+            # the YAML on disk and the live services untouched.
+            new_state = _build_state(previous.config_manager, config=config, previous=previous)
+            try:
+                previous.config_manager.save(config)
+            except Exception:
+                _close_adapter(new_state.adapter)
+                raise
             # Single assignment: readers see either ``previous`` or
             # ``new_state`` — nothing in between.
             self._state = new_state
-            self._public_lockout = _build_public_lockout(config)
+            new_lockout = _build_public_lockout(config)
+            new_lockout.inherit(self._public_lockout)
+            self._public_lockout = new_lockout
+            # Release the orphaned httpx client so we don't leak FDs, but
+            # only once the requests still using it are done (R2.14).
+            _retire_adapter(previous.adapter)
 
-            # Release the orphaned httpx client so we don't leak FDs.
-            client = getattr(previous.adapter, "client", None)
-            if client is not None:
-                try:
-                    client.close()
-                except Exception:
-                    logger.exception("previous_adapter_close_failed")
+
+def _retire_adapter(adapter: Any) -> None:
+    retire = getattr(adapter, "retire", None)
+    if callable(retire):
+        retire()
+    else:
+        _close_adapter(adapter)
+
+
+def _close_adapter(adapter: Any) -> None:
+    client = getattr(adapter, "client", None)
+    if client is not None:
+        try:
+            client.close()
+        except Exception:
+            logger.exception("adapter_close_failed")
 
 
 def _build_public_lockout(config: AppConfig) -> PublicAuthLockout:

@@ -66,7 +66,7 @@ roadmap in early sprints are now in the codebase:
 
 **Maturity honesty.** EGG-API is past prototype but not yet packaged as
 a shrink-wrapped appliance: the Python / Docker install path is
-solid, the OAI-PMH provider, OpenAPI public schema, cursor pagination,
+solid, the OAI-PMH provider, OpenAPI public schema, bounded pagination,
 sort / date / include_fields query parameters, and secret redaction
 in admin endpoints all have regression tests. Tracking the real
 feature-by-feature state lives in [CHANGELOG.md](./CHANGELOG.md); read
@@ -121,10 +121,10 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 | --- | --- |
 | **Public API** | `GET /v1/search`, `/v1/records/{id}`, `/v1/facets`, `/v1/suggest`, `/v1/collections`, `/v1/schema`, `/v1/auth/whoami`, `/v1/livez`, `/v1/readyz`, `/v1/openapi.json` |
 | **Response formats** | JSON default; `?format=csv` on `/v1/search`; JSON-LD via `Accept: application/ld+json` or `?format=jsonld` |
-| **Pagination** | `page` + `page_size` under `max_depth`; opaque `cursor` (base64 of `search_after`) above it, with `next_cursor` in the response |
+| **Pagination** | `page` + `page_size`, always bounded by `max_depth` (no cursor, no deep-pagination bypass). Exhaustive traversal is only offered to harvesters through OAI-PMH resumption tokens. |
 | **Query policy** | Unknown-param rejection, sort/facet/field allowlists, hard caps on `q`/filter/`include_fields`, strict boolean parsing |
 | **Mapping** | 9 modes (`direct`, `constant`, `split_list`, `first_non_empty`, `template`, `nested_object`, `date_parser`, `boolean_cast`, `url_passthrough`) with dispatch-dict handlers |
-| **Caching** | `Cache-Control` + **weak** `ETag` (`W/"…"`, derived from the normalized query + index epoch) + `If-None-Match` → `304`; `private` when auth is required, `public` when anonymous is allowed. A successful ingest bumps the index epoch so cached 304s rotate automatically. |
+| **Caching** | `Cache-Control` + `Vary: Accept` + **weak** `ETag` (`W/"…"`), a digest of the exact representation sent (body + media type). Every request, conditional or not, queries the backend; `If-None-Match` → `304` only when the freshly rendered body is unchanged, so writes made outside EGG (another indexer, a reindex) are always seen on revalidation. The `304` saves bandwidth, not backend load (`docs/decisions-phase2.md`, DP-3). `*` is never honoured; `private` when auth is required, `public` when anonymous is allowed. |
 | **Security profiles** | Ship with `prudent` and `standard`; add your own via config |
 | **Auth modes** | Public: `anonymous_allowed` / `api_key_optional` / `api_key_required`; Admin: API key always required; optional HMAC pepper for stored hashes (`EGG_API_KEY_PEPPER`) |
 | **Rate limiting** | Per-subject limiter for public traffic (in-memory by default, Redis opt-in via `EGG_RATE_LIMIT_REDIS_URL`); dedicated per-IP limiter on `/admin/login` |
@@ -133,7 +133,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 | **Admin API** | Config CRUD, validation, test-query + `/admin/v1/debug/translate` (DSL preview), paginated `/admin/v1/usage`, `/admin/v1/storage/stats` |
 | **Observability** | Prometheus `/metrics` (auth-gated in prod), structured JSON logs with `request_id` / `key_id` / `trace_id` / `span_id` / `latency_ms`; opt-in OpenTelemetry via `EGG_OTEL_ENDPOINT` |
 | **Storage** | SQLite state DB with hot-path indexes; versioned migrations (`egg-api migrate`); background retention purge |
-| **Backends** | Elasticsearch (7+) or OpenSearch (1+) via `backend.type`; `BackendAdapter` Protocol for adding new backends (see `docs/backends.md`). Solr is planned (`app/TODO.md`). |
+| **Backends** | Elasticsearch 7.17 and 8.15, OpenSearch 1.3 and 2.19 (the versions the CI matrix runs against; others are untested) via `backend.type`; `BackendAdapter` Protocol for adding new backends (see `docs/backends.md`). Solr is planned (`app/TODO.md`). |
 
 ---
 
@@ -184,7 +184,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 ## Requirements
 
 - **Python 3.10+** (3.12 recommended).
-- Read-only access to an Elasticsearch cluster (version **7+**) for real queries.
+- Read-only access to an Elasticsearch (**7.17** or **8.15**) or OpenSearch (**1.3** or **2.19**) cluster for real queries; these are the versions tested in CI, other versions are untested. Write access is only needed if you opt into imports (`imports.enabled: true`).
 - POSIX filesystem for the SQLite state DB and the bootstrap admin key sidecar file (0600 perms).
 
 The test suite runs fully offline with an in-memory fake adapter and `httpx.MockTransport` — no backend is required to develop or CI.
@@ -251,7 +251,19 @@ allowed_sorts:    # Sort allowlist
 allowed_facets:   # Facet allowlist
 allowed_include_fields:  # Fields that may appear in include_fields
 mapping:          # Public field → backend source rules
+query_fields:     # Public filter/sort/facet names → backend fields, search
+                  # fields, suggest field, pagination tiebreaker
+collection:       # Public id/label of the collection (index name never exposed)
+imports:          # enabled: false — the only write path (see Security model)
+oai:              # enabled: false — opt-in OAI-PMH provider
 ```
+
+`query_fields` is how public names reach the backend. Map a text field to
+its keyword sub-field (`title: title.keyword`) to sort and facet on it with
+Elasticsearch 8. Every sort ends with `query_fields.tiebreaker`, a unique
+keyword field, so pagination is stable. Elasticsearch 8 refuses to sort on
+`_id`, so the tiebreaker defaults to the backend field mapped to `id`
+(or `id`) and must be a `keyword` field in your index.
 
 The `schema_profile` knob (Sprint 23 + 26) widens the public Record
 shape when the deployment needs it:
@@ -332,6 +344,14 @@ EGG-API was hardened against a full audit; the highlights that matter most in pr
 - **CORS off by default** (`cors.mode: off`); enable via `allowlist` (explicit origins) or `wide_open` (`*`, credentials disabled).
 - **Admin UI is autoescaped Jinja2.** `templates.env.autoescape = True` is asserted explicitly, and no route builds HTML via string concatenation.
 - **Key labels are regex-validated** (`^[a-zA-Z0-9_.-]{1,64}$`) at creation and on status-action routes.
+- **Key roles.** Every API key is `public` (default) or `admin`. Only `admin` keys reach `/admin/*`, the admin UI login, `/metrics` and `/v1/readyz`; a partner key can never administer the service.
+- **Read-only by default.** `imports.enabled: false` is the default: no import, scheduler tick or UI *Run now* can write to the backend until an operator turns it on. Every write goes through one guarded path (`container.ingest`).
+- **OAI-PMH is opt-in** (`oai.enabled: false`) and, once on, obeys the public auth mode and rate limit like `/v1/search`.
+- **Record ids cannot escape the index.** An id is always sent as one percent-encoded path segment of `/{index}/_doc/`, ids with control characters or over 512 characters are refused with `400`, and the public responses never name the backend, its version or its index.
+- **Backend credentials stay bound to their origin.** Changing `backend.url` to a new host drops stored credentials instead of sending them there. `password_env`/`token_env` may only name variables starting with `EGG_BACKEND_` (or listed in `EGG_SECRET_ENV_ALLOWLIST` at startup). Secrets typed in the wizard are written to `EGG_HOME/secrets/` with mode `0600` and referenced by `password_file`/`token_file`, never stored in the YAML.
+- **State files are private.** The SQLite DB (with its `-wal`/`-shm` journals) and key sidecars are created `0600` under `EGG_HOME`.
+- **Logs carry no secrets.** URL userinfo (backend, Redis) and secret-looking fields are scrubbed from every log line; httpx/httpcore are kept at `WARNING`.
+- **One request id per request.** It is generated (or validated from `X-Request-ID`) once, returned in the `X-Request-ID` header, and is the same in error bodies, logs and the usage log. Unhandled errors return a JSON `500 internal_error` with that id and no stack trace.
 
 ---
 
@@ -390,9 +410,25 @@ All responses are JSON. Errors follow SPECS §19:
 
 > **OAI-PMH provider (Sprint 27)** — EGG now re-exposes its own indexed
 > content as an OAI-PMH endpoint so aggregators (Europeana, Gallica,
-> Isidore, BASE, OpenAIRE, CollEx) can harvest from it. Unauthenticated
-> by protocol contract, Dublin Core (`oai_dc`) metadataPrefix, supports
-> the six verbs + resumption tokens for paging. Try
+> Isidore, BASE, OpenAIRE, CollEx) can harvest from it. **Off by
+> default**: set `oai.enabled: true`. It then follows the public auth mode
+> (`api_key_required` means harvesters need a key) and the public rate
+> limit. Dublin Core (`oai_dc`) metadataPrefix, the six verbs, `from`/`until`
+> (UTC, `YYYY-MM-DD` or `YYYY-MM-DDThh:mm:ssZ`) and resumption tokens for
+> paging; sets are not supported (`noSetHierarchy`). It needs a backend
+> date field (`oai.datestamp_field`, or a direct `timestamps.updated_at`
+> mapping): `from`/`until` become a range query on it, records are
+> listed in datestamp order, and a harvest's upper bound is frozen at its
+> first request, so a record modified mid-harvest is never listed twice
+> and is picked up by the next incremental harvest
+> (`docs/decisions-phase2.md`, DP-1). Records without that date are not
+> harvested (DP-2). Enabling it also requires `oai.repository_identifier`
+> (a domain-like name, used in `oai:<repository_identifier>:<id>`
+> identifiers) and `oai.admin_email`; `oai.repository_name` defaults to
+> `collection.label`. Behind a reverse proxy, set `oai.base_url` so
+> `<baseURL>` does not depend on the `Host` header. Resumption tokens are HMAC-signed, expire after
+> 24 h (`expirationDate`) and only resume the list, verb and sort they
+> were issued for. Try
 > `GET /v1/oai?verb=Identify` or
 > `GET /v1/oai?verb=ListRecords&metadataPrefix=oai_dc`.
 
@@ -485,8 +521,18 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   has to type a URL. Extend the allowlist via `EGG_DISCOVERY_HOSTS`
   when ES lives on a known internal hostname. Nothing reaches
   `config/egg.yaml` until the operator clicks *Publish*; drafts are
-  per-admin and survive disconnects.
-- `/admin/ui/imports` — **Data imports** (Sprint 22-26): harvest
+  per-admin and survive disconnects. *Publish* first asks the index
+  (`_field_caps`) whether every sort, facet, explicit search field,
+  the tie-breaker and the OAI datestamp exist and can serve their use;
+  a text field without a `keyword` sub-field, an absent field or a
+  non-date datestamp blocks publication with one message per field.
+  An identifier stored only in `_id` and mapped fields missing from
+  the index are reported as warnings.
+- `/admin/ui/imports` — **Data imports** (Sprint 22-26), **off by
+  default**: set `imports.enabled: true` to allow any backend write.
+  While disabled, *Run now* (UI and `POST /admin/v1/imports/{id}/run`)
+  answers `409 imports_disabled` and the scheduler is not started.
+  When enabled, the importers harvest
   records into the active backend from the exchange formats commonly
   produced by library, museum and archive software (Koha, PMB, AtoM,
   Axiell, MuseumPlus, TMS, Micromusée, Mobydoc, CollectionSpace,
@@ -512,7 +558,11 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   - **CSV — flat spreadsheet** (S25): save from Excel /
     LibreOffice as UTF-8 CSV, name one column `id`, EGG ingests.
     Semicolon, tab and comma dialects are all sniffed; plural
-    columns (`creators`, `subject`, …) accept the `|` separator.
+    columns (`creators`, `subject`, …) accept the `|` separator;
+    quoted cells may span several lines. Decoding is strict: a file
+    that is not UTF-8 fails with a clear error unless the source
+    declares its encoding in `metadata_prefix` (`cp1252`, `latin-1`,
+    `iso-8859-15`, `mac-roman`, `utf-8-sig`).
   - **EAD — flat XML file** (S26): archive finding aids (EAD 2002
     or EAD3) served up as a single XML file. Same tree expansion
     as the OAI variant.
@@ -521,8 +571,9 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   ``every 6 hours`` / ``daily`` / ``weekly``; Sprint 27). A
   background polling thread picks due sources automatically — set
   the cadence once and EGG keeps the catalogue fresh without the
-  operator touching the button. ``EGG_SCHEDULER=off`` disables the
-  polling loop per deployment; ``EGG_SCHEDULER_TICK_SECONDS`` tunes
+  operator touching the button. The loop only starts when
+  ``imports.enabled`` is true and re-checks the flag every tick;
+  ``EGG_SCHEDULER=off`` additionally disables it per deployment; ``EGG_SCHEDULER_TICK_SECONDS`` tunes
   how often it polls (default ``60``).
 - `/admin/ui/help` — glossary of the technical terms used across the
   console, written for non-technical operators.
@@ -544,6 +595,8 @@ Defaults (relative to `EGG_HOME`, which defaults to the process CWD):
 | Config file | `config/egg.yaml` |
 | State DB | `data/egg_state.sqlite3` |
 | Bootstrap admin key sidecar | `data/bootstrap_admin.key` |
+| Backend secret files | `secrets/backend_password`, `secrets/backend_token` |
+| OAI resumption-token key | `data/oai_token.key` (delete it to rotate the key and invalidate open harvests) |
 
 Environment overrides:
 
@@ -553,7 +606,10 @@ Environment overrides:
 | `EGG_CONFIG_PATH` | Absolute override for the config file |
 | `EGG_STATE_DB_PATH` | Absolute override for the SQLite state DB |
 | `EGG_BOOTSTRAP_KEY_PATH` | Absolute override for the sidecar key file |
-| `EGG_BOOTSTRAP_ADMIN_KEY` | Explicit bootstrap key (highest priority) |
+| `EGG_BOOTSTRAP_ADMIN_KEY` | Explicit bootstrap key (highest priority). Changing it and restarting replaces the stored `admin` key; an unchanged value never undoes a rotation or revocation made through the admin API |
+| `EGG_SECRET_ENV_ALLOWLIST` | Comma-separated extra variable names that `password_env`/`token_env` may reference (besides `EGG_BACKEND_*`) |
+| `EGG_SCHEDULER` | `off` disables the import scheduler even when `imports.enabled` is true |
+| `EGG_OAI_TOKEN_KEY` | Hex HMAC key for OAI-PMH resumption tokens; set the same value on every node of a multi-node deployment |
 | `EGG_ENV` | `development` (default) or `production` — toggles HSTS and stricter bootstrap rules |
 | `EGG_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
 
@@ -575,9 +631,25 @@ egg-api run
 ./scripts/setup.sh         # create virtualenv + editable install
 make test                  # run the full test suite (pytest)
 pytest tests/security/     # run just the security regression suites
+EGG_IT_BACKEND_URL=http://localhost:9200 EGG_IT_BACKEND_TYPE=elasticsearch \
+  pytest -m integration --no-cov tests/real_backend
+                           # against a real, disposable cluster
 ```
 
-The suite ships **~680 tests** (count grows with each sprint; run
+The `tests/real_backend` suite is skipped unless `EGG_IT_BACKEND_URL` is
+set (`EGG_IT_BACKEND_TYPE` is `elasticsearch` or `opensearch`). It creates
+and drops its own `egg-it-*` indices. CI runs it once per announced
+version — Elasticsearch 7.17.29 and 8.15.3, OpenSearch 1.3.20 and
+2.19.8 — and `EGG_IT_EXPECT_VERSION` fails the job if the container is
+not that version.
+
+`scripts/docker-e2e.sh` runs the whole Docker journey: build the image,
+start it, configure and publish through the Admin API, search with a
+public key, restart, and — with `PREVIOUS_REF=origin/main` — first start
+the previous release on the same state volume so the new image migrates
+it in place. CI runs it in the `docker-e2e` job.
+
+The suite ships **~840 tests** (count grows with each sprint; run
 ``pytest`` locally for the current figure), organized as follows:
 
 ```
@@ -648,7 +720,7 @@ EGG-API/
 
 ### V1 (shipped)
 
-- Elasticsearch **and OpenSearch** adapters, read-only.
+- Elasticsearch **and OpenSearch** adapters, read-only unless imports are explicitly enabled.
 - Public `/v1/*` with query-policy enforcement, including `/v1/suggest`.
 - Admin `/admin/v1/*` and operator UI under `/admin/*`.
 - YAML configuration with cross-field validation.
@@ -670,9 +742,9 @@ EGG-API/
 
 - Solr adapter (planned, tracked in `app/TODO.md`).
 - Multi-tenant isolation.
-- **Point-in-Time** pagination. ES ``search_after`` ships today behind
-  the opaque ``cursor`` token; PIT (held-open consistent snapshots
-  across many pages) remains future work.
+- Deep pagination in the public API (no cursor; see
+  `docs/decisions-phase2.md`). Point-in-Time snapshots for OAI-PMH were
+  considered and rejected (DP-1).
 - Native MCP server (SPECS explicitly lists this as future work).
 - **Signed** desktop installer. The unsigned Briefcase bundle is
   available experimentally under *Current delivery*; signing +

@@ -128,3 +128,22 @@ def format_for_terminal(exc: Exception) -> str:
         return translate_validation_error(exc)
     # Fallback: keep the original representation but trim common noise.
     return f"Error: {exc}"
+
+
+def safe_error_text(exc: BaseException) -> str:
+    """A description of ``exc`` that never repeats the submitted values.
+
+    ``str(ValidationError)`` embeds every rejected input, a backend
+    password included (review, finding 11): only field paths and
+    messages are kept. Other exceptions are reduced to their type.
+    """
+    if isinstance(exc, ValidationError):
+        problems = [
+            f"{'.'.join(str(p) for p in err.get('loc', ())) or '(root)'}: "
+            f"{err.get('msg', 'invalid value')}"
+            for err in exc.errors(include_url=False, include_input=False, include_context=False)
+        ]
+        return "; ".join(problems) or "invalid configuration"
+    if isinstance(exc, AppError):
+        return exc.message
+    return type(exc).__name__

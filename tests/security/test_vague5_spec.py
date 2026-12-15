@@ -87,8 +87,9 @@ def test_m9_collections_returns_active_source(client) -> None:
     body = response.json()
     assert "collections" in body
     assert body["collections"], "expected at least one collection"
-    ids = {c["id"] for c in body["collections"]}
-    assert "records" in ids
+    # Published from config.collection, never the raw index name
+    # (audit 2026-12, P3.4).
+    assert body["collections"] == [{"id": "main", "label": "Main collection"}]
 
 
 def test_m9_schema_exposes_active_mapping_and_allowlists(client) -> None:

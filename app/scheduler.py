@@ -29,10 +29,11 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
-from app.importers import run_import
+from app.importers import run_import, run_status
 
 if TYPE_CHECKING:
     from app.storage.sqlite_store import ImportSource, SQLiteStore
@@ -77,9 +78,11 @@ class Scheduler:
         store: SQLiteStore,
         bulk_index: Any,
         tick_seconds: float = 60.0,
+        is_enabled: Callable[[], bool] | None = None,
     ) -> None:
         self._store = store
         self._bulk_index = bulk_index
+        self._is_enabled = is_enabled
         self._tick_seconds = max(1.0, float(tick_seconds))
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -131,6 +134,8 @@ class Scheduler:
         is enough to assert the cadence + dispatcher wiring.
         """
 
+        if self._is_enabled is not None and not self._is_enabled():
+            return []
         current = now or datetime.now(timezone.utc)
         current_iso = current.isoformat()
         due = self._store.list_due_import_sources(now=current_iso)
@@ -159,7 +164,7 @@ class Scheduler:
             self._reschedule(source, now=now)
             return
 
-        status = "failed" if result.error else "succeeded"
+        status = run_status(result)
         self._store.finish_import_run(
             run_id,
             status=status,

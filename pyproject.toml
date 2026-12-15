@@ -33,6 +33,8 @@ dev = [
   "mypy>=1.11.0",
   "pre-commit>=3.8.0",
   "types-PyYAML>=6.0.0",
+  # Validates OAI-PMH responses against the official XSDs (phase 2, R2.9).
+  "xmlschema>=3.0.0",
   # Backport of the stdlib ``tomllib`` (stdlib since 3.11); pulled in
   # only for 3.10 so test_sprint9_release can read pyproject.toml.
   "tomli>=2.0.1; python_version < '3.11'"
@@ -72,6 +74,9 @@ testpaths = ["tests"]
 # resolves identically on every runner — the default rootdir heuristic
 # is fragile under GitHub Actions / xdist.
 pythonpath = ["."]
+markers = [
+    "integration: needs a real backend (EGG_IT_BACKEND_URL); skipped otherwise",
+]
 
 [tool.coverage.run]
 source = ["app"]

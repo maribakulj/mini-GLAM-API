@@ -45,6 +45,9 @@ class _StrictModel(BaseModel):
 
 class CreateKeyRequest(_StrictModel):
     key_id: str = Field(..., min_length=1, max_length=64)
+    # ``public`` (default) keys only identify /v1 consumers; ``admin`` keys
+    # reach every operator surface. Minting an admin key is explicit.
+    role: Literal["public", "admin"] = "public"
 
 
 class PatchKeyRequest(_StrictModel):
@@ -59,6 +62,7 @@ class KeySummary(_StrictModel):
     prefix: str
     created_at: str
     last_used_at: str | None = None
+    role: str = "public"
 
 
 class KeyCreateResponse(_StrictModel):
@@ -68,6 +72,7 @@ class KeyCreateResponse(_StrictModel):
     key: str
     created_at: str
     prefix: str
+    role: str
 
 
 class KeyListResponse(_StrictModel):
@@ -107,11 +112,12 @@ def create_key(payload: CreateKeyRequest) -> KeyCreateResponse:
     keeps only a hash.
     """
     svc = _service()
-    created = svc.create(payload.key_id)
+    created = svc.create(payload.key_id, role=payload.role)
     return KeyCreateResponse(
         key_id=created.key_id,
         key=created.key,
         created_at=created.created_at,
+        role=created.role,
         # The store returns the prefix as part of ApiKey.key[:8]; recompute
         # here so clients can match on list_keys().prefix without extra calls.
         prefix=created.key[:8],

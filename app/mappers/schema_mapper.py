@@ -20,8 +20,11 @@ from string import Template
 from typing import Any
 from urllib.parse import urlparse
 
+from pydantic import ValidationError
+
 from app.config.models import AppConfig
 from app.errors import AppError
+from app.mappers.coercion import coerce_for_model
 from app.schemas.record import Record
 
 logger = logging.getLogger(__name__)
@@ -46,8 +49,31 @@ def _filter_internal_fields(doc: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+_ABSENT = object()
+
+
+def source_value(doc: dict[str, Any], path: str, default: Any = None) -> Any:
+    """Value of backend field ``path`` in ``doc``, following dotted paths.
+
+    Elasticsearch ``_source`` holds objects as nested dicts while mappings
+    (and the wizard) name their leaves ``date.start``: a flat lookup
+    silently mapped every nested source to nothing (phase 2, R2.20). A
+    literal flat key wins, for documents that store dotted keys as-is.
+    """
+    if not path:
+        return default
+    if path in doc:
+        return doc[path]
+    current: Any = doc
+    for part in path.split("."):
+        if not isinstance(current, dict) or part not in current:
+            return default
+        current = current[part]
+    return current
+
+
 def _apply_direct(rule: dict[str, Any], doc: dict[str, Any]) -> Any:
-    return doc.get(rule.get("source", ""))
+    return source_value(doc, rule.get("source", ""))
 
 
 def _apply_constant(rule: dict[str, Any], _doc: dict[str, Any]) -> Any:
@@ -55,7 +81,7 @@ def _apply_constant(rule: dict[str, Any], _doc: dict[str, Any]) -> Any:
 
 
 def _apply_split_list(rule: dict[str, Any], doc: dict[str, Any]) -> Any:
-    value = doc.get(rule.get("source", ""))
+    value = source_value(doc, rule.get("source", ""))
     if not value:
         return []
     separator = rule.get("separator", ";")
@@ -64,7 +90,7 @@ def _apply_split_list(rule: dict[str, Any], doc: dict[str, Any]) -> Any:
 
 def _apply_first_non_empty(rule: dict[str, Any], doc: dict[str, Any]) -> Any:
     for source in rule.get("sources", []):
-        value = doc.get(source)
+        value = source_value(doc, source)
         if value:
             return value
     return None
@@ -108,21 +134,21 @@ def _apply_template(rule: dict[str, Any], doc: dict[str, Any]) -> Any:
 
 
 def _apply_nested_object(rule: dict[str, Any], doc: dict[str, Any]) -> Any:
-    value = doc.get(rule.get("source", ""))
+    value = source_value(doc, rule.get("source", ""))
     return value if isinstance(value, dict) else {}
 
 
 def _apply_date_parser(rule: dict[str, Any], doc: dict[str, Any]) -> Any:
     source = rule.get("source", "")
-    return _parse_iso_date(doc.get(source), source)
+    return _parse_iso_date(source_value(doc, source), source)
 
 
 def _apply_boolean_cast(rule: dict[str, Any], doc: dict[str, Any]) -> Any:
-    return bool(doc.get(rule.get("source", "")))
+    return bool(source_value(doc, rule.get("source", "")))
 
 
 def _apply_url_passthrough(rule: dict[str, Any], doc: dict[str, Any]) -> Any:
-    return _safe_public_url(doc.get(rule.get("source", "")))
+    return _safe_public_url(source_value(doc, rule.get("source", "")))
 
 
 _ModeHandler = Callable[[dict[str, Any], dict[str, Any]], Any]
@@ -167,15 +193,22 @@ class SchemaMapper:
             if filtered:
                 mapped[head] = filtered
 
+        # Coerce messy backend shapes (multi-valued text, integer ids, bare
+        # strings for label objects) toward the public model (P2.3).
+        dropped: list[str] = []
+        mapped = coerce_for_model(Record, mapped, dropped)
+
         # `setdefault` does NOT overwrite an explicit None that a mapping rule
         # produced when the configured source was absent. Guard both structural
         # fields explicitly: missing id/type from the backend is an upstream
         # data issue, not an EGG config bug -> raise 502 instead of a Pydantic
         # 500 later.
         if not mapped.get("id"):
-            mapped["id"] = str(doc.get("id") or doc.get("_id") or "")
+            fallback = coerce_for_model(Record, {"id": doc.get("id") or doc.get("_id")})
+            mapped["id"] = fallback.get("id") or ""
         if not mapped.get("type"):
-            mapped["type"] = str(doc.get("type") or "record")
+            fallback = coerce_for_model(Record, {"type": doc.get("type")})
+            mapped["type"] = fallback.get("type") or "record"
         if not mapped["id"]:
             raise AppError(
                 "bad_gateway",
@@ -185,7 +218,26 @@ class SchemaMapper:
             )
         if self.config.profiles[self.config.security_profile].allow_raw_fields:
             mapped["raw_fields"] = _filter_internal_fields(doc)
-        return Record.model_validate(mapped)
+        if dropped:
+            logger.warning(
+                "mapper: dropped unmappable values record_id=%s fields=%s",
+                mapped["id"],
+                sorted(dropped),
+            )
+        try:
+            return Record.model_validate(mapped)
+        except ValidationError as exc:
+            logger.warning(
+                "mapper: backend record does not fit the public schema record_id=%s errors=%s",
+                mapped["id"],
+                exc.errors(include_url=False, include_input=False),
+            )
+            raise AppError(
+                "bad_gateway",
+                "Backend record does not fit the public schema",
+                {"record_id": mapped["id"]},
+                status_code=502,
+            ) from exc
 
     @staticmethod
     def _apply_mode(mode: str, rule: dict[str, Any], doc: dict[str, Any]) -> Any:
@@ -231,9 +283,10 @@ class MappingHealthService:
             rule = rule_obj.model_dump() if hasattr(rule_obj, "model_dump") else rule_obj
             criticality = rule.get("criticality", "optional")
             source = rule.get("source")
-            if source and source not in doc:
+            value = source_value(doc, source, _ABSENT) if source else None
+            if source and value is _ABSENT:
                 out[field] = "missing" if criticality in {"required", "recommended"} else "degraded"
-            elif source and doc.get(source) in (None, "", [], {}):
+            elif source and value in (None, "", [], {}):
                 out[field] = "empty_source"
             else:
                 out[field] = "ok"

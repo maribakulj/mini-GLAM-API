@@ -40,7 +40,7 @@ auth:
   admin_session_ttl_hours: 12
 
 cors:
-  mode: off
+  mode: "off"
   allow_origins: []
   allow_methods: ["GET"]
   allow_headers: ["x-api-key", "content-type"]

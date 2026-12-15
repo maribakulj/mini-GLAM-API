@@ -23,7 +23,7 @@ Expose a safe, normalized, backend-agnostic public API on top of an existing GLA
 - tests
 
 ## Core rules
-- Read-only against backend
+- Read-only against backend by default: the optional importers (`imports.enabled`, off by default) are the only write path, always through `container.ingest`
 - Never expose raw backend DSL publicly
 - Always pass public queries through QueryPolicyEngine
 - Prefer explicit errors over silent fallback

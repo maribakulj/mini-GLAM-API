@@ -209,7 +209,7 @@ def test_h4_search_emits_cache_control_and_etag(client) -> None:
     assert response.headers.get("Cache-Control", "").startswith("public, max-age=")
     etag = response.headers.get("ETag")
     # Weak ETag (RFC 7232): derived from the normalized query, not the body.
-    assert etag and etag.startswith('W/"search:')
+    assert etag and etag.startswith('W/"search-')
 
 
 def test_h4_if_none_match_returns_304(client) -> None:
@@ -238,13 +238,13 @@ def test_h4_records_emit_etag(client) -> None:
     assert response.status_code == 200
     etag = response.headers.get("ETag") or ""
     # Weak ETag carries the record id + current index-write epoch.
-    assert etag.startswith('W/"record:abc:v')
+    assert etag.startswith('W/"record-')
 
 
 def test_h4_facets_emit_etag(client) -> None:
     response = client.get("/v1/facets?q=abc&facet=type")
     assert response.status_code == 200
-    assert response.headers.get("ETag", "").startswith('W/"facets:')
+    assert response.headers.get("ETag", "").startswith('W/"facets-')
 
 
 def test_h4_cache_disabled_omits_headers(client) -> None:

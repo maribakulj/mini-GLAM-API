@@ -12,6 +12,7 @@ DEFAULT_CONFIG_RELATIVE = Path("config/egg.yaml")
 DEFAULT_STATE_DB_RELATIVE = Path("data/egg_state.sqlite3")
 DEFAULT_BOOTSTRAP_KEY_FILE = Path("data/bootstrap_admin.key")
 DEFAULT_CSRF_KEY_FILE = Path("data/csrf_signing.key")
+DEFAULT_OAI_TOKEN_KEY_FILE = Path("data/oai_token.key")
 
 LEGACY_INSECURE_BOOTSTRAP_KEY = "admin-change-me"
 
@@ -69,8 +70,34 @@ def get_state_db_path(config_db_path: str | None = None) -> Path:
     if override:
         return Path(override).expanduser()
     if config_db_path:
-        return Path(config_db_path).expanduser()
+        # A relative ``storage.sqlite_path`` is anchored at EGG_HOME, not at
+        # the process CWD (audit 2026-12, P3.12): the same config used to
+        # open a different database depending on where the service started.
+        path = Path(config_db_path).expanduser()
+        return path if path.is_absolute() else get_home_dir() / path
     return get_home_dir() / DEFAULT_STATE_DB_RELATIVE
+
+
+def get_secrets_dir() -> Path:
+    """Directory holding secret sidecars written by the config manager."""
+    return get_home_dir() / "secrets"
+
+
+def write_private_file(path: Path, text: str) -> None:
+    """Create/replace ``path`` with mode 0600 from the first byte.
+
+    ``write_text`` + ``chmod`` left a window where a secret was readable
+    with the umask's permissions (audit 2026-12, P3.12).
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    try:
+        with contextlib.suppress(OSError, AttributeError):
+            os.fchmod(fd, stat.S_IRUSR | stat.S_IWUSR)
+        os.write(fd, text.encode("utf-8"))
+    finally:
+        os.close(fd)
 
 
 def get_bootstrap_key_path() -> Path:
@@ -121,11 +148,41 @@ def resolve_csrf_signing_key() -> bytes:
             raw = ""
 
     generated = secrets.token_bytes(32)
-    sidecar.parent.mkdir(parents=True, exist_ok=True)
-    sidecar.write_text(generated.hex())
-    with contextlib.suppress(OSError):
-        sidecar.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    write_private_file(sidecar, generated.hex())
     return generated
+
+
+_OAI_KEY_CACHE: dict[str, bytes] = {}
+
+
+def resolve_oai_token_key() -> bytes:
+    """HMAC key for OAI-PMH resumption tokens (phase 2, R2.2, DP-7).
+
+    ``EGG_OAI_TOKEN_KEY`` (hex) pins it, which a multi-node deployment
+    needs; otherwise a 0600 sidecar under EGG_HOME is created once, so a
+    restart does not invalidate tokens in flight. Deleting the sidecar
+    rotates the key and invalidates every outstanding token.
+    """
+    env_value = os.getenv("EGG_OAI_TOKEN_KEY", "").strip()
+    if env_value:
+        try:
+            return bytes.fromhex(env_value)
+        except ValueError as exc:
+            raise RuntimeError("EGG_OAI_TOKEN_KEY is not valid hex.") from exc
+    sidecar = get_home_dir() / DEFAULT_OAI_TOKEN_KEY_FILE
+    cached = _OAI_KEY_CACHE.get(str(sidecar))
+    if cached is not None and sidecar.exists():
+        return cached
+    raw = _read_sidecar_key(sidecar) or ""
+    try:
+        key = bytes.fromhex(raw) if len(raw) >= 64 else b""
+    except ValueError:
+        key = b""
+    if not key:
+        key = secrets.token_bytes(32)
+        write_private_file(sidecar, key.hex())
+    _OAI_KEY_CACHE[str(sidecar)] = key
+    return key
 
 
 def _read_sidecar_key(path: Path) -> str | None:
@@ -137,11 +194,7 @@ def _read_sidecar_key(path: Path) -> str | None:
 
 
 def _write_sidecar_key(path: Path, key: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(key)
-    # Best-effort on platforms that don't support chmod semantics.
-    with contextlib.suppress(OSError):
-        path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    write_private_file(path, key)
 
 
 def resolve_bootstrap_admin_key(config_value: str) -> tuple[str, bool]:
@@ -172,7 +225,9 @@ def resolve_bootstrap_admin_key(config_value: str) -> tuple[str, bool]:
     if is_production():
         raise RuntimeError(
             "Refusing to start in production: no bootstrap admin key provided. "
-            "Set EGG_BOOTSTRAP_ADMIN_KEY or auth.bootstrap_admin_key in the config."
+            f"Set EGG_BOOTSTRAP_ADMIN_KEY or write the key to {sidecar_path} (mode 0600). "
+            "auth.bootstrap_admin_key in the YAML is not a durable source: it is "
+            "removed whenever the configuration is saved from the admin API or UI."
         )
 
     generated = secrets.token_urlsafe(32)

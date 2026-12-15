@@ -10,11 +10,42 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sys
+from typing import Any
 
 import structlog
 
 _CONFIGURED = False
+
+# ``scheme://user:password@host`` → ``scheme://***@host`` (audit 2026-12,
+# P3.6). Backend and Redis URLs may carry credentials in their userinfo;
+# no log line may echo them, whichever library formatted the message.
+_URL_USERINFO_RE = re.compile(r"(?P<scheme>\b[A-Za-z][A-Za-z0-9+.-]*://)[^\s/@]+@")
+
+
+def redact_url(value: str) -> str:
+    """Strip the userinfo part of every URL found in ``value``."""
+    return _URL_USERINFO_RE.sub(r"\g<scheme>***@", value)
+
+
+def _redact(value: Any) -> Any:
+    if isinstance(value, str):
+        return redact_url(value)
+    if isinstance(value, dict):
+        return {k: _redact(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_redact(v) for v in value)
+    return value
+
+
+def redact_secrets_processor(_: Any, __: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+    """structlog processor: scrub URL credentials from every value."""
+    return {k: _redact(v) for k, v in event_dict.items()}
+
+
+# Libraries whose INFO lines echo full request URLs.
+_NOISY_URL_LOGGERS = ("httpx", "httpcore")
 
 
 def configure(level: str | int | None = None) -> None:
@@ -45,6 +76,8 @@ def configure(level: str | int | None = None) -> None:
         # OTel-aware: injects trace_id/span_id when configure_tracing() ran.
         # No-op otherwise; safe to include unconditionally.
         structlog_tracing_processor,
+        # Last: also sees the rendered exception text.
+        redact_secrets_processor,
     ]
 
     structlog.configure(
@@ -65,6 +98,8 @@ def configure(level: str | int | None = None) -> None:
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(log_level)
+    for name in _NOISY_URL_LOGGERS:
+        logging.getLogger(name).setLevel(max(log_level, logging.WARNING))
 
     _CONFIGURED = True
 

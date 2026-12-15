@@ -11,17 +11,26 @@ gating blocks Elasticsearch < 7.
 
 from __future__ import annotations
 
-import base64
 import json
 import random
+import threading
 import time
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 import httpx
 import structlog
 
+from app.adapters.base import hit_document
+from app.config.models import (
+    AppConfig,
+    QueryFieldsConfig,
+    check_backend_url,
+    check_index_name,
+)
 from app.errors import AppError
 from app.logging import get_logger
+from app.mappers.schema_mapper import source_value
 from app.metrics import backend_errors
 from app.schemas.query import NormalizedQuery
 
@@ -31,31 +40,29 @@ if TYPE_CHECKING:  # pragma: no cover
 logger = get_logger("egg.adapter.es")
 
 
-def _encode_cursor(sort_values: list[Any]) -> str:
-    """Encode an ES sort tail into an opaque URL-safe cursor token.
+def encode_path_segment(value: str) -> str:
+    """Percent-encode ``value`` as ONE opaque URL path segment.
 
-    The serialized shape is base64(json(sort_values)); cursors never
-    expose their internals on the wire so callers cannot craft arbitrary
-    ``search_after`` values.
+    Record identifiers come from callers (``/v1/records/{id}``, OAI
+    ``identifier``). Interpolated raw, ``?`` smuggles query parameters to
+    the backend and ``..`` / ``/`` escape the configured index (audit
+    2026-12, C2). Every byte outside the unreserved set is encoded, and
+    dots too, so no client normalizes the segment as ``.`` / ``..``.
     """
-    raw = json.dumps(sort_values, separators=(",", ":"), default=str).encode("utf-8")
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+    return quote(value, safe="").replace(".", "%2E")
 
 
-def _decode_cursor(cursor: str) -> list[Any]:
-    padded = cursor + "=" * (-len(cursor) % 4)
-    try:
-        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
-        value = json.loads(raw.decode("utf-8"))
-    except (ValueError, json.JSONDecodeError) as exc:
-        raise AppError(
-            "invalid_parameter",
-            "cursor token is malformed",
-            {"reason": "decode_failed"},
-        ) from exc
-    if not isinstance(value, list):
-        raise AppError("invalid_parameter", "cursor token is malformed", {"reason": "shape"})
-    return value
+def _default_search_fields() -> list[str]:
+    return AppConfig().effective_search_fields()
+
+
+def _dotted_get(source: Any, path: str) -> Any:
+    current = source
+    for part in path.split("."):
+        if not isinstance(current, dict):
+            return None
+        current = current.get(part)
+    return current
 
 
 def _current_request_id() -> str | None:
@@ -146,6 +153,11 @@ def _build_auth_headers_and_basic(
     return {}, None
 
 
+def _is_transient(status: int) -> bool:
+    """5xx and ``429 Too Many Requests``: retry, then report an outage."""
+    return status >= 500 or status == 429
+
+
 class ElasticsearchAdapter:
     def __init__(
         self,
@@ -160,8 +172,31 @@ class ElasticsearchAdapter:
         retry_deadline_seconds: float = _DEFAULT_RETRY_DEADLINE_SECONDS,
         max_buckets_per_facet: int = 20,
         auth_config: BackendAuthConfig | None = None,
+        query_fields: QueryFieldsConfig | None = None,
+        search_fields: list[str] | None = None,
+        id_field: str | None = "id",
     ) -> None:
         self.base_url = base_url.rstrip("/")
+        # Audit 2026-12 (P3.1): every backend field name comes from config.
+        self.query_fields = query_fields or QueryFieldsConfig()
+        # Without an explicit list, fall back to the default mapping's
+        # sources (never ``*``); the factory passes the live config's.
+        self.tiebreaker = self.query_fields.tiebreaker or "id"
+        # Field holding the published record id (review, finding 4); None
+        # when the id is computed or read from ``_id``.
+        self.id_field = id_field
+        self.search_fields = list(
+            search_fields or self.query_fields.search_fields or _default_search_fields()
+        )
+        # Wizard probes build adapters from a draft, not a validated config.
+        for field, check, value in (
+            ("backend.url", check_backend_url, base_url),
+            ("backend.index", check_index_name, index),
+        ):
+            try:
+                check(value)
+            except ValueError as exc:
+                raise AppError("invalid_parameter", str(exc), {"field": field}, 400) from exc
         self.index = index
         self.max_retries = max(0, int(max_retries))
         self.retry_backoff_seconds = max(0.0, float(retry_backoff_seconds))
@@ -175,6 +210,42 @@ class ElasticsearchAdapter:
             follow_redirects=False,
             auth=basic_auth,
         )
+        # In-flight accounting for retire() (phase 2, R2.14).
+        self._inflight = 0
+        self._inflight_lock = threading.Lock()
+        self._retired_at: float | None = None
+
+    # Minimum time a retired adapter stays open. It covers the window
+    # between a handler reading ``container.adapter`` and entering
+    # ``_request`` (which increments the in-flight counter).
+    RETIRE_GRACE_SECONDS = 1.0
+
+    def retire(self) -> None:
+        """Stop being the live adapter; close once no request uses it.
+
+        A config reload used to close the old ``httpx.Client`` at once,
+        failing every request still waiting on the backend through it.
+        The client is now closed by the last in-flight request to finish,
+        or by a timer once the adapter has been idle for the grace period.
+        """
+        with self._inflight_lock:
+            if self._retired_at is not None:
+                return
+            self._retired_at = time.monotonic()
+        timer = threading.Timer(self.RETIRE_GRACE_SECONDS, self._close_if_idle)
+        timer.daemon = True
+        timer.start()
+
+    def _close_if_idle(self) -> None:
+        with self._inflight_lock:
+            if self._retired_at is None or self._inflight > 0 or self.client.is_closed:
+                return
+            if time.monotonic() - self._retired_at < self.RETIRE_GRACE_SECONDS:
+                return
+        try:
+            self.client.close()
+        except Exception:  # pragma: no cover - best effort
+            logger.exception("adapter_close_failed")
 
     def _outgoing_headers(self) -> dict[str, str]:
         """Merge tracing + configured backend auth headers for one request.
@@ -204,6 +275,17 @@ class ElasticsearchAdapter:
         return max(0.0, capped + random.uniform(-jitter, jitter))  # noqa: S311
 
     def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        with self._inflight_lock:
+            self._inflight += 1
+        try:
+            return self._request_with_retries(method, url, **kwargs)
+        finally:
+            with self._inflight_lock:
+                self._inflight -= 1
+            if self._retired_at is not None:
+                self._close_if_idle()
+
+    def _request_with_retries(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         """Issue a request with bounded retries on transient failures/5xx.
 
         Retries are capped by ``max_retries`` *and* by ``retry_deadline_seconds``:
@@ -243,7 +325,7 @@ class ElasticsearchAdapter:
                 time.sleep(self._compute_sleep(attempt))
                 continue
 
-            if response.status_code >= 500 and attempt + 1 < attempts:
+            if _is_transient(response.status_code) and attempt + 1 < attempts:
                 if deadline is not None and time.monotonic() >= deadline:
                     # Overall deadline reached; surface the last 5xx rather
                     # than retrying into certain timeout.
@@ -270,20 +352,48 @@ class ElasticsearchAdapter:
 
     _MIN_SUPPORTED_MAJOR_VERSION = 7
 
-    def detect(self) -> dict[str, Any]:
-        response = self._request("GET", f"{self.base_url}", headers=self._outgoing_headers())
+    @staticmethod
+    def _ensure_ok(response: httpx.Response, message: str) -> None:
+        """Raise a typed, URL-free :class:`AppError` for a non-2xx response.
+
+        A 4xx means the backend rejected the query we built (bad field type,
+        unsortable field, …): that is a gateway problem, not an outage, so
+        it surfaces as 502 ``backend_rejected_request`` instead of a 503 that
+        invites retries. ``429`` (backend overloaded) is the exception: it is
+        an outage, so an OAI-PMH token is not declared bad for it (review,
+        finding 5). The backend URL and body never reach the error
+        payload (audit 2026-12, P2.2); a truncated body goes to the log.
+        """
+        status = response.status_code
+        if 200 <= status < 300:
+            return
+        logger.warning(
+            "backend_error_response",
+            status_code=status,
+            message=message,
+            body=response.text[:500],
+        )
+        if 400 <= status < 500 and not _is_transient(status):
+            _record_backend_error("backend_rejected_request")
+            raise AppError("backend_rejected_request", message, {"status_code": status}, 502)
+        _record_backend_error("backend_unavailable")
+        raise AppError("backend_unavailable", message, {"status_code": status}, 503)
+
+    @staticmethod
+    def _json(response: httpx.Response) -> Any:
         try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            _record_backend_error("backend_unavailable")
+            return response.json()
+        except ValueError as exc:
+            _record_backend_error("bad_gateway")
             raise AppError(
-                "backend_unavailable",
-                "Could not detect backend",
-                {"reason": str(exc), "status_code": response.status_code},
-                503,
+                "bad_gateway", "Backend returned a non-JSON response", status_code=502
             ) from exc
 
-        version_info = response.json().get("version", {}) or {}
+    def detect(self) -> dict[str, Any]:
+        response = self._request("GET", f"{self.base_url}", headers=self._outgoing_headers())
+        self._ensure_ok(response, "Could not detect backend")
+
+        version_info = self._json(response).get("version", {}) or {}
         version_number = str(version_info.get("number", ""))
         major = _parse_major_version(version_number)
         if major is not None and major < self._MIN_SUPPORTED_MAJOR_VERSION:
@@ -301,16 +411,8 @@ class ElasticsearchAdapter:
         response = self._request(
             "GET", f"{self.base_url}/_cluster/health", headers=self._outgoing_headers()
         )
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            raise AppError(
-                "backend_unavailable",
-                "Backend is unavailable",
-                {"reason": str(exc), "status_code": response.status_code},
-                503,
-            ) from exc
-        return response.json()
+        self._ensure_ok(response, "Backend is unavailable")
+        return self._json(response)
 
     def list_sources(self) -> list[str]:
         return [self.index]
@@ -319,38 +421,39 @@ class ElasticsearchAdapter:
         response = self._request(
             "GET", f"{self.base_url}/{self.index}/_mapping", headers=self._outgoing_headers()
         )
-        response.raise_for_status()
-        return response.json()
+        self._ensure_ok(response, "Backend mapping lookup failed")
+        return self._json(response)
 
     def validate_mapping(self) -> dict[str, Any]:
         return {"status": "ok"}
 
-    @staticmethod
-    def _parse_sort(sort_name: str | None) -> list[dict[str, str]]:
+    def _field(self, public_name: str) -> str:
+        """Backend field for a public filter / facet / sort name."""
+        return self.query_fields.backend_field(public_name)
+
+    def _parse_sort(self, sort_name: str | None) -> list[dict[str, Any]]:
         """Translate a symbolic sort name into an ES sort clause.
 
         Accepts the ``<field>_asc`` / ``<field>_desc`` convention used in
         ``config.allowed_sorts`` (e.g. ``date_desc``, ``title_asc``), plus
         the reserved ``relevance`` alias → ``_score desc``. ``None`` falls
-        back to relevance so anonymous text queries keep their current
-        ranking behavior.
+        back to relevance. The public field is translated through
+        ``query_fields`` (``date`` → ``query_fields.date_sort``).
 
-        An ``_id asc`` tie-breaker is ALWAYS appended: ``search_after``
-        cursor pagination needs a deterministic trailing key, so the very
-        first page already carries a usable ``hit.sort`` tail for the
-        next call — callers don't have to opt in.
+        A tie-breaker is appended so ex-aequo keep a stable order across
+        ``page``/``page_size`` requests. It is a keyword field from config
+        (default: the source of the public ``id``): ES 8 refuses to sort on
+        ``_id`` unless the cluster enables ``indices.id_field_data`` (audit
+        2026-12, P4.1). ``unmapped_type`` keeps the search working on an
+        index whose identifier lives only in ``_id`` (DP-4, R2.15): the
+        tie-breaker is then a no-op and ex-aequo order is not guaranteed.
         """
-        primary: list[dict[str, str]]
-        if not sort_name or sort_name == "relevance":
-            primary = [{"_score": "desc"}]
-        elif sort_name.endswith("_desc"):
-            primary = [{sort_name[:-5]: "desc"}]
-        elif sort_name.endswith("_asc"):
-            primary = [{sort_name[:-4]: "asc"}]
-        else:
-            # Allowlist-validated opaque name — treat as a bare field, asc.
-            primary = [{sort_name: "asc"}]
-        return [*primary, {"_id": "asc"}]
+        tiebreak: dict[str, Any] = {self.tiebreaker: {"order": "asc", "unmapped_type": "keyword"}}
+        resolved = self.query_fields.sort_backend_field(sort_name)
+        if resolved is None:
+            return [{"_score": "desc"}, tiebreak]
+        backend, order = resolved
+        return [{backend: order}, tiebreak]
 
     def translate_query(
         self,
@@ -366,13 +469,26 @@ class ElasticsearchAdapter:
         must: list[dict[str, Any]] = []
         filter_clauses: list[dict[str, Any]] = []
         if query.q:
-            must.append({"simple_query_string": {"query": query.q}})
+            sqs: dict[str, Any] = {"query": query.q, "lenient": True}
+            if self.search_fields:
+                sqs["fields"] = list(self.search_fields)
+            else:
+                # No declared source at all: refuse rather than let ES
+                # fall back to ``index.query.default_field`` (``*``).
+                raise AppError(
+                    "invalid_configuration",
+                    "No search field configured (query_fields.search_fields / mapping).",
+                    status_code=500,
+                )
+            must.append({"simple_query_string": sqs})
         for field, values in query.filters.items():
-            filter_clauses.append({"terms": {field: values}})
+            filter_clauses.append({"terms": {self._field(field): values}})
+        # Like every other public name, the flags go through query_fields
+        # (review, finding 13): they used to reach the backend verbatim.
         if query.has_digital is not None:
-            filter_clauses.append({"term": {"has_digital": query.has_digital}})
+            filter_clauses.append({"term": {self._field("has_digital"): query.has_digital}})
         if query.has_iiif is not None:
-            filter_clauses.append({"term": {"has_iiif": query.has_iiif}})
+            filter_clauses.append({"term": {self._field("has_iiif"): query.has_iiif}})
         # Interval-overlap semantics on ``date.start`` / ``date.end``:
         # a record whose own [start, end] window intersects the caller's
         # [date_from, date_to] is a match. Patrimonial records carry
@@ -385,28 +501,28 @@ class ElasticsearchAdapter:
         # existing field) to participate. Two clauses let ES optimize
         # each range independently.
         if query.date_to:
-            filter_clauses.append({"range": {"date.start": {"lte": query.date_to}}})
+            filter_clauses.append({"range": {self.query_fields.date_start: {"lte": query.date_to}}})
         if query.date_from:
-            filter_clauses.append({"range": {"date.end": {"gte": query.date_from}}})
+            filter_clauses.append({"range": {self.query_fields.date_end: {"gte": query.date_from}}})
 
         size = size_override if size_override is not None else query.page_size
         bucket_size = max(1, int(bucket_size_default))
         body: dict[str, Any] = {
             "size": size,
             "query": {"bool": {"must": must or [{"match_all": {}}], "filter": filter_clauses}},
-            # Sort is emitted unconditionally: it's the precondition for
-            # cursor bootstrap (first hit.sort tail → next_cursor token).
+            # Sort always ends with the tie-breaker so equal-score hits keep
+            # a stable order from one page to the next.
             "sort": self._parse_sort(query.sort),
+            "from": (query.page - 1) * query.page_size,
+            # Without it Elasticsearch/OpenSearch stop counting at 10 000
+            # and ``total`` silently became 10 000 for larger result sets
+            # (phase 2, R2.20). Exact counts are affordable at GLAM scale.
+            "track_total_hits": True,
         }
-        if query.cursor:
-            # search_after mode: stable over very deep scroll; ``from``
-            # is forbidden in this mode.
-            body["search_after"] = _decode_cursor(query.cursor)
-        else:
-            body["from"] = (query.page - 1) * query.page_size
         if include_aggs and query.facets:
             body["aggs"] = {
-                facet: {"terms": {"field": facet, "size": bucket_size}} for facet in query.facets
+                facet: {"terms": {"field": self._field(facet), "size": bucket_size}}
+                for facet in query.facets
             }
         return body
 
@@ -418,36 +534,218 @@ class ElasticsearchAdapter:
             json=payload,
             headers=self._outgoing_headers(),
         )
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            raise AppError(
-                "backend_unavailable",
-                "Backend search failed",
-                {"reason": str(exc), "status_code": response.status_code},
-                503,
-            ) from exc
-        return response.json()
+        self._ensure_ok(response, "Backend search failed")
+        return self._json(response)
 
-    def get_record(self, record_id: str) -> dict[str, Any] | None:
+    def harvest_page(
+        self,
+        *,
+        datestamp_field: str,
+        from_inclusive: str | None,
+        until_exclusive: str,
+        search_after: list[Any] | None,
+        size: int,
+    ) -> dict[str, Any]:
+        """One page of an OAI-PMH harvest. Internal: never reachable publicly.
+
+        Records are ordered by ``(datestamp, tie-breaker)`` and filtered on
+        the datestamp in the backend (phase 2, R2.3/R2.4): no page is
+        filtered in Python, so every non-final page is full and
+        ``hits.total`` is the exact list size. Records without a datestamp
+        are excluded (decision DP-2). ``search_after`` values only ever
+        come from a server-issued resumption token.
+        """
+        bounds: dict[str, Any] = {"lt": until_exclusive, "format": "strict_date_optional_time"}
+        if from_inclusive:
+            bounds["gte"] = from_inclusive
+        body: dict[str, Any] = {
+            "size": size,
+            "track_total_hits": True,
+            "query": {
+                "bool": {
+                    "filter": [
+                        {"exists": {"field": datestamp_field}},
+                        # A record without a tie-breaker value sorts with a
+                        # null key: ``search_after`` cannot page past it and
+                        # later records were silently lost (review, finding
+                        # 2). Such records are not harvestable (DP-4).
+                        {"exists": {"field": self.tiebreaker}},
+                        {"range": {datestamp_field: bounds}},
+                    ]
+                }
+            },
+            "sort": [{datestamp_field: "asc"}, {self.tiebreaker: "asc"}],
+        }
+        if search_after:
+            body["search_after"] = search_after
+        response = self._request(
+            "POST",
+            f"{self.base_url}/{self.index}/_search",
+            json=body,
+            headers=self._outgoing_headers(),
+        )
+        self._ensure_ok(response, "Backend search failed")
+        return self._json(response)
+
+    def datestamp_stats(self, datestamp_field: str) -> dict[str, Any]:
+        """Earliest datestamp (epoch ms) and count of records without one."""
+        body = {
+            "size": 0,
+            "track_total_hits": True,
+            "aggs": {
+                "earliest": {"min": {"field": datestamp_field}},
+                "missing": {"missing": {"field": datestamp_field}},
+            },
+        }
+        response = self._request(
+            "POST",
+            f"{self.base_url}/{self.index}/_search",
+            json=body,
+            headers=self._outgoing_headers(),
+        )
+        self._ensure_ok(response, "Backend search failed")
+        aggs = (self._json(response) or {}).get("aggregations", {}) or {}
+        return {
+            "earliest": (aggs.get("earliest") or {}).get("value"),
+            "missing": int((aggs.get("missing") or {}).get("doc_count", 0) or 0),
+        }
+
+    def field_caps(self, fields: list[str]) -> dict[str, dict[str, Any]]:
+        """Effective capabilities of ``fields`` in the configured index.
+
+        ``{field: {"types": [...], "searchable": bool, "aggregatable": bool}}``;
+        a field absent from every mapping is absent from the result. Over
+        an alias spanning several indices a field is searchable/aggregatable
+        only if it is in every index (``_field_caps`` reports each type).
+        """
+        wanted = sorted({f for f in fields if f})
+        if not wanted:
+            return {}
         response = self._request(
             "GET",
-            f"{self.base_url}/{self.index}/_doc/{record_id}",
+            f"{self.base_url}/{self.index}/_field_caps",
+            params={"fields": ",".join(wanted)},
+            headers=self._outgoing_headers(),
+        )
+        self._ensure_ok(response, "Backend field capabilities lookup failed")
+        raw = (self._json(response) or {}).get("fields", {}) or {}
+        caps: dict[str, dict[str, Any]] = {}
+        for name in wanted:
+            by_type = raw.get(name)
+            if not isinstance(by_type, dict) or not by_type:
+                continue
+            entries = [v for v in by_type.values() if isinstance(v, dict)]
+            types = sorted(str(t) for t in by_type)
+            if types == ["unmapped"]:
+                continue
+            caps[name] = {
+                "types": types,
+                "searchable": all(
+                    bool(e.get("searchable")) and not e.get("non_searchable_indices")
+                    for e in entries
+                ),
+                "aggregatable": "unmapped" not in types
+                and all(
+                    bool(e.get("aggregatable")) and not e.get("non_aggregatable_indices")
+                    for e in entries
+                ),
+            }
+        return caps
+
+    def get_record(self, record_id: str) -> dict[str, Any] | None:
+        """The record published under ``record_id``, or ``None``.
+
+        Search results publish the id read from ``id_field``, which an
+        external indexer need not copy into ``_id`` (review, finding 4).
+        The record is therefore searched on that field first; ``_id`` is
+        only consulted for records that have no value there, so one record
+        never answers under two identifiers. A term query also works on an
+        alias over several indices, where ``GET _doc`` is refused.
+        """
+        if self.id_field:
+            response = self._request(
+                "POST",
+                f"{self.base_url}/{self.index}/_search",
+                json={"size": 2, "query": {"term": {self.id_field: record_id}}},
+                headers=self._outgoing_headers(),
+            )
+            self._ensure_ok(response, "Backend record lookup failed")
+            payload = self._json(response)
+            hits = (payload.get("hits", {}) or {}).get("hits", []) or []
+            if len(hits) > 1:
+                _record_backend_error("bad_gateway")
+                raise AppError(
+                    "bad_gateway",
+                    "Several backend documents share this record id",
+                    status_code=502,
+                )
+            if hits:
+                return hit_document(self._with_source(hits[0]))
+        response = self._request(
+            "GET",
+            f"{self.base_url}/{self.index}/_doc/{encode_path_segment(record_id)}",
             headers=self._outgoing_headers(),
         )
         if response.status_code == 404:
             return None
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
+        self._ensure_ok(response, "Backend record lookup failed")
+        body = self._json(response)
+        if not isinstance(body, dict) or body.get("found") is False:
+            return None
+        document = hit_document(self._with_source(body))
+        if self.id_field and source_value(document, self.id_field, None) not in (None, ""):
+            return None  # published under its own id, which did not match
+        return document
+
+    @staticmethod
+    def _with_source(hit: dict[str, Any]) -> dict[str, Any]:
+        """``hit`` if it carries its ``_source``, else an explicit 502.
+
+        An index with ``_source`` disabled finds the record but cannot
+        return it: that is a backend configuration problem, not a missing
+        record (review, finding 16).
+        """
+        if not isinstance(hit.get("_source"), dict):
+            _record_backend_error("bad_gateway")
             raise AppError(
-                "backend_unavailable",
-                "Backend record lookup failed",
-                {"reason": str(exc), "status_code": response.status_code},
-                503,
-            ) from exc
-        body = response.json()
-        return body.get("_source")
+                "bad_gateway",
+                "Backend found the record but returned no _source",
+                status_code=502,
+            )
+        return hit
+
+    def record_datestamp(self, document: dict[str, Any], datestamp_field: str) -> Any | None:
+        """Sort value of the datestamp, read by the backend (review, finding 8).
+
+        Reading ``_source`` disagreed with lists for any non-ISO date format
+        (``epoch_second``, custom patterns): the lists show the value the
+        backend parsed, so GetRecord asks the backend for that same value.
+        """
+        doc_id = document.get("_id")
+        if not isinstance(doc_id, str):
+            return None
+        response = self._request(
+            "POST",
+            f"{self.base_url}/{self.index}/_search",
+            json={
+                "size": 1,
+                "_source": False,
+                "query": {
+                    "bool": {
+                        "filter": [
+                            {"ids": {"values": [doc_id]}},
+                            {"exists": {"field": datestamp_field}},
+                        ]
+                    }
+                },
+                "sort": [{datestamp_field: {"order": "asc"}}],
+            },
+            headers=self._outgoing_headers(),
+        )
+        self._ensure_ok(response, "Backend datestamp lookup failed")
+        hits = (self._json(response).get("hits", {}) or {}).get("hits", []) or []
+        sort_values = hits[0].get("sort") if hits else None
+        return sort_values[0] if isinstance(sort_values, list) and sort_values else None
 
     @staticmethod
     def extract_facets(payload: dict[str, Any]) -> dict[str, dict[str, int]]:
@@ -470,10 +768,11 @@ class ElasticsearchAdapter:
         if not prefix:
             return []
         size = max(1, min(int(limit), 50))
+        field = self.query_fields.suggest_field
         body = {
             "size": size,
-            "_source": ["title"],
-            "query": {"match_phrase_prefix": {"title": prefix}},
+            "_source": [field],
+            "query": {"match_phrase_prefix": {field: prefix}},
         }
         response = self._request(
             "POST",
@@ -481,20 +780,12 @@ class ElasticsearchAdapter:
             json=body,
             headers=self._outgoing_headers(),
         )
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            raise AppError(
-                "backend_unavailable",
-                "Backend suggest failed",
-                {"reason": str(exc), "status_code": response.status_code},
-                503,
-            ) from exc
-        hits = response.json().get("hits", {}).get("hits", [])
+        self._ensure_ok(response, "Backend suggest failed")
+        hits = self._json(response).get("hits", {}).get("hits", [])
         seen: set[str] = set()
         out: list[str] = []
         for hit in hits:
-            title = hit.get("_source", {}).get("title")
+            title = _dotted_get(hit.get("_source", {}), field)
             if isinstance(title, str) and title not in seen:
                 seen.add(title)
                 out.append(title)
@@ -509,16 +800,8 @@ class ElasticsearchAdapter:
             json=payload,
             headers=self._outgoing_headers(),
         )
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            raise AppError(
-                "backend_unavailable",
-                "Backend facet lookup failed",
-                {"reason": str(exc), "status_code": response.status_code},
-                503,
-            ) from exc
-        return self.extract_facets(response.json())
+        self._ensure_ok(response, "Backend facet lookup failed")
+        return self.extract_facets(self._json(response))
 
     def bulk_index(self, docs: list[dict[str, Any]]) -> tuple[int, int]:
         """Index ``docs`` via the ES ``_bulk`` endpoint.
@@ -527,17 +810,29 @@ class ElasticsearchAdapter:
         A per-document failure reported in the response is counted in
         ``failed`` without aborting the batch. An HTTP-level error on
         the whole request surfaces as ``backend_unavailable``.
+
+        Every document must carry an ``id`` (audit 2026-12, P3.11): with
+        an explicit ``_id`` the request is idempotent, so the transport
+        retry in ``_request`` can never duplicate records. Documents
+        without one are counted as failed and never sent.
         """
         if not docs:
             return 0, 0
         lines: list[str] = []
+        rejected = 0
         for doc in docs:
             doc_id = doc.get("id")
-            action: dict[str, Any] = {"index": {"_index": self.index}}
-            if doc_id:
-                action["index"]["_id"] = str(doc_id)
+            if doc_id is None or str(doc_id).strip() == "":
+                rejected += 1
+                continue
+            action: dict[str, Any] = {"index": {"_index": self.index, "_id": str(doc_id)}}
             lines.append(json.dumps(action, separators=(",", ":")))
             lines.append(json.dumps(doc, separators=(",", ":"), default=str))
+        if rejected:
+            logger.warning("bulk_index_docs_without_id", rejected=rejected)
+        if not lines:
+            return 0, rejected
+        sent = len(lines) // 2
         body = "\n".join(lines) + "\n"
         response = self._request(
             "POST",
@@ -545,19 +840,11 @@ class ElasticsearchAdapter:
             content=body.encode("utf-8"),
             headers={**self._outgoing_headers(), "Content-Type": "application/x-ndjson"},
         )
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            raise AppError(
-                "backend_unavailable",
-                "Bulk index failed",
-                {"reason": str(exc), "status_code": response.status_code},
-                503,
-            ) from exc
-        payload = response.json() if response.content else {}
+        self._ensure_ok(response, "Bulk index failed")
+        payload = self._json(response) if response.content else {}
         items = payload.get("items", []) if isinstance(payload, dict) else []
         ingested = 0
-        failed = 0
+        failed = rejected
         for item in items:
             if not isinstance(item, dict):
                 failed += 1
@@ -571,5 +858,5 @@ class ElasticsearchAdapter:
         # Fallback for adapters / fixtures that do not report per-item
         # status: count every doc as ingested.
         if not items:
-            ingested = len(docs)
+            ingested = sent
         return ingested, failed

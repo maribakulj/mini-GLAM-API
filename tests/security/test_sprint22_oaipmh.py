@@ -219,13 +219,17 @@ def test_iter_records_raises_on_malformed_xml() -> None:
 
 
 def test_iter_records_max_pages_ceiling() -> None:
-    loop_page = _list_records_xml([_dc_record_xml("loop", title="loop")], resumption_token="same")
-
+    # Distinct tokens on every page (a repeated one aborts even earlier,
+    # see the audit 2026-12 P3.9 tests): only max_pages stops this loop.
     call_count = {"n": 0}
 
     def _handler(_request: httpx.Request) -> httpx.Response:
         call_count["n"] += 1
-        return httpx.Response(200, content=loop_page.encode("utf-8"))
+        page = _list_records_xml(
+            [_dc_record_xml(f"loop{call_count['n']}", title="loop")],
+            resumption_token=f"tok-{call_count['n']}",
+        )
+        return httpx.Response(200, content=page.encode("utf-8"))
 
     client = httpx.Client(transport=httpx.MockTransport(_handler))
     try:
@@ -347,7 +351,10 @@ def test_imports_api_create_list_delete(client: TestClient, admin_headers: dict[
 
 
 def test_imports_api_run_happy_path(
-    client: TestClient, admin_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    imports_enabled: None,
+    client: TestClient,
+    admin_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     created = client.post(
         "/admin/v1/imports",
@@ -378,7 +385,10 @@ def test_imports_api_run_happy_path(
 
 
 def test_imports_api_run_records_failure(
-    client: TestClient, admin_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    imports_enabled: None,
+    client: TestClient,
+    admin_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     created = client.post(
         "/admin/v1/imports",

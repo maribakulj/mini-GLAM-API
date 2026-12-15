@@ -2,6 +2,11 @@
 {% block content %}
 <h2>Configuration published</h2>
 <p class="success">Your API is now live on this configuration.</p>
+{% if capability_warnings %}
+<ul class="warning" id="capability-warnings">
+  {% for warning in capability_warnings %}<li>{{ warning }}</li>{% endfor %}
+</ul>
+{% endif %}
 
 <div class="panel">
   <h3>What you can do next</h3>
@@ -15,9 +20,8 @@
 
 {% if shared_key %}
 <div class="secret-box">
-  <p><strong>Remember your first public API key</strong> ({{ shared_key.key_id }}):</p>
-  <p><code>{{ shared_key.key }}</code></p>
-  <p class="help">This value is shown once. Store it in your integrator's credentials manager now.</p>
+  <p><strong>Your first public API key</strong>: {{ shared_key.key_id }}</p>
+  <p class="help">Its secret was shown once, when it was created. If it was lost, revoke the key and mint a new one from the dashboard.</p>
 </div>
 {% endif %}
 

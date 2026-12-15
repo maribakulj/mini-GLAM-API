@@ -1,0 +1,171 @@
+"""Backend capability check run before the wizard publishes (phase 2, R2.16).
+
+A configuration can be valid on paper and still fail on the real index:
+a sort on a ``text`` field without a ``keyword`` sub-field is rejected by
+Elasticsearch, a facet on an absent field silently returns nothing, a
+search field that does not exist matches nothing. The wizard used to
+publish such configurations and every public request then failed with a
+502. This module asks the backend (``_field_caps``) what each field the
+configuration relies on can actually do, and reports one issue per field
+and usage, in plain words, before anything is published.
+
+Blocking issues stop the publication. Two issues are warnings only:
+
+- a tie-breaker absent from the index (identifier only in ``_id``, DP-4):
+  search still works, ex-aequo order is just not guaranteed. With OAI-PMH
+  enabled the same absence is blocking, since a harvest needs a total
+  order;
+- a mapping rule none of whose sources exists: the public field is always
+  empty. (Full-text search derived from the mapping simply skips it; only
+  explicitly configured ``query_fields.search_fields`` must exist.)
+- an optional public parameter whose backend field is missing or unfit
+  (the ``type``/``subject``/… and ``has_digital``/``has_iiif`` filters,
+  the ``date_from``/``date_to`` bounds, ``/v1/suggest``): the parameter
+  matches nothing, every other request works (review, finding 13).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from app.adapters.base import BackendAdapter
+from app.adapters.factory import build_adapter
+from app.config.models import PUBLIC_FILTER_FIELDS, AppConfig
+
+_BOOST_RE = re.compile(r"\^[0-9.]+$")
+# ``date_nanos`` is refused: its sort values are nanoseconds, which the
+# millisecond resumption tokens and range filters cannot round-trip.
+_DATE_TYPES = frozenset({"date"})
+
+_PROBLEMS = {
+    "absent": "does not exist in the index",
+    "not_sortable": "cannot be sorted or aggregated (a text field needs a keyword sub-field)",
+    "not_searchable": "is not searchable",
+    "not_date": "is not a date field (date_nanos is not supported)",
+    "mapping_absent": "does not exist in the index: this public field will always be empty",
+    "optional_absent": "does not exist in the index: this parameter will match nothing",
+    "optional_unfit": "cannot serve it (needs a keyword, boolean, numeric or date field)",
+    "suggest_unfit": "is not searchable text: suggestions will be empty",
+    "tiebreaker_absent": (
+        "is absent: search works but the order of equal results is not guaranteed; "
+        "index a keyword copy of the identifier to fix it"
+    ),
+}
+
+
+@dataclass(frozen=True)
+class CapabilityIssue:
+    """One field that cannot serve one of the usages the config needs."""
+
+    field: str
+    usage: str
+    problem: str
+    blocking: bool = True
+
+    @property
+    def message(self) -> str:
+        return f"{self.usage}: field '{self.field}' {_PROBLEMS[self.problem]}."
+
+
+def _search_field_name(raw: str) -> str | None:
+    """Backend field of a ``search_fields`` entry, ``None`` for patterns."""
+    name = _BOOST_RE.sub("", raw)
+    return None if "*" in name else name
+
+
+def required_fields(config: AppConfig) -> list[tuple[str, str, str]]:
+    """``(backend field, usage label, need)`` for every field the config uses.
+
+    ``need`` is ``search``, ``sort``, ``tiebreaker``, ``date``, or the
+    non-blocking ``filter`` and ``suggest``.
+    """
+    qf = config.query_fields
+    needs: list[tuple[str, str, str]] = []
+    for raw in qf.search_fields:
+        name = _search_field_name(raw)
+        if name:
+            needs.append((name, "Full-text search", "search"))
+    for sort in config.allowed_sorts:
+        resolved = qf.sort_backend_field(sort)
+        if resolved is not None:
+            needs.append((resolved[0], f"Sort '{sort}'", "sort"))
+    for facet in config.allowed_facets:
+        needs.append((qf.backend_field(facet), f"Facet '{facet}'", "sort"))
+    needs.append((config.effective_tiebreaker(), "Result order tie-breaker", "tiebreaker"))
+    for name in sorted(PUBLIC_FILTER_FIELDS | {"has_digital", "has_iiif"}):
+        needs.append((qf.backend_field(name), f"Filter '{name}'", "filter"))
+    needs.append((qf.date_start, "Filter 'date_to'", "filter"))
+    needs.append((qf.date_end, "Filter 'date_from'", "filter"))
+    needs.append((qf.suggest_field, "Suggestions (/v1/suggest)", "suggest"))
+    if config.oai.enabled:
+        datestamp = config.effective_oai_datestamp_field()
+        if datestamp:
+            needs.append((datestamp, "OAI-PMH datestamp", "date"))
+    return needs
+
+
+def mapping_sources(config: AppConfig) -> dict[str, list[str]]:
+    """Backend sources of each public field, ``id`` excepted (``_id`` fallback)."""
+    out: dict[str, list[str]] = {}
+    for public, rule in config.mapping.items():
+        if public == "id":
+            continue
+        names = ([rule.source] if rule.source else []) + list(rule.sources)
+        if rule.mode == "template":
+            names += list(rule.allowed_fields)
+        if names:
+            out[public] = names
+    return out
+
+
+def check_capabilities(config: AppConfig, adapter: BackendAdapter) -> list[CapabilityIssue]:
+    """Issues found by asking ``adapter`` what each required field can do.
+
+    Raises the adapter's :class:`~app.errors.AppError` when the backend
+    cannot be asked: an unverified configuration is not published.
+    """
+    needs = required_fields(config)
+    sources = mapping_sources(config)
+    wanted = [field for field, _, _ in needs]
+    wanted += [name for names in sources.values() for name in names]
+    caps = adapter.field_caps(wanted)
+    issues: list[CapabilityIssue] = []
+    for public, names in sources.items():
+        if not any(name in caps for name in names):
+            label = f"Public field '{public}'"
+            issues.append(CapabilityIssue(", ".join(names), label, "mapping_absent", False))
+    for field, usage, need in needs:
+        cap: dict[str, Any] | None = caps.get(field)
+        if need in {"filter", "suggest"}:
+            if cap is None:
+                issues.append(CapabilityIssue(field, usage, "optional_absent", blocking=False))
+            elif need == "filter" and not cap["aggregatable"]:
+                issues.append(CapabilityIssue(field, usage, "optional_unfit", blocking=False))
+            elif need == "suggest" and not cap["searchable"]:
+                issues.append(CapabilityIssue(field, usage, "suggest_unfit", blocking=False))
+            continue
+        if cap is None:
+            if need == "tiebreaker" and not config.oai.enabled:
+                issues.append(CapabilityIssue(field, usage, "tiebreaker_absent", blocking=False))
+            else:
+                issues.append(CapabilityIssue(field, usage, "absent"))
+        elif need == "search" and not cap["searchable"]:
+            issues.append(CapabilityIssue(field, usage, "not_searchable"))
+        elif need in {"sort", "tiebreaker"} and not cap["aggregatable"]:
+            issues.append(CapabilityIssue(field, usage, "not_sortable"))
+        elif need == "date" and not set(cap["types"]) <= _DATE_TYPES:
+            issues.append(CapabilityIssue(field, usage, "not_date"))
+    return issues
+
+
+def check_before_publish(config: AppConfig) -> list[CapabilityIssue]:
+    """Run :func:`check_capabilities` with a throwaway adapter for ``config``."""
+    adapter = build_adapter(config)
+    try:
+        return check_capabilities(config, adapter)
+    finally:
+        client = getattr(adapter, "client", None)
+        if client is not None:
+            client.close()
