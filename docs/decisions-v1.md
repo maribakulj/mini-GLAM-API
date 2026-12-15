@@ -34,7 +34,7 @@ réviser. La [spécification V1](./specs/silene-v1.md) reste une proposition
 | I-16 | Bloc `network` à la place de `proxy` ; `oai.base_url` retiré | L7-b | — |
 | I-17 | Noms de boucle locale admis seulement d'un pair local, sans en-tête de relais | L7-b | — |
 | I-18 | HSTS `max-age=31536000` sans `includeSubDomains` ni `preload`, sur les seules réponses HTTPS | L7-b | — |
-| I-19 | Restauration manuelle : publication suspendue au démarrage suivant ; retour arrière d'une mise à jour exempté | L7-b | — |
+| I-19 | Restauration manuelle : publication suspendue au démarrage suivant ; retour arrière d'une mise à jour exempté (mécanisme révisé par I-33 : révision `suspended`, plus de marqueur) | L7-b | — |
 | I-20 | `workflow_dispatch` toujours à blanc ; seule la relance des jobs échoués du run du tag republie, de façon idempotente | L7-c | — |
 | I-21 | Release créée en brouillon, fichiers relus et vérifiés, puis publiée par le même job | L7-c | Releases immuables (réglage du dépôt) |
 | I-22 | Environnement protégé `release` sur tout job qui signe ou publie ; protection vérifiée par `plan` | L7-c | Créer l'environnement (relecteur, tags `v*`) |
@@ -46,6 +46,14 @@ réviser. La [spécification V1](./specs/silene-v1.md) reste une proposition
 | I-28 | Cookie admin sans `Secure` dans le seul lanceur de bureau, sur la boucle locale, pour une requête locale sans adresse publique ; aller-retour réel dans la vue web en CI | L7-e | — |
 | I-29 | Lanceur fenêtré sans fenêtre ni dialogue : arrêt, raison sur stderr et au journal, code 3 | L7-e | — |
 | I-30 | I-20 à I-29 appliquées dans un sous-lot L7-e avant de cocher L7 ; secrets sortis de `desktop` d'abord | L7-e | Aucun secret de signature au niveau du dépôt ; aucun tag avant L7-e |
+| I-31 | Les révisions font foi ; `SILENE_CONFIG_PATH` devient `SILENE_CONFIG_SEED`, graine importée en révision 1 seulement, puis signalée et importée par une action explicite ; volume k8s sur tout `SILENE_HOME`, ConfigMap hors de lui | L6-b | — |
+| I-32 | Retour arrière et import : nouvelle révision, numéros jamais réutilisés ; état de service de l'active conservé ; écart non classé = plus large, hors d'une liste explicite de champs neutres | L6-b | — |
+| I-33 | Restauration depuis l'interface : préparée en service, bascule journalisée au démarrage suivant avec une révision `suspended` ; marqueur d'I-19 supprimé ; redémarrage proposé sous un superviseur connu | L6-c | — |
+| I-34 | Sauvegardes manuelles jamais supprimées d'office ; place vérifiée ; conseil puis incident au tableau de bord | L6-c, L6-d | Lecture de « rétention bornée », avec la validation de la spec |
+| I-35 | Erreurs : API en anglais avec codes stables ; interface traduite par code (`errors.<code>`) | L6-e | — |
+| I-36 | Parcours simple : Omeka S, OAI-PMH générique, fichiers ; ES, OS, Solr en configuration experte ; SPECS §26 amendé, pas réécrit | L6-f | Réécriture de §26, avec la validation de la spec |
+| I-37 | Copie complète ; la sélection des collections est le périmètre de publication | L6-f | — |
+| I-38 | Le désinstalleur du système garde les données ; choix, export et effacement dans Silene (« Retirer Silene ») | L6-g | — |
 
 ---
 
@@ -1218,7 +1226,7 @@ périmé.
 - INSTALL (restauration) et « Écarts L7-b » sont mis à jour.
 
 **Réviser si** L6 livre la restauration sur une installation vierge et
-les révisions de configuration (I-11). La suspension s'inscrit alors
+les révisions de configuration (I-11) — fait par I-33. La suspension s'inscrit alors
 comme une révision au moment de la restauration, sans marqueur. Réviser
 aussi si les pilotes jugent la reprise après restauration trop lourde :
 on exempterait alors une archive postérieure au dernier `full` et au
@@ -2151,6 +2159,726 @@ inapplicable telle quelle (par exemple, si le jeton du job ne peut pas
 lire l'environnement depuis `plan`). Cet écart revient seul à
 l'arbitrage, sans retenir les autres décisions.
 
+### I-31 — Autorité de la configuration : révisions et fichier graine (L6-b)
+
+Arbitrages I-31 à I-38 : agent d'analyse mandaté, 15 décembre 2026,
+sur les arbitrages ouverts A1 à A8 du lot L6 (« Arbitrages ouverts » du
+[plan](./plan-v1.md)) et sur deux précisions de L6-b écrites sans
+arbitrage (I-32).
+
+**Question (A1).** OPS-01 et I-11 introduisent des révisions immuables
+et un pointeur `config/active.json`. Aujourd'hui, la configuration est
+un fichier : `SILENE_HOME/config/silene.yaml`, ou le chemin de
+`SILENE_CONFIG_PATH`. Le manifeste k8s y monte une ConfigMap en lecture
+seule, sur `SILENE_HOME/config` ; `docker-compose.yml` monte
+`examples/config.docker.yaml` en lecture seule au même chemin ;
+`install.sh` (par `silene init`) et le lanceur de bureau l'écrivent une
+fois. Une fois les révisions en place, qu'est-ce qui fait foi ?
+
+**Analyse.**
+- *Le fichier fait foi, les révisions ne sont qu'un historique :* deux
+  écritures à tenir d'accord ; le pointeur atomique d'OPS-01 ne désigne
+  plus rien ; sous une ConfigMap en lecture seule, ni l'interface ni le
+  retour arrière ne peuvent écrire. Contraire à OPS-01.
+- *Les révisions font foi :* une seule source, celle qu'écrit le service
+  de publication (compare-and-swap, contrôles, `publication.revision`).
+  Reste à dire ce que devient le fichier.
+- *Fichier réimporté quand son empreinte change* (recommandation du
+  planificateur) :
+  - fichier et révisions divergent dès le premier changement fait dans
+    l'interface (mapping, politique, suspension, dépublication) : le
+    fichier n'en sait rien ;
+  - à la retouche suivante du fichier, même sans rapport (un délai
+    d'attente), l'import remplace tout l'état actif par le fichier. Une
+    suspension d'urgence (SEC-05), une dépublication ou un resserrement
+    de politique faits dans l'interface sont annulés au redémarrage, sans
+    que personne l'ait demandé : l'élargissement silencieux qu'I-11 et
+    I-19 interdisent ;
+  - après une restauration (I-33) sur une installation dont le fichier a
+    une autre empreinte que celle de l'archive, l'import défait la
+    restauration au démarrage suivant ;
+  - l'import a lieu au démarrage, sans personne devant l'écran pour
+    confirmer un élargissement.
+- *Graine importée une fois, puis import explicite :* le fichier ne crée
+  que la révision 1 ; un changement ultérieur est détecté, signalé, et
+  appliqué par une action humaine qui passe par les contrôles du retour
+  arrière (I-32). Le cas GitOps (ConfigMap modifiée) demande une
+  commande de plus ; Docker et Kubernetes sont optionnels (§4.1).
+- *État actuel des manifestes :* avec `readOnlyRootFilesystem: true` et
+  un seul volume sur `SILENE_HOME/data`, ni `config/`, ni `secrets/`, ni
+  `backups/` ne sont inscriptibles dans le pod. La sauvegarde avant
+  migration d'I-12 y échouerait déjà, et l'interface ne peut rien
+  enregistrer. Sous compose, `config/` est dans la couche du conteneur :
+  des révisions y seraient perdues à la recréation.
+- Une ConfigMap montée en répertoire passe par un lien symbolique
+  (`..data/silene.yaml`) : le refus des liens symboliques prévu pour
+  `SILENE_HOME/config` ne peut pas s'appliquer à la graine.
+- Aucune release n'existe : renommer `SILENE_CONFIG_PATH` ne casse
+  personne (AGENTS.md : la cohérence d'abord).
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Le fichier fait foi ; révisions en historique | Deux sources ; rien d'inscriptible sous une ConfigMap ; contraire à OPS-01 |
+| (b) Révisions seules ; plus de fichier | Plus de déploiement déclaratif ; k8s et compose passent par l'assistant |
+| (c) Révisions ; fichier graine réimporté quand son empreinte change | Une retouche du fichier annule au redémarrage les changements de l'interface, suspensions et dépublications comprises |
+| **(d) Révisions ; graine importée en révision 1 seulement, puis changement signalé et importé par une action explicite, sous les contrôles du retour arrière** | Une source ; aucun élargissement au démarrage ; une commande de plus en GitOps |
+
+**Retenu : (d).** L'option (c), recommandée par le planificateur, est
+écartée pour l'annulation silencieuse qu'elle permet.
+- *Autorité :* la révision que désigne `config/active.json` est la
+  configuration, partout : service, CLI, `Layout.current()` des
+  sauvegardes, `selfcheck`.
+- *Graine :* `SILENE_CONFIG_PATH` devient `SILENE_CONFIG_SEED`, lue par
+  `app/env.py`.
+  - Une variable `SILENE_CONFIG_PATH` encore posée fait refuser le
+    démarrage, par un message qui nomme `SILENE_CONFIG_SEED` et le
+    changement de sens (comme `proxy:` pour `network`, I-16).
+  - La graine est lue par son contenu, jamais écrite. Elle peut vivre
+    hors de `SILENE_HOME` et être un lien symbolique (ConfigMap).
+- *Révision 1,* au premier démarrage sans révision, après la sauvegarde
+  d'I-12 s'il y a des données, dans cet ordre :
+  1. `SILENE_HOME/config/silene.yaml` s'il existe (installation
+     antérieure à L6-b) : importé, puis renommé `silene.yaml.imported`,
+     pour qu'une retouche ne laisse pas croire qu'elle s'applique ;
+  2. sinon la graine, si elle est déclarée ;
+  3. sinon rien, comme aujourd'hui sans configuration ; `silene init`
+     écrit désormais la révision 1.
+
+  L'import passe par les validations du chargement et par
+  `publication.service.apply_config` (capacités, niveau). La révision
+  note son origine (`legacy`, `seed`, `init`) et l'empreinte SHA-256 du
+  fichier importé.
+- *Ensuite,* l'empreinte de la graine est comparée à celle du dernier
+  import, au démarrage et à chaque lecture du tableau de bord :
+  - différente : avertissement au journal, `conseil` dans la zone
+    Maintenance (« le fichier de configuration déclaré a changé ; il
+    n'est pas appliqué »), état dans `GET /admin/v1/config/revisions` et
+    dans `silene config status` ; rien n'est appliqué ;
+  - application par `silene config import` (la graine, ou un fichier
+    nommé, en CLI seulement), par `POST /admin/v1/config/import` et par
+    un bouton de la page « Historique » du mode expert. L'API et la page
+    n'importent que la graine déclarée, jamais un chemin reçu ;
+  - l'import crée une nouvelle révision selon les règles du retour
+    arrière (I-32) : état de service conservé, contrôle d'élargissement,
+    `409 import_widens` sans confirmation explicite.
+- *Déploiements :*
+  - k8s : ConfigMap montée en lecture seule sous `/etc/silene/seed/`,
+    `SILENE_CONFIG_SEED=/etc/silene/seed/silene.yaml` ; le volume
+    persistant couvre tout `SILENE_HOME` (`/var/lib/silene` : `config/`,
+    `secrets/`, `data/`, `backups/`), plus seulement `data/` ;
+    `readOnlyRootFilesystem` reste ;
+  - compose : volume nommé sur `/var/lib/silene` ; graine
+    `./examples/config.docker.yaml` montée en lecture seule sur
+    `/etc/silene/seed.yaml` ;
+  - archive serveur, poste de bureau, mode utilisateur : pas de graine.
+
+**Raisons.**
+- Une seule source de vérité, celle qu'écrit le service de publication :
+  c'est elle qui rend atomiques le pointeur, les secrets et le retour
+  arrière (OPS-01).
+- Aucun changement d'exposition au démarrage sans un humain qui le voit
+  (I-11, I-19 ; INS-08 : « aucun changement de politique d'exposition
+  silencieux »).
+- La graine garde le déploiement déclaratif pour la première
+  installation, son usage principal.
+
+**Conséquences.**
+- L6-b : `get_config_path()` cède la place à un lecteur de la révision
+  active ; les tests et scripts qui posent `SILENE_CONFIG_PATH` (17
+  fichiers) passent à `SILENE_CONFIG_SEED` ou à `silene init` ;
+  `user_errors.py` ne renvoie plus à `config/silene.yaml`.
+- Tests :
+  - graine importée en révision 1 ; graine modifiée → `conseil`,
+    révision active inchangée au redémarrage ;
+  - suspension faite dans l'interface, graine modifiée, redémarrage :
+    toujours suspendu ;
+  - `silene config import` qui élargit → `409 import_widens`, accepté
+    avec confirmation ;
+  - `SILENE_CONFIG_PATH` posée → démarrage refusé, message avec le
+    nouveau nom ;
+  - graine en lien symbolique acceptée ; `silene.yaml` antérieur importé
+    puis renommé ;
+  - test statique du manifeste k8s : volume inscriptible sur
+    `SILENE_HOME`, ConfigMap hors de `SILENE_HOME`.
+- docker-e2e : la configuration de l'image précédente devient la
+  révision 1.
+- Docs : INSTALL (graine, `silene config import`, k8s, compose), README,
+  CHANGELOG (variable renommée), commentaires du manifeste k8s.
+
+**Réviser si** un déploiement multi-instance ou entièrement déclaratif
+(GitOps sans interface) entre dans le périmètre. Il faudrait alors un
+mode « déclaré » où le fichier fait foi et où l'interface ne modifie plus
+la configuration : jamais les deux à la fois.
+
+### I-32 — Retour arrière : numérotation, état de service et élargissement (L6-b)
+
+**Question.** Le plan (L6-b) pose deux précisions sans arbitrage :
+(1) un retour arrière crée une nouvelle révision et `publication.revision`
+ne recule jamais ; (2) au contrôle d'élargissement, un écart non classé
+compte comme plus large. Les tenir ? Et que fait un retour arrière de
+l'état de service (en service, suspendu, dépublié) ?
+
+**Analyse.**
+- *Numérotation.*
+  - `publication.revision` entre dans les ETag et dans les jetons de
+    reprise OAI (TST-08). Revenir à un numéro déjà servi ferait accepter
+    un ETag ou un jeton émis pour un autre contenu : un 304 sur une
+    réponse périmée, une reprise OAI sous une autre politique.
+  - `with_revision` donne déjà « inchangé ou +1 » : il suffit que le
+    retour arrière passe par `apply_config`.
+  - Un numéro de révision de configuration réutilisé rendrait ambigus
+    les jobs et les contextes de requête qui le portent (OPS-02).
+- *Écarts non classés.*
+  - Les axes nommés (statut, périmètre, matrice champ × usage, capacités
+    anonymes, OAI) ne couvrent pas tout : une autre source ou une autre
+    collection (`backend`), CORS, IIIF, un champ ajouté plus tard au
+    modèle.
+  - Compter l'inconnu comme plus large est la seule règle sûre.
+  - Appliquée à toute la configuration, elle demanderait une
+    confirmation pour un délai d'attente ou un niveau de journal ; la
+    confirmation deviendrait un réflexe.
+- *État de service.* `publication.status` mêle l'état de service
+  (`unpublished`, `suspended`, en service) et le mode d'accès (`private`,
+  `partners`, `public`). Restaurer l'état de la révision k :
+  - lèverait une suspension sans passer par `resume()`, donc sans le
+    refus `409 visibility_stale` d'I-15 ni la raison
+    `restored_from_backup` d'I-19 et d'I-33. Une confirmation
+    d'élargissement n'y supplée pas : elle ne vérifie pas la fraîcheur ;
+  - republierait une installation dépubliée (L6-g) ;
+  - ou dépublierait en douce, ce qui n'est pas plus voulu.
+
+  Le mode d'accès, lui, fait partie de la politique : revenir de
+  `public` à `partners` est un retour arrière légitime.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Restaurer la révision k telle quelle, numéros compris | ETag et jetons OAI réutilisés ; suspension levée hors de `resume()` |
+| (b) Nouvelle révision, numéros croissants, contenu de k entier (état de service compris) sous confirmation | Numéros sûrs ; une confirmation contourne I-15 |
+| **(c) Nouvelle révision, numéros croissants ; état de service de l'active conservé ; mode d'accès et politique de k sous contrôle d'élargissement ; écart non classé = plus large, sur toute la configuration hors d'une liste explicite de champs neutres** | Numéros sûrs ; ni levée de suspension ni (dé)publication par retour arrière ; confirmation réservée à l'exposition |
+
+**Retenu : (c).** Les deux précisions du plan sont confirmées et
+complétées.
+- *Numéros :* un retour arrière crée la révision n+1 au contenu de k, par
+  `apply_config` (contrôles, compare-and-swap). Sur une installation, ni
+  `publication.revision` ni le numéro de révision de configuration ne
+  reculent ni ne sont réutilisés, restauration comprise (I-33).
+- *État de service conservé,* au retour arrière comme à l'import (I-31) :
+  - `unpublished` reste `unpublished` ; `suspended` reste `suspended`,
+    raison gardée ; en service reste en service ;
+  - le mode d'accès de k s'applique à `status` si l'active est en
+    service, à `resume_status` si elle est suspendue : `resume()`
+    l'appliquera ensuite, sous la garde d'I-15 ;
+  - une révision k sans mode d'accès (jamais publiée) garde celui de
+    l'active ;
+  - publier, suspendre, reprendre et dépublier restent les seules
+    opérations qui changent l'état de service.
+- *Élargissement :*
+  - la comparaison porte sur la configuration effective entière, sauf
+    une liste explicite de champs neutres (délais, tentatives,
+    journalisation, rétention, chemins de stockage…), tenue dans le code
+    à côté du classificateur ;
+  - chaque axe classé (mode d'accès, périmètre, matrice champ × usage,
+    capacités anonymes, OAI) dit plus large, égal ou plus étroit ;
+  - tout autre écart hors des champs neutres compte comme plus large, en
+    particulier un changement de source (connecteur, URL, index,
+    collection).
+- *Confirmation :* `409 rollback_widens` (`409 import_widens` pour I-31)
+  avec la liste des axes élargis, en codes stables. La confirmation nomme
+  la paire (révision active, révision cible) ; si l'active a changé
+  entre-temps, `409 conflict` et nouveau contrôle.
+
+**Raisons.**
+- Des numéros monotones gardent sans ambiguïté ETag, jetons OAI,
+  contextes de requête et jobs, sans rien de plus que ce que fait déjà
+  `with_revision`.
+- L'état de service a ses propres gardes (I-15, I-19, SEC-05) : un
+  retour arrière n'a pas à les contourner, même confirmé.
+- « Inconnu = plus large » est sûr ; la liste neutre explicite garde la
+  confirmation rare, donc lue.
+
+**Conséquences.**
+- L6-b : le classificateur et la liste neutre vivent dans un module de
+  service ; un test statique parcourt chaque champ d'`AppConfig`, bloc
+  par bloc : un champ ni neutre ni couvert par un axe compte comme plus
+  large, et la liste neutre ne peut grandir que par un changement relu
+  du test.
+- L'axe « statut » de la liste du plan devient « mode d'accès ».
+- Tests :
+  - retour arrière vers k : révision n+1, `publication.revision`
+    strictement croissante, contenu de k ;
+  - active suspendue → reste suspendue, `resume_status` = mode de k,
+    `resume()` refusé sur miroir périmé ; active dépubliée → reste
+    dépubliée ;
+  - chaque axe qui élargit, et un changement de source, refusés sans
+    confirmation ; un champ neutre seul passe sans confirmation ;
+  - confirmation pour (n, k) refusée si l'active est devenue n+1.
+
+**Réviser si** des exploitants demandent qu'un retour arrière reprenne
+une publication suspendue en une seule action : il faudrait y rejouer les
+gardes de `resume()`, pas les contourner.
+
+### I-33 — Restauration depuis l'interface ; suspension par révision (L6-c ; révise I-19)
+
+**Question (A2, A3).**
+- A2 : §5.1 exclut le terminal du parcours simple. Comment restaurer une
+  sauvegarde depuis l'interface, alors que `silene update restore` exige
+  le service arrêté ?
+- A3 : la clause « Réviser si » d'I-19 prévoyait d'inscrire la
+  suspension comme une révision une fois I-11 livrée. Faut-il le faire ?
+
+**Analyse.**
+- *Restaurer à chaud* (fermer les bases, échanger, rouvrir) : requêtes
+  en vol, adaptateur et ordonnanceur à drainer ; sous Windows, des
+  fichiers SQLite ouverts qu'on ne peut ni renommer ni supprimer. Une
+  panne entre deux échanges laisserait un mélange, ce que TST-17 et
+  l'acceptation de L6-c interdisent.
+- *Préparer en service, basculer au démarrage :* tout ce qui peut échouer
+  (lecture, sommes, format, place, extraction) se fait pendant que
+  Silene sert, sans rien changer. La bascule a lieu au seul moment où
+  aucune base n'est ouverte, celui où I-12 migre déjà.
+- *Redémarrer depuis l'interface* n'a de sens que si quelqu'un relance
+  le processus :
+  - systemd : `Restart=on-failure` ne relance pas une sortie en 0 ;
+  - lanceur de bureau : il possède le processus et peut relancer son
+    serveur ;
+  - k8s (`restartPolicy: Always`) relance toujours ; compose seulement
+    avec `restart:` ;
+  - `silene start` en mode utilisateur : personne.
+
+  Un bouton qui arrête un service que rien ne relance fabrique une
+  panne.
+- *Marqueur d'I-19 :* un fichier à part, lu au démarrage suivant, qui
+  suspend par `apply_config`. Avec les révisions, la suspension peut
+  faire partie de l'état restauré lui-même. Il n'y a plus d'instant où
+  l'état restauré est actif sans être suspendu, ni de démarrage refusé
+  parce que la suspension a échoué : elle échoue avec la bascule.
+- Aucune release n'existe, donc aucune version installée n'écrit le
+  marqueur : le garder par compatibilité serait du code mort.
+- *Numérotation :* une archive porte ses révisions et sa
+  `publication.revision`, souvent plus anciennes que celles de l'état
+  remplacé. Sur la même installation, la clé HMAC OAI (hors archive) et
+  les caches des clients survivent : I-32 s'applique.
+- Une restauration remplace les données présentes : depuis l'interface,
+  le mauvais fichier choisi par erreur ne doit pas être irréversible.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Restauration à chaud | Drainage ; fichiers ouverts sous Windows ; mélange possible |
+| **(b) Archive vérifiée et préparée en service ; bascule journalisée au démarrage suivant, avant l'ouverture des bases ; révision `suspended` écrite dans la bascule ; redémarrage proposé seulement sous un superviseur connu** | Aucun mélange ; suspension atomique avec l'état restauré ; marqueur supprimé |
+| (c) Terminal seulement (service arrêté) | Contraire à §5.1 sur le poste |
+| (d) (b) en gardant le marqueur d'I-19 | Deux mécanismes ; un instant non suspendu possible entre bascule et lifespan |
+
+**Retenu : (b)**, recommandations A2 et A3 du planificateur, précisées.
+- *Préparation* (interface, API admin, ou CLI quand le service tourne) :
+  - vérification de l'archive (sommes, `contains_secrets`), refus d'un
+    format plus récent, place vérifiée ;
+  - sauvegarde automatique de l'état présent (`auto-pre-restore-*`,
+    format I-10) : une restauration se défait par une autre ;
+  - extraction dans `SILENE_HOME/restore/staged-<id>/`, puis écriture
+    atomique de `restore/pending.json`, en dernier ;
+  - annulable depuis l'interface tant que le service n'a pas redémarré.
+- *Bascule,* au démarrage suivant, dans le prédémarrage de `silene run`,
+  `silene start` et du lanceur de bureau, avant la migration d'I-12 et
+  avant l'ouverture de toute base :
+  1. journal `restore/switch.json` écrit d'abord ; état remplacé déplacé
+     dans `restore/replaced-<date>/`, état préparé mis en place (bases,
+     révisions) ;
+  2. si la révision active restaurée est en service : nouvelle révision
+     `suspended`, `resume_status` = son mode d'accès, raison
+     `restored_from_backup: <archive>` ; numéro de révision et
+     `publication.revision` = le plus grand de l'archive et de l'état
+     remplacé, plus un (I-32) ;
+  3. pointeur, puis suppression du journal et de `pending.json`.
+
+  Un démarrage qui trouve le journal défait la bascule (état remplacé
+  remis), puis la retente une fois ; un second échec abandonne la
+  restauration préparée, avec un `incident` au tableau de bord. Jamais
+  un mélange. Un processus lancé autrement (uvicorn direct) refuse de
+  démarrer tant qu'un journal ou une restauration préparée existe, en
+  nommant `silene run`.
+- *Marqueur d'I-19 supprimé :* `restore_pending.json` et
+  `restore_marker.apply_pending` disparaissent.
+  - `silene update restore` et `silene backup restore`, service arrêté :
+    préparation et bascule tout de suite, même code.
+  - `silene update mark-restored` (copie brute remise par
+    `install.sh --rollback`) écrit seulement la révision `suspended`.
+  - L'exemption d'I-19 ne change pas : `--rollback` d'une mise à jour et
+    restauration interne d'une migration échouée n'écrivent rien.
+- *Redémarrage :* l'interface propose « Redémarrer maintenant » seulement
+  si un superviseur relancera le processus :
+  - unité systemd : `Environment=SILENE_SUPERVISOR=systemd` et
+    `RestartForceExitStatus=75` ; Silene sort en 75 (`EX_TEMPFAIL`)
+    après drainage ;
+  - lanceur de bureau : drapeau en mémoire (comme I-28) ; il relance son
+    serveur ;
+  - conteneur : `SILENE_SUPERVISOR=container`, posé par le manifeste k8s
+    et par compose (qui reçoit `restart: unless-stopped`) ;
+  - sinon, pas de bouton : un texte « arrêtez puis relancez Silene »,
+    avec la commande du mode courant.
+
+  `SILENE_SUPERVISOR` est lue par `app/env.py` ; elle ne fait
+  qu'afficher un bouton et n'ouvre aucun droit.
+- La règle d'I-19 ne change pas : toute restauration manuelle laisse la
+  publication suspendue, et la reprise est manuelle, refusée sur un
+  miroir périmé (I-15). Seul son mécanisme change.
+
+**Raisons.**
+- La bascule hors service est la seule qui tienne TST-17 et l'acceptation
+  de L6-c (« panne pendant la bascule : état antérieur intact ») sur les
+  trois OS.
+- Une suspension écrite avec l'état restauré ne peut pas manquer ; un
+  marqueur le pouvait.
+- Un bouton de redémarrage qui arrête sans relancer serait une panne
+  fabriquée par l'interface.
+
+**Conséquences.**
+- L6-c : `app/update/restore_marker.py` et ses appels supprimés.
+- Tests :
+  - ceux d'I-19 réécrits sur la révision : suspendu dès le démarrage,
+    raison, reprise acceptée sur miroir frais, `409 visibility_stale`
+    sur miroir périmé, `--rollback` sans révision ajoutée ;
+  - panne injectée à chaque étape de la bascule (avant, pendant, après
+    le pointeur) : état antérieur ou restauré complet, jamais un
+    mélange ;
+  - annulation d'une restauration préparée ; `publication.revision`
+    après restauration supérieure à celle de l'état remplacé ;
+  - bouton absent sans `SILENE_SUPERVISOR` ; sortie 75 relancée sous un
+    systemd réel (`test-systemd.sh`).
+- Unité systemd, manifeste k8s, compose : variables et `restart:`
+  ci-dessus.
+- Docs : INSTALL (restauration depuis l'interface, redémarrage selon le
+  mode), CHANGELOG ; « Écarts L7-b » du plan renvoie à I-33 pour le
+  marqueur.
+
+**Réviser si** un mode de déploiement sans superviseur devient courant
+(le bouton y manque), ou si une instance qu'on ne peut pas redémarrer
+demande une restauration à chaud.
+
+### I-34 — Rétention des sauvegardes manuelles (L6-c)
+
+**Question (A5).** OPS-04 demande une « rétention bornée ». I-10 ne borne
+que les sauvegardes automatiques (7). Que faire des manuelles ?
+
+**Analyse.**
+- Supprimer d'office une sauvegarde qu'un humain a demandée, c'est
+  détruire en silence ce qu'il croit avoir. La plus ancienne est souvent
+  celle qu'on garde exprès (avant un grand changement).
+- Laisser croître sans limite remplit le disque. Le premier effet
+  visible serait le refus de la sauvegarde avant migration
+  (`update_insufficient_space`, I-12), donc d'une mise à jour :
+  explicite, mais tardif.
+- Un quota qui refuse la création force un choix humain, mais au mauvais
+  moment : juste avant une opération risquée.
+- Les manuelles se téléchargent (export) : les garder hors de la machine
+  est l'usage à recommander.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder les N dernières manuelles (N = 10) | Suppression silencieuse d'une sauvegarde voulue |
+| (b) Quota de taille, création refusée au-delà | Refus au moment d'une opération risquée |
+| **(c) Jamais supprimées d'office ; place vérifiée avant chaque création ; conseil, puis incident, au tableau de bord** | Aucune perte silencieuse ; la borne est une décision humaine, signalée tôt |
+
+**Retenu : (c)**, recommandation du planificateur, avec un seuil
+d'incident.
+- Manuelles (`manual-*`) : supprimées seulement par l'exploitant
+  (interface, API, `silene backup delete`).
+- Automatiques (`auto-*`, dont `auto-pre-restore-*` d'I-33) : 7 gardées
+  (I-10) ; l'élagage ne touche jamais une manuelle.
+- Création refusée sans rien écrire si la place manque
+  (`backup_insufficient_space`, même calcul qu'I-12).
+- Tableau de bord, zone Maintenance :
+  - `conseil` au-delà de 10 manuelles, avec leur taille totale et
+    l'action « télécharger, puis supprimer les plus anciennes » ;
+  - `conseil` quand la place libre passe sous la taille de la plus
+    grosse sauvegarde ;
+  - `incident` quand la place libre ne permet plus la sauvegarde avant
+    migration (calcul d'I-12) : la prochaine mise à jour serait refusée.
+- Lecture de « rétention bornée » : une règle écrite et visible
+  (automatiques : 7 ; manuelles : décision de l'exploitant, alertée),
+  pas une suppression automatique.
+
+**Raisons.** Une sauvegarde est ce qu'on veut retrouver quand le reste a
+échoué : elle ne se perd jamais sans qu'un humain l'ait voulu. Les
+alertes portent la borne avant qu'elle ne bloque une mise à jour.
+
+**Conséquences.**
+- L6-c et L6-d : préfixes, code d'erreur, trois indicateurs.
+- Tests : douze manuelles et une place qui baisse → aucune supprimée,
+  `conseil` puis `incident` ; l'élagage des automatiques laisse les
+  manuelles.
+- INSTALL : rétention et procédure d'effacement (OPS-04).
+- La lecture de « rétention bornée » est soumise au mainteneur avec la
+  validation de la spécification V1 ; elle ne bloque pas la boucle.
+
+**Réviser si** des pilotes laissent le disque se remplir malgré les
+alertes : on ajouterait un plafond configurable, désactivé par défaut.
+
+### I-35 — Langue des messages d'erreur (L6-e)
+
+**Question (A7).** §5.1 veut FR et EN sur tous les écrans et toutes les
+erreurs ; §14 veut des « erreurs machine stables indépendamment de la
+langue ». L'API doit-elle traduire ses messages ?
+
+**Analyse.**
+- Les clients de l'API publique sont des programmes : ils lisent le code
+  (SPECS §24), pas la phrase. Une phrase traduite selon
+  `Accept-Language` rendrait le corps variable, donc l'ETag et les
+  caches aussi.
+- L'OAI-PMH a ses codes et ses messages, définis par le protocole.
+- L'interface d'administration est le lieu des humains, et elle connaît
+  la langue choisie.
+- Les messages `AppError` sont en anglais et parfois techniques (noms de
+  champ, URL) ; `user_errors.py` a commencé un catalogue, en anglais.
+- Les `details` peuvent porter des valeurs venues de la source : les
+  interpoler dans un texte d'interface exige l'échappement.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) API traduite selon `Accept-Language` | Contrat variable, caches par langue, deux catalogues côté API |
+| **(b) API : message anglais et code stable ; interface : texte du catalogue `errors.<code>` dans sa langue** | Contrat stable ; traduction là où sont les humains |
+| (c) Les deux | Le coût de (a) sans besoin |
+
+**Retenu : (b).**
+- API publique, API admin, OAI-PMH et CLI : messages anglais, codes
+  stables (§14) ; aucun `Accept-Language` lu pour les erreurs.
+- Interface :
+  - texte `errors.<code>` (ou `errors.<code>.<sujet>` quand
+    `user_errors.py` distingue un sujet), en FR et en EN, avec une
+    action proposée ;
+  - valeurs de `details` interpolées et échappées (gabarits à
+    échappement automatique) ;
+  - le message anglais de l'API n'apparaît qu'en mode expert, à côté du
+    texte traduit.
+- Code sans entrée au catalogue : texte générique traduit, avec le code,
+  et une ligne au journal ; jamais le message anglais seul en mode
+  simple. Le test statique de L6-e (chaque code qui peut atteindre
+  l'interface a ses deux entrées) fait de ce cas une anomalie.
+- `user_errors.py` devient la table (code, sujet) → clé de catalogue ;
+  ses textes passent au catalogue i18n.
+
+**Raisons.** Le contrat reste le même pour tous les clients ; la langue
+est l'affaire de l'interface, qui la connaît.
+
+**Conséquences.** L6-e : catalogue, balayage AST des codes, test FR/EN ;
+aucun changement de l'API publique ni de SPECS §24. README (erreurs).
+
+**Réviser si** un client humain de l'API publique (un portail sans
+interface propre) demande des messages traduits : ce serait un champ en
+plus, jamais à la place du message anglais.
+
+### I-36 — Périmètre du parcours simple (L6-f)
+
+**Question (A4).** Quelles sources l'assistant simple (§5.2, écrans 0 à
+6, sans vocabulaire technique) prend-il en charge, et que devient
+SPECS §26 ?
+
+**Analyse.**
+- Omeka S (L4), l'OAI-PMH générique (I-6, acquittement
+  `verified_public_surface`) et les fichiers (I-8) se décrivent en termes
+  métier : une adresse ou un fichier, des collections, des notices.
+- ES, OpenSearch et Solr (D-1 : lecture directe seulement) exigent de
+  nommer un index, des champs et leurs types : le vocabulaire que §5.1
+  bannit du mode simple. Leurs exploitants sont des services
+  informatiques, que l'assistant générique actuel (8 étapes) sert déjà.
+- Les profils de L5 (Koha, PMB, AtoM, CollectiveAccess, SRU) ne sont pas
+  qualifiés : sans profil, un entrepôt Koha est un OAI-PMH générique.
+- SPECS.md est la spécification en vigueur (AGENTS.md). Son §26 décrit
+  sept écrans « au minimum », dans un vocabulaire d'index (« liste
+  index/collections »).
+  - La configuration experte les tient tous, pour toute source.
+  - Le parcours simple en tient le contenu (connexion, collections,
+    mapping, profil d'exposition, accès, test) en langage métier.
+  - Réécrire §26 sur les écrans 0 à 6 reviendrait à faire entrer §5.2 de
+    la proposition V1 dans la spécification en vigueur, ce que seul le
+    mainteneur peut faire en validant la proposition.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| **(a) Simple : Omeka S, OAI-PMH générique, fichiers ; ES, OS, Solr en configuration experte ; chaque profil L5 rejoint le simple une fois qualifié** | §5.1 tenu ; rien de technique dans le simple |
+| (b) Toutes les sources dans le simple | Vocabulaire d'index dans le simple, contraire à §5.1 |
+| (c) Omeka S seul | OAI-PMH et fichiers, les cas les plus courants, passent par l'expert |
+
+**Retenu : (a)**, avec une correction au plan : SPECS §26 est
+**amendé, pas réécrit**.
+- Écran 1 : ES, OS ou Solr détecté → explication et lien vers la
+  configuration experte, jamais un échec.
+- Un profil L5 qualifié au niveau A entre dans le parcours simple par le
+  registre (§6.1), sans nouvel arbitrage.
+- SPECS §26 reçoit une note : les sept écrans sont tenus par la
+  configuration experte ; le parcours simple les couvre pour les sources
+  reconnues, en langage métier (renvoi à la spécification V1, §5.2). La
+  réécriture de §26 sur les écrans 0 à 6 attend la validation de la
+  spécification V1.
+
+**Raisons.** §5.1 interdit le vocabulaire d'index en mode simple ; les
+sources qui l'exigent ont des exploitants techniques ; et la
+spécification en vigueur ne change pas par un arbitrage d'exécution.
+
+**Conséquences.** L6-f : chaque classe du corpus de détection mène à son
+parcours (simple, expert, fiche INS-13) ; une URL ES mène à
+l'explication et à l'expert, jamais au simple. SPECS §26 amendé, README
+(parcours).
+
+**Réviser si** le mainteneur valide la spécification V1 (réécrire alors
+§26), ou si le panel (L8) montre des exploitants ES, OS ou Solr non
+techniques.
+
+### I-37 — Sélection des collections à l'écran 2 (L6-f)
+
+**Question (A6).** La sélection des collections règle-t-elle ce que
+Silene copie (moissonnage sélectif), ou ce qu'il publie d'une copie
+complète ?
+
+**Analyse.**
+- *Moissonnage sélectif* (sets OAI, `item_set_id` d'Omeka S) :
+  - en OAI-PMH, la plupart des entrepôts ne signalent pas comme supprimée
+    dans un set une notice qui en sort. Une notice retirée d'une
+    collection publiée (déplacée vers un set interne, devenue privée)
+    resterait au miroir, et servie. Les gardes de visibilité (I-6, DP-9)
+    supposent de voir l'appartenance courante de chaque notice ;
+  - « notices sans collection » ne se moissonne pas par set ;
+  - une notice dans plusieurs sets est vue plusieurs fois ;
+  - élargir la sélection demande un nouveau moissonnage.
+- *Copie complète, périmètre de publication* (L1,
+  `app/publication/scope.py`) :
+  - chaque moissonnage voit les sets courants de chaque notice : une
+    sortie de collection est vue au passage suivant ;
+  - changer la sélection change la publication sans recopie (nouvelle
+    révision, I-32) ;
+  - coût : la première copie est entière (charge sur la source, place) ;
+    les suivantes sont incrémentales (`from`), d'une charge comparable.
+- Ce qui est copié sans être publié est public à la source (Silene ne lit
+  que la surface publique, I-6) : la copie complète n'expose rien de
+  plus, elle garde davantage.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Moissonnage sélectif | Moins de charge et de place ; sorties de collection invisibles en OAI, donc servies |
+| **(b) Copie complète ; la sélection est le périmètre de publication** | Sorties de collection vues ; aucune recopie ; première copie plus lourde |
+| (c) Sélectif quand la source le permet, complet sinon | Deux sémantiques de visibilité selon la source |
+
+**Retenu : (b)**, recommandation du planificateur.
+- Rien de présélectionné (INS-05 : privé par défaut). Passage de
+  l'écran 2 : au moins une collection, ou une collection vide
+  explicitement acceptée (§5.2).
+- « Notices sans collection » est une entrée comme les autres. Son
+  compte, comme tout compte, n'est affiché que mesuré (API de la source,
+  ou synchronisation) ; sinon « inconnu » (§13.1), jamais une
+  soustraction de comptes par set.
+- Avant la première copie : place estimée et vérifiée (INS-07, INS-12) ;
+  un volume inconnu est affiché comme inconnu.
+- En mode direct (I-5), la même sélection est le même périmètre,
+  appliqué à la requête.
+
+**Raisons.** La sûreté de la visibilité l'emporte sur la place : une
+notice sortie d'une collection publiée doit cesser d'être servie, et
+seul un moissonnage complet le garantit en OAI-PMH.
+
+**Conséquences.**
+- L6-f : écran 2 sur le périmètre de L1.
+- Tests sur le bouchon OAI (deux sets) : une notice qui passe du set
+  publié à l'autre cesse d'être servie après la synchronisation
+  suivante ; changer la sélection ne lance aucun job de copie ; aucun
+  compte « sans collection » déduit.
+- TODO explicite : moissonnage sélectif en configuration experte pour
+  les très gros entrepôts, après mesure (L8).
+
+**Réviser si** la mesure de L8 montre une première copie inacceptable
+pour une source réelle (charge ou place). Un moissonnage sélectif expert,
+assorti d'un moissonnage complet périodique pour la visibilité, serait
+alors à arbitrer.
+
+### I-38 — Désinstallation du poste (L6-g)
+
+**Question (A8).** INS-09 : « désinstallation avec choix de
+conserver/exporter les données ou de les supprimer ; expliquer
+l'impact ». Le MSI garde les données ; le `.pkg` macOS n'a pas de
+désinstalleur. Où placer ce choix ?
+
+**Analyse.**
+- MSI : un dialogue de choix demande un modèle WiX dérivé de celui de
+  Briefcase, et une désinstallation silencieuse (`/qn`) ne peut rien
+  demander. Effacer les données depuis le MSI est faisable, mais sans
+  export préalable.
+- `.pkg` : macOS n'offre aucun désinstalleur ; un script fourni serait
+  un outil en terminal, contraire à §5.1.
+- Silene, lui, peut expliquer l'impact (clés, miroir, API), exporter
+  (L6-c) et effacer, dans la langue choisie, avec confirmation.
+- Effacer `SILENE_HOME` pendant que Silene tourne : sous Windows, les
+  bases ouvertes ne se suppriment pas. Il faut arrêter le serveur
+  d'abord ; le lanceur de bureau possède le processus et sait libérer
+  bases et verrou (`release_store()`, I-29).
+- Sur un serveur, effacer `/var/lib/silene`, l'unité et le compte
+  demande root : c'est `uninstall.sh --purge`.
+- Les données gardées contiennent des secrets (clé admin, clé HMAC OAI,
+  identifiants de la source) : « garder » doit le dire.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Choix dans le désinstalleur du système | Modèle WiX dérivé ; rien sous macOS ; pas d'export |
+| **(b) Le désinstalleur du système retire le programme et garde les données ; choix, export et effacement dans Silene (page « Retirer Silene »)** | Un seul lieu, traduit, avec export ; rien de nouveau à empaqueter |
+| (c) Script de désinstallation macOS | Terminal ; contraire à §5.1 |
+
+**Retenu : (b)**, recommandation du planificateur, précisée.
+- Page « Retirer Silene » (mode simple), sur toute installation :
+  - impact sur clés, miroir et API, dont les copies déjà faites par des
+    tiers (§13.4) ;
+  - les actions de L6-g (dépublier, révoquer, arrêter les jobs,
+    supprimer le miroir), l'export d'une sauvegarde (L6-c) et de la
+    configuration expurgée ;
+  - l'emplacement des données, avec l'avertissement que les données
+    gardées contiennent les identifiants de la source et les clés.
+- « Effacer toutes les données de ce poste » n'existe que dans le
+  lanceur de bureau (drapeau en mémoire, comme I-28) :
+  - après une offre d'export et une confirmation tapée ;
+  - le lanceur arrête le serveur, libère bases et verrou, efface son
+    répertoire de données, affiche le résultat et sort ;
+  - il n'efface que `desktop_home_dir()`, et seulement s'il y trouve la
+    disposition d'une installation Silene ; un `SILENE_HOME` différent
+    ou un lien symbolique font refuser l'effacement.
+- Sur un serveur ou en mode utilisateur, la page donne la commande
+  (`silene backup create`, puis `uninstall.sh --purge`, ou la suppression
+  du répertoire) au lieu du bouton.
+- Ensuite, le désinstalleur du système (Paramètres de Windows ; sous
+  macOS, application à la corbeille et `pkgutil --forget`, documenté)
+  retire le programme, et les données restent ou non selon le choix fait
+  avant.
+
+**Raisons.** Le choix d'INS-09 se fait là où l'on peut expliquer,
+exporter et confirmer, dans la langue de l'utilisateur ; les
+désinstalleurs des deux OS ne le permettent pas, et leur comportement
+actuel (données gardées) est le défaut sûr.
+
+**Conséquences.**
+- L6-g : effacement par un service, déclenché par `app/desktop.py`.
+- Tests : effacement refusé hors du lanceur, sans confirmation, ou sur
+  un répertoire qui n'est pas celui du poste ; effacement réel par le
+  lanceur `--headless` (répertoire vidé, processus terminé).
+- `desktop-package.yml` : désinstallation qui garde les données, puis
+  effacement fait depuis Silene.
+- INSTALL et docs/first-launch.md : ordre des étapes, emplacement des
+  données par OS.
+
+**Réviser si** Briefcase permet un dialogue de désinstallation sur les
+deux OS, ou si le panel (L8) montre des utilisateurs qui désinstallent
+sans passer par la page.
+
 ---
 
 ## Ce qui reste bloqué sur un humain
@@ -2168,4 +2896,4 @@ l'arbitrage, sans retenir les autres décisions.
 | Instance AtoM ou CA si le harnais CI échoue deux fois | L5 | Générique B, profil C |
 | Utilisateur non technique observé (critère L4), panel d'au moins 10 personnes, lecteur d'écran | L4, L6, L8 | Critères marqués BLOQUÉ (humain) ; le reste du lot avance |
 | Corpus réel par profil, poste de référence, audit de sécurité indépendant | L8 | Recette incomplète ; releases `1.0.0-rc.N` seulement |
-| Fusion des PR, tags de release, validation de la spec V1 (dont l'écart du poste Linux sans démarrage en un clic, I-26) et du libellé AGENTS.md sur le chemin d'écriture | tous | La boucle prépare, ne fusionne ni ne publie |
+| Fusion des PR, tags de release, validation de la spec V1 (dont l'écart du poste Linux sans démarrage en un clic, I-26, la lecture de « rétention bornée », I-34, et la réécriture de SPECS §26, I-36) et du libellé AGENTS.md sur le chemin d'écriture | tous | La boucle prépare, ne fusionne ni ne publie |
