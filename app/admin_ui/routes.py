@@ -769,22 +769,22 @@ def _render_imports(
     sources = container.store.list_import_sources()
     # Flatten the last 3 runs per source into one table so operators
     # can eyeball overall health without clicking into each source.
+    # Synchronisations are jobs (decision I-4): show the latest ones.
+    label_by_job_source = {f"source-{src.id}": src.label for src in sources}
     recent_runs: list[_RunRow] = []
-    label_by_id = {src.id: src.label for src in sources}
-    for src in sources:
-        for run in container.store.list_import_runs(src.id, limit=3):
-            recent_runs.append(
-                {
-                    "source_label": label_by_id.get(run.source_id, f"#{run.source_id}"),
-                    "started_at": run.started_at,
-                    "ended_at": run.ended_at,
-                    "status": run.status,
-                    "records_ingested": run.records_ingested,
-                    "records_failed": run.records_failed,
-                    "error_message": run.error_message,
-                }
-            )
-    recent_runs.sort(key=lambda r: r["started_at"], reverse=True)
+    for job in container.jobs.repository.recent(limit=20):
+        source_label = label_by_job_source.get(job.source_id, job.source_id)
+        recent_runs.append(
+            {
+                "source_label": source_label,
+                "started_at": job.started_at or job.created_at,
+                "ended_at": job.ended_at,
+                "status": job.state,
+                "records_ingested": job.counters.get("accepted", 0),
+                "records_failed": job.counters.get("invalid", 0),
+                "error_message": job.error_code,
+            }
+        )
     return _render(
         "imports.html",
         request,
@@ -819,6 +819,7 @@ _ALLOWED_KINDS = {
     "marcxml_file",
     "csv_file",
     "ead_file",
+    "dc_xml_file",
 }
 _MARC_FLAVORS = {"marc21", "unimarc"}
 _ALLOWED_SCHEDULES = {"hourly", "6h", "daily", "weekly"}
@@ -841,10 +842,11 @@ async def imports_add(request: Request) -> Response:
     set_spec = (data.get("set_spec") or "").strip() or None
     schema_profile = (data.get("schema_profile") or "library").strip()
 
-    if not label or not url:
+    if not label or (kind.startswith("oaipmh") and not url):
+        # A file source needs no path: its file is uploaded (I-15).
         return _render_imports(
             request,
-            error="Label and URL or file path are both required.",
+            error="A label is required, and the base URL of an OAI-PMH source.",
             status_code=400,
         )
     if kind not in _ALLOWED_KINDS:
@@ -871,7 +873,7 @@ async def imports_add(request: Request) -> Response:
         metadata_prefix = flavor_hint
     elif kind == "oaipmh_ead":
         metadata_prefix = "ead"
-    elif kind in {"lido_file", "csv_file", "ead_file"}:
+    elif kind in {"lido_file", "csv_file", "ead_file", "dc_xml_file"}:
         metadata_prefix = ""
     elif metadata_prefix not in _ALLOWED_PREFIXES:
         return _render_imports(request, error="Unsupported metadata prefix.", status_code=400)
@@ -888,7 +890,7 @@ async def imports_add(request: Request) -> Response:
     container.store.add_import_source(
         label=label,
         kind=kind,
-        url=url,
+        url=url or None,
         metadata_prefix=metadata_prefix or None,
         set_spec=set_spec,
         schema_profile=schema_profile,
@@ -907,14 +909,22 @@ async def imports_run(request: Request, source_id: int) -> Response:
     if csrf_error is not None:
         return csrf_error
 
-    del source_id  # every source answers the same while imports are frozen (D-2)
+    from app.admin_api.imports import submit_source
+
+    src = container.store.get_import_source(source_id)
+    if src is None:
+        return _render_imports(request, error="Import source not found.", status_code=404)
+    try:
+        job = await run_in_threadpool(submit_source, src)
+    except AppError as exc:
+        return _render_imports(request, error=exc.message, status_code=exc.status_code)
     return _render_imports(
         request,
-        error=(
-            "Imports are frozen: they will run into Silene's local store, "
-            "which arrives in a later version. Nothing is written to your backend."
+        message=(
+            f"Synchronisation queued as job {job.id} ({job.params.get('mode')}). "
+            "It writes to Silene's own store, never to your backend."
         ),
-        status_code=409,
+        status_code=202,
     )
 
 
@@ -926,8 +936,14 @@ async def imports_delete(request: Request, source_id: int) -> Response:
     csrf_error = await _enforce_csrf(request)
     if csrf_error is not None:
         return csrf_error
-    if not container.store.delete_import_source(source_id):
-        return _render_imports(request, error="Unknown source.", status_code=404)
+    from app.admin_api.imports import delete_import_source
+
+    try:
+        await run_in_threadpool(delete_import_source, source_id)
+    except AppError as exc:
+        if exc.status_code == 404:
+            return _render_imports(request, error="Unknown source.", status_code=404)
+        return _render_imports(request, error=exc.message, status_code=exc.status_code)
     return _render_imports(request, message="Source removed.")
 
 

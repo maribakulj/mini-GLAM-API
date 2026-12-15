@@ -6,12 +6,13 @@ Covers:
 - MARC21 and UNIMARC tag→doc mapping (title/author/publisher/date/
   isbn/subject fallbacks, creators from 100+700 vs 700+701);
 - MARCXML parser + bare-``<record>`` fallback;
-- Flat-file ingest for ``.mrc`` + MARCXML: happy path, missing file,
-  malformed XML;
+- ``.mrc`` + MARCXML files read by app/sync: happy path, malformed
+  XML;
 - CSV importer: header detection, semicolon dialect, list-splitting
   on ``|`` for plural fields, rejection of files without ``id``;
-- Dispatcher: routing, flavor pinning via ``metadata_prefix``;
-- Admin REST surface: new kinds validated, end-to-end run for each;
+- Source kind routing in app/sync: file format per kind, flavor
+  pinning via ``metadata_prefix``, URL-less OAI sources refused;
+- Admin REST surface: new kinds validated, end-to-end parse;
 - Admin UI: form lists the seven kinds, MARC flat file persists
   flavor on the row.
 """
@@ -19,27 +20,28 @@ Covers:
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.importers import run_import
-from app.importers.csv_importer import ingest_csv_file, parse_csv_bytes
+from app.admin_api.imports import _FILE_FORMAT_BY_KIND
+from app.errors import AppError
+from app.importers import _marc_flavor
+from app.importers.csv_importer import parse_csv_bytes
 from app.importers.marc import (
     MarcField,
     MarcRecord,
-    ingest_marc_file,
-    ingest_marcxml_file,
     iter_iso2709_records,
     iter_marcxml_records,
     marc_record_to_doc,
     parse_iso2709_record,
 )
+from app.sync.files import iter_file
 
 # ---------------------------------------------------------------------------
 # Binary MARC fixture helpers
 # ---------------------------------------------------------------------------
-from tests._fakes import ListSink
 
 
 def _encode_marc_record(leader_template: str, fields: list[tuple]) -> bytes:
@@ -274,55 +276,26 @@ def test_marcxml_rejects_malformed_xml() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Flat-file ingest
+# Flat files read by app/sync
 # ---------------------------------------------------------------------------
 
 
-def test_ingest_marc_file_streams_through_bulk_index(tmp_path: Path) -> None:
-    path = tmp_path / "records.mrc"
-    path.write_bytes(_marc21_book() + _marc21_book())  # two records
-
-    seen: list[list[dict]] = []
-
-    def _bulk(docs: list[dict]) -> tuple[int, int]:
-        seen.append(list(docs))
-        return len(docs), 0
-
-    result = ingest_marc_file(path=path, bulk_index=_bulk, flavor="marc21", chunk_size=1)
-    assert result.ingested == 2
-    assert result.failed == 0
-    assert result.error is None
-    assert [len(c) for c in seen] == [1, 1]
+def test_sync_reads_every_record_of_a_marc_file() -> None:
+    data = _marc21_book() + _marc21_book()  # two records
+    records = list(iter_file("marc", data, marc_flavor="marc21"))
+    assert [key for key, _doc in records] == ["BK-0001", "BK-0001"]
 
 
-def test_ingest_marcxml_file_streams_records(tmp_path: Path) -> None:
-    path = tmp_path / "records.xml"
-    path.write_bytes(_marcxml_collection(_marcxml_record("X") + _marcxml_record("Y")))
-    seen: list[dict] = []
-
-    def _bulk(docs: list[dict]) -> tuple[int, int]:
-        seen.extend(docs)
-        return len(docs), 0
-
-    result = ingest_marcxml_file(path=path, bulk_index=_bulk, flavor="marc21")
-    assert result.ingested == 2
-    assert {d["id"] for d in seen} == {"X", "Y"}
+def test_sync_reads_every_record_of_a_marcxml_file() -> None:
+    data = _marcxml_collection(_marcxml_record("X") + _marcxml_record("Y"))
+    records = list(iter_file("marcxml", data, marc_flavor="marc21"))
+    assert {key for key, _doc in records} == {"X", "Y"}
 
 
-def test_ingest_marc_file_missing_path(tmp_path: Path) -> None:
-    result = ingest_marc_file(path=tmp_path / "nope.mrc", bulk_index=lambda _d: (0, 0))
-    assert result.ingested == 0
-    assert result.error is not None
-    assert "MARC file not found" in result.error
-
-
-def test_ingest_marcxml_file_malformed(tmp_path: Path) -> None:
-    path = tmp_path / "broken.xml"
-    path.write_text("<not really xml")
-    result = ingest_marcxml_file(path=path, bulk_index=lambda _d: (0, 0))
-    assert result.ingested == 0
-    assert result.error is not None
-    assert "not valid XML" in result.error
+def test_sync_refuses_a_malformed_marcxml_file() -> None:
+    with pytest.raises(AppError) as exc_info:
+        list(iter_file("marcxml", b"<not really xml"))
+    assert "not valid XML" in exc_info.value.message
 
 
 # ---------------------------------------------------------------------------
@@ -372,105 +345,71 @@ def test_csv_parse_accepts_utf8_bom_and_empty_trailing_cells() -> None:
     assert "creators" not in docs[0]
 
 
-def test_ingest_csv_file_streams(tmp_path: Path) -> None:
-    path = tmp_path / "catalogue.csv"
-    path.write_text("id,title,type\n1,Alpha,article\n2,Beta,article\n")
-    seen: list[dict] = []
-    result = ingest_csv_file(
-        path=path,
-        bulk_index=lambda docs: (seen.extend(docs) or len(docs), 0),
-    )
-    assert result.ingested == 2
-    assert {d["id"] for d in seen} == {"1", "2"}
+def test_sync_reads_a_csv_file() -> None:
+    data = b"id,title,type\n1,Alpha,article\n2,Beta,article\n"
+    docs = [doc for _key, doc in iter_file("csv", data)]
+    assert {d["id"] for d in docs} == {"1", "2"}
     # Explicit type column overrides the default.
-    assert {d["type"] for d in seen} == {"article"}
-
-
-def test_ingest_csv_file_missing_path(tmp_path: Path) -> None:
-    result = ingest_csv_file(path=tmp_path / "nope.csv", bulk_index=lambda _d: (0, 0))
-    assert result.error is not None
-    assert "CSV file not found" in result.error
+    assert {d["type"] for d in docs} == {"article"}
 
 
 # ---------------------------------------------------------------------------
-# Dispatcher
+# Source kind routing (app/sync)
 # ---------------------------------------------------------------------------
 
 
 class _FakeSource:
     def __init__(self, **kw):
         self.kind = kw.pop("kind", "oaipmh")
-        self.url = kw.pop("url", None)
         self.metadata_prefix = kw.pop("metadata_prefix", None)
-        self.set_spec = kw.pop("set_spec", None)
 
 
-def test_dispatcher_runs_marc_file(tmp_path: Path) -> None:
-    path = tmp_path / "rec.mrc"
-    path.write_bytes(_marc21_book())
-    src = _FakeSource(kind="marc_file", url=str(path), metadata_prefix="marc21")
-    seen: list[dict] = []
-
-    def _bulk(docs):
-        seen.extend(docs)
-        return len(docs), 0
-
-    result = run_import(src, bulk_index=_bulk)
-    assert result.ingested == 1
-    assert seen[0]["id"] == "BK-0001"
+def _sync_file(src: Any, data: bytes) -> list[dict]:
+    """Parse ``data`` with the settings an upload job takes from ``src``."""
+    records = iter_file(
+        _FILE_FORMAT_BY_KIND[src.kind],
+        data,
+        marc_flavor=_marc_flavor(src),
+        csv_encoding=src.metadata_prefix if src.kind == "csv_file" else None,
+    )
+    return [doc for _key, doc in records]
 
 
-def test_dispatcher_runs_unimarc_file_via_flavor(tmp_path: Path) -> None:
-    path = tmp_path / "rec.mrc"
-    path.write_bytes(_unimarc_book())
-    src = _FakeSource(kind="marc_file", url=str(path), metadata_prefix="unimarc")
-    seen: list[dict] = []
-
-    def _bulk(docs):
-        seen.extend(docs)
-        return len(docs), 0
-
-    result = run_import(src, bulk_index=_bulk)
-    assert result.ingested == 1
-    assert seen[0]["id"] == "UNI-0001"
-    assert "Histoire des bibliothèques" in seen[0]["title"]
+def test_marc_file_sources_are_read_as_marc() -> None:
+    src = _FakeSource(kind="marc_file", metadata_prefix="marc21")
+    docs = _sync_file(src, _marc21_book())
+    assert [d["id"] for d in docs] == ["BK-0001"]
 
 
-def test_dispatcher_runs_marcxml_file(tmp_path: Path) -> None:
-    path = tmp_path / "rec.xml"
-    path.write_bytes(_marcxml_collection(_marcxml_record("MX-1")))
-    src = _FakeSource(kind="marcxml_file", url=str(path))
-    seen: list[dict] = []
-
-    def _bulk(docs):
-        seen.extend(docs)
-        return len(docs), 0
-
-    result = run_import(src, bulk_index=_bulk)
-    assert result.ingested == 1
-    assert seen[0]["id"] == "MX-1"
+def test_unimarc_file_sources_are_read_with_their_flavor() -> None:
+    src = _FakeSource(kind="marc_file", metadata_prefix="unimarc")
+    docs = _sync_file(src, _unimarc_book())
+    assert [d["id"] for d in docs] == ["UNI-0001"]
+    assert "Histoire des bibliothèques" in docs[0]["title"]
 
 
-def test_dispatcher_runs_csv_file(tmp_path: Path) -> None:
-    path = tmp_path / "rec.csv"
-    path.write_text("id,title\n1,One\n2,Two\n")
-    src = _FakeSource(kind="csv_file", url=str(path))
-    seen: list[dict] = []
-
-    def _bulk(docs):
-        seen.extend(docs)
-        return len(docs), 0
-
-    result = run_import(src, bulk_index=_bulk)
-    assert result.ingested == 2
-    assert {d["id"] for d in seen} == {"1", "2"}
+def test_marcxml_file_sources_are_read_as_marcxml() -> None:
+    src = _FakeSource(kind="marcxml_file")
+    docs = _sync_file(src, _marcxml_collection(_marcxml_record("MX-1")))
+    assert [d["id"] for d in docs] == ["MX-1"]
 
 
-def test_dispatcher_rejects_empty_url_for_new_kinds() -> None:
-    for kind in ("marc_file", "marcxml_file", "csv_file", "oaipmh_marcxml"):
-        src = _FakeSource(kind=kind, url=None)
-        result = run_import(src, bulk_index=lambda _d: (0, 0))
-        assert result.error is not None
+def test_csv_file_sources_are_read_as_csv() -> None:
+    src = _FakeSource(kind="csv_file")
+    docs = _sync_file(src, b"id,title\n1,One\n2,Two\n")
+    assert {d["id"] for d in docs} == {"1", "2"}
+
+
+def test_an_oaipmh_marcxml_source_needs_its_url(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    resp = client.post(
+        "/admin/v1/imports",
+        json={"label": "no url", "kind": "oaipmh_marcxml"},
+        headers=admin_headers,
+    )
+    assert resp.status_code == 422
+    assert "base URL" in resp.text
 
 
 # ---------------------------------------------------------------------------
@@ -543,16 +482,14 @@ def test_import_source_dispatch_marc_file_end_to_end(
         },
         headers=admin_headers,
     ).json()
-    # Imports are frozen (decision D-2): the source is dispatched to its
-    # parser directly, into a sink, never into the backend.
+    # The file is synchronised into Silene's own store (decision D-2)
+    # with the format and flavor of its source, as an upload job does.
     from app.dependencies import container
-    from app.importers import run_import, run_status
 
     source = container.store.get_import_source(created["id"])
-    sink = ListSink()
-    result = run_import(source, bulk_index=sink)
-    assert run_status(result) == "succeeded"
-    assert result.ingested == len(sink.docs) == 1
+    assert _marc_flavor(source) == "marc21"
+    docs = _sync_file(source, path.read_bytes())
+    assert [d["id"] for d in docs] == ["BK-0001"]
 
 
 # ---------------------------------------------------------------------------

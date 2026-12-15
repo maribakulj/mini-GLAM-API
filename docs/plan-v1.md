@@ -224,6 +224,47 @@ Contenu :
 - **D-1.** Recommandation : FTS5 par défaut sur le poste local ; Elasticsearch et OpenSearch en mode direct pour les institutions qui en ont déjà un.
 - **D-2.** Recommandation : recibler les importeurs.
 
+Sous-lots (boucle autonome) :
+- [x] **L3-a** magasin FTS5 (D-1) : `app/store/`, schéma versionné par `user_version` (migrations en avant, schéma plus récent refusé), générations et activation atomique, fichiers 0600 dans un dossier 0700, contrôles SQLite ≥ 3.37 et FTS5, verrou d'instance, refus d'un `SILENE_HOME` sur partage réseau, `silene selfcheck --json`. — 1d36511
+- [x] **L3-b** adaptateur miroir : `ReadAdapter` (recherche, notice, facettes, suggestions, énumération) avec la traduction SEC-12, et `OwnedIndexWriter` (écriture par page, quarantaine, collision de `public_id`, tombstones avec le garde-fou anti-fuite d'I-7). — 46d050c
+- [x] **L3-c** exécuteur de jobs (I-4) : états du §10.2, persistance, pause et annulation coopératives, job `running` au démarrage → `failed (interrupted)`, `202 {job_id}` et `GET /admin/v1/jobs/{id}`, filigrane bas (DP-9). — 193b926
+- [x] **L3-d** sources et synchronisation (D-2, I-8) : blocs `sources` et `mirror` à la place d'`imports` ; moissonneur OAI générique (`from`/`until` avec recouvrement, `deleted`, `Retry-After`, cycles de jetons, sets) ; checkpoints, compteurs, quarantaine (MAP-04) ; sources fichiers (CSV, Dublin Core XML, MARCXML, MARC, LIDO, EAD) en remplacement intégral ou en ajout/mise à jour, téléversement ; planificateur client de l'exécuteur. — 9307c7e
+  Écarts : (1) le bloc `mirror` existe, mais les sources restent dans la table `import_sources` de la base d'état (pas de bloc `sources` dans la configuration) : elles se créent et se planifient depuis l'interface, ce qui garde le parcours actuel ; (2) le téléversement prend le corps brut de la requête (`?source=&format=&mode=`), pas un formulaire multipart, pour ne pas ajouter `python-multipart` ; (3) une source fichier déclarée avec un chemin serveur répond `409 upload_required` : un fichier se synchronise par téléversement ; (4) `import_runs` est supprimée (migration 16), l'historique d'une source est la liste de ses jobs ; (5) le mapping appliqué aux notices moissonnées est celui de la configuration : les importeurs produisent leur forme propre (`creators`, `subjects`…), que l'assistant devra proposer de mapper (L4, auto-mapping).
+- [x] **L3-e** câblage du miroir : l'API publique sert le magasin, OAI sortant `deletedRecord=persistent` avec datestamps de commit (I-7, DP-9), fraîcheur de visibilité de 24 h et suspension au-delà (I-6).
+  Arbitrage I-15 (sous-agent Opus). Étapes :
+  - [x] lecture des notices stockées filtrée par la publication en vigueur, portée par `@collection`, datestamps stables et datés à l'activation ; requêtes OAI du magasin. — bcf3ac8, 98dc9ab
+  - [x] **L3-e1** mode `backend.type: mirror` (bloc sans URL ni index ni identifiants, `mirror.enabled` supprimé, adaptateur miroir, `readyz` sans moteur, `409 mirror_empty`, réglages OAI du mode direct). — bf8d886
+  - [x] **L3-e2** empreinte de projection par génération, garde de lecture (`503 publication_rebuilding`), reconstruction locale ou resynchronisation lancée d'office, `409 resync_required`. — 5e09135
+  - [x] **L3-e3** fraîcheur de visibilité (`visibility_checked_at`, `full` à 75 % du délai, suspension automatique, reprise refusée `409 visibility_stale`, fichiers exemptés). — 5e09135
+  - [x] **L3-e4** OAI sortant sur le magasin (`deletedRecord=persistent`, sets = collections, tombstones dans toutes les listes, borne `min(until, maintenant)` avec attente de la transaction ouverte). — 0f05d31
+  - [x] **L3-e5** sources : téléversement vers une source déclarée, suppression qui retire sa génération, collision de `public_id` entre sources en quarantaine. — 1cf2cd1
+  Écarts : (1) l'écart (2) de L3-d est dépassé : le téléversement prend `?source_id=&mode=`, le format, la saveur MARC et l'encodage CSV venant de la source déclarée (nouveau type `dc_xml_file`, une source fichier n'a plus de chemin) ; (2) une source supprimée pendant que Silene lit un moteur garde ses générations jusqu'au retour en mode miroir, où la maintenance les retire (tombstones compris) ; (3) les erreurs de validation des requêtes ne renvoient plus la valeur soumise (le gestionnaire échouait sur l'exception d'un validateur) ; (4) le code `store_busy` (503) nomme l'attente dépassée d'une transaction ouverte.
+- [x] **L3-f** AGENTS.md réaligné (seule écriture : le magasin de Silene) ; générateur de 250 000 notices, rapport de performance et job CI de nuit (I-14) ; TST-16. — 4c136e7, f2e25d9, cc23a4d
+  Écarts : (1) le banc est `python -m app.perf` (dans le paquet, typé et testé) ; le rapport enregistré (`docs/perf/mirror-250k-2026-12.md`) vient d'un conteneur à 4 vCPU, 2 min de charge et non 10 : la mesure de référence reste humaine (L8) ; (2) la première mesure a trouvé un classement `bm25` en sous-requête corrélée (p95 > 27 s), corrigé dans le même sous-lot ; (3) les points d'entrée d'import hérités qui écrivaient dans un moteur (`run_import`, `ingest*`) sont supprimés, leurs limites de pages et de durée (P3.9) passent à `harvest_pages` ; (4) à froid, une recherche à facettes sur un mot présent dans presque tout le corpus reste lente (p95 ≈ 3 s) : le total et les facettes sont exacts.
+
+**Bilan L3.** Suite complète verte (ruff, format, mypy, pytest : 1487 réussis, 66 sautés, couverture 90,4 % après les corrections de revue) ; suites sur moteurs réels vertes sur Elasticsearch 8.15.3 et OpenSearch 2.19.8 (66 tests chacune) ; doc de compatibilité régénérée (magasin, fichiers et OAI-PMH en `experimental`). Critères d'acceptation :
+- TST-16 : synchronisation coupée en pleine moisson reprise au checkpoint, compteurs justes et sans doublon, génération à moitié écrite jamais visible ; incrémental répété sans effet ; tombstones réservés aux identifiants servis (`tests/security/test_v1_l3_sync.py`) ;
+- performance §15.1 mesurée sur 250 000 notices synthétiques avec rapport (`docs/perf/mirror-250k-2026-12.md`) : p95 à chaud 88 ms (simple) et 201 ms (facettes), 0 erreur, sur un conteneur à 4 vCPU ; la mesure sur le poste de référence reste **BLOQUÉ (humain)** (L8) ;
+- une génération à moitié écrite n'est jamais visible (activation atomique, tests L3-a et TST-16).
+
+Écarts assumés (en plus de ceux notés par sous-lot) :
+- le mode miroir se choisit par `backend.type: mirror` (I-15) : une instance lit soit un moteur, soit son magasin, jamais les deux ; les imports n'existent qu'en mode miroir ;
+- l'OAI sur le magasin rend tout le point d'accès indisponible (503) pendant une reconstruction ou une suspension, plutôt qu'une liste partielle ;
+- le total et les facettes restent exacts : une requête à froid sur un mot quasi universel coûte environ 3 s à 250 000 notices ;
+- les tests du banc lancent un vrai `uvicorn` (quelques secondes) pour couvrir le chemin complet.
+
+Revue indépendante (Opus, plage `61527d4..b092639`) : 6 constats importants, 6 mineurs, tous corrigés (4538dbb) :
+- importants :
+  - un rechargement de configuration reconstruisait l'exécuteur de jobs pendant un job (job marqué interrompu, exécutable deux fois) : un exécuteur par processus, reprise au démarrage une seule fois ;
+  - un datestamp pouvait reculer quand un incrémental modifiait une notice pendant la construction d'un complet : l'activation ne garde un datestamp que si la génération précédente le montre encore, et une source ayant un job inachevé ou reprenable en refuse un autre (`409 source_busy`, aussi pour le téléversement) ;
+  - le filigrane d'écriture était effacé avant le COMMIT ;
+  - fuite : `served_ids` se remplissait hors publication, donc une notice privée puis exclue devenait un tombstone public ; désormais seul ce qui devient visible pendant que la publication est ouverte est « servi » ;
+  - fuite : un `upsert` de fichier continuait de servir une notice devenue privée : l'exclusion vaut suppression dans tous les modes (précision d'I-8 consignée) ;
+  - la reconstruction locale paginait par OFFSET : pagination par rowid ;
+- mineurs : identifiant public changé sans tombstone (tombstones par `public_id`), reprise lue dans la base d'état au lieu du magasin, lectures hors instantané (500 possible après une purge), `setSpec` absent des en-têtes OAI, empreinte confondant `True` et `"True"`, `stop()` sans pause, fichiers téléversés orphelins, suppression de source en course avec l'ordonnanceur, `Retry-After` manquant sur `store_busy`, `store_corrupt` non documenté, LIKE lent, page OAI recomptée à chaque reprise, `mirror.max_records` par génération.
+
+Mesures après correction, à 250 000 notices : la transaction d'activation dure environ 3 s ; la purge de l'ancienne génération (54 s) se fait par lots après la bascule, sans bloquer les lectures ; une page OAI reprise passe d'environ 0,45 s à environ 18 ms avec les deux index ajoutés. Choix fait pendant les corrections : un job interrompu peut être annulé, pour libérer sa source sans le reprendre.
+
 ## L4 — Tranche verticale Omeka S
 
 **Objectif :** prouver toute la chaîne sur un vrai logiciel avant d'élargir (annexe A).

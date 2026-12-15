@@ -24,7 +24,7 @@ Keep README.md, INSTALL.md and CHANGELOG.md in step with every change.
 Expose a safe, normalized, backend-agnostic public API on top of an existing GLAM search backend.
 
 ## Core rules
-- Read-only against the backend, always: imports are frozen (decision D-2) until they write to the store Silene owns (lot L3); nothing writes to an engine Silene reads
+- Read-only against the backend, always: nothing writes to an engine Silene reads. The only write is to the store Silene owns (`app/store/`, SQLite FTS5), read with `backend.type: mirror` (decisions D-1, D-2, I-15); imports and synchronisations go there and nowhere else
 - Never expose raw backend DSL publicly
 - Always pass public queries through QueryPolicyEngine
 - Prefer explicit errors over silent fallback

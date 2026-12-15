@@ -78,18 +78,6 @@ class ImportSource:
     next_run_at: str | None = None
 
 
-@dataclass
-class ImportRun:
-    id: int
-    source_id: int
-    started_at: str
-    ended_at: str | None
-    status: str  # "running" / "succeeded" / "failed"
-    records_ingested: int
-    records_failed: int
-    error_message: str | None
-
-
 def _ensure_private_db(db_path: Path) -> None:
     """Create the state DB (and tighten its journals) as 0600.
 
@@ -712,71 +700,13 @@ class SQLiteStore:
             cur = conn.execute("DELETE FROM import_sources WHERE id = ?", (int(source_id),))
         return int(cur.rowcount or 0) > 0
 
-    def start_import_run(self, source_id: int) -> int:
-        """Record the start of an import; returns the new run id."""
-        now = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
-            cur = conn.execute(
-                """
-                INSERT INTO import_runs(source_id, started_at, status)
-                VALUES (?, ?, 'running')
-                """,
-                (int(source_id), now),
-            )
-            run_id = int(cur.lastrowid or 0)
-        return run_id
-
-    def finish_import_run(
-        self,
-        run_id: int,
-        *,
-        status: str,
-        records_ingested: int = 0,
-        records_failed: int = 0,
-        error_message: str | None = None,
-    ) -> None:
-        """Close an import run and update the parent ``last_run_at``."""
+    def touch_import_source(self, source_id: int) -> None:
+        """A synchronisation of the source was queued now (``last_run_at``)."""
         now = datetime.now(timezone.utc).isoformat()
         with self._connect() as conn:
             conn.execute(
-                """
-                UPDATE import_runs
-                SET ended_at = ?, status = ?, records_ingested = ?,
-                    records_failed = ?, error_message = ?
-                WHERE id = ?
-                """,
-                (
-                    now,
-                    status,
-                    int(records_ingested),
-                    int(records_failed),
-                    error_message,
-                    int(run_id),
-                ),
+                "UPDATE import_sources SET last_run_at = ? WHERE id = ?", (now, int(source_id))
             )
-            conn.execute(
-                """
-                UPDATE import_sources SET last_run_at = ?
-                WHERE id = (SELECT source_id FROM import_runs WHERE id = ?)
-                """,
-                (now, int(run_id)),
-            )
-
-    def list_import_runs(self, source_id: int, limit: int = 20) -> list[ImportRun]:
-        safe_limit = max(1, min(int(limit), 200))
-        with self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT id, source_id, started_at, ended_at, status,
-                       records_ingested, records_failed, error_message
-                FROM import_runs
-                WHERE source_id = ?
-                ORDER BY started_at DESC
-                LIMIT ?
-                """,
-                (int(source_id), safe_limit),
-            ).fetchall()
-        return [ImportRun(**dict(row)) for row in rows]
 
     def purge_usage_events_older_than(self, retention_days: int) -> int:
         """Delete usage_events rows whose ISO timestamp predates the cutoff.

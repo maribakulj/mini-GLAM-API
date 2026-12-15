@@ -15,9 +15,9 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 | Koha | application | Not available yet | — | — | oai_pmh (mirror) | harvest_scope |
 | Omeka S | application | Not available yet | — | — | rest_json (mirror) | public_api_scope |
 | PMB | application | Not available yet | — | — | oai_pmh (mirror) | harvest_scope |
-| CSV, Dublin Core XML, MARC, LIDO and EAD files | file | Not available yet | — | — | file (mirror) | file_scope |
-| Silene local store (SQLite FTS5) | local_store | Not available yet | — | — | sqlite_fts5 (mirror) | harvest_scope |
-| OAI-PMH 2.0 repository (generic) | protocol | Not available yet | — | — | oai_pmh (mirror) | harvest_scope |
+| CSV, Dublin Core XML, MARC, LIDO and EAD files | file | Experimental | — | — | file (mirror) | file_scope |
+| Silene local store (SQLite FTS5) | local_store | Experimental | — | — | sqlite_fts5 (mirror) | harvest_scope |
+| OAI-PMH 2.0 repository (generic) | protocol | Experimental | — | — | oai_pmh (mirror) | harvest_scope |
 | SRU 1.1 / 1.2 (generic) | protocol | Not available yet | — | — | sru (direct/mirror) | public_api_scope |
 | Elasticsearch | search_engine | Qualified in CI | 7.17.29 (2026-12-14)<br>8.15.3 (2026-12-14) | 7.17 ≤ v < 8<br>8.15 ≤ v < 9 | es_rest (direct) | field_predicate |
 | OpenSearch | search_engine | Qualified in CI | 1.3.20 (2026-12-14)<br>2.19.8 (2026-12-14) | 1.3 ≤ v < 2<br>2.19 ≤ v < 3 | es_rest (direct) | field_predicate |
@@ -81,27 +81,27 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 
 ### CSV, Dublin Core XML, MARC, LIDO and EAD files
 
-- **Status:** Not available yet. Imports are frozen until Silene's own store exists (decision D-2, lot L3).
-- **Source configuration:** A UTF-8 CSV (one id column) or an XML export uploaded in the admin UI.
+- **Status:** Experimental. Synchronised into Silene's own store (decisions D-2, I-8, I-15); a file is a snapshot, exempt from the visibility recheck.
+- **Source configuration:** A declared file source; its file (a UTF-8 CSV with an id column, or an XML export) is uploaded to POST /admin/v1/imports/upload?source_id=.
 - **Authentication:** None (upload by an administrator).
 - **Formats:** CSV, Dublin Core XML, MARC 21, MARCXML, UNIMARC, LIDO, EAD 2002, EAD3
 - **Limits:** 200 MiB per upload by default (decision D-2).
 - **Visibility:** file_scope — Everything in an uploaded file is published only after mapping and visibility validation. Unknown visibility blocks publication.
-- **Synchronisation and deletions:** Re-upload replaces the source; records absent from the new file are deleted.
+- **Synchronisation and deletions:** Mode replace builds a new generation (records absent from the file are deleted); mode upsert writes in place and never deletes.
 
 ### Silene local store (SQLite FTS5)
 
-- **Status:** Not available yet. Arrives with lot L3 (decision D-1).
+- **Status:** Experimental. Served with backend.type mirror (decisions D-1, I-15). Certified once the 250 000-record performance run is part of the nightly CI (decision I-14).
 - **Source configuration:** None; created and owned by Silene (decision D-1).
 - **Authentication:** None.
 - **Formats:** Silene records
 - **Limits:** Bounded search, filters, facets and pagination.
 - **Visibility:** harvest_scope — Holds only records whose visibility was proven at synchronisation. Unknown visibility blocks publication.
-- **Synchronisation and deletions:** Tombstones for records that were once published (decision I-7).
+- **Synchronisation and deletions:** Tombstones for records that were once published (decision I-7); OAI-PMH with deletedRecord=persistent, sets = the published collections.
 
 ### OAI-PMH 2.0 repository (generic)
 
-- **Status:** Not available yet. Mirror harvester arrives with Silene's own store (lot L3); the parsers exist and are tested.
+- **Status:** Experimental. Harvested into Silene's own store, full or incremental (decisions D-2, I-5, I-15); certified once a real repository runs in the CI.
 - **Source configuration:** A base URL that answers Identify; oai_dc at least.
 - **Authentication:** Anonymous preferred.
 - **Formats:** oai_dc, MARCXML, LIDO, EAD

@@ -21,6 +21,179 @@ the old names are simply gone.
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
 
+### V1 conformity, lot L3: the store Silene owns
+
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L3; decisions D-1, D-2, DP-9,
+I-4 to I-8 and I-14 in [docs/decisions-v1.md](./docs/decisions-v1.md).
+Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.py`,
+`tests/security/test_v1_l3_jobs.py`, `tests/security/test_v1_l3_sync.py`.
+
+- **Mirror store (L3-a, decision D-1).** `app/store/`: one SQLite file,
+  `SILENE_HOME/data/mirror.sqlite3` (`SILENE_MIRROR_DB_PATH` to move
+  it), 0600 in a 0700 directory, WAL, incremental auto-vacuum, foreign
+  keys. Its schema is versioned by `PRAGMA user_version`: forward
+  migrations, each atomic; a newer schema is refused. Generations are
+  invisible until a single transaction activates them and retires the
+  previous one, whose rows are purged in batches; public reads use
+  read-only connections. SQLite 3.37+ with FTS5 is required (explicit
+  error otherwise), one process per `SILENE_HOME` (instance lock on
+  `silene.lock`), and a home on a network share (NFS, SMB, sshfs, AFP,
+  Windows remote drive) is refused. New command `silene selfcheck
+  --json`.
+- **Mirror adapter and writer (L3-b).** `MirrorWriter` (the store's
+  `OwnedIndexWriter`) receives the public projection only, indexes the
+  fields the publication approves, and writes a page, its deletions and
+  its checkpoint in one transaction dated with its start time (DP-9).
+  Invalid records and a `public_id` held by another record go to
+  quarantine (identifier, code, field path; never the content; 10 000
+  per generation), never overwrite. A tombstone is written only for an
+  identifier an activated generation served (I-7), on deletion in place
+  or when a full replacement no longer holds it. `MirrorAdapter` reads
+  the active generation only: the scope as exact-value clauses (an
+  unknown field matches nothing), text as quoted words ANDed with no
+  FTS5 operator (at most 32), `bm25` ranking with a stable tie-breaker,
+  exact totals and facets, prefix suggestions by frequency.
+- **Job executor (L3-c, spec V1 §10.2, decision I-4).** One worker thread
+  runs one write job at a time for the instance; jobs persist in the
+  state database (migration 15) through `queued`, `running`, `paused`,
+  `validating`, `ready`, `activated`, `failed` and `cancelled`, with
+  counters, checkpoint, at most 20 errors (never record content) and a
+  partial-success flag. Pause and cancel are cooperative, between two
+  pages; a job found running at start-up becomes `failed (interrupted)`
+  and resumes at its checkpoint. A failed activation leaves the job
+  `ready`. New endpoints `GET /admin/v1/jobs[/{id}]` and `POST
+  /admin/v1/jobs/{id}/pause|resume|cancel|activate`. One executor
+  lives as long as the process: a configuration reload no longer
+  rebuilds it (which marked the running job interrupted and could run
+  it twice), and the start-up recovery runs once; moving the state
+  database while a job is unfinished answers `409 jobs_unfinished`.
+  Stopping Silene pauses the running job; activating waits 5 s at most
+  for a running job (`409 executor_busy`); an interrupted job can be
+  cancelled. A source with an unfinished job, or an interrupted
+  `full`/`replace`/`rebuild` that can resume, takes no other one: run,
+  upload, scheduler, maintenance and delete (API and UI) answer
+  `409 source_busy`, the check and the submit or deletion under one lock
+  shared with the scheduler. An uploaded file is removed when its job
+  ends, when it cannot be queued, and when the job is found interrupted
+  at start (`failed (upload_interrupted)`, not resumable: upload it
+  again). Tests: `tests/security/test_v1_l3_jobs_review.py`.
+- **Synchronisation into the store (L3-d, decisions D-2, I-5 to I-8).**
+  Imports are no longer frozen: with `backend.type: mirror` (L3-e1;
+  `mirror` block: `max_records` 300 000, `visibility_max_age_hours` 24,
+  `overlap_seconds` 300, `page_size` 200), `POST
+  /admin/v1/imports/{id}/run` and the UI *Run now* queue a `mirror_sync`
+  job (`202 {"job_id"}`), and the scheduler queues due sources. OAI-PMH:
+  `full` builds a new generation, `incremental` harvests in place from
+  the last harvest minus an overlap (a day at day granularity);
+  `deleted` headers delete (and the documents an EAD record produced);
+  `Retry-After` honoured up to 120 s, five times; a repeated resumption
+  token stops the harvest; `badResumptionToken` answers
+  `bad_resumption_token`. Files: `POST /admin/v1/imports/upload` takes
+  the raw body (200 MiB, `413 payload_too_large`) and an explicit mode,
+  `replace` or `upsert` (keeps what the file omits; a record it now
+  marks out of the public scope is deleted, as in every mode), for a
+  declared file source
+  (L3-e5; formats `csv`, `dc_xml` new, `marcxml`, `marc`, `lido`, `ead`); the file is kept 0600 under
+  `SILENE_HOME/tmp` only until the job ends. Each record is projected
+  before it is stored: outside the visibility predicate (unknown: deny)
+  or every collection it is not stored (and deleted if it was), only
+  display-approved fields are kept, unmappable records count as
+  invalid; an undeclared visibility refuses the job. An empty full
+  result never unpublishes (`empty_generation`); `mirror.max_records`
+  bounds the store (`mirror_full`). `import_runs` is gone (migration
+  16): a source's history is its jobs (`GET /admin/v1/imports/{id}/runs`).
+- **Public service on the store (L3-e, decision I-15).** `backend.type:
+  mirror` replaces `mirror.enabled`: the public API, `readyz` and
+  OAI-PMH read Silene's own store and never call an engine; that
+  backend takes no URL, index or credentials, and publishing it needs
+  an active generation (`409 mirror_empty`). A stored record is read
+  back with only the fields the live publication displays, and the scope
+  is the published collections. Each generation keeps the fingerprint
+  of the projection it was built with: once the publication changes,
+  every public read answers `503 publication_rebuilding` until a local
+  rebuild (a withdrawal) or a resynchronisation (anything else; a file
+  source must be uploaded again) catches up; incremental and upsert jobs
+  refuse another projection (`409 resync_required`), and a change in the
+  middle of a job fails it (`projection_changed`). Visibility freshness:
+  a full synchronisation is queued at 75 % of
+  `mirror.visibility_max_age_hours`; past it the publication is
+  suspended (`publication_suspended`) and resuming or publishing
+  answers `409 visibility_stale` (file sources are exempt).
+  `/admin/v1/status` reports each source's state. OAI-PMH on the store:
+  `deletedRecord=persistent`, datestamps are commit times that change
+  only when the public content does, sets are the published
+  collections and each record header names its published sets
+  (`setSpec`; a deletion keeps none), deletions are listed in every list
+  (sets included), a list waits up to 5 s for a synchronisation still
+  committing (`503 store_busy` with `Retry-After` otherwise), and the
+  whole endpoint answers 503 while the store must not serve. Every read
+  of the store (a search's count, page and facets; an OAI page;
+  GetRecord) runs in one read transaction, so an activation or a purge
+  in between never mixes two generations; an OAI list is counted on its
+  first page only (the resumption token carries `completeListSize`) and
+  pages on a `(datestamp, identifier)` cursor per source. Two published
+  records sharing an id answer `500 store_corrupt`. `oai.datestamp_field` and
+  `oai.direct_completeness_acknowledged` are direct-mode settings. Tests:
+  `tests/security/test_v1_l3_serving.py`, `tests/security/test_v1_l3_reads.py`.
+- **Sources (L3-e5, decision I-15).** A file is uploaded to a declared
+  file source (`POST /admin/v1/imports/upload?source_id=&mode=`), whose
+  kind gives the format, MARC flavour and CSV encoding; a file source
+  needs no path (new kind `dc_xml_file`), an OAI-PMH source answers
+  `409 run_required`. Deleting a source retires its generations and
+  leaves a tombstone for each identifier it served; it is refused while
+  one of its jobs is unfinished (`409 source_busy`), and maintenance
+  retires a generation whose source no longer exists. A `public_id`
+  that another source already publishes goes to quarantine
+  (`public_id_collision`), on write and at activation: the first
+  published keeps it, so a public id has one record at most. Request
+  validation errors no longer echo the submitted values.
+- **Legacy import entry points removed.** `app.importers.run_import`,
+  `run_status`, `ImportDispatchResult` and the `ingest*` functions that
+  pushed documents to an engine through a `bulk_index` callable
+  (`oaipmh.ingest` with its `iter_records` loop, `lido.ingest_file`,
+  `ead.ingest_file`, `marc.ingest_marc_file`, `marc.ingest_marcxml_file`,
+  `csv_importer.ingest_csv_file`) are gone. The format parsers stay and
+  feed `app/sync`, which writes to Silene's own store; their tests now go
+  through `app.sync.harvest` and `app.sync.files`. The page and time
+  limits of a harvest (audit P3.9: 10 000 pages, 6 hours) moved to
+  `app.sync.harvest.harvest_pages`.
+- **Performance run and TST-16 (L3-f, decision I-14).** `python -m app.perf`
+  loads a deterministic synthetic catalogue (250 000 records by default)
+  into a fresh store, serves it with `uvicorn`, drives it at 5 requests/s
+  (cold phase, then warm), and writes a JSON and Markdown report:
+  configuration, load time, store size, p50/p95/p99, peak memory, and the
+  targets of spec V1 §15.1. New nightly workflow `Performance (nightly)`
+  (`.github/workflows/perf-nightly.yml`) keeps the report as an artifact,
+  labelled as a GitHub runner measurement. TST-16 scenarios: a full
+  synchronisation cut off mid-harvest resumes at its checkpoint with
+  honest counters and no duplicate, its half-written generation never
+  visible; a repeated incremental changes nothing (same datestamps); a
+  tombstone exists only for a served id and goes when the record comes
+  back. AGENTS.md: the only write is Silene's own store.
+- **Store and synchronisation hardening (L3 review).** A record counts
+  as served only while the publication is open (`private`, `partners`
+  or `public`): applying a configuration and each job tell the store,
+  opening it marks what is visible as served, and only a served id may
+  leave a tombstone, so a record written and withdrawn before
+  publication leaves no public trace (I-7). A tombstone is kept per
+  public id: a record that publishes another identifier leaves one for
+  the old id. A new generation's datestamps are settled at activation:
+  one kept from the earlier content holds only if the previous
+  generation still shows it, so a change made in place while a full
+  was built is never dated back. The write watermark holds until the
+  commit. A file `upsert` deletes a record the file now marks out of
+  the public scope (I-8 refined by I-7). A resumed full, replace or
+  rebuild starts from the store's checkpoint, written with the data; a
+  local rebuild pages by row id instead of an offset;
+  `mirror.max_records` counts every source; the projection fingerprint
+  tells `true` from `"true"`; a deleted OAI record's children are found
+  by an index range. Indexes `documents(gen_id, datestamp, public_id)`
+  and `tombstones(deleted_at, public_id)` serve the OAI cursor.
+  The first 250 000-record run found relevance ranking computed by a
+  correlated `bm25` subquery (one full-text match per hit, p95 above
+  27 s); the store now ranks in the full-text scan (warm p95 88 ms
+  simple, 201 ms with facets; `docs/perf/mirror-250k-2026-12.md`).
+
 ### V1 conformity, lot L2: connector contracts
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L2; arbitrations in

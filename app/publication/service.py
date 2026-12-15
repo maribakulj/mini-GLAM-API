@@ -17,6 +17,7 @@ through :func:`apply_config`, so they share one validation:
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 
 from app.admin_ui.capability_check import (
@@ -32,6 +33,8 @@ from app.errors import AppError
 from app.publication import level_check
 from app.publication.models import SERVING_STATUSES, PublicationConfig, PublicationStatus
 from app.publication.revision import publication_body, with_revision
+
+logger = logging.getLogger("silene.publication")
 
 # What the backend capability check reads: when none of it changes and the
 # live configuration already serves, the check has nothing new to say.
@@ -72,6 +75,44 @@ def assess_backend(
     return level_check.assess_with_new_adapter(candidate, issues)
 
 
+def _require_published_store(previous: AppConfig, candidate: AppConfig) -> None:
+    """A serving status in mirror mode needs a servable store (I-15).
+
+    Something synchronised (``409 mirror_empty``), and no harvested source
+    whose visibility check expired (``409 visibility_stale``: run a full
+    synchronisation first, I-6).
+    """
+    from app.sync.projection import expired_generations
+
+    generations = container.mirror_store.active_generations() if previous.mirror_mode else []
+    if not generations:
+        raise AppError(
+            "mirror_empty",
+            "Nothing is synchronised yet: switch to mirror mode unpublished, run or "
+            "upload a source, then publish",
+            status_code=409,
+        )
+    expired = expired_generations(candidate, generations)
+    if expired:
+        raise AppError(
+            "visibility_stale",
+            "The visibility of a harvested source was not checked in time: run a full "
+            "synchronisation of it first",
+            {"sources": [g.source_id for g in expired]},
+            status_code=409,
+        )
+
+
+def _maintain_mirror() -> None:
+    """Catch the store up with the configuration just applied (I-15)."""
+    from app.sync.maintenance import maintain_live
+
+    try:
+        maintain_live()
+    except Exception:  # the configuration is applied; the tick will retry
+        logger.exception("mirror_maintenance_failed")
+
+
 def apply_config(
     candidate: AppConfig,
     *,
@@ -94,7 +135,10 @@ def apply_config(
     candidate = with_revision(previous, candidate)
     issues: list[CapabilityIssue] = []
     assessment: LevelAssessment | None = None
-    if _needs_check(previous, candidate):
+    if _needs_check(previous, candidate) and candidate.mirror_mode:
+        # Nothing to ask an engine (I-15): the store must publish something.
+        _require_published_store(previous, candidate)
+    elif _needs_check(previous, candidate):
         issues = (verify or verify_backend)(candidate, previous=previous)
         blocking = [i.message for i in issues if i.blocking]
         if blocking:
@@ -111,6 +155,10 @@ def apply_config(
     container.reload(candidate, expected=previous)
     if assessment is not None:
         container.support_assessment = level_check.record(assessment)
+    if candidate.mirror_mode:
+        # What is visible from now on is served, or no longer (I-7).
+        container.mirror_store.sync_serving(candidate.publication.status in SERVING_STATUSES)
+        _maintain_mirror()
     return [i for i in issues if not i.blocking]
 
 

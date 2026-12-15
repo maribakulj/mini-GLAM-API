@@ -16,6 +16,24 @@ from app.adapters.opensearch.adapter import OpenSearchAdapter
 
 if TYPE_CHECKING:  # pragma: no cover - type-only
     from app.config.models import AppConfig
+    from app.store.mirror import MirrorStore
+
+
+def _container_store() -> MirrorStore:
+    """The container's store, opened on first use (local disk, instance lock)."""
+    from app.dependencies import container
+
+    return container.mirror_store
+
+
+def _container_guard() -> None:
+    """The live publication may be served from the store now (I-15)."""
+    from app.dependencies import container
+    from app.sync.projection import serving_problem
+
+    problem = serving_problem(container.config, container.mirror_store.active_generations())
+    if problem is not None:
+        raise problem
 
 
 def build_adapter(config: AppConfig) -> BackendAdapter:
@@ -54,6 +72,14 @@ def build_adapter(config: AppConfig) -> BackendAdapter:
             query_fields=config.resolved_query_fields(),
             search_fields=config.effective_search_fields(),
             id_field=config.effective_id_field(),
+        )
+    if backend.type == "mirror":
+        from app.adapters.mirror.adapter import MirrorAdapter
+
+        return MirrorAdapter(
+            _container_store,
+            max_buckets_per_facet=profile.max_buckets_per_facet,
+            guard=_container_guard,
         )
     # BackendType is a Literal, so this branch is unreachable at runtime;
     # keeping the raise makes the factory robust to future additions to

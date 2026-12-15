@@ -250,18 +250,3 @@ def harvest_page(
         page_size=size,
     )
     return adapter.next(session, tuple(search_after) if search_after else None)  # type: ignore[no-any-return]
-
-
-class ListSink:
-    """Collects what a parser would write (the parsers' ``bulk_index`` callable).
-
-    Imports never write to the engine Silene reads (decision D-2); parser
-    tests hand them this sink instead.
-    """
-
-    def __init__(self) -> None:
-        self.docs: list[dict[str, Any]] = []
-
-    def __call__(self, docs: list[dict[str, Any]]) -> tuple[int, int]:
-        self.docs.extend(dict(d) for d in docs)
-        return len(docs), 0

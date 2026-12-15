@@ -12,11 +12,17 @@ visibility:
   strategy: file_scope
   notes: Everything in an uploaded file is published only after mapping and visibility validation.
 mapping_profile: null
-source_configuration: A UTF-8 CSV (one id column) or an XML export uploaded in the admin UI.
+source_configuration: >-
+  A declared file source; its file (a UTF-8 CSV with an id column, or an XML
+  export) is uploaded to POST /admin/v1/imports/upload?source_id=.
 authentication: None (upload by an administrator).
 formats: [CSV, Dublin Core XML, MARC 21, MARCXML, UNIMARC, LIDO, EAD 2002, EAD3]
 limits: 200 MiB per upload by default (decision D-2).
-sync_and_deletions: Re-upload replaces the source; records absent from the new file are deleted.
+sync_and_deletions: >-
+  Mode replace builds a new generation (records absent from the file are
+  deleted); mode upsert writes in place and never deletes.
 qualification:
-  status: none
-  note: Imports are frozen until Silene's own store exists (decision D-2, lot L3).
+  status: experimental
+  note: >-
+    Synchronised into Silene's own store (decisions D-2, I-8, I-15); a file is a
+    snapshot, exempt from the visibility recheck.

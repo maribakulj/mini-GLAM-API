@@ -5,9 +5,11 @@ Covers:
   fields: inventory_number, artist, medium, dimensions,
   acquisition_date, current_location, iiif_manifest, thumbnail);
 - Deleted / malformed / bare-lido envelope handling on the OAI path;
-- Flat-file ingest: happy path + malformed XML + missing file;
-- Dispatcher in :mod:`app.importers`: kind routing, unknown-kind
-  guard, empty-URL guard;
+- Flat files read by app/sync: happy path + malformed XML;
+- OAI-PMH LIDO harvested by app/sync with the LIDO record parser;
+- Source kind routing: ``oaipmh_lido`` harvests ``lido`` with the
+  LIDO parser, ``lido_file`` reads LIDO, unknown formats and
+  URL-less OAI sources are refused;
 - Admin REST surface now accepts ``oaipmh_lido`` / ``lido_file`` kinds,
   and ``/identify`` works for LIDO-over-OAI but refuses flat files;
 - Admin UI kind selector renders the three options and ``/add``
@@ -23,18 +25,21 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.importers import lido, run_import
+from app.admin_api.imports import _FILE_FORMAT_BY_KIND, _PARSER_BY_KIND
+from app.errors import AppError
+from app.importers import lido
 from app.importers.lido import (
-    ingest_file,
     lido_element_to_doc,
     oai_record_to_doc,
     parse_lido_bytes,
 )
+from app.sync.files import iter_file
+from app.sync.harvest import harvest_pages
+from app.sync.task import _oai_parser
 
 # ---------------------------------------------------------------------------
 # LIDO XML factories
 # ---------------------------------------------------------------------------
-from tests._fakes import ListSink
 
 _LIDO_NS = 'xmlns:lido="http://www.lido-schema.org"'
 
@@ -307,39 +312,17 @@ def test_parse_lido_bytes_rejects_malformed_xml() -> None:
     assert exc_info.value.code == "backend_unavailable"
 
 
-def test_ingest_file_streams_through_bulk_index(tmp_path: Path) -> None:
-    path = tmp_path / "dump.xml"
-    path.write_text(_lido_wrap([_lido_record("A"), _lido_record("B")]))
-
-    seen: list[list[dict]] = []
-
-    def _bulk(docs: list[dict]) -> tuple[int, int]:
-        seen.append(list(docs))
-        return len(docs), 0
-
-    result = ingest_file(path=path, bulk_index=_bulk, chunk_size=1)
-    assert result.ingested == 2
-    assert result.failed == 0
-    assert result.error is None
-    # chunk_size=1 → two calls, each with one doc
-    assert [len(chunk) for chunk in seen] == [1, 1]
+def test_sync_reads_a_lido_file_keyed_by_record_id() -> None:
+    data = _lido_wrap([_lido_record("A"), _lido_record("B")]).encode("utf-8")
+    records = list(iter_file("lido", data))
+    assert [key for key, _doc in records] == ["A", "B"]
+    assert all(doc["type"] == "painting" for _key, doc in records)
 
 
-def test_ingest_file_reports_missing_path(tmp_path: Path) -> None:
-    result = ingest_file(path=tmp_path / "nope.xml", bulk_index=lambda _docs: (0, 0))
-    assert result.ingested == 0
-    assert result.error is not None
-    assert "LIDO file not found" in result.error
-
-
-def test_ingest_file_reports_malformed_xml(tmp_path: Path) -> None:
-    path = tmp_path / "broken.xml"
-    path.write_text("<not really xml")
-
-    result = ingest_file(path=path, bulk_index=lambda _docs: (0, 0))
-    assert result.ingested == 0
-    assert result.error is not None
-    assert "not valid XML" in result.error
+def test_sync_refuses_a_malformed_lido_file() -> None:
+    with pytest.raises(AppError) as exc_info:
+        list(iter_file("lido", b"<not really xml"))
+    assert "not valid XML" in exc_info.value.message
 
 
 # ---------------------------------------------------------------------------
@@ -385,87 +368,59 @@ def test_oai_record_to_doc_returns_none_when_no_metadata() -> None:
     assert oai_record_to_doc(header, None) is None
 
 
-def test_oaipmh_ingest_with_lido_parser_streams_museum_docs() -> None:
-    from app.importers.oaipmh import ingest as oai_ingest
-
+def test_oaipmh_harvest_with_lido_parser_streams_museum_docs() -> None:
     mock = _mock_client([_oai_lido_envelope([_lido_record("A"), _lido_record("B")])])
-    seen: list[list[dict]] = []
+    try:
+        pages = list(
+            harvest_pages(
+                mock,
+                "https://example.org/oai",
+                metadata_prefix="lido",
+                parser=lido.oai_record_to_doc,
+                sleep=lambda _s: None,
+            )
+        )
+    finally:
+        mock.close()
+    docs = [doc for page in pages for _key, doc in page.upserts]
+    assert docs[0]["type"] == "painting"
+    assert {d["id"] for d in docs} == {"A", "B"}
 
-    def _bulk(docs: list[dict]) -> tuple[int, int]:
-        seen.append(list(docs))
-        return len(docs), 0
 
-    result = oai_ingest(
-        url="https://example.org/oai",
-        metadata_prefix="lido",
-        bulk_index=_bulk,
-        client=mock,
-        record_parser=lido.oai_record_to_doc,
+# ---------------------------------------------------------------------------
+# Source kind routing (app/sync)
+# ---------------------------------------------------------------------------
+
+
+def test_oaipmh_lido_sources_harvest_lido_with_the_lido_parser() -> None:
+    parser, default_prefix = _PARSER_BY_KIND["oaipmh_lido"]
+    # Defaults to the "lido" prefix and pins the LIDO parser.
+    assert default_prefix == "lido"
+    assert _oai_parser(parser, "marc21") is lido.oai_record_to_doc
+
+
+def test_lido_file_sources_are_read_as_lido() -> None:
+    data = _lido_wrap([_lido_record("Z")]).encode("utf-8")
+    records = list(iter_file(_FILE_FORMAT_BY_KIND["lido_file"], data))
+    assert [key for key, _doc in records] == ["Z"]
+
+
+def test_an_oaipmh_lido_source_needs_its_url(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    resp = client.post(
+        "/admin/v1/imports",
+        json={"label": "no url", "kind": "oaipmh_lido"},
+        headers=admin_headers,
     )
-    assert result.ingested == 2
-    assert result.failed == 0
-    assert result.error is None
-    assert seen[0][0]["type"] == "painting"
-    assert {d["id"] for d in seen[0]} == {"A", "B"}
+    assert resp.status_code == 422
+    assert "base URL" in resp.text
 
 
-# ---------------------------------------------------------------------------
-# Dispatcher
-# ---------------------------------------------------------------------------
-
-
-class _FakeSource:
-    def __init__(self, **kw):
-        self.kind = kw.pop("kind", "oaipmh")
-        self.url = kw.pop("url", None)
-        self.metadata_prefix = kw.pop("metadata_prefix", None)
-        self.set_spec = kw.pop("set_spec", None)
-
-
-def test_dispatcher_routes_oaipmh_lido(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.importers import oaipmh as oai_mod
-
-    calls: dict[str, object] = {}
-
-    def _fake_ingest(**kw):
-        calls.update(kw)
-        return oai_mod.OAIImportResult(ingested=3, failed=0)
-
-    monkeypatch.setattr("app.importers.oai_ingest", _fake_ingest)
-    src = _FakeSource(kind="oaipmh_lido", url="https://ex/oai", metadata_prefix=None)
-    result = run_import(src, bulk_index=lambda _docs: (0, 0))
-    assert result.ingested == 3
-    # Defaults to "lido" prefix and pins the LIDO parser.
-    assert calls["metadata_prefix"] == "lido"
-    assert calls["record_parser"] is lido.oai_record_to_doc
-
-
-def test_dispatcher_routes_lido_file(tmp_path: Path) -> None:
-    path = tmp_path / "dump.xml"
-    path.write_text(_lido_wrap([_lido_record("Z")]))
-    src = _FakeSource(kind="lido_file", url=str(path))
-    seen = []
-
-    def _bulk(docs):
-        seen.extend(docs)
-        return len(docs), 0
-
-    result = run_import(src, bulk_index=_bulk)
-    assert result.ingested == 1
-    assert result.error is None
-    assert seen[0]["id"] == "Z"
-
-
-def test_dispatcher_rejects_empty_url() -> None:
-    src = _FakeSource(kind="oaipmh_lido", url=None)
-    result = run_import(src, bulk_index=lambda _d: (0, 0))
-    assert result.error == "OAI-PMH (LIDO) source has no URL"
-
-
-def test_dispatcher_rejects_unknown_kind() -> None:
-    src = _FakeSource(kind="magic", url="x")
-    with pytest.raises(ValueError, match="Unknown import source kind"):
-        run_import(src, bulk_index=lambda _d: (0, 0))
+def test_an_unknown_file_format_is_refused() -> None:
+    with pytest.raises(AppError) as exc_info:
+        list(iter_file("magic", b"x"))
+    assert exc_info.value.code == "invalid_parameter"
 
 
 # ---------------------------------------------------------------------------
@@ -539,17 +494,13 @@ def test_import_source_dispatch_lido_file_end_to_end(
         headers=admin_headers,
     ).json()
 
-    # Imports are frozen (decision D-2): the source is dispatched to its
-    # parser directly, into a sink, never into the backend.
+    # The file is synchronised into Silene's own store (decision D-2)
+    # with the parser of its source's kind, as an upload job does.
     from app.dependencies import container
-    from app.importers import run_import, run_status
 
     source = container.store.get_import_source(created["id"])
-    sink = ListSink()
-    result = run_import(source, bulk_index=sink)
-    assert run_status(result) == "succeeded"
-    assert result.ingested == len(sink.docs) == 1
-    assert result.error is None
+    records = list(iter_file(_FILE_FORMAT_BY_KIND[source.kind], path.read_bytes()))
+    assert [key for key, _doc in records] == ["END-1"]
 
 
 def test_imports_api_identify_refuses_lido_file(

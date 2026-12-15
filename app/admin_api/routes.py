@@ -232,12 +232,30 @@ def status() -> dict[str, object]:
     except AppError as exc:
         backend = {"error": {"code": exc.code, "message": exc.message}}
     backend["index_ready"] = container.adapter.ready()
-    return {
+    body: dict[str, object] = {
         "status": "ok",
         "sources": container.adapter.list_sources(),
         "mapping": mapping,
         "backend": backend,
     }
+    if cfg.mirror_mode:
+        body["mirror"] = _mirror_status(cfg)
+    return body
+
+
+def _mirror_status(cfg: Any) -> dict[str, object]:
+    """Each published source: serving, rebuilding, to resynchronise or re-upload,
+    visibility stale; with its visibility check and deadline (I-6, I-15)."""
+    from app.sync.maintenance import source_states
+
+    try:
+        generations = container.mirror_store.active_generations()
+    except AppError as exc:
+        return {"error": {"code": exc.code, "message": exc.message}}
+    busy = {j.source_id for j in container.jobs.repository.unfinished()}
+    kinds = {s.id: s.kind for s in container.store.list_import_sources()}
+    states = source_states(cfg, generations, kinds=kinds, busy=busy)
+    return {"sources": [s.as_dict() for s in states]}
 
 
 @router.get("/logs")

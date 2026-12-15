@@ -2,7 +2,8 @@
 
 The lowest common denominator for every SIGB/DAMS the admin wizard
 cannot talk to directly: export the catalogue to a spreadsheet,
-save as CSV, drop it where the server can read it.
+save as CSV, upload it to a ``csv_file`` source; :mod:`app.sync.files`
+reads it with :func:`parse_csv_bytes` into Silene's own store.
 
 Header-driven by design — the first row names each column, and
 those names become keys on the backend document. The mapping
@@ -24,25 +25,12 @@ from __future__ import annotations
 
 import csv
 import io
-import logging
 from collections.abc import Iterator
-from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from app.errors import AppError
 
-logger = logging.getLogger("silene.importers.csv")
-
-
 DEFAULT_LIST_SEPARATOR = "|"
-
-
-@dataclass
-class CsvImportResult:
-    ingested: int
-    failed: int
-    error: str | None = None
 
 
 # Columns that should always be split on the list separator, regardless
@@ -155,41 +143,3 @@ def parse_csv_bytes(
         if "type" not in doc:
             doc["type"] = "record"
         yield doc
-
-
-def ingest_csv_file(
-    *,
-    path: str | Path,
-    bulk_index: Any,
-    list_separator: str = DEFAULT_LIST_SEPARATOR,
-    chunk_size: int = 500,
-    encoding: str = DEFAULT_CSV_ENCODING,
-) -> CsvImportResult:
-    target = Path(path)
-    if not target.is_file():
-        return CsvImportResult(0, 0, error=f"CSV file not found: {target}")
-
-    ingested = 0
-    failed = 0
-    error: str | None = None
-    chunk: list[dict[str, Any]] = []
-    try:
-        data = target.read_bytes()
-        for doc in parse_csv_bytes(data, list_separator=list_separator, encoding=encoding):
-            chunk.append(doc)
-            if len(chunk) >= chunk_size:
-                added, failed_here = bulk_index(chunk)
-                ingested += int(added)
-                failed += int(failed_here)
-                chunk = []
-        if chunk:
-            added, failed_here = bulk_index(chunk)
-            ingested += int(added)
-            failed += int(failed_here)
-    except AppError as exc:
-        error = exc.message
-        logger.exception("csv_ingest_failed", extra={"path": str(target)})
-    except OSError as exc:
-        error = f"Could not read CSV file: {exc}"
-        logger.exception("csv_file_read_failed", extra={"path": str(target)})
-    return CsvImportResult(ingested=ingested, failed=failed, error=error)

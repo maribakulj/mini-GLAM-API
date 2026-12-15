@@ -5,15 +5,17 @@ museum collection systems (DAMS such as Micromusée, Axiell, TMS, Mobydoc)
 export when they need to feed an aggregator like the Art Data Model or
 Europeana. The schema is rooted at ``http://www.lido-schema.org``.
 
-Two import shapes are supported in this sprint:
+Two source shapes are supported; :mod:`app.sync` uses the parsers
+below to fill Silene's own store:
 
 * **LIDO over OAI-PMH** — the operator points Silene at an OAI-PMH endpoint
-  that advertises ``metadataPrefix=lido``. We reuse the OAI-PMH
-  envelope + resumption-token plumbing from :mod:`app.importers.oaipmh`
-  and plug this module's per-record mapper into the iterator.
+  that advertises ``metadataPrefix=lido``. :mod:`app.sync.harvest`
+  walks the OAI-PMH envelope and resumption tokens and plugs
+  :func:`oai_record_to_doc` in as the per-record parser.
 
-* **Flat LIDO XML file** — the operator has a one-shot dump on disk
-  (typical of on-premise collection systems that refuse to expose OAI).
+* **Flat LIDO XML file** — the operator uploads a one-shot dump
+  (typical of on-premise collection systems that refuse to expose OAI),
+  read by :func:`parse_lido_bytes`.
   The file may contain either a single ``<lido:lido>`` element, a
   ``<lido:lidoWrap>`` wrapping many, or an arbitrary root that has
   ``<lido:lido>`` descendants. All three layouts are handled.
@@ -29,8 +31,6 @@ importers and manual configurations share a single ingest shape.
 
 from __future__ import annotations
 
-import logging
-
 # Parser/type split: parsing goes through ``defusedxml`` (billion-laughs,
 # quadratic-blowup, XXE all blocked); ``Element`` / ``ParseError`` types
 # still come from stdlib because defusedxml only re-exports the parser
@@ -38,16 +38,11 @@ import logging
 # a DAMS export of unknown hardening status.
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from defusedxml.ElementTree import fromstring as _safe_fromstring
 
 from app.errors import AppError
-
-logger = logging.getLogger("silene.importers.lido")
-
 
 _NS = {
     "lido": "http://www.lido-schema.org",
@@ -56,13 +51,6 @@ _NS = {
 
 # LIDO attribute-namespace used on ``lido:type="inventory number"`` etc.
 _LIDO_TYPE_ATTR = "{http://www.lido-schema.org}type"
-
-
-@dataclass
-class LidoFileResult:
-    ingested: int
-    failed: int
-    error: str | None = None
 
 
 def _text(el: ET.Element | None) -> str:
@@ -291,56 +279,12 @@ def parse_lido_bytes(data: bytes) -> Iterator[dict[str, Any]]:
             yield doc
 
 
-def ingest_file(
-    *,
-    path: str | Path,
-    bulk_index: Any,
-    chunk_size: int = 500,
-) -> LidoFileResult:
-    """Stream a flat LIDO XML file through ``bulk_index`` in chunks.
-
-    ``path`` must be an absolute filesystem path the server can read
-    (we do not accept multipart uploads in this sprint to keep the
-    memory / storage story simple on the desktop build — the operator
-    drops the file into an accessible folder and points Silene at it).
-    """
-
-    target = Path(path)
-    if not target.is_file():
-        return LidoFileResult(ingested=0, failed=0, error=f"LIDO file not found: {target}")
-
-    ingested = 0
-    failed = 0
-    error: str | None = None
-    chunk: list[dict[str, Any]] = []
-    try:
-        data = target.read_bytes()
-        for doc in parse_lido_bytes(data):
-            chunk.append(doc)
-            if len(chunk) >= chunk_size:
-                added, failed_here = bulk_index(chunk)
-                ingested += int(added)
-                failed += int(failed_here)
-                chunk = []
-        if chunk:
-            added, failed_here = bulk_index(chunk)
-            ingested += int(added)
-            failed += int(failed_here)
-    except AppError as exc:
-        error = exc.message
-        logger.exception("lido_file_ingest_failed", extra={"path": str(target)})
-    except OSError as exc:
-        error = f"Could not read LIDO file: {exc}"
-        logger.exception("lido_file_read_failed", extra={"path": str(target)})
-    return LidoFileResult(ingested=ingested, failed=failed, error=error)
-
-
 def oai_record_to_doc(header: ET.Element, metadata: ET.Element | None) -> dict[str, Any] | None:
     """Parse one OAI-PMH ``<record>`` whose payload is LIDO.
 
     Mirrors :func:`app.importers.oaipmh.dc_record_to_doc` so the two
-    plug interchangeably into :func:`app.importers.oaipmh.iter_records`
-    once we pass this parser as the record handler.
+    plug interchangeably into :func:`app.sync.harvest.harvest_pages`
+    as the record parser.
     """
 
     status = header.get("status", "").strip()

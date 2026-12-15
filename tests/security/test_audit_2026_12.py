@@ -775,7 +775,6 @@ def test_d2_no_write_path_reaches_the_backend(
     client: TestClient,
     admin_headers: dict[str, str],
     admin_ui_session: str,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import app.importers as importers
     from app.adapters.base import BackendAdapter
@@ -784,11 +783,8 @@ def test_d2_no_write_path_reaches_the_backend(
     assert "bulk_index" not in dir(BackendAdapter)
     assert not hasattr(container, "ingest")
     assert "imports" not in AppConfig.model_fields
-
-    def must_not_run(*_: Any, **__: Any) -> Any:  # pragma: no cover - the failure
-        raise AssertionError("an import ran")
-
-    monkeypatch.setattr(importers, "run_import", must_not_run)
+    # The legacy entry points that pushed documents to an engine are gone.
+    assert not hasattr(importers, "run_import")
     src = container.store.add_import_source(
         label="d2",
         kind="oaipmh",
@@ -801,20 +797,33 @@ def test_d2_no_write_path_reaches_the_backend(
     assert resp.json()["error"]["code"] == "imports_unavailable"
     resp = client.post(f"/admin/ui/imports/{src.id}/run", data={"csrf_token": admin_ui_session})
     assert resp.status_code == 409
-    assert "local store" in resp.text
-    assert container.store.list_import_runs(src.id) == []
+    assert "own store" in resp.text
+    # Imports only ever write to Silene's own store (L3): with it off, no job.
+    assert container.jobs.repository.recent() == []
 
 
-def test_d2_lifespan_never_starts_the_scheduler(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_d2_the_scheduler_queues_nothing_while_the_store_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import app.scheduler as scheduler_mod
-    from app.main import app as fastapi_app
+    from app.main import app as fastapi_app, build_scheduler
 
     started: list[bool] = []
     monkeypatch.setattr(scheduler_mod.Scheduler, "start", lambda self: started.append(True))
-    monkeypatch.setenv("SILENE_SCHEDULER", "on")
     with TestClient(fastapi_app):
         pass
-    assert started == []
+    assert started == [True]
+
+    container.store.add_import_source(
+        label="due",
+        kind="oaipmh",
+        url="https://oai.example.org/oai",
+        schedule="hourly",
+        next_run_at="2000-01-01T00:00:00+00:00",
+    )
+    assert container.config.mirror_mode is False
+    assert build_scheduler().run_pending() == []
+    assert container.jobs.repository.recent() == []
 
 
 def test_d2_configs_with_an_imports_block_are_refused() -> None:
@@ -1384,12 +1393,14 @@ def test_p38_datestamps_are_utc_and_filterable(
 # ---------------------------------------------------------------------------
 
 
-def _harvest(handler: Callable[[httpx.Request], httpx.Response], **kwargs: Any) -> list[Any]:
-    from app.importers import oaipmh
+def _harvest(handler: Callable[[httpx.Request], httpx.Response]) -> list[Any]:
+    """Every document the app/sync harvest reads from ``handler``."""
+    from app.sync.harvest import harvest_pages
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
     try:
-        return list(oaipmh.iter_records("https://oai.example.org/oai", client=client, **kwargs))
+        pages = harvest_pages(client, "https://oai.example.org/oai", sleep=lambda _s: None)
+        return [doc for page in pages for _key, doc in page.upserts]
     finally:
         client.close()
 
@@ -1410,36 +1421,19 @@ def test_p39_repeated_resumption_token_aborts_immediately() -> None:
     assert calls["n"] == 2
 
 
-def test_p39_oversized_response_is_refused() -> None:
+def test_p39_oversized_response_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    from functools import partial
+
     from app.errors import AppError
+    from app.sync import harvest
+
+    monkeypatch.setattr(harvest, "fetch", partial(harvest.fetch, max_bytes=1024))
 
     def handler(_: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"<x>" + b"a" * 5000 + b"</x>")
 
     with pytest.raises(AppError, match="exceeds 1024 bytes"):
-        _harvest(handler, max_response_bytes=1024)
-
-
-def test_p39_global_deadline_stops_the_harvest(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.errors import AppError
-    from app.importers import oaipmh
-    from tests.security.test_sprint22_oaipmh import _dc_record_xml, _list_records_xml
-
-    clock = [0.0]
-    monkeypatch.setattr(oaipmh.time, "monotonic", lambda: clock[0])
-    calls = {"n": 0}
-
-    def handler(_: httpx.Request) -> httpx.Response:
-        calls["n"] += 1
-        clock[0] += 40.0
-        page = _list_records_xml(
-            [_dc_record_xml(f"id{calls['n']}")], resumption_token=f"t{calls['n']}"
-        )
-        return httpx.Response(200, content=page.encode())
-
-    with pytest.raises(AppError, match="exceeded 100 s"):
-        _harvest(handler, max_seconds=100.0)
-    assert calls["n"] == 3
+        _harvest(handler)
 
 
 def test_p39_no_records_match_is_an_empty_harvest() -> None:
@@ -1479,29 +1473,19 @@ def test_p310_non_utf8_file_fails_with_a_clear_error() -> None:
     assert "cp1252" in excinfo.value.message
 
 
-def test_p310_declared_encoding_is_honoured(tmp_path: Any) -> None:
-    from types import SimpleNamespace
+def test_p310_declared_encoding_is_honoured() -> None:
+    from app.errors import AppError
+    from app.sync.files import iter_file
 
-    from app.importers import run_import
+    data = "id;title\n1;Musée d'Orsay\n".encode("cp1252")
+    # The encoding declared on the source travels with the upload job.
+    records = list(iter_file("csv", data, csv_encoding="cp1252"))
+    assert records[0][1]["title"] == "Musée d'Orsay"
 
-    path = tmp_path / "export.csv"
-    path.write_bytes("id;title\n1;Musée d'Orsay\n".encode("cp1252"))
-    stored: list[dict[str, Any]] = []
-
-    def bulk(docs: list[dict[str, Any]]) -> tuple[int, int]:
-        stored.extend(docs)
-        return len(docs), 0
-
-    source = SimpleNamespace(
-        kind="csv_file", url=str(path), metadata_prefix="cp1252", set_spec=None
-    )
-    result = run_import(source, bulk_index=bulk)
-    assert result.error is None
-    assert stored[0]["title"] == "Musée d'Orsay"
-
-    source.metadata_prefix = "oai_dc"  # not an encoding → strict UTF-8
-    result = run_import(source, bulk_index=bulk)
-    assert result.error and "not valid utf-8" in result.error
+    # Not an encoding → strict UTF-8.
+    with pytest.raises(AppError) as excinfo:
+        list(iter_file("csv", data, csv_encoding="oai_dc"))
+    assert "not valid utf-8" in excinfo.value.message
 
 
 # ---------------------------------------------------------------------------
@@ -1553,15 +1537,6 @@ def test_p311_rest_create_rejects_inconsistent_prefix(
     )
     assert resp.status_code == 400
     assert resp.json()["error"]["code"] == "invalid_parameter"
-
-
-def test_p311_rejected_documents_mark_the_run_partial_or_failed() -> None:
-    import app.importers as importers
-
-    assert importers.run_status(importers.ImportDispatchResult(3, 2)) == "partial"
-    assert importers.run_status(importers.ImportDispatchResult(0, 4)) == "failed"
-    assert importers.run_status(importers.ImportDispatchResult(3, 0)) == "succeeded"
-    assert importers.run_status(importers.ImportDispatchResult(0, 0, "boom")) == "failed"
 
 
 # ---------------------------------------------------------------------------

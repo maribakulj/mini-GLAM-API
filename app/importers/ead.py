@@ -32,19 +32,13 @@ re-export.
 
 from __future__ import annotations
 
-import logging
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
-from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from defusedxml.ElementTree import fromstring as _safe_fromstring
 
 from app.errors import AppError
-
-logger = logging.getLogger("silene.importers.ead")
-
 
 # Local-name matching helpers — EAD 2002 files have no namespace,
 # EAD3 uses ``http://ead3.archivists.org/schema/``. Rather than thread
@@ -114,13 +108,6 @@ def _paragraphs(el: ET.Element | None) -> str:
 
 
 _COMPONENT_TAGS = {f"c{str(i).zfill(2)}" for i in range(1, 13)} | {"c"}
-
-
-@dataclass
-class EadImportResult:
-    ingested: int
-    failed: int
-    error: str | None = None
 
 
 def _best_id(did: ET.Element, fallback: str) -> str:
@@ -296,7 +283,7 @@ def iter_ead_docs(root: ET.Element) -> Iterator[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
-# Flat-file parse + ingest
+# Flat-file parse
 # ---------------------------------------------------------------------------
 
 
@@ -315,44 +302,6 @@ def parse_ead_bytes(data: bytes) -> Iterator[dict[str, Any]]:
     yield from iter_ead_docs(root)
 
 
-def ingest_file(
-    *,
-    path: str | Path,
-    bulk_index: Any,
-    chunk_size: int = 500,
-) -> EadImportResult:
-    """Stream a flat EAD XML file through ``bulk_index`` in chunks."""
-
-    target = Path(path)
-    if not target.is_file():
-        return EadImportResult(0, 0, error=f"EAD file not found: {target}")
-
-    ingested = 0
-    failed = 0
-    error: str | None = None
-    chunk: list[dict[str, Any]] = []
-    try:
-        data = target.read_bytes()
-        for doc in parse_ead_bytes(data):
-            chunk.append(doc)
-            if len(chunk) >= chunk_size:
-                added, failed_here = bulk_index(chunk)
-                ingested += int(added)
-                failed += int(failed_here)
-                chunk = []
-        if chunk:
-            added, failed_here = bulk_index(chunk)
-            ingested += int(added)
-            failed += int(failed_here)
-    except AppError as exc:
-        error = exc.message
-        logger.exception("ead_ingest_failed", extra={"path": str(target)})
-    except OSError as exc:
-        error = f"Could not read EAD file: {exc}"
-        logger.exception("ead_file_read_failed", extra={"path": str(target)})
-    return EadImportResult(ingested=ingested, failed=failed, error=error)
-
-
 # ---------------------------------------------------------------------------
 # OAI-PMH hook
 # ---------------------------------------------------------------------------
@@ -363,12 +312,10 @@ def oai_record_to_doc(header: ET.Element, metadata: ET.Element | None) -> dict[s
 
     OAI-PMH wraps a single metadata payload per record. For EAD that
     payload is commonly an ``<ead>`` or ``<archdesc>`` describing one
-    finding aid. Since each finding aid can produce many docs (the
-    root + components), the OAI record parser cannot stream them —
-    so we return only the top-level doc here and emit the component
-    tree through a dedicated bulk path in the dispatcher when the
-    admin wants full hierarchy. This keeps the pluggable
-    ``iter_records`` contract (one-record-per-OAI-record) intact.
+    finding aid. Each finding aid can produce many docs (the root +
+    components); this returns only the top-level doc. The harvest in
+    :mod:`app.sync` uses :func:`oai_record_to_docs`, which returns the
+    whole tree.
     """
 
     status = header.get("status", "").strip()

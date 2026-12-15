@@ -12,6 +12,7 @@ from app.env import env, env_str, var_name
 DEFAULT_HOME_DIR = Path(".")
 DEFAULT_CONFIG_RELATIVE = Path("config/silene.yaml")
 DEFAULT_STATE_DB_RELATIVE = Path("data/silene_state.sqlite3")
+DEFAULT_MIRROR_DB_RELATIVE = Path("data/mirror.sqlite3")
 DEFAULT_BOOTSTRAP_KEY_FILE = Path("data/bootstrap_admin.key")
 DEFAULT_CSRF_KEY_FILE = Path("data/csrf_signing.key")
 DEFAULT_OAI_TOKEN_KEY_FILE = Path("data/oai_token.key")
@@ -80,6 +81,15 @@ def get_state_db_path(config_db_path: str | None = None) -> Path:
         if path != DEFAULT_STATE_DB_RELATIVE:
             return get_home_dir() / path
     return get_home_dir() / DEFAULT_STATE_DB_RELATIVE
+
+
+def get_mirror_db_path() -> Path:
+    """The mirror store (decision D-1): ``SILENE_MIRROR_DB_PATH`` or
+    ``SILENE_HOME/data/mirror.sqlite3``, distinct from the state database."""
+    override = env("MIRROR_DB_PATH")
+    if override:
+        return Path(override).expanduser()
+    return get_home_dir() / DEFAULT_MIRROR_DB_RELATIVE
 
 
 def get_secrets_dir() -> Path:

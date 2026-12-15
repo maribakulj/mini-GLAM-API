@@ -93,7 +93,11 @@ class PublicationPolicy:
             for c in collections
         )
         return PublicationScope(
-            revision=pub.revision, required=tuple(required), any_of=any_of, _token=_ISSUER
+            revision=pub.revision,
+            required=tuple(required),
+            any_of=any_of,
+            collections=tuple(c.id for c in collections),
+            _token=_ISSUER,
         )
 
     def authorize(self, query: NormalizedQuery) -> AuthorizedQuery:
@@ -121,5 +125,10 @@ class PublicationPolicy:
         if source is None:
             raise AppError("not_found", "Suggestions are not enabled", status_code=404)
         return AuthorizedSuggestion(
-            prefix=prefix, limit=limit, backend_field=source[1], scope=self.scope(), _token=_ISSUER
+            prefix=prefix,
+            limit=limit,
+            backend_field=source[1],
+            scope=self.scope(),
+            public_field=source[0],
+            _token=_ISSUER,
         )

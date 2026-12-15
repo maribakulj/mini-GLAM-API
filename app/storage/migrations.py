@@ -318,6 +318,45 @@ def _m013_api_keys_bootstrap_digest(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE api_keys ADD COLUMN bootstrap_digest TEXT")
 
 
+def _m015_jobs(conn: sqlite3.Connection) -> None:
+    """Lot L3-c (decision I-4): the job executor's persistent jobs.
+
+    The mirror store holds the authoritative checkpoint with the data
+    (D-1); ``checkpoint`` here is what the dashboard shows. ``errors`` is
+    a bounded JSON list; ``error_code`` is set when the job failed.
+    """
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS jobs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            source_id TEXT NOT NULL,
+            state TEXT NOT NULL,
+            params TEXT NOT NULL DEFAULT '{}',
+            generation INTEGER,
+            policy_revision INTEGER,
+            auto_activate INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            started_at TEXT,
+            ended_at TEXT,
+            checkpoint TEXT,
+            counters TEXT NOT NULL DEFAULT '{}',
+            errors TEXT NOT NULL DEFAULT '[]',
+            error_code TEXT,
+            partial INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state, id);
+        CREATE INDEX IF NOT EXISTS idx_jobs_source ON jobs(source_id, id DESC);
+        """
+    )
+
+
+def _m016_drop_import_runs(conn: sqlite3.Connection) -> None:
+    """Lot L3-d: a synchronisation is a job; ``import_runs`` had no writer left."""
+    conn.execute("DROP INDEX IF EXISTS idx_import_runs_source")
+    conn.execute("DROP TABLE IF EXISTS import_runs")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline", _m001_baseline),
     Migration(2, "ui_sessions_expires_at", _m002_ui_sessions_expires_at),
@@ -337,6 +376,8 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(12, "scrub_setup_draft_secrets", _m012_scrub_setup_draft_secrets),
     Migration(13, "api_keys_bootstrap_digest", _m013_api_keys_bootstrap_digest),
     Migration(14, "api_keys_capabilities_quota", _m014_api_keys_capabilities_quota),
+    Migration(15, "jobs", _m015_jobs),
+    Migration(16, "drop_import_runs", _m016_drop_import_runs),
 )
 
 

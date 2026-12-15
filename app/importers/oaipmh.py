@@ -5,10 +5,10 @@ third-party client (sickle drags ``requests``; lxml adds a big C
 dep). The stdlib ``xml.etree.ElementTree`` is enough — we only
 need ``Identify`` and ``ListRecords``, both well-specified verbs.
 
-The client is an iterator: ``ingest(source, adapter, store)``
-streams records from the upstream, chunks them by 500, and hands
-each chunk to the adapter's ``bulk_index()`` so the server never
-holds the whole response in memory.
+This module provides ``Identify`` and the per-record Dublin Core
+parser plus the envelope helpers (bounded fetch, safe XML parse, OAI
+error detection). The page-by-page ``ListRecords`` harvest that fills
+Silene's own store lives in :mod:`app.sync.harvest`, which reuses them.
 
 Dublin Core mapping targets the public Silene record shape:
 
@@ -24,13 +24,11 @@ Dublin Core mapping targets the public Silene record shape:
     dc:rights      →  rights
     dc:identifier  →  iiif_manifest (heuristic: contains /iiif/ or /manifest)
 
-Deleted records (oai:header[@status='deleted']) are skipped in this
-sprint — incremental delete propagation is a Sprint 27 concern.
+Deleted records (oai:header[@status='deleted']) yield no document;
+:mod:`app.sync.harvest` turns them into deletions.
 """
 
 from __future__ import annotations
-
-import logging
 
 # Parser/type split: ``fromstring`` comes from ``defusedxml`` (blocks
 # billion-laughs, quadratic-blowup and external-entity / XXE attacks),
@@ -38,19 +36,14 @@ import logging
 # because defusedxml re-exports only the parser entry points. OAI-PMH
 # endpoints are admin-configured but can be untrusted or compromised
 # third parties, so we treat their payloads as hostile by default.
-import time
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from collections.abc import Callable
 from typing import Any
 
 import httpx
 from defusedxml.ElementTree import fromstring as _safe_fromstring
 
 from app.errors import AppError
-
-logger = logging.getLogger("silene.importers.oaipmh")
-
 
 RecordParser = Callable[
     [ET.Element, "ET.Element | None"],
@@ -65,17 +58,9 @@ _NS = {
 }
 
 
-# Number of records per ``bulk_index`` batch. Enough to amortise the
-# HTTP round-trip to ES without blowing past the ES default
-# ``http.max_content_length`` (100 MB).
-DEFAULT_CHUNK_SIZE = 500
-
-# Harvest guard rails (audit 2026-12, P3.9). An OAI endpoint is a third
-# party: a hostile or broken one must not stream an unbounded body, loop
-# on the same token, or keep a harvest (and its import run) alive forever.
+# Response size cap (audit 2026-12, P3.9). An OAI endpoint is a third
+# party: a hostile or broken one must not stream an unbounded body.
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
-MAX_HARVEST_SECONDS = 6 * 3600.0
-DEFAULT_MAX_PAGES = 10_000
 
 
 def _fetch(
@@ -119,13 +104,6 @@ def _too_large(max_bytes: int) -> AppError:
     )
 
 
-@dataclass
-class OAIImportResult:
-    ingested: int
-    failed: int
-    error: str | None = None
-
-
 def _text(el: ET.Element | None) -> str:
     return (el.text or "").strip() if el is not None else ""
 
@@ -147,9 +125,9 @@ def dc_record_to_doc(header: ET.Element, metadata: ET.Element | None) -> dict[st
     """Turn one OAI-PMH ``<record>`` into a backend document.
 
     Returns ``None`` for deleted records or records without any
-    identifier (malformed upstream). The returned ``dict`` is the
-    shape the adapter stores natively — no public ``Record``
-    validation here; the mapping layer on the read path handles it.
+    identifier (malformed upstream). The returned ``dict`` is the raw
+    document :mod:`app.sync` projects into Silene's store — no public
+    ``Record`` validation here; the mapping layer handles it.
     """
     status = header.get("status", "").strip()
     if status == "deleted":
@@ -300,167 +278,3 @@ def identify(
     finally:
         if close_after:
             client.close()
-
-
-def iter_records(
-    url: str,
-    *,
-    metadata_prefix: str = "oai_dc",
-    set_spec: str | None = None,
-    client: httpx.Client | None = None,
-    timeout: float = 30.0,
-    max_pages: int = DEFAULT_MAX_PAGES,
-    record_parser: RecordParser | None = None,
-    max_response_bytes: int = MAX_RESPONSE_BYTES,
-    max_seconds: float = MAX_HARVEST_SECONDS,
-) -> Iterator[dict[str, Any]]:
-    """Yield one backend document per OAI-PMH record, following
-    resumption tokens.
-
-    Guard rails (each raises ``AppError`` rather than ingesting forever):
-    ``max_pages`` caps the page count, a resumption token seen twice
-    aborts at once, every response is capped at ``max_response_bytes``
-    and the whole harvest at ``max_seconds``. Each page stays in memory just long
-    enough to parse and yield its records.
-
-    ``record_parser`` takes one ``(header, metadata)`` tuple and
-    returns the backend doc or ``None`` (deleted / malformed). The
-    default parser is :func:`dc_record_to_doc`; Sprint 24 passes
-    :func:`app.importers.lido.oai_record_to_doc` when the operator
-    selects ``metadataPrefix=lido``.
-    """
-
-    parser: RecordParser = record_parser or dc_record_to_doc
-    close_after = False
-    if client is None:
-        # ``follow_redirects=False`` blocks SSRF via OAI-PMH redirects to
-        # internal addresses (matches the Elasticsearch adapter's policy).
-        # Operators whose endpoint relies on redirects must resolve the
-        # final URL in their source config.
-        client = httpx.Client(timeout=timeout, follow_redirects=False)
-        close_after = True
-    try:
-        params: dict[str, str] = {"verb": "ListRecords", "metadataPrefix": metadata_prefix}
-        if set_spec:
-            params["set"] = set_spec
-
-        deadline = time.monotonic() + max_seconds
-        seen_tokens: set[str] = set()
-        for page_index in range(max_pages):
-            if time.monotonic() > deadline:
-                raise AppError(
-                    "backend_unavailable",
-                    f"OAI-PMH harvest exceeded {int(max_seconds)} s; aborting.",
-                    {"scope": "oaipmh", "max_seconds": max_seconds},
-                    status_code=502,
-                )
-            body = _fetch(
-                client,
-                url,
-                params,
-                max_bytes=max_response_bytes,
-                context=f"OAI-PMH fetch failed on page {page_index + 1}",
-            )
-            root = _parse_response(body)
-            error = root.find("oai:error", _NS)
-            if error is not None and (error.get("code") or "").strip() == "noRecordsMatch":
-                # An empty (e.g. incremental) harvest is not a failure.
-                return
-            _detect_oaipmh_error(root)
-
-            list_records = root.find("oai:ListRecords", _NS)
-            if list_records is None:
-                return
-            for record in list_records.findall("oai:record", _NS):
-                header = record.find("oai:header", _NS)
-                metadata = record.find("oai:metadata", _NS)
-                if header is None:
-                    continue
-                doc = parser(header, metadata)
-                # EAD and other hierarchical records produce many docs
-                # per OAI record, so the parser may return a list. All
-                # other parsers return a single dict or ``None``.
-                if doc is None:
-                    continue
-                if isinstance(doc, list):
-                    for nested in doc:
-                        if nested is not None:
-                            yield nested
-                else:
-                    yield doc
-
-            token_el = list_records.find("oai:resumptionToken", _NS)
-            token = (_text(token_el) or "") if token_el is not None else ""
-            if not token:
-                return
-            if token in seen_tokens:
-                raise AppError(
-                    "backend_unavailable",
-                    "OAI-PMH server repeated a resumption token; aborting the loop.",
-                    {"scope": "oaipmh", "page": page_index + 1},
-                    status_code=502,
-                )
-            seen_tokens.add(token)
-            # Subsequent requests use only ``verb`` + ``resumptionToken``
-            # per OAI-PMH §3.5.
-            params = {"verb": "ListRecords", "resumptionToken": token}
-
-        raise AppError(
-            "backend_unavailable",
-            f"OAI-PMH pagination exceeded {max_pages} pages; aborting.",
-            {"scope": "oaipmh", "max_pages": max_pages},
-            status_code=502,
-        )
-    finally:
-        if close_after:
-            client.close()
-
-
-def ingest(
-    *,
-    url: str,
-    metadata_prefix: str = "oai_dc",
-    set_spec: str | None = None,
-    bulk_index: Any,
-    chunk_size: int = DEFAULT_CHUNK_SIZE,
-    client: httpx.Client | None = None,
-    record_parser: RecordParser | None = None,
-) -> OAIImportResult:
-    """Run a full harvest + bulk-index cycle.
-
-    ``bulk_index`` is a callable (typically ``container.adapter.bulk_index``)
-    that accepts a list of docs and returns ``(ingested, failed)``.
-    Failures from any single batch are captured — the remaining
-    pages keep streaming so a partial outage does not wipe a long
-    harvest. A fatal error (unreachable endpoint, XML parse failure)
-    aborts the run and is surfaced in ``OAIImportResult.error``.
-    """
-    ingested = 0
-    failed = 0
-    error: str | None = None
-    chunk: list[dict[str, Any]] = []
-    try:
-        for doc in iter_records(
-            url,
-            metadata_prefix=metadata_prefix,
-            set_spec=set_spec,
-            client=client,
-            record_parser=record_parser,
-        ):
-            chunk.append(doc)
-            if len(chunk) >= chunk_size:
-                added, failed_here = bulk_index(chunk)
-                ingested += int(added)
-                failed += int(failed_here)
-                chunk = []
-        if chunk:
-            added, failed_here = bulk_index(chunk)
-            ingested += int(added)
-            failed += int(failed_here)
-    except AppError as exc:
-        error = exc.message
-        logger.exception("oaipmh_ingest_failed", extra={"url": url})
-    except Exception as exc:
-        error = str(exc) or exc.__class__.__name__
-        logger.exception("oaipmh_ingest_unexpected_failure", extra={"url": url})
-    return OAIImportResult(ingested=ingested, failed=failed, error=error)

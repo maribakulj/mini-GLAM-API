@@ -38,7 +38,22 @@ silene run                 # production-style (no --reload)
 ```bash
 silene print-paths
 silene check-backend
+silene selfcheck --json   # SQLite 3.37+ with FTS5, local SILENE_HOME, instance lock
 ```
+
+`SILENE_HOME` must be on a local disk: the mirror store (SQLite) refuses
+a network share (NFS, SMB, sshfs, AFP), and only one Silene process may
+use a given home.
+
+Imports write only to that store: choose it as the backend with
+`backend: {type: mirror}` (no URL, index or credentials; decision
+I-15), then run a source from the admin UI (*Imports*), or upload the
+file of a declared file source to
+`POST /admin/v1/imports/upload?source_id=<id>&mode=replace`. The public
+API and OAI-PMH then read the store, never an engine. Stopping Silene
+pauses a running synchronisation (resume it after the restart with
+`POST /admin/v1/jobs/<id>/resume`); one cut off by a crash resumes at
+its checkpoint, except an upload, whose file is removed: upload it again.
 
 ## Desktop bundle (experimental, Sprint 17)
 

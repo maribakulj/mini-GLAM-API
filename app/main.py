@@ -20,7 +20,8 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 import app.connectors.registry as connector_registry
 from app import __version__
-from app.admin_api.imports import router as admin_imports_router
+from app.admin_api.imports import router as admin_imports_router, submit_source
+from app.admin_api.jobs import router as admin_jobs_router
 from app.admin_api.keys import router as admin_keys_router
 from app.admin_api.releases import router as admin_releases_router
 from app.admin_api.routes import router as admin_router
@@ -41,6 +42,9 @@ from app.metrics import (
 )
 from app.public_api.routes import router as public_router
 from app.runtime_paths import check_rate_limit_worker_safety, is_production
+from app.scheduler import Scheduler
+from app.storage.sqlite_store import ImportSource
+from app.sync.maintenance import maintain_live
 from app.tracing import configure_tracing
 
 configure_logging()
@@ -109,12 +113,33 @@ async def _purge_loop() -> None:
             logger.exception("purge_loop_tick_failed")
 
 
+def _scheduled_submit(source: ImportSource) -> int:
+    return int(submit_source(source).id)
+
+
+def build_scheduler() -> Scheduler:
+    """Due sources become synchronisation jobs, only while the store is on (D-2)."""
+    return Scheduler(
+        store=lambda: container.store,
+        submit=_scheduled_submit,
+        is_enabled=lambda: container.config_manager.config.mirror_mode,
+        maintain=maintain_live,
+    )
+
+
 @contextlib.asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     task = asyncio.create_task(_purge_loop())
+    scheduler = build_scheduler()
+    scheduler.start()
     try:
         yield
     finally:
+        await asyncio.to_thread(scheduler.stop)
+        # A running job stops at its next page boundary (I-4).
+        jobs = container._jobs
+        if jobs is not None:
+            await asyncio.to_thread(jobs.stop)
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
@@ -158,6 +183,7 @@ app.include_router(admin_keys_router)
 app.include_router(admin_releases_router)
 # /admin/v1/imports (Sprint 22): OAI-PMH import sources + runs.
 app.include_router(admin_imports_router)
+app.include_router(admin_jobs_router)
 app.include_router(admin_ui_router)
 # Sprint 28: public landing page at GET / + /about. Registered after the
 # admin routers so operator surfaces keep precedence on name-clashes.
@@ -488,13 +514,19 @@ async def unhandled_error_handler(request: Request, exc: Exception) -> JSONRespo
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    # Where and why only: the submitted value is never echoed (it may be a
+    # secret), and a validator's exception object is not JSON.
+    errors = [
+        {"type": e.get("type"), "loc": list(e.get("loc", ())), "msg": e.get("msg")}
+        for e in exc.errors()
+    ]
     return JSONResponse(
         status_code=422,
         content={
             "error": {
                 "code": "invalid_parameter",
                 "message": "Validation error",
-                "details": {"errors": exc.errors()},
+                "details": {"errors": errors},
                 "request_id": get_request_id(request),
             }
         },

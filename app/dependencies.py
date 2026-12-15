@@ -18,6 +18,7 @@ from app.config.manager import ConfigManager
 from app.config.models import AppConfig
 from app.connectors.contracts import Capabilities
 from app.errors import AppError
+from app.jobs.executor import Job, JobExecutor, JobRepository
 from app.mappers.schema_mapper import MappingHealthService, SchemaMapper
 from app.publication.policy import PublicationPolicy
 from app.publication.revision import publication_body, with_revision
@@ -25,11 +26,20 @@ from app.query_policy.engine import QueryPolicyEngine
 from app.rate_limit.limiter import InMemoryRateLimiter
 from app.rate_limit.lockout import PublicAuthLockout
 from app.rate_limit.redis_limiter import RedisRateLimiter, build_rate_limiter
-from app.runtime_paths import get_state_db_path, resolve_bootstrap_admin_key
+from app.runtime_paths import (
+    get_home_dir,
+    get_mirror_db_path,
+    get_state_db_path,
+    resolve_bootstrap_admin_key,
+)
 from app.storage.sqlite_store import SQLiteStore
+from app.store.environment import LOCK_FILE, InstanceLock, require_local_home
+from app.store.mirror import MirrorStore
 
 if TYPE_CHECKING:  # pragma: no cover - type-only
+    from app.adapters.mirror.records import MirrorRecordView
     from app.publication.level_check import AssessmentRecord
+    from app.sync.task import MirrorSyncTask
 
 logger = logging.getLogger(__name__)
 
@@ -183,21 +193,50 @@ class Container:
         self.support_assessment: AssessmentRecord | None = None
         # (adapter, capabilities, retry-after deadline) — see source_capabilities.
         self._capabilities: tuple[object, Capabilities | None, float] | None = None
+        # Built on first use, over the state database (I-4).
+        self._jobs: JobExecutor | None = None
+        self._mirror: MirrorStore | None = None
+        self._instance_lock: InstanceLock | None = None
 
     @staticmethod
     def refuse_imports() -> None:
-        """Imports are frozen until Silene's own store exists (decision D-2).
+        """Imports write only to Silene's own store (decisions D-1, D-2, I-15).
 
-        They used to write into the index Silene reads; nothing writes to
-        an external engine any more. Running a source answers ``409
-        imports_unavailable`` until lot L3 retargets the parsers at the
-        local store.
+        Nothing writes to an external engine. Outside mirror mode
+        (``backend.type: mirror``), running or uploading a source answers
+        ``409 imports_unavailable``.
         """
         raise AppError(
             "imports_unavailable",
-            "Imports are available with Silene's local store (not in this version).",
+            "Imports write to Silene's own store, read in mirror mode only "
+            "(backend.type: mirror). An engine read directly is never written to.",
             status_code=409,
         )
+
+    @property
+    def mirror_store(self) -> MirrorStore:
+        """The store Silene owns (decision D-1), opened on first use.
+
+        Opening checks what D-1 requires: SQLite 3.37+ with FTS5, a
+        ``SILENE_HOME`` on a local disk, and one process per home (the
+        instance lock is then held for the life of the process).
+        """
+        if not self.config_manager.config.mirror_mode:
+            self.refuse_imports()
+        with self._reload_lock:
+            current = self._mirror
+            path = get_mirror_db_path()
+            if current is None or current.closed or current.path != path:
+                home = get_home_dir()
+                require_local_home(home)
+                if self._instance_lock is None:
+                    self._instance_lock = InstanceLock(home / LOCK_FILE)
+                self._instance_lock.acquire()
+                if current is not None and not current.closed:
+                    current.close()
+                current = MirrorStore(path)
+                self._mirror = current
+            return current
 
     @property
     def public_lockout(self) -> PublicAuthLockout:
@@ -282,6 +321,47 @@ class Container:
     @store.setter
     def store(self, value: SQLiteStore) -> None:
         self._state = replace(self._state, store=value)
+
+    @property
+    def jobs(self) -> JobExecutor:
+        """The job executor (decision I-4): one for the life of the container.
+
+        Built on first use: jobs left ``running`` by a previous process
+        become ``failed (interrupted)`` then, once. Its repository follows
+        the live state database, so a configuration reload never replaces
+        it (nor interrupts, nor runs twice, the job it is running).
+        """
+        with self._reload_lock:
+            current = self._jobs
+            if current is None:
+                current = JobExecutor(
+                    JobRepository(lambda: self._state.store),
+                    factories={"mirror_sync": self._sync_task},
+                )
+                self._jobs = current
+            return current
+
+    def _sync_task(self, job: Job) -> MirrorSyncTask:
+        from app.sync.task import MirrorSyncTask
+
+        # The worker thread reads the live configuration, never a request's.
+        return MirrorSyncTask(
+            job, store=self.mirror_store, config=lambda: self._state.config_manager.config
+        )
+
+    @property
+    def record_view(self) -> SchemaMapper | MirrorRecordView:
+        """How the public surfaces read a document as a published Record.
+
+        Direct mode maps the engine's document; mirror mode reads the stored
+        projection back through the live publication's display approval.
+        """
+        config = self.state.config
+        if config.mirror_mode:
+            from app.adapters.mirror.records import MirrorRecordView
+
+            return MirrorRecordView(config.publication)
+        return self.state.mapper
 
     @property
     def api_keys(self) -> ApiKeyManager:
@@ -399,6 +479,16 @@ class Container:
             # sqlite_path, missing prod key…) raises here and leaves both
             # the YAML on disk and the live services untouched.
             new_state = _build_state(previous.config_manager, config=config, previous=previous)
+            if new_state.store.db_path != previous.store.db_path and self._jobs_unfinished():
+                # The executor follows the live state database: a job must
+                # not see its own record vanish into another one.
+                _close_adapter(new_state.adapter)
+                raise AppError(
+                    "jobs_unfinished",
+                    "A job is not finished: the state database (storage.sqlite_path) "
+                    "cannot move before it is",
+                    status_code=409,
+                )
             try:
                 previous.config_manager.save(config)
             except Exception:
@@ -421,6 +511,10 @@ class Container:
             # Release the orphaned httpx client so we don't leak FDs, but
             # only once the requests still using it are done (R2.14).
             _retire_adapter(previous.adapter)
+
+    def _jobs_unfinished(self) -> bool:
+        jobs = self._jobs
+        return jobs is not None and bool(jobs.repository.unfinished())
 
 
 def _retire_adapter(adapter: Any) -> None:

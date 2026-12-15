@@ -16,7 +16,6 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app.dependencies import container
-from tests._fakes import ListSink
 
 
 def _write_csv(path: Path) -> None:
@@ -97,13 +96,13 @@ def test_first_time_operator_journey(
     created = next(s for s in sources if s.label == "journey-csv")
     assert created.kind == "csv_file"
 
-    # 6. Running it is refused while imports are frozen (decision D-2).
+    # 6. Running it is refused while Silene's own store is off (D-1, D-2).
     run_resp = client.post(
         f"/admin/ui/imports/{created.id}/run",
         data={"csrf_token": admin_ui_session},
     )
     assert run_resp.status_code == 409
-    assert container.store.list_import_runs(created.id) == []
+    assert container.jobs.repository.recent() == []
 
     # 7. Public search still works for anonymous visitors. Using an
     # explicit ``q`` keeps the test compatible with the default
@@ -173,7 +172,7 @@ def test_journey_scheduler_rescheduling_after_run(
         schedule="daily",
         next_run_at=(datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat(),
     )
-    sched = Scheduler(store=container.store, bulk_index=ListSink())
+    sched = Scheduler(store=container.store, submit=lambda _s: 0)
     touched = sched.run_pending()
     assert src.id in touched
 

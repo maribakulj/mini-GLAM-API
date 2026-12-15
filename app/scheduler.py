@@ -4,8 +4,9 @@ Before Sprint 27 every import source ran only when the operator clicked
 *Run now*. Libraries and archives expect a catalogue to stay fresh
 without somebody opening the admin UI every morning — so this module
 adds a lightweight cron-like loop that picks sources whose
-``next_run_at`` has elapsed and triggers them through the same
-``run_import`` dispatcher the REST and UI endpoints use.
+``next_run_at`` has elapsed and queues them as synchronisation jobs, as
+the REST and UI endpoints do (lot L3). It does nothing while Silene's own
+store is not read (``backend.type: mirror``, decision I-15).
 
 Design notes:
 
@@ -31,9 +32,9 @@ import logging
 import threading
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from app.importers import run_import, run_status
+from app.errors import AppError
 
 if TYPE_CHECKING:
     from app.storage.sqlite_store import ImportSource, SQLiteStore
@@ -75,17 +76,26 @@ class Scheduler:
     def __init__(
         self,
         *,
-        store: SQLiteStore,
-        bulk_index: Any,
+        store: SQLiteStore | Callable[[], SQLiteStore],
+        submit: Callable[[ImportSource], int],
         tick_seconds: float = 60.0,
         is_enabled: Callable[[], bool] | None = None,
+        maintain: Callable[[], object] | None = None,
     ) -> None:
-        self._store = store
-        self._bulk_index = bulk_index
+        # A callable follows the live store across configuration reloads.
+        self._store_ref = store
+        self._submit = submit
         self._is_enabled = is_enabled
+        # Each tick first keeps the store servable (rebuilds, freshness, I-15).
+        self._maintain = maintain
         self._tick_seconds = max(1.0, float(tick_seconds))
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
+
+    @property
+    def _store(self) -> SQLiteStore:
+        ref = self._store_ref
+        return ref() if callable(ref) else ref
 
     # -- lifecycle -----------------------------------------------------------
 
@@ -136,6 +146,11 @@ class Scheduler:
 
         if self._is_enabled is not None and not self._is_enabled():
             return []
+        if self._maintain is not None:
+            try:
+                self._maintain()
+            except Exception:
+                logger.exception("scheduler_maintenance_failed")
         current = now or datetime.now(timezone.utc)
         current_iso = current.isoformat()
         due = self._store.list_due_import_sources(now=current_iso)
@@ -146,43 +161,30 @@ class Scheduler:
         return touched
 
     def _run_one(self, source: ImportSource, *, now: datetime) -> None:
-        run_id = self._store.start_import_run(source.id)
+        """Queue a synchronisation job (decision D-2: a client of the executor).
+
+        ``submit`` re-reads the source and checks it has no job under the
+        executor's ``sources_lock``: a source deleted or busy meanwhile is
+        refused there (``404``, ``409 source_busy``), never given a job.
+        """
         try:
-            result = run_import(source, bulk_index=self._bulk_index)
-        except Exception as exc:
-            self._store.finish_import_run(
-                run_id,
-                status="failed",
-                records_ingested=0,
-                records_failed=0,
-                error_message=str(exc),
+            job_id = self._submit(source)
+        except AppError as exc:
+            logger.warning(
+                "scheduler_submit_refused",
+                extra={"source_id": source.id, "label": source.label, "code": exc.code},
             )
+        except Exception:
             logger.exception(
-                "scheduler_import_failed",
+                "scheduler_submit_failed",
                 extra={"source_id": source.id, "label": source.label},
             )
-            self._reschedule(source, now=now)
-            return
-
-        status = run_status(result)
-        self._store.finish_import_run(
-            run_id,
-            status=status,
-            records_ingested=result.ingested,
-            records_failed=result.failed,
-            error_message=result.error,
-        )
+        else:
+            logger.info(
+                "scheduler_job_queued",
+                extra={"source_id": source.id, "label": source.label, "job_id": job_id},
+            )
         self._reschedule(source, now=now)
-        logger.info(
-            "scheduler_import_done",
-            extra={
-                "source_id": source.id,
-                "label": source.label,
-                "status": status,
-                "records_ingested": result.ingested,
-                "records_failed": result.failed,
-            },
-        )
 
     def _reschedule(self, source: ImportSource, *, now: datetime) -> None:
         if not is_valid_schedule(source.schedule):

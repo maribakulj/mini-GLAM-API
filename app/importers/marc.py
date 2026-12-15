@@ -40,7 +40,6 @@ import logging
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from defusedxml.ElementTree import fromstring as _safe_fromstring
@@ -49,7 +48,6 @@ from app.errors import AppError
 
 logger = logging.getLogger("silene.importers.marc")
 
-
 # ISO 2709 delimiters
 _FIELD_TERMINATOR = 0x1E
 _RECORD_TERMINATOR = 0x1D
@@ -57,13 +55,6 @@ _SUBFIELD_DELIMITER = 0x1F
 
 # MARCXML namespace (LoC).
 _MARCXML_NS = {"marc": "http://www.loc.gov/MARC21/slim"}
-
-
-@dataclass
-class MarcImportResult:
-    ingested: int
-    failed: int
-    error: str | None = None
 
 
 @dataclass
@@ -411,95 +402,6 @@ def marc_record_to_doc(record: MarcRecord, flavor: str = "marc21") -> dict[str, 
 
 
 # ---------------------------------------------------------------------------
-# Flat-file ingesters
-# ---------------------------------------------------------------------------
-
-
-def ingest_marc_file(
-    *,
-    path: str | Path,
-    bulk_index: Any,
-    flavor: str = "marc21",
-    chunk_size: int = 500,
-) -> MarcImportResult:
-    """Stream a binary ``.mrc`` file through ``bulk_index``."""
-
-    target = Path(path)
-    if not target.is_file():
-        return MarcImportResult(0, 0, error=f"MARC file not found: {target}")
-
-    ingested = 0
-    failed = 0
-    error: str | None = None
-    chunk: list[dict[str, Any]] = []
-    try:
-        data = target.read_bytes()
-        for record in iter_iso2709_records(data):
-            doc = marc_record_to_doc(record, flavor)
-            if doc is None:
-                continue
-            chunk.append(doc)
-            if len(chunk) >= chunk_size:
-                added, failed_here = bulk_index(chunk)
-                ingested += int(added)
-                failed += int(failed_here)
-                chunk = []
-        if chunk:
-            added, failed_here = bulk_index(chunk)
-            ingested += int(added)
-            failed += int(failed_here)
-    except AppError as exc:
-        error = exc.message
-        logger.exception("marc_ingest_failed", extra={"path": str(target)})
-    except OSError as exc:
-        error = f"Could not read MARC file: {exc}"
-        logger.exception("marc_file_read_failed", extra={"path": str(target)})
-    return MarcImportResult(ingested=ingested, failed=failed, error=error)
-
-
-def ingest_marcxml_file(
-    *,
-    path: str | Path,
-    bulk_index: Any,
-    flavor: str = "marc21",
-    chunk_size: int = 500,
-) -> MarcImportResult:
-    """Stream a MARCXML file through ``bulk_index``."""
-
-    target = Path(path)
-    if not target.is_file():
-        return MarcImportResult(0, 0, error=f"MARCXML file not found: {target}")
-
-    ingested = 0
-    failed = 0
-    error: str | None = None
-    chunk: list[dict[str, Any]] = []
-    try:
-        data = target.read_bytes()
-        for record in iter_marcxml_records(data):
-            doc = marc_record_to_doc(record, flavor)
-            if doc is None:
-                continue
-            chunk.append(doc)
-            if len(chunk) >= chunk_size:
-                added, failed_here = bulk_index(chunk)
-                ingested += int(added)
-                failed += int(failed_here)
-                chunk = []
-        if chunk:
-            added, failed_here = bulk_index(chunk)
-            ingested += int(added)
-            failed += int(failed_here)
-    except AppError as exc:
-        error = exc.message
-        logger.exception("marcxml_ingest_failed", extra={"path": str(target)})
-    except OSError as exc:
-        error = f"Could not read MARCXML file: {exc}"
-        logger.exception("marcxml_file_read_failed", extra={"path": str(target)})
-    return MarcImportResult(ingested=ingested, failed=failed, error=error)
-
-
-# ---------------------------------------------------------------------------
 # OAI-PMH hook
 # ---------------------------------------------------------------------------
 
@@ -507,7 +409,7 @@ def ingest_marcxml_file(
 def oai_record_parser_for_flavor(
     flavor: str = "marc21",
 ) -> Callable[[ET.Element, ET.Element | None], dict[str, Any] | None]:
-    """Return a record parser compatible with ``oaipmh.iter_records``.
+    """Return a record parser compatible with ``app.sync.harvest.harvest_pages``.
 
     Closes over ``flavor`` so OAI-PMH harvests of MARCXML correctly
     interpret the tag semantics (``marc21`` default, ``unimarc`` for

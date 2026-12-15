@@ -142,7 +142,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 | **Admin UI** | Jinja2 autoescape, CSRF double-submit on every POST, rotate + revoke + sign-out-everywhere flows |
 | **Admin API** | Config CRUD, validation, test-query + `/admin/v1/debug/translate` (DSL preview), paginated `/admin/v1/usage`, `/admin/v1/storage/stats` |
 | **Observability** | Prometheus `/metrics` (always auth-gated: admin key or `SILENE_METRICS_TOKEN`), structured JSON logs with `request_id` / `key_id` / `trace_id` / `span_id` / `latency_ms`; opt-in OpenTelemetry via `SILENE_OTEL_ENDPOINT` |
-| **Storage** | SQLite state DB with hot-path indexes; versioned migrations (`silene migrate`); background retention purge |
+| **Storage** | SQLite state DB with hot-path indexes; versioned migrations (`silene migrate`); background retention purge. The mirror store (`data/mirror.sqlite3`, SQLite FTS5, lot L3) is the only place Silene writes records |
 | **Backends** | Elasticsearch 7.17 and 8.15, OpenSearch 1.3 and 2.19 (the versions the CI matrix runs against; others are untested) via `backend.type`; `BackendAdapter` Protocol for adding new backends (see `docs/backends.md`). Solr is planned (`app/TODO.md`). |
 
 ---
@@ -236,6 +236,7 @@ The first `silene init` on a fresh machine will either honour `SILENE_BOOTSTRAP_
 | `silene check-config` | Validate the on-disk config (cross-field rules included) |
 | `silene check-backend` | Probe the configured backend for reachability |
 | `silene print-paths` | Show effective config / state-db / bootstrap-key paths |
+| `silene selfcheck --json` | Check what the mirror store needs: SQLite 3.37+ with FTS5, a local (not network-shared) `SILENE_HOME`, a free instance lock; exit 1 otherwise |
 
 Equivalent `make` targets (`make setup`, `make init`, `make dev` for the auto-reload loop, `make run` for a production-style local start, `make check-config`, `make check-backend`, `make print-paths`, `make test`) are provided for convenience.
 
@@ -449,7 +450,7 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 - **Admin UI is autoescaped Jinja2.** `templates.env.autoescape = True` is asserted explicitly, and no route builds HTML via string concatenation.
 - **Key labels are regex-validated** (`^[a-zA-Z0-9_.-]{1,64}$`) at creation and on status-action routes.
 - **Key roles.** Every API key is `public` (default) or `admin`. Only `admin` keys reach `/admin/*`, the admin UI login and `/metrics`; a partner key can never administer the service, and an admin key is refused (`403`) on the public API: it is not a partner key.
-- **Read-only, always.** Silene never writes to the engine it reads (decision D-2): imports are frozen until its own local store exists, and *Run now* answers `409 imports_unavailable`.
+- **Read-only, always.** Silene never writes to the engine it reads (decision D-2): imports write only to its own store, which a `backend: {type: mirror}` instance reads instead of an engine (decision I-15); against an engine, *Run now* and uploads answer `409 imports_unavailable`.
 - **No outbound call by default.** The update check (GitHub release API) is off until an operator turns it on in the dashboard's *Maintenance* card (`maintenance.release_check`, decision D-8); it then sends `User-Agent: Silene` with no version or instance identifier, once a day.
 - **`/metrics` is always protected** (decision DP-11): the admin key, or the `SILENE_METRICS_TOKEN` bearer token for a scraper.
 - **Nothing is published by default.** A fresh install answers `503 unpublished` on every public route without calling the backend; publishing needs a declared visibility, and its predicate is compiled into every backend request (see *Publication*).
@@ -531,7 +532,15 @@ All responses are JSON. Errors follow SPECS §19:
 > publication scope, and follows the public rate
 > limit. Dublin Core (`oai_dc`) metadataPrefix, the six verbs, `from`/`until`
 > (UTC, `YYYY-MM-DD` or `YYYY-MM-DDThh:mm:ssZ`) and resumption tokens for
-> paging; sets are not supported (`noSetHierarchy`). It needs a backend
+> paging. On Silene's own store (`backend: {type: mirror}`, decision
+> I-15) records and deletions are listed by commit datestamp
+> (`deletedRecord=persistent`), sets are the published collections,
+> deletions appear in every list (sets included), a list waits up to
+> 5 s for a synchronisation still committing (then `503`), and the
+> whole endpoint answers `503` + `Retry-After` while the store must not
+> serve; `oai.datestamp_field` and `oai.direct_completeness_acknowledged`
+> then do not apply. On an engine, sets are not supported
+> (`noSetHierarchy`) and the provider needs a backend
 > date field (`oai.datestamp_field`, or a direct `timestamps.updated_at`
 > mapping): `from`/`until` become a range query on it, records are
 > listed in datestamp order, and a harvest's upper bound is frozen at its
@@ -616,6 +625,12 @@ All admin routes require `x-api-key: <admin-key>`.
 | `POST /admin/v1/publication/resume` | Restore the status in force before the suspension (`409` if not suspended) |
 | `GET  /admin/v1/support-level` | Last support-level assessment (A-D), the level C acknowledgement and any automatic suspension reason |
 | `POST /admin/v1/support-level/check` | Measure the source now; a serving publication at level D is suspended |
+| `GET  /admin/v1/jobs`, `GET /admin/v1/jobs/{id}` | Long operations (spec V1 §10.2): state (`queued`, `running`, `paused`, `validating`, `ready`, `activated`, `failed`, `cancelled`), counters, checkpoint, bounded errors, partial success, whether it can resume |
+| `POST /admin/v1/jobs/{id}/pause`, `/resume`, `/cancel`, `/activate` | Steer a job: pause and cancel stop at the next page (stopping Silene pauses the running job); resume continues at the checkpoint (a paused job, or one interrupted by a stop, which can also be cancelled; an interrupted upload cannot resume: its file is removed, upload it again); activate a job left `ready` (`409 executor_busy` while another job writes) |
+| `POST /admin/v1/imports/{id}/run` | Synchronise an OAI-PMH source into Silene's store: `202 {"job_id"}`; body `{"mode": "full"\|"incremental"}` (default: incremental once something is published from it); a file source answers `409 upload_required`; `409 source_busy` while the source has an unfinished job, or an interrupted `full`/`replace`/`rebuild` that can resume (resume or cancel it first) |
+| `POST /admin/v1/imports/upload?source_id=&mode=` | Synchronise a file into a declared file source (the raw request body, 200 MiB at most) as a job: its format (`csv_file`, `dc_xml_file`, `marcxml_file`, `marc_file`, `lido_file`, `ead_file`), MARC flavour and CSV encoding are the source's; `mode` `replace` (absent records deleted) or `upsert` (absent records kept; in both, a record the file now marks out of the public scope is deleted); an OAI-PMH source answers `409 run_required`; `409 source_busy` as for a run (checked before the file is written); the file is removed when the job ends or cannot be queued |
+| `DELETE /admin/v1/imports/{id}` | Delete a source and withdraw what it published (a tombstone for each identifier it served); `409 source_busy` while one of its jobs is unfinished or can resume (API and UI; never interleaved with the scheduler queueing a job for it) |
+| `GET  /admin/v1/imports/{id}/runs` | The source's latest synchronisation jobs |
 | `GET  /admin/v1/logs?…` | Filterable structured-log query (SPECS §13.12) |
 | `GET  /admin/v1/export-config` | Dump the active config as redacted YAML |
 | `POST /admin/v1/import-config` | Validate + swap to a new config body (JSON) |
@@ -675,12 +690,29 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   non-date datestamp blocks publication with one message per field.
   An identifier stored only in `_id` and mapped fields missing from
   the index are reported as warnings.
-- `/admin/ui/imports` — **Data imports** (Sprint 22-26), **frozen**
-  (decision D-2): Silene no longer writes to the engine it reads, so
-  *Run now* (UI and `POST /admin/v1/imports/{id}/run`) answers `409
-  imports_unavailable` and no scheduler runs. Sources can still be
-  declared; they will run into Silene's own local store, which arrives
-  with a later version (lot L3). The parsers read
+- `/admin/ui/imports` — **Data imports** (Sprint 22-26), into
+  **Silene's own store** (decisions D-1, D-2, lot L3), never into the
+  engine Silene reads. With `backend: {type: mirror}` (decision I-15),
+  *Run now* (UI and `POST /admin/v1/imports/{id}/run`) queues a
+  synchronisation job; against an engine it answers
+  `409 imports_unavailable`. A
+  synchronisation projects each record before storing it: a record
+  outside the visibility predicate or every published collection is not
+  stored, only the fields approved for display are kept, and an
+  undeclared visibility refuses the job (`409 visibility_undeclared`).
+  OAI-PMH sources run `full` (a new generation, activated when complete;
+  what it no longer holds is deleted) or `incremental` (from the last
+  harvest minus `mirror.overlap_seconds`, in place; `deleted` headers
+  delete). `Retry-After` is honoured (bounded), a repeated resumption
+  token stops the harvest, an expired one answers
+  `bad_resumption_token`. An empty result never unpublishes a source
+  (`empty_generation`), and the store holds at most `mirror.max_records`
+  records (`mirror_full`). File sources need no path: their file is
+  uploaded to the source (`POST /admin/v1/imports/upload?source_id=`,
+  mode `replace` or `upsert`). Deleting a source withdraws what it
+  published, and a `public_id` another source already publishes goes to
+  quarantine (the first published keeps it; decision I-15). The
+  parsers read
   records from the exchange formats commonly
   produced by library, museum and archive software (Koha, PMB, AtoM,
   Axiell, MuseumPlus, TMS, Micromusée, Mobydoc, CollectionSpace,
@@ -697,7 +729,7 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   - **OAI-PMH — EAD** (S26): archive finding aids over OAI. One
     OAI record expands to many backend documents (archdesc root
     + every component); each carries a `parent_id` pointer.
-  - **LIDO — flat XML file** (S24): absolute filesystem path, no
+  - **LIDO — flat XML file** (S24): uploaded to the source, no
     OAI envelope.
   - **MARC — binary `.mrc` (ISO 2709)** (S25): the raw MARC
     export format. Supports MARC21 and UNIMARC flavors without
@@ -716,8 +748,8 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     as the OAI variant.
 
   Every source can carry an optional **Run schedule** (``hourly`` /
-  ``every 6 hours`` / ``daily`` / ``weekly``; Sprint 27), kept for the
-  local store; nothing runs it while imports are frozen.
+  ``every 6 hours`` / ``daily`` / ``weekly``; Sprint 27): a due source
+  is queued as a synchronisation job.
 - `/admin/ui/help` — glossary of the technical terms used across the
   console, written for non-technical operators.
 - `/admin/ui/config` — editable configuration form.
@@ -786,6 +818,20 @@ and drops its own `silene-it-*` indices. CI runs it once per announced
 version — Elasticsearch 7.17.29 and 8.15.3, OpenSearch 1.3.20 and
 2.19.8 — and `SILENE_IT_EXPECT_VERSION` fails the job if the container is
 not that version.
+
+**Performance of Silene's own store (decision I-14).** `python -m app.perf`
+generates a deterministic synthetic catalogue (250 000 records by
+default, never stored in the repository), loads it into a fresh store,
+serves it with `uvicorn` and drives it at a fixed rate (5 requests/s,
+half simple searches and half with facets) after a cold phase. The
+report (`perf-report/perf-report.md` and `.json`) gives the
+configuration, the load time and store size, cold and warm p50/p95/p99,
+the server's peak memory, and compares the warm phase with the targets
+proposed in spec V1 §15.1 (p95 ≤ 500 ms simple, ≤ 1 s with facets,
+< 1 % errors); `--enforce` exits 1 when one is missed. The
+`Performance (nightly)` workflow runs it every night and keeps the report
+as an artifact, labelled as a GitHub runner measurement: the reference
+workstation stays a human step. See `docs/perf/` for a recorded run.
 
 `scripts/docker-e2e.sh` runs the whole Docker journey: build the image,
 start it, configure and publish through the Admin API, search with a

@@ -1262,7 +1262,25 @@ Le système doit toujours répondre avec un code métier stable.
 - `support_level_refused` (niveau D, ou niveau C sans acquittement expert, décision I-2)
 - `publication_changed` (la publication a été restreinte pendant la requête : réessayer, décision DP-12)
 - `conflict` (reprise sans suspension)
-- `imports_unavailable` (imports gelés jusqu'au magasin local, décision D-2)
+- `imports_unavailable` (Silene lit un moteur : les imports exigent `backend.type: mirror`, décisions D-2 et I-15)
+- `mirror_empty` (publier le magasin exige une génération active, décision I-15)
+- `publication_rebuilding` (503 : une source a été construite avec une autre projection, reconstruction en cours, décision I-15)
+- `resync_required` (une synchronisation incrémentale ou par ajout refuse une génération d'une autre projection, décision I-15)
+- `projection_changed` (la publication a changé pendant la synchronisation, décision I-15)
+- `visibility_stale` (la visibilité d'une source n'a pas été revérifiée à temps : reprise et publication refusées, décision I-15)
+- `store_busy` (503 + `Retry-After` : une liste OAI-PMH attend plus de 5 s une synchronisation en cours de validation, décision I-15)
+- `store_corrupt` (500 : plusieurs enregistrements publiés du magasin partagent un identifiant ; l'invariant d'un enregistrement par identifiant est rompu et aucun n'est choisi en silence, décision I-15)
+- `upload_required` (une source fichier se synchronise par téléversement)
+- `run_required` (une source OAI-PMH se synchronise en la lançant, pas par téléversement)
+- `source_busy` (suppression d'une source dont un job n'est pas terminé, décision I-15)
+- `visibility_undeclared` (synchronisation refusée tant que la visibilité n'est pas déclarée)
+- `no_active_generation` (synchronisation incrémentale sans rien de publié pour la source)
+- `mirror_full` (le magasin atteint `mirror.max_records`)
+- `empty_generation` (un résultat vide ne dépublie jamais une source)
+- `bad_resumption_token` (le dépôt OAI-PMH refuse le jeton de reprise)
+- `invalid_file` (fichier vide, illisible ou mal formé)
+- `payload_too_large` (fichier au-delà de 200 Mio)
+- `store_unavailable` (SQLite 3.37+ avec FTS5 absent, `SILENE_HOME` sur un partage réseau, ou instance déjà verrouillée)
 - `backend_access_denied` (la source refuse nos identifiants)
 - `backend_rejected_request` (la source refuse la requête construite)
 - `backend_quota_exceeded` (la source demande de ralentir)
@@ -1281,11 +1299,13 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`
-- `409` → `configuration_error`, `conflict`, `imports_unavailable`
+- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`
+- `413` → `payload_too_large`
+- `422` → `empty_generation`
 - `429` → `quota_exceeded`
-- `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`
+- `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`, `bad_resumption_token`
 - `503` → `publication_changed` (`Retry-After: 1`), `backend_unavailable`, `backend_quota_exceeded`, `security_undetermined`, `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
-- `500` → `internal_error`
+- `500` → `internal_error`, `store_corrupt`
 
 ---
 
