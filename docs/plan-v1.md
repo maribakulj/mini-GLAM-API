@@ -304,6 +304,11 @@ Sous-lots :
   - le profil `oai-dc-v1` nommé par le registre n'est pas livré : une source OAI-PMH n'a que les heuristiques ;
   - l'échantillon prend les N premières notices, sans diversification par type ou collection (§7.1, étape 2) ;
   - le mapping reste global à la configuration : appliqué depuis une source, il vaut pour toutes.
+- Écarts L4-e :
+  - suite locale verte sur 4.2.1 (5 réussis, TST-16 sauté) et 4.1.1 (6 réussis avec `SILENE_QUAL_DESTRUCTIVE=1`) ; contrôle préalable : l'API anonyme d'Omeka montre bien 13 canaris (10 `internal_note`, 3 `o:title`), aucun ne sort de Silene sur environ 1 424 réponses ;
+  - Omeka S 4.1.1 répond `500` à `DELETE /api/items/{id}` pour un item avec médias, bien que l'item soit supprimé : le harnais vérifie la suppression par un `GET` avec clé (`404`) ;
+  - une notice sans jeu d'items public sort avec `"collection": {}` (bloc vide du mapping générique) : cosmétique, sans fuite, laissé à la revue de fin de lot ;
+  - `tested_versions` du registre attend le premier passage du workflow en CI sur la PR (preuve exigée par D-5).
 - **BLOQUÉ (humain)** : l'observation d'un utilisateur non technique (panel, L8).
 
 ## L5 — Profils restants
