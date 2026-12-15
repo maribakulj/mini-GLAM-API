@@ -124,6 +124,19 @@ Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.p
   (`public_id_collision`), on write and at activation: the first
   published keeps it, so a public id has one record at most. Request
   validation errors no longer echo the submitted values.
+- **Performance run and TST-16 (L3-f, decision I-14).** `python -m app.perf`
+  loads a deterministic synthetic catalogue (250 000 records by default)
+  into a fresh store, serves it with `uvicorn`, drives it at 5 requests/s
+  (cold phase, then warm), and writes a JSON and Markdown report:
+  configuration, load time, store size, p50/p95/p99, peak memory, and the
+  targets of spec V1 §15.1. New nightly workflow `Performance (nightly)`
+  (`.github/workflows/perf-nightly.yml`) keeps the report as an artifact,
+  labelled as a GitHub runner measurement. TST-16 scenarios: a full
+  synchronisation cut off mid-harvest resumes at its checkpoint with
+  honest counters and no duplicate, its half-written generation never
+  visible; a repeated incremental changes nothing (same datestamps); a
+  tombstone exists only for a served id and goes when the record comes
+  back. AGENTS.md: the only write is Silene's own store.
 
 ### V1 conformity, lot L2: connector contracts
 

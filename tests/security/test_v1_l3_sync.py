@@ -867,3 +867,107 @@ def test_deleting_a_source_retires_what_it_published(
     assert container.store.get_import_source(src.id) is None
     assert store.active_generations() == []
     assert store.reader().execute("SELECT COUNT(*) FROM tombstones").fetchone()[0] == 1
+
+
+# ---------------------------------------------------------------------------
+# TST-16: interrupted synchronisation, resumption, duplicates, tombstones
+# ---------------------------------------------------------------------------
+
+
+class _Crash(BaseException):
+    """The process dies in the middle of a request (power cut, kill -9)."""
+
+
+def _crashing(repo: Repository, tokens: set[str]) -> None:
+    answer = repo.handler
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("resumptionToken") in tokens:
+            raise _Crash
+        return answer(request)
+
+    repo.handler = handler  # type: ignore[method-assign]
+
+
+def _datestamps(mirror: MirrorStore) -> dict[str, str]:
+    rows = mirror.reader().execute(
+        "SELECT d.source_record_id, d.datestamp FROM documents d "
+        "JOIN active_generation a USING (gen_id)"
+    )
+    return {str(r[0]): str(r[1]) for r in rows}
+
+
+def test_tst16_an_interrupted_full_resumes_at_its_checkpoint(
+    state: SQLiteStore, mirror: MirrorStore
+) -> None:
+    repo = Repository(
+        {
+            None: _list_records([_record("oai:1", "Un"), _record("oai:2", "Deux")], token="p2"),
+            "p2": _list_records([_record("oai:3", "Trois")], token="p3"),
+            # The repository lists oai:1 again: one record, not two.
+            "p3": _list_records([_record("oai:1", "Un"), _record("oai:4", "Quatre")], token=""),
+        }
+    )
+    crash_on = {"p2"}
+    _crashing(repo, crash_on)
+    h = Harness(state, mirror, _field_visibility(), repo)
+    params = {"mode": "full", "url": OAI_URL, "parser": "dc", "metadata_prefix": "oai_dc"}
+    job = h.executor.submit("mirror_sync", "source-1", params)
+    with pytest.raises(_Crash):
+        h.executor.run_next()
+    # Half written: never visible.
+    assert mirror.active_generation("source-1") is None
+    # A new process starts on the same state database and store.
+    crash_on.clear()
+    restarted = Harness(state, mirror, _field_visibility(), repo)
+    assert restarted.executor.recovered == [job.id]
+    cut = restarted.executor.repository.get(job.id)
+    assert (cut.state, cut.error_code) == ("failed", "interrupted")
+    restarted.executor.resume(job.id)
+    assert restarted.executor.run_next()
+    done = restarted.executor.repository.get(job.id)
+    assert done.state == "activated", done.errors
+    # Resumed at the checkpoint: the first page is not asked again.
+    asked = [r.get("resumptionToken") for r in repo.requests if r.get("verb") == "ListRecords"]
+    assert asked == [None, "p2", "p3"]
+    assert restarted.ids("source-1") == ["oai:1", "oai:2", "oai:3", "oai:4"]
+    # Every record read is counted once, across the interruption.
+    assert done.counters["read"] == 5
+    assert done.counters["accepted"] == 5
+
+
+def test_tst16_a_repeated_incremental_changes_nothing(
+    state: SQLiteStore, mirror: MirrorStore
+) -> None:
+    repo = Repository({None: _list_records([_record("oai:1", "Un"), _record("oai:2", "Deux")])})
+    h = Harness(state, mirror, _field_visibility(), repo)
+    assert h.oai("full").state == "activated"
+    before = _datestamps(mirror)
+    for _ in range(2):
+        assert h.oai("incremental").state == "activated"
+    # Same content, same datestamps: harvesters downstream see no change.
+    assert _datestamps(mirror) == before
+    assert h.ids("source-1") == ["oai:1", "oai:2"]
+    assert h.tombstones() == []
+
+
+def test_tst16_tombstones_follow_what_was_served(state: SQLiteStore, mirror: MirrorStore) -> None:
+    repo = Repository({None: _list_records([_record("oai:1", "Un")])})
+    h = Harness(state, mirror, _field_visibility(), repo)
+    assert h.oai("full").state == "activated"
+    repo.pages = {
+        None: _list_records(
+            # oai:9 was never published here: its deletion leaves no trace.
+            [_record("oai:1", "", deleted=True), _record("oai:9", "", deleted=True)],
+            date="2026-03-02T10:00:00Z",
+        )
+    }
+    job = h.oai("incremental")
+    assert job.state == "activated"
+    assert h.tombstones() == ["oai:1"]
+    assert job.counters["deleted"] == 1
+    # Back at the source: published again, its tombstone withdrawn.
+    repo.pages = {None: _list_records([_record("oai:1", "Un")], date="2026-03-03T10:00:00Z")}
+    assert h.oai("incremental").state == "activated"
+    assert h.ids("source-1") == ["oai:1"]
+    assert h.tombstones() == []

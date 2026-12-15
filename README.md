@@ -819,6 +819,20 @@ version — Elasticsearch 7.17.29 and 8.15.3, OpenSearch 1.3.20 and
 2.19.8 — and `SILENE_IT_EXPECT_VERSION` fails the job if the container is
 not that version.
 
+**Performance of Silene's own store (decision I-14).** `python -m app.perf`
+generates a deterministic synthetic catalogue (250 000 records by
+default, never stored in the repository), loads it into a fresh store,
+serves it with `uvicorn` and drives it at a fixed rate (5 requests/s,
+half simple searches and half with facets) after a cold phase. The
+report (`perf-report/perf-report.md` and `.json`) gives the
+configuration, the load time and store size, cold and warm p50/p95/p99,
+the server's peak memory, and compares the warm phase with the targets
+proposed in spec V1 §15.1 (p95 ≤ 500 ms simple, ≤ 1 s with facets,
+< 1 % errors); `--enforce` exits 1 when one is missed. The
+`Performance (nightly)` workflow runs it every night and keeps the report
+as an artifact, labelled as a GitHub runner measurement: the reference
+workstation stays a human step. See `docs/perf/` for a recorded run.
+
 `scripts/docker-e2e.sh` runs the whole Docker journey: build the image,
 start it, configure and publish through the Admin API, search with a
 public key, restart, and — with `PREVIOUS_REF=origin/main` — first start
