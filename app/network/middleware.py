@@ -1,16 +1,21 @@
 """Edge middleware: forwarded headers, ``Host`` and HSTS (spec V1 §4.2, I-13).
 
-The outermost layer. It reads ``proxy`` from the live configuration on
+The outermost layer. It reads ``network`` from the live configuration on
 every request, so the network assistant's changes apply without a
 restart:
 
-1. ``X-Forwarded-For`` / ``X-Forwarded-Proto`` rewrite the client and the
-   scheme only when the TCP peer is one of ``proxy.trusted_proxies``;
+1. the raw TCP peer is kept in the scope (:func:`raw_peer`) before
+   anything rewrites it;
+2. ``X-Forwarded-For`` / ``X-Forwarded-Proto`` rewrite the client and the
+   scheme only when the TCP peer is one of ``network.trusted_proxies``;
    from any other peer they are ignored;
-2. a ``Host`` outside the allowed values is refused with
-   ``400 invalid_host`` (the value is neither echoed nor logged);
-3. HSTS is sent only when the declared public address is https;
-4. a signed network probe (:mod:`app.network.probe`) gets back what this
+3. a ``Host`` outside the allowed values is refused with
+   ``400 invalid_host`` (the value is neither echoed nor logged); a
+   loopback name passes only from a loopback peer without relay headers
+   (decision I-17);
+4. HSTS is sent only when the declared public address is https and the
+   request's effective scheme is https (decision I-18, RFC 6797 §7.2);
+5. a signed network probe (:mod:`app.network.probe`) gets back what this
    layer saw, so the assistant can tell whether its request went through
    the declared proxy.
 """
@@ -23,21 +28,32 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.config.models import ProxyConfig
+from app.config.models import NetworkConfig
 from app.errors import AppError, to_error_response
 from app.logging import get_logger
 from app.network import probe
-from app.network.address import TrustedPeers, forwarded_client, host_allowed
+from app.network.address import TrustedPeers, forwarded_client
 
 logger = get_logger("silene.network")
 
 HSTS_VALUE = "max-age=31536000"
+# The TCP peer as the socket saw it, before any X-Forwarded-For rewrite.
+RAW_PEER_KEY = "silene.raw_peer"
+
+
+def raw_peer(scope: Scope) -> str | None:
+    """The TCP peer of a request, read before the edge rewrote the client."""
+    if RAW_PEER_KEY in scope:
+        value = scope[RAW_PEER_KEY]
+        return str(value) if value is not None else None
+    client = scope.get("client")
+    return str(client[0]) if client else None
 
 
 class EdgeMiddleware:
-    def __init__(self, app: ASGIApp, proxy_config: Callable[[], ProxyConfig]) -> None:
+    def __init__(self, app: ASGIApp, network_config: Callable[[], NetworkConfig]) -> None:
         self.app = app
-        self._proxy_config = proxy_config
+        self._network_config = network_config
         self._peers: tuple[tuple[str, ...], TrustedPeers] = ((), TrustedPeers([]))
 
     def _trusted(self, entries: list[str]) -> TrustedPeers:
@@ -50,12 +66,14 @@ class EdgeMiddleware:
         if scope["type"] not in {"http", "websocket"}:
             await self.app(scope, receive, send)
             return
-        cfg = self._proxy_config()
+        cfg = self._network_config()
         headers = Headers(scope=scope)
 
         client = scope.get("client")
+        peer = str(client[0]) if client else None
+        scope[RAW_PEER_KEY] = peer
         trusted = self._trusted(cfg.trusted_proxies)
-        via_trusted = client is not None and client[0] in trusted
+        via_trusted = peer is not None and peer in trusted
         if via_trusted:
             proto = headers.get("x-forwarded-proto", "").strip().lower()
             if proto in {"http", "https"}:
@@ -66,8 +84,7 @@ class EdgeMiddleware:
                 if real:
                     scope["client"] = (real, 0)
 
-        allowed = cfg.effective_allowed_hosts()
-        if allowed and not host_allowed(headers.get("host"), allowed):
+        if not cfg.admits_host(headers.get("host"), peer, headers.keys()):
             request = Request(scope)
             logger.info("invalid_host_refused", path=scope.get("path", ""))
             response = to_error_response(
@@ -82,7 +99,9 @@ class EdgeMiddleware:
             await response(scope, receive, send)
             return
 
-        hsts = cfg.public_scheme == "https"
+        # Never over a transport that is not secure (I-18): the loopback
+        # health check in plain HTTP does not get it.
+        hsts = cfg.public_scheme == "https" and scope["scheme"] in {"https", "wss"}
         token = headers.get(probe.PROBE_HEADER)
         seen = (
             probe.describe(scheme=str(scope["scheme"]), via_trusted_proxy=via_trusted)

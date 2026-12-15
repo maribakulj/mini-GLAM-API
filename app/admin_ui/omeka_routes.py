@@ -436,7 +436,7 @@ async def publish_submit(request: Request, source_id: int) -> Response:
     status, public_id = result
     logger.warning("omeka_published", source_id=source_id, status=status)
     # The declared public address, never the Host of this request (§4.2).
-    base = public_origin(request, container.config.proxy)
+    base = public_origin(request, container.config.network)
     return _page(
         request,
         "published.html",

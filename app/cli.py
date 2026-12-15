@@ -189,7 +189,7 @@ def prepare_storage() -> None:
 
 def cmd_run(args: argparse.Namespace) -> int:
     prepare_storage()
-    # proxy_headers=False: only ``proxy.trusted_proxies`` decides whose
+    # proxy_headers=False: only ``network.trusted_proxies`` decides whose
     # X-Forwarded-* is believed (spec V1 §4.2); uvicorn would otherwise
     # trust 127.0.0.1 on its own.
     uvicorn.run(
@@ -301,7 +301,7 @@ def _update_error(exc: AppError, as_json: bool) -> int:
         print(f"{exc.message}\n(code: {exc.code})", file=sys.stderr)
     if exc.code == "update_migration_failed":
         return EXIT_UPDATE_FAILED
-    if exc.code == "update_restore_failed":
+    if exc.code in {"update_restore_failed", "update_restore_marker_failed"}:
         return EXIT_UPDATE_RESTORE_FAILED
     return EXIT_UPDATE_REFUSED
 
@@ -320,11 +320,18 @@ def cmd_update_migrate(args: argparse.Namespace) -> int:
 
 
 def cmd_update_restore(args: argparse.Namespace) -> int:
-    """Put back the databases (and a changed config) of a backup."""
+    """Put back the databases (and a changed config) of a backup.
+
+    A manual restore leaves the publication suspended at the next start
+    (decision I-19): a marker is written, under the instance lock, once
+    the files are back. ``--rollback`` (the automatic rollback of
+    ``update apply``, for the backup the same update took) writes none.
+    """
     from dataclasses import asdict
     from pathlib import Path
 
     from app.store.environment import LOCK_FILE, InstanceLock, StoreUnavailable
+    from app.update import restore_marker
     from app.update.backup import Layout, restore
 
     layout = Layout.current()
@@ -332,6 +339,18 @@ def cmd_update_restore(args: argparse.Namespace) -> int:
     try:
         lock.acquire()
         report = restore(Path(args.backup), layout)
+        if not args.rollback:
+            try:
+                restore_marker.write(
+                    layout.home, archive=Path(report.backup), backup_created_at=report.created_at
+                )
+            except OSError as marker_error:
+                raise AppError(
+                    "update_restore_marker_failed",
+                    f"The backup was restored, but {restore_marker.marker_path(layout.home)} "
+                    f"could not be written ({type(marker_error).__name__}): suspend the "
+                    "publication from the console before the service serves again.",
+                ) from None
     except StoreUnavailable:
         exc = AppError(
             "update_service_running",
@@ -342,7 +361,11 @@ def cmd_update_restore(args: argparse.Namespace) -> int:
         return _update_error(exc, args.json)
     finally:
         lock.release()
-    payload = {"status": "restored", **asdict(report)}
+    payload = {
+        "status": "restored",
+        **asdict(report),
+        "publication": "unchanged" if args.rollback else "suspended_at_next_start",
+    }
     print(json.dumps(payload) if args.json else json.dumps(payload, indent=2))
     return 0
 
@@ -386,6 +409,66 @@ def cmd_update_apply(args: argparse.Namespace) -> int:
         return EXIT_ROLLBACK_FAILED
     print(json.dumps(report.as_dict()))
     return report.exit_code
+
+
+# What ``install.sh`` probes before handing an upgrade over (L7-a/L7-b):
+# bump ``version`` whenever an argument or an exit code of ``update
+# apply`` changes meaning, so an installer never drives a CLI whose
+# contract it does not know.
+UPDATE_CONTRACT = "silene-update"
+UPDATE_CONTRACT_VERSION = 1
+
+
+def update_capabilities() -> dict[str, object]:
+    from app import __version__
+    from app.update.install import (
+        EXIT_MIGRATION_FAILED,
+        EXIT_REFUSED,
+        EXIT_ROLLBACK_FAILED,
+        EXIT_ROLLED_BACK,
+        EXIT_UPDATED,
+    )
+
+    return {
+        "contract": UPDATE_CONTRACT,
+        "version": UPDATE_CONTRACT_VERSION,
+        "silene_version": __version__,
+        "commands": {
+            "apply": {
+                "arguments": [
+                    "--install-root",
+                    "--new",
+                    "--home",
+                    "--service",
+                    "--user",
+                    "--group",
+                    "--health-url",
+                    "--health-timeout",
+                ],
+                "exit_codes": {
+                    "updated": EXIT_UPDATED,
+                    "migration_failed": EXIT_MIGRATION_FAILED,
+                    "rolled_back": EXIT_ROLLED_BACK,
+                    "rollback_failed": EXIT_ROLLBACK_FAILED,
+                    "refused": EXIT_REFUSED,
+                },
+            },
+            "migrate": {"arguments": ["--label", "--json"]},
+            "restore": {
+                "arguments": ["--backup", "--json", "--rollback"],
+                # A restore without --rollback suspends the publication at
+                # the next start (decision I-19).
+                "suspends_publication": True,
+            },
+        },
+    }
+
+
+def cmd_update_capabilities(args: argparse.Namespace) -> int:
+    """Print the update contract this version speaks; touches no data."""
+    caps = update_capabilities()
+    print(json.dumps(caps) if args.json else json.dumps(caps, indent=2))
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -455,7 +538,20 @@ def _add_update_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
     restore = steps.add_parser("restore", help="Restore a .silene-backup (service stopped)")
     restore.add_argument("--backup", required=True, help="Path of the .silene-backup")
     restore.add_argument("--json", action="store_true", help="One JSON line on stdout")
+    restore.add_argument(
+        "--rollback",
+        action="store_true",
+        help="Automatic rollback of an update to the backup it just took: the "
+        "publication is not suspended (used by 'update apply'; decision I-19)",
+    )
     restore.set_defaults(func=cmd_update_restore)
+
+    capabilities = steps.add_parser(
+        "capabilities",
+        help="Print the update contract of this version (read by install.sh; no data read)",
+    )
+    capabilities.add_argument("--json", action="store_true", help="One JSON line on stdout")
+    capabilities.set_defaults(func=cmd_update_capabilities)
 
     apply = steps.add_parser(
         "apply",

@@ -375,11 +375,49 @@ def test_cli_migrate_and_restore(home: Path) -> None:
 
     restored = _silene(home, "update", "restore", "--backup", outcome["backup"], "--json")
     assert restored.returncode == 0, restored.stderr
-    assert json.loads(restored.stdout)["status"] == "restored"
+    payload = json.loads(restored.stdout)
+    assert payload["status"] == "restored"
+    assert payload["publication"] == "suspended_at_next_start"
     assert 16 not in _state_versions(_layout(home).state_db)
+    # Decision I-19: a manual restore leaves a private marker for the next start.
+    marker = home / "data" / "restore_pending.json"
+    assert oct(marker.stat().st_mode & 0o777) == "0o600"
+    recorded = json.loads(marker.read_text())
+    assert recorded["archive"] == Path(outcome["backup"]).name
+    assert recorded["backup_created_at"] and recorded["restored_at"]
+    marker.unlink()
 
     again = _silene(home, "update", "migrate")
     assert again.returncode == 0 and '"migrated"' in again.stdout
+
+
+def test_cli_restore_with_rollback_leaves_the_publication_alone(home: Path) -> None:
+    _make_home(home)
+    archive = backup.create(_layout(home), label="t")
+    restored = _silene(home, "update", "restore", "--backup", str(archive), "--rollback", "--json")
+    assert restored.returncode == 0, restored.stderr
+    assert json.loads(restored.stdout)["publication"] == "unchanged"
+    assert not (home / "data" / "restore_pending.json").exists()
+
+
+def test_cli_restore_reports_a_marker_it_could_not_write(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from app import cli
+    from app.update import restore_marker
+
+    _make_home(home)
+    archive = backup.create(_layout(home), label="t")
+
+    def refuse(*_a: Any, **_k: Any) -> Path:
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(restore_marker, "write", refuse)
+    code = cli.cmd_update_restore(
+        argparse.Namespace(backup=str(archive), json=True, rollback=False)
+    )
+    assert code == cli.EXIT_UPDATE_RESTORE_FAILED
+    assert json.loads(capsys.readouterr().out)["code"] == "update_restore_marker_failed"
 
 
 def test_cli_migrate_failure_exit_codes(home: Path) -> None:
@@ -402,7 +440,7 @@ def test_cli_restore_refused_while_running(
         raise StoreUnavailable("held")
 
     monkeypatch.setattr(InstanceLock, "acquire", held)
-    code = cli.cmd_update_restore(argparse.Namespace(backup="x", json=True))
+    code = cli.cmd_update_restore(argparse.Namespace(backup="x", json=True, rollback=False))
     assert code == 4
     assert json.loads(capsys.readouterr().out)["code"] == "update_service_running"
 
@@ -529,6 +567,8 @@ def test_unhealthy_new_version_is_rolled_back(tmp_path: Path, home: Path) -> Non
     assert system.running == "1.0.0" and report.serving == "1.0.0"
     # The data is back at the previous version's schema.
     assert 16 not in _state_versions(_layout(home).state_db)
+    # Its own backup, minutes old: the automatic rollback does not suspend (I-19).
+    assert not (home / "data" / "restore_pending.json").exists()
 
 
 def test_rollback_failures_ask_for_a_human(tmp_path: Path, home: Path) -> None:
@@ -634,6 +674,9 @@ def test_cli_parser_knows_the_update_commands() -> None:
     args = build_parser().parse_args(["update", "apply", "--new", "1.1.0"])
     assert args.install_root == "/opt/silene" and args.home == "/var/lib/silene"
     assert args.user == "silene" and args.health_url.endswith("/v1/livez")
+    restore = build_parser().parse_args(["update", "restore", "--backup", "x"])
+    assert restore.rollback is False
+    assert build_parser().parse_args(["update", "restore", "--backup", "x", "--rollback"]).rollback
 
 
 # ---------------------------------------------------------------------------
@@ -673,3 +716,190 @@ def test_system_runner_health_check(monkeypatch: pytest.MonkeyPatch) -> None:
     assert sleeps == [1.0, 1.0]
     answers = iter([503])
     assert not runner.healthy("http://127.0.0.1:1/v1/livez", timeout=0)
+
+
+# ---------------------------------------------------------------------------
+# Publication after a manual restore (decision I-19)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def restore_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """SILENE_HOME for the marker; the container keeps its own test state."""
+    home = tmp_path / "restore-home"
+    (home / "data").mkdir(parents=True)
+    monkeypatch.setenv("SILENE_HOME", str(home))
+    return home
+
+
+def _start() -> None:
+    """A start of the application: its lifespan runs, then it stops."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as client:
+        client.get("/v1/livez")
+
+
+def _pending(home: Path, name: str = "auto-x-t.silene-backup") -> Path:
+    from app.update import restore_marker
+
+    return restore_marker.write(
+        home, archive=Path(name), backup_created_at="2026-12-01T00:00:00+00:00"
+    )
+
+
+def test_start_after_a_manual_restore_suspends_the_publication(restore_home: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.dependencies import container
+    from app.main import app
+
+    marker = _pending(restore_home)
+    assert container.config_manager.config.publication.status == "public"
+    with TestClient(app) as client:
+        # Suspended before the first request is served.
+        assert client.get("/v1/search", params={"q": "x"}).status_code == 503
+    pub = container.config_manager.config.publication
+    assert pub.status == "suspended"
+    assert pub.resume_status == "public"
+    assert pub.suspension_reason == "restored_from_backup: auto-x-t.silene-backup"
+    assert not marker.exists()
+
+
+def test_start_after_a_manual_restore_leaves_an_unpublished_status(restore_home: Path) -> None:
+    from app.dependencies import container
+
+    container.config_manager.config.publication.status = "unpublished"
+    marker = _pending(restore_home)
+    _start()
+    assert container.config_manager.config.publication.status == "unpublished"
+    assert not marker.exists()
+
+
+def test_a_failed_suspension_refuses_to_start_and_keeps_the_marker(
+    restore_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.dependencies import container
+    from app.publication import service
+
+    def broken(*_a: Any, **_k: Any) -> None:
+        raise OSError("read-only configuration")
+
+    monkeypatch.setattr(service, "suspend", broken)
+    marker = _pending(restore_home)
+    with pytest.raises(RuntimeError, match="Silene cannot start") as err:
+        _start()
+    assert "restore_suspension_failed" in str(err.value)
+    assert marker.exists()
+    assert container.config_manager.config.publication.status == "public"
+
+
+def test_an_unreadable_marker_still_suspends(restore_home: Path) -> None:
+    from app.dependencies import container
+    from app.update import restore_marker
+
+    restore_marker.marker_path(restore_home).write_text("{not json")
+    _start()
+    pub = container.config_manager.config.publication
+    assert pub.status == "suspended"
+    assert pub.suspension_reason == "restored_from_backup: unknown"
+
+
+def test_a_restored_config_never_undoes_a_suspension(
+    restore_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The backup says public; an emergency suspension came after it."""
+    from app import cli
+    from app.config.manager import ConfigManager
+    from app.dependencies import container
+    from app.update import restore_marker
+    from tests._publication import published
+
+    data_dir = restore_home / "data"
+    monkeypatch.setenv("SILENE_STATE_DB_PATH", str(data_dir / "state.sqlite3"))
+    monkeypatch.setenv("SILENE_MIRROR_DB_PATH", str(data_dir / "mirror.sqlite3"))
+    monkeypatch.delenv("SILENE_CONFIG_PATH", raising=False)
+    layout = backup.Layout.current()
+    layout.config.parent.mkdir(parents=True)
+    SQLiteStore(layout.state_db).initialize()
+    public = published().model_dump(mode="json")
+    layout.config.write_text(yaml.safe_dump(public))
+    archive = backup.create(layout, label="before-emergency")
+    suspended = published(status="suspended", resume_status="public").model_dump(mode="json")
+    layout.config.write_text(yaml.safe_dump(suspended))
+
+    code = cli.cmd_update_restore(
+        argparse.Namespace(backup=str(archive), json=True, rollback=False)
+    )
+    assert code == 0
+    restored = ConfigManager(layout.config, require_existing=True).config
+    assert restored.publication.status == "public"  # the file went back...
+    assert restore_marker.read(restore_home) is not None
+
+    container.config = restored  # ...and the next start loads it
+    _start()
+    pub = container.config_manager.config.publication
+    assert pub.status == "suspended"
+    assert pub.suspension_reason == f"restored_from_backup: {archive.name}"
+
+
+def _harvested_generation(checked_at: str) -> None:
+    from app.connectors.contracts import ChangeBatch, Generation
+    from app.dependencies import container
+    from app.store.writer import IndexSpec, MirrorWriter
+    from app.sync.projection import canonical, fingerprint, projection_spec
+
+    cfg = container.config
+    store = container.mirror_store
+    src = container.store.add_import_source(
+        label="oai", kind="oaipmh", url="https://oai.example.org/oai"
+    )
+    source = f"source-{src.id}"
+    writer = MirrorWriter(store, IndexSpec(search=("title",), values=()))
+    number = store.begin_generation(
+        source,
+        policy_revision=1,
+        fingerprint=fingerprint(cfg),
+        projection=canonical(projection_spec(cfg)),
+        visibility_checked_at=checked_at,
+    )
+    record = {"id": "pub-1", "type": "book", "title": "Un"}
+    upsert = {"source_record_id": "1", "record": record, "collections": ["main"]}
+    writer.apply(Generation(source, number), ChangeBatch(upserts=(upsert,)))
+    writer.activate(Generation(source, number))
+
+
+@pytest.mark.parametrize("fresh", [True, False])
+def test_resume_after_a_restore_follows_the_visibility_clock(
+    restore_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fresh: bool
+) -> None:
+    from datetime import datetime, timezone
+
+    from app.adapters.factory import build_adapter
+    from app.dependencies import container
+    from app.main import apply_pending_restore
+    from app.publication import service
+
+    monkeypatch.setenv("SILENE_MIRROR_DB_PATH", str(tmp_path / "mirror.sqlite3"))
+    # No synchronisation job from the maintenance pass in this test.
+    monkeypatch.setattr(service, "_maintain_mirror", lambda: None)
+    container.config.backend.type = "mirror"
+    container.adapter = build_adapter(container.config)
+    try:
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        _harvested_generation(now if fresh else "2000-01-01T00:00:00.000Z")
+        _pending(restore_home)
+        apply_pending_restore()
+        assert container.config_manager.config.publication.status == "suspended"
+        if fresh:
+            service.resume()
+            assert container.config_manager.config.publication.status == "public"
+        else:
+            with pytest.raises(AppError) as exc:
+                service.resume()
+            assert exc.value.code == "visibility_stale"
+            assert container.config_manager.config.publication.status == "suspended"
+    finally:
+        container.mirror_store.close()

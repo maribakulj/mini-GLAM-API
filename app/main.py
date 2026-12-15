@@ -129,8 +129,38 @@ def build_scheduler() -> Scheduler:
     )
 
 
+def apply_pending_restore() -> None:
+    """Suspend a serving publication after a manual restore (decision I-19).
+
+    Runs before the scheduler and before any request is served. A failed
+    suspension stops the start (the marker stays for the next one).
+    """
+    from app.publication import service as publication_service
+    from app.publication.models import SERVING_STATUSES
+    from app.runtime_paths import get_home_dir
+    from app.update import restore_marker
+
+    try:
+        why = restore_marker.apply_pending(
+            get_home_dir(),
+            serving=lambda: container.config_manager.config.publication.status in SERVING_STATUSES,
+            suspend=lambda reason: publication_service.suspend(reason),
+        )
+    except AppError as exc:
+        logger.error("restore_suspension_failed", code=exc.code, message=exc.message)
+        raise RuntimeError(f"Silene cannot start: {exc.message} (code: {exc.code})") from exc
+    if why is not None:
+        logger.warning(
+            "restore_pending_applied",
+            reason=why,
+            status=container.config_manager.config.publication.status,
+        )
+
+
 @contextlib.asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # Before anything runs or is served (I-19).
+    await asyncio.to_thread(apply_pending_restore)
     task = asyncio.create_task(_purge_loop())
     scheduler = build_scheduler()
     scheduler.start()
@@ -252,8 +282,9 @@ async def security_headers_middleware(
             "frame-ancestors 'none'; base-uri 'self'",
         )
     # HSTS is sent by the edge middleware, only when the declared public
-    # address is https (spec V1 §4.2): a plain-HTTP install never asks a
-    # browser to pin HTTPS on a name it does not serve.
+    # address is https and the request came over https (spec V1 §4.2,
+    # I-18): a plain-HTTP install or transport never asks a browser to pin
+    # HTTPS on a name.
     return response
 
 
@@ -441,12 +472,12 @@ def _install_edge_middlewares(app_instance: FastAPI) -> None:
     middlewares must read ``request.client`` after a trusted proxy's
     X-Forwarded-For was applied: behind a reverse proxy every client
     otherwise shares the proxy's IP (audit 2026-12, P2.1). The edge reads
-    ``proxy`` from the live configuration on each request, so the network
+    ``network`` from the live configuration on each request, so the network
     assistant applies without a restart. Keep this call after every other
     middleware registration.
     """
     app_instance.add_middleware(
-        EdgeMiddleware, proxy_config=lambda: container.config_manager.config.proxy
+        EdgeMiddleware, network_config=lambda: container.config_manager.config.network
     )
 
 

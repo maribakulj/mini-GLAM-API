@@ -46,5 +46,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 
 # `silene run`: at the first start of a new image the data is backed up
 # before any schema migration, and restored if it fails (decision I-12);
-# X-Forwarded-* is believed only from proxy.trusted_proxies.
+# X-Forwarded-* is believed only from network.trusted_proxies.
 CMD ["silene", "run", "--host", "0.0.0.0", "--port", "8000"]

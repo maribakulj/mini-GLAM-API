@@ -249,6 +249,7 @@ def verify(path: Path) -> dict[str, Any]:
 @dataclass
 class RestoreReport:
     backup: str
+    created_at: str | None = None  # when the backup was taken (manifest)
     restored: list[str] = field(default_factory=list)
     set_aside: list[str] = field(default_factory=list)
     config_restored: bool = False
@@ -276,7 +277,9 @@ def _place(data: bytes, target: Path) -> None:
 def restore(path: Path, layout: Layout) -> RestoreReport:
     """Put the databases (and a changed configuration) back as in ``path``.
 
-    The service must be stopped. A database the backup did not hold (it
+    An operation on files only: the publication consequence of a manual
+    restore (decision I-19) is :mod:`app.update.restore_marker`'s. The
+    service must be stopped. A database the backup did not hold (it
     did not exist then) is set aside as ``<name>.rolled-back-<time>``,
     never deleted. The configuration file is rewritten only if it changed
     since the backup: the archive holds it redacted, so an unchanged file
@@ -284,7 +287,10 @@ def restore(path: Path, layout: Layout) -> RestoreReport:
     """
     manifest = verify(path)
     members: dict[str, str] = manifest["members"]
-    report = RestoreReport(backup=str(path))
+    created = manifest.get("created_at")
+    report = RestoreReport(
+        backup=str(path), created_at=created if isinstance(created, str) else None
+    )
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     with zipfile.ZipFile(path) as z:
         for member, target in layout.databases():

@@ -69,8 +69,11 @@ data:
       admin_cookie_samesite: strict
       admin_session_ttl_hours: 12
 
-    proxy:
+    network:
       # The address the ingress publishes (links, Host check, HSTS).
+      # Once it is set, the kubelet probes, which send the pod IP as Host,
+      # get 400 invalid_host (decision I-17): uncomment the httpHeaders
+      # entries of both probes below, with this same host name.
       # public_base_url: https://silene.example.org
       # Trust the in-cluster NGINX ingress hop IPs. Adjust to your topology.
       trusted_proxies:
@@ -158,6 +161,10 @@ spec:
             httpGet:
               path: /v1/readyz
               port: http
+              # With network.public_base_url set (see the ConfigMap):
+              # httpHeaders:
+              #   - name: Host
+              #     value: silene.example.org
             initialDelaySeconds: 2
             periodSeconds: 5
             failureThreshold: 3
@@ -165,6 +172,10 @@ spec:
             httpGet:
               path: /v1/livez
               port: http
+              # With network.public_base_url set (see the ConfigMap):
+              # httpHeaders:
+              #   - name: Host
+              #     value: silene.example.org
             initialDelaySeconds: 10
             periodSeconds: 15
             failureThreshold: 3

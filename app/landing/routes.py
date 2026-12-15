@@ -111,7 +111,7 @@ def _render(template_name: str, request: Request) -> HTMLResponse:
             httponly=True,
             samesite="lax",
             # HTTPS-only once the public address is https (spec V1 §4.2).
-            secure=container.config.proxy.public_scheme == "https",
+            secure=container.config.network.public_scheme == "https",
         )
     return response
 

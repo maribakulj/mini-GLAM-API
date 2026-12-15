@@ -398,7 +398,7 @@ def test_publish_swaps_container_and_clears_draft(
 def test_draft_to_config_preserves_operator_only_fields() -> None:
     preserve = AppConfig()
     preserve.auth.bootstrap_admin_key = "kept-secret"
-    preserve.proxy.trusted_proxies = ["10.0.0.0/8"]
+    preserve.network.trusted_proxies = ["10.0.0.0/8"]
     preserve.cors.mode = "allowlist"
     preserve.cors.allow_origins = ["https://partner.example"]
 
@@ -414,7 +414,7 @@ def test_draft_to_config_preserves_operator_only_fields() -> None:
 
     cfg = draft_to_config(draft, preserve=preserve)
     # Operator-only fields survive untouched.
-    assert cfg.proxy.trusted_proxies == ["10.0.0.0/8"]
+    assert cfg.network.trusted_proxies == ["10.0.0.0/8"]
     assert cfg.cors.mode == "allowlist"
     assert cfg.cors.allow_origins == ["https://partner.example"]
     # The draft-visible pieces are applied.

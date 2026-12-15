@@ -424,6 +424,11 @@ EN: dict[str, str] = {
         "This address is not HTTPS: keys and data travel in clear. Use HTTPS on "
         "anything reachable from outside your institution."
     ),
+    "network.warn.hsts": (
+        "This HTTPS address makes Silene send HSTS for one year: browsers that came "
+        "once will refuse this name over plain HTTP until then. Going back to an "
+        "http address would lock those returning visitors out for a year."
+    ),
     "network.warn.trust_everyone": (
         "Every peer is trusted to tell the client's address (*): only safe if nothing "
         "but the proxy can reach Silene."
@@ -445,8 +450,9 @@ EN: dict[str, str] = {
     ),
     "network.form.hosts": "Other host names (optional)",
     "network.form.hosts.help": (
-        "Further names Silene answers to, separated by commas. The public address "
-        "and this server's own loopback are always answered."
+        "Further names Silene answers to from anywhere, separated by commas. The "
+        "public address is always answered; localhost only from this server itself, "
+        "never through a proxy (list it here for a published Docker port)."
     ),
     "network.form.https": (
         "HTTPS: Silene does not serve HTTPS itself. With an https address, the reverse "
@@ -464,9 +470,10 @@ EN: dict[str, str] = {
     "network.error.allowed_hosts": (
         "The address you are using to reach this console would be refused. Open the "
         "console through the public address or an SSH tunnel (http://127.0.0.1:<port>), "
-        "or add this address to the other host names."
+        "or add this host name to the other host names (a published Docker port does "
+        "not count as this server)."
     ),
-    "network.error.proxy": "This declaration is refused:",
+    "network.error.network": "This declaration is refused:",
     "network.error.upstream": "The listening address must be host:port, e.g. 127.0.0.1:8000.",
     "network.check.title": "Checks",
     "network.check.lead": (
@@ -918,6 +925,11 @@ FR: dict[str, str] = {
         "Cette adresse n'est pas en HTTPS : clés et données circulent en clair. "
         "Utilisez HTTPS pour tout ce qui est joignable hors de l'établissement."
     ),
+    "network.warn.hsts": (
+        "Avec cette adresse HTTPS, Silene envoie HSTS pour un an : les navigateurs "
+        "déjà venus refuseront ce nom en HTTP simple jusque-là. Revenir à une adresse "
+        "http bloquerait ces visiteurs pendant un an."
+    ),
     "network.warn.trust_everyone": (
         "Tous les pairs peuvent indiquer l'adresse du client (*) : sûr seulement si "
         "rien d'autre que le proxy ne peut joindre Silene."
@@ -940,8 +952,10 @@ FR: dict[str, str] = {
     ),
     "network.form.hosts": "Autres noms d'hôte (facultatif)",
     "network.form.hosts.help": (
-        "Noms supplémentaires auxquels Silene répond, séparés par des virgules. "
-        "L'adresse publique et la boucle locale de ce serveur sont toujours acceptées."
+        "Noms supplémentaires auxquels Silene répond de partout, séparés par des "
+        "virgules. L'adresse publique est toujours acceptée ; localhost seulement "
+        "depuis ce serveur, jamais à travers un proxy (listez-le ici pour un port "
+        "Docker publié)."
     ),
     "network.form.https": (
         "HTTPS : Silene ne sert pas HTTPS lui-même. Avec une adresse https, le proxy "
@@ -959,9 +973,10 @@ FR: dict[str, str] = {
     "network.error.allowed_hosts": (
         "L'adresse par laquelle vous joignez cette console serait refusée. Ouvrez la "
         "console par l'adresse publique ou par un tunnel SSH (http://127.0.0.1:<port>), "
-        "ou ajoutez cette adresse aux autres noms d'hôte."
+        "ou ajoutez ce nom aux autres noms d'hôte (un port Docker publié ne compte pas "
+        "comme ce serveur)."
     ),
-    "network.error.proxy": "Cette déclaration est refusée :",
+    "network.error.network": "Cette déclaration est refusée :",
     "network.error.upstream": "L'adresse d'écoute doit être hôte:port, par exemple 127.0.0.1:8000.",
     "network.check.title": "Vérifications",
     "network.check.lead": (

@@ -26,9 +26,11 @@ fi
 
 # `silene update apply` (install.sh, L7-b) runs as root on purpose: it
 # drives systemd and runs every data step as the service user.
+# `silene update capabilities` reads no data: install.sh asks it, as
+# root, which update contract this version speaks.
 if [ "$(id -u)" = 0 ] && [ -n "${SILENE_HOME:-}" ] && [ -d "$SILENE_HOME" ] \
   && [ "$(stat -c %u -- "$SILENE_HOME")" != 0 ] \
-  && ! { [ "${1:-}" = update ] && [ "${2:-}" = apply ]; }; then
+  && ! { [ "${1:-}" = update ] && { [ "${2:-}" = apply ] || [ "${2:-}" = capabilities ]; }; }; then
   owner=$(stat -c %U -- "$SILENE_HOME")
   echo "silene: $SILENE_HOME belongs to '$owner'; run as that user:" >&2
   echo "  sudo -u $owner $0 $*" >&2

@@ -35,7 +35,7 @@ from typing import Any
 
 import httpx
 
-from app.config.models import ProxyConfig
+from app.config.models import NetworkConfig
 from app.network.address import public_host, public_scheme
 
 PROBE_HEADER = "x-silene-probe"
@@ -139,7 +139,7 @@ def _failure_reason(exc: Exception) -> str:
 
 
 def run_checks(
-    proxy: ProxyConfig,
+    network: NetworkConfig,
     *,
     resolver: Resolver | None = None,
     fetcher: Fetch | None = None,
@@ -148,7 +148,7 @@ def run_checks(
     fetcher = fetcher or fetch
     checks: list[Check] = []
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    base = proxy.public_base_url
+    base = network.public_base_url
 
     def skip_rest() -> NetworkReport:
         done = {c.name for c in checks}
@@ -205,7 +205,7 @@ def run_checks(
                 {"declared": declared, "seen": seen.get("scheme", "?")},
             )
         )
-    elif proxy.trusted_proxies and seen.get("via-trusted-proxy") != "yes":
+    elif network.trusted_proxies and seen.get("via-trusted-proxy") != "yes":
         checks.append(Check("forwarded", "failed", "proxy_not_trusted"))
     else:
         checks.append(Check("forwarded", "ok", detail={"scheme": declared}))

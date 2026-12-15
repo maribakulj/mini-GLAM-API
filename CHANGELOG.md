@@ -75,18 +75,18 @@ Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13.
 - **Network assistant and assisted update (L7-b).** Decisions I-12,
   I-13, spec V1 §4.2. Tests: `tests/security/test_v1_l7b_network.py`,
   `tests/security/test_v1_l7b_update.py`.
-  - *Network.* `proxy.public_base_url` (`scheme://host[:port]`, no
-    path) is the address links are built on: the OAI-PMH `baseURL`
-    (unless `oai.base_url`) and the console's links never reflect the
+  - *Network.* `network.public_base_url` (`scheme://host[:port]`, no
+    path) is the address links are built on: the OAI-PMH `baseURL` and
+    the console's links never reflect the
     request's `Host` (with nothing declared: a checked `Host` or the
-    listening socket). Once declared, any `Host` but its host,
-    `proxy.allowed_hosts` and the loopback gets `400 invalid_host`
+    listening socket). Once declared, any `Host` but its host and
+    `network.allowed_hosts` gets `400 invalid_host`
     (new code; the value is neither echoed nor logged). A new edge
-    middleware (`app/network/`) reads `proxy` on every request, so
+    middleware (`app/network/`) reads `network` on every request, so
     changes apply without a restart; it replaces Starlette's
     `TrustedHostMiddleware` and uvicorn's `ProxyHeadersMiddleware`:
     `X-Forwarded-For` (right to left) and `X-Forwarded-Proto` are
-    applied only from `proxy.trusted_proxies`, now IP addresses or
+    applied only from `network.trusted_proxies`, now IP addresses or
     networks only (a name is refused at load); `Forwarded` is never
     read; `silene run`/`start` pass `proxy_headers=False` to uvicorn,
     which trusted `127.0.0.1` on its own. HSTS is sent when the
@@ -114,6 +114,63 @@ Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13.
     user, switch `/opt/silene/current`, check `/v1/livez`, and restore
     plus switch back when the new version does not answer (exit codes
     0 to 4, JSON report).
+
+- **Decisions I-16 to I-19 applied (L7-b).** Tests:
+  `tests/security/test_v1_l7b_network.py`,
+  `tests/security/test_v1_l7b_update.py`,
+  `tests/security/test_v1_l7a_server_archive.py`,
+  `tests/security/test_oai_xsd.py`.
+  - *`network` block (I-16).* `proxy` becomes `network` (same three
+    fields; `ProxyConfig` → `NetworkConfig`, `AppConfig.network`,
+    messages `network.*`). A configuration with a `proxy:` key fails to
+    load with a message naming `network`; `oai.base_url` is removed and
+    refused with a message pointing to `network.public_base_url`: the
+    OAI-PMH `baseURL` is the public origin followed by `/v1/oai`.
+    `examples/config.yaml`, `deploy/k8s/silene.yaml`, README and INSTALL
+    follow.
+  - *Loopback names (I-17).* Once an address is declared, `localhost`,
+    `127.0.0.1` and `::1` are no longer always answered: only when the
+    raw TCP peer (before any `X-Forwarded-For` rewrite) is the loopback
+    (`::ffff:127.0.0.1` included) and the request carries none of
+    `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`,
+    `X-Forwarded-Proto`, `X-Real-IP`, so a proxy on the same server can
+    no longer relay an outside `Host: localhost` past the check. A name
+    listed in `network.allowed_hosts` stays unconditional. One pure
+    predicate (`app/network/address.py`) serves the edge middleware and
+    the assistant's lockout guard, which now refuses a declaration that
+    would cut off a console reached through a published Docker port.
+    The Kubernetes probes get a commented `Host` header.
+  - *HSTS (I-18).* Sent only when the declared address is https and the
+    request's effective scheme is https (a trusted proxy's
+    `X-Forwarded-Proto: https`): never over plain HTTP, so not to the
+    loopback health check. The network page warns (FR/EN) that going
+    back to HTTP locks returning visitors out for a year; INSTALL shows
+    how to add `includeSubDomains` or `preload` at the proxy, replacing
+    Silene's header.
+  - *Publication after a restore (I-19).* `silene update restore`
+    writes `SILENE_HOME/data/restore_pending.json` (0600: archive,
+    backup and restore dates) and reports `"publication":
+    "suspended_at_next_start"`; at the next start, before the scheduler
+    and any request, a serving publication is suspended with the reason
+    `restored_from_backup: <archive>`, then the marker is deleted; a
+    failed suspension refuses the start and keeps the marker. A
+    configuration restored from before an emergency suspension no longer
+    republishes. `--rollback` (passed by `update apply` for its own
+    backup) writes nothing and reports `"unchanged"`; the restore inside
+    a failed migration writes nothing either. This replaces the I-10
+    rule on a stale mirror.
+  - *Update contract.* New `silene update capabilities [--json]`
+    (contract `silene-update`, version 1: `apply` arguments and exit
+    codes, `restore --rollback`; reads no data, allowed as root by the
+    launcher). `install.sh` hands an upgrade to `update apply` only when
+    the new version announces that contract, instead of searching
+    `app/cli.py` for a function name; anything else takes the offline
+    path. `install.sh --rollback` notes that a restored backup leaves the
+    publication suspended.
+  - *ShellCheck.* The server-archive workflow runs a pinned ShellCheck
+    (`shellcheck-py==0.11.0.1` in a virtual environment) instead of the
+    runner's distro build, which flagged SC2015; the one
+    `A && B || die` of `install.sh` became an explicit `if`.
 
 ### V1 conformity, lot L2-S: Solr
 

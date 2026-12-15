@@ -230,12 +230,34 @@ prune_backups() {
 
 # --- assisted update (L7-b) ---------------------------------------------
 
-has_update_apply() {  # version dir -> its CLI offers `silene update apply`
-  local cli
-  for cli in "$1"/python/lib/python3*/site-packages/app/cli.py; do
-    grep -q 'def cmd_update_apply' "$cli" && return 0
-  done
-  return 1
+# The `update apply` contract this installer speaks: `silene update
+# capabilities --json` must announce it (contract "silene-update",
+# version 1). Asking the CLI itself, rather than looking for a function
+# name in its source, works whatever the build ships (bytecode only, a
+# renamed module) and refuses a contract this script does not know. An
+# archive without the command (L7-a) exits non-zero: the offline path.
+UPDATE_CONTRACT_VERSION=1
+
+has_update_apply() {  # version dir -> it speaks our `silene update apply` contract
+  local caps
+  # Reads no data: run as root in a clean environment, offline.
+  caps=$(cd / && env -i "PATH=$SYS_PATH" LANG=C.UTF-8 "$1/bin/silene" update capabilities --json 2>/dev/null) \
+    || return 1
+  printf '%s\n' "$caps" | "$1/python/bin/python3" -I -c '
+import json, sys
+try:
+    caps = json.loads(sys.stdin.read())
+except ValueError:
+    sys.exit(1)
+ok = (
+    isinstance(caps, dict)
+    and caps.get("contract") == "silene-update"
+    and caps.get("version") == int(sys.argv[1])
+    and isinstance(caps.get("commands"), dict)
+    and "apply" in caps["commands"]
+)
+sys.exit(0 if ok else 1)
+' "$UPDATE_CONTRACT_VERSION"
 }
 
 livez_url() {
@@ -529,7 +551,9 @@ do_rollback() {
   local previous copy report backup="" stamp
   previous=$(version_of "$PREFIX/previous")
   [ -n "$CURRENT" ] || die "Silene is not installed"
-  [ -n "$previous" ] && [ -d "$PREFIX/$previous" ] || die "no previous version to go back to"
+  if [ -z "$previous" ] || [ ! -d "$PREFIX/$previous" ]; then
+    die "no previous version to go back to"
+  fi
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   copy=$(latest "$BACKUP_DIR/pre-upgrade-"*"-$previous-to-$CURRENT")
   report=$(latest "$BACKUP_DIR/upgrade-"*"-$previous-to-$CURRENT.json")
@@ -545,6 +569,7 @@ do_rollback() {
   if [ -n "$backup" ]; then
     PLAN+=("restore the backup taken before the upgrade ($backup) with 'silene update restore' of $CURRENT, as $SERVICE_USER")
     NOTES+=("changes made since the upgrade (configuration, keys, imports) are lost; that backup is kept")
+    NOTES+=("a restored backup leaves the publication suspended at the next start: check it, then resume it from the console (decision I-19)")
   elif [ -n "$copy" ]; then
     PLAN+=("put back the data copied before the upgrade ($copy); the current data is moved to $BACKUP_DIR/rolled-back-$stamp-$CURRENT")
     NOTES+=("changes made since the upgrade (configuration, keys, imports) are in that rolled-back copy, not in service")

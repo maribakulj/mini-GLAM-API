@@ -410,7 +410,8 @@ fail when nothing is installed yet):
   `current`, start, health check, automatic return to the previous
   version when the new one does not answer. Its JSON report is kept in
   `/var/lib/silene/backups/upgrade-<time>-<from>-to-<to>.json`.
-- **Service stopped** (or an archive without `update apply`): the data
+- **Service stopped** (or an archive whose `silene update capabilities`
+  does not announce the update contract this `install.sh` speaks): the data
   is copied to `/var/lib/silene/backups/pre-upgrade-<time>-<from>-to-<to>`
   (the space is checked first; 7 copies kept), `current` is switched,
   `silene selfcheck` and `silene migrate` run as `silene`; if they fail,
@@ -425,7 +426,9 @@ sudo /opt/silene/current/install.sh --rollback
 
 The plan says which copy comes back. Data written since the upgrade is
 lost with an `update apply` backup, or kept aside in
-`/var/lib/silene/backups/rolled-back-*` with a pre-upgrade copy.
+`/var/lib/silene/backups/rolled-back-*` with a pre-upgrade copy. Restoring an `update apply` backup this way leaves the publication
+suspended at the next start (decision I-19): resume it from the console
+once you have checked what came back.
 
 ### Uninstall
 
@@ -493,21 +496,40 @@ public address.
 ### What the declaration enforces
 
 ```yaml
-proxy:
+network:            # called `proxy` before decision I-16: a `proxy:` key no longer loads
   public_base_url: https://collections.example.org
   trusted_proxies: [127.0.0.1]        # IP addresses or CIDR networks
   allowed_hosts: []                   # optional extra names, *.example.org allowed
 ```
 
-- **Host.** Once `public_base_url` is set, only its host, `allowed_hosts`
-  and the loopback (`localhost`, `127.0.0.1`, `::1`, for health checks and
-  SSH tunnels) are answered; any other `Host` gets `400 invalid_host`
-  (JSON error, the value is neither echoed nor logged). Without
-  `public_base_url`, a non-empty `allowed_hosts` alone is enforced; both
-  empty answer any Host (workstation only).
-- **Links.** The OAI-PMH `baseURL` and `<request>` (unless `oai.base_url`
-  is set) and the links the console shows are built on
-  `public_base_url`, never on the request's `Host`. With nothing
+- **Host.** Once `public_base_url` is set, only its host and
+  `allowed_hosts` are answered from anywhere; any other `Host` gets
+  `400 invalid_host` (JSON error, the value is neither echoed nor
+  logged). A loopback name (`localhost`, `127.0.0.1`, `::1`) is answered
+  besides only when the TCP peer, read before any `X-Forwarded-For`
+  rewrite, is the loopback (`::ffff:127.0.0.1` included) and the request
+  carries none of `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`,
+  `X-Forwarded-Proto`, `X-Real-IP` (decision I-17): the health check of
+  `update apply`, the container's `HEALTHCHECK` and an SSH tunnel pass; a
+  proxy on the same server relaying an outside `Host: localhost` does
+  not. A name listed in `allowed_hosts`, `localhost` included, is
+  answered from any peer. Without `public_base_url`, a non-empty
+  `allowed_hosts` alone is enforced; both empty answer any Host
+  (workstation only).
+- **Docker published port.** A port published with `docker run -p
+  8000:8000` reaches Silene from the bridge gateway (`172.17.0.1`), not
+  from the loopback: `http://localhost:8000` on the host is refused once
+  an address is declared. Go through the public address, or list
+  `localhost` in `network.allowed_hosts`. The network assistant refuses a
+  declaration that would cut off the console you are using that way.
+- **Kubernetes probes.** The kubelet sends the pod IP as `Host`, refused
+  once an address is declared: give both probes
+  `httpHeaders: [{name: Host, value: <public host>}]` (commented in
+  `deploy/k8s/silene.yaml` next to `public_base_url`).
+- **Links.** The OAI-PMH `baseURL` (`public_base_url` + `/v1/oai`) and
+  `<request>`, and the links the console shows, are built on
+  `public_base_url`, never on the request's `Host`; `oai.base_url` no
+  longer exists (decision I-16) and is refused at load. With nothing
   declared they use a checked `Host` or the listening socket.
 - **Forwarded headers.** `X-Forwarded-For` (read right to left: the
   right-most address that is not a trusted proxy is the client) and
@@ -520,9 +542,25 @@ proxy:
   address or network (a host name) are refused at load.
 - **HTTPS.** An `https` public address requires `trusted_proxies` (the
   proxy terminating TLS) and `auth.admin_cookie_secure: true`; Silene then
-  sends `Strict-Transport-Security: max-age=31536000` and marks its
-  language cookie `Secure` too. HSTS is no longer tied to
-  `SILENE_ENV=production`: a plain-HTTP address never gets it.
+  marks its language cookie `Secure` too and sends
+  `Strict-Transport-Security: max-age=31536000` on the requests that
+  arrived over HTTPS, as the trusted proxy reports it with
+  `X-Forwarded-Proto: https` (decision I-18; RFC 6797 forbids it over
+  plain HTTP, so the loopback health check never gets it). HSTS is not
+  tied to `SILENE_ENV=production`, and a plain-HTTP address never gets
+  it. Once browsers have seen it, going back to an `http` address locks
+  returning visitors out for a year: the network page warns about it.
+- **`includeSubDomains`, `preload`.** Silene pins only the published
+  name. Pinning every subdomain, or entering the preload lists, is the
+  institution's decision for its whole domain: make it at the proxy, and
+  have the proxy *replace* Silene's header rather than add a second one
+  (browsers read only the first). Caddy, inside `reverse_proxy`:
+  `header_down Strict-Transport-Security "max-age=31536000;
+  includeSubDomains"`; nginx: `proxy_hide_header
+  Strict-Transport-Security;` then `add_header Strict-Transport-Security
+  "max-age=31536000; includeSubDomains" always;`; Apache: `Header unset
+  Strict-Transport-Security` then `Header always set
+  Strict-Transport-Security "max-age=31536000; includeSubDomains"`.
 
 ### Example: Caddy (certificate obtained automatically)
 
@@ -653,7 +691,7 @@ labels:
   - traefik.http.routers.silene.tls=true
   - traefik.http.services.silene.loadbalancer.server.port=8000
   # Ensure Traefik forwards the standard X-Forwarded-* headers (default on),
-  # and list Traefik's address in proxy.trusted_proxies.
+  # and list Traefik's address in network.trusted_proxies.
 ```
 
 ### Sanity check
@@ -678,7 +716,7 @@ curl -sI https://silene.example.org/docs                  # expect 404
 
 Audit logs (look for `"route":"/v1/..."` entries) should carry the real
 client IP in their `subject` / rate-limit bucket. If they still report the
-proxy IP, `proxy.trusted_proxies` is not picking up the hop.
+proxy IP, `network.trusted_proxies` is not picking up the hop.
 
 ## Updating and rolling back (decision I-12)
 
@@ -712,6 +750,7 @@ migration fails.
   ```bash
   silene update migrate [--label from-1.0] [--json]   # backup, migrate, restore on failure
   silene update restore --backup <path> [--json]      # put a backup back
+  silene update capabilities [--json]                 # the update contract (read by install.sh)
   ```
 
   `restore` checks every member's SHA-256 and refuses a newer format; it
@@ -721,6 +760,24 @@ migration fails.
   secret written in it by hand). Exit codes: 0 done, 1 migration failed
   and data restored, 3 restore failed too (restore by hand before
   starting any version), 4 refused, nothing changed.
+- **Publication after a restore** (decision I-19). A restore you run
+  leaves the publication suspended, whatever the mode and the age of the
+  backup: the configuration it brings back may predate an emergency
+  unpublication, and its mirror may hold records a later synchronisation
+  had withdrawn. `silene update restore` writes
+  `SILENE_HOME/data/restore_pending.json` (0600: archive, date of the
+  backup, date of the restore) and reports `"publication":
+  "suspended_at_next_start"`; at the next start, before the scheduler and
+  before any request, a serving publication is suspended with the reason
+  `restored_from_backup: <archive>` and the marker deleted. If that
+  suspension fails, Silene does not start (the marker stays). Check what
+  came back, then resume from the console; resuming is refused
+  (`409 visibility_stale`) while a harvested source's visibility check is
+  expired: run a full synchronisation first. `--rollback` (passed by
+  `update apply` when it restores the backup it took minutes earlier,
+  service stopped) writes no marker and reports `"unchanged"`. The same
+  holds for `install.sh --rollback`, which restores an `update apply`
+  backup without `--rollback`: suspended at the next start.
 
 ### Server archive: `install.sh --upgrade`
 
@@ -742,8 +799,9 @@ the others and hands over, as root, to the new version's:
 3. `current` is switched to the new version with one atomic rename,
    the service started, and `/v1/livez` polled for `--health-timeout`
    seconds;
-4. no answer: stop, `silene update restore` of that backup as `silene`,
-   `current` switched back, service started and checked (exit 2).
+4. no answer: stop, `silene update restore --rollback` of that backup as
+   `silene` (the publication is left as it was, decision I-19), `current`
+   switched back, service started and checked (exit 2).
 
 It prints one JSON line (`status`, `previous`, `new`, `serving`, `backup`,
 `detail`). Exit codes: 0 updated, 1 migration failed (data restored,
@@ -752,4 +810,12 @@ previous version serving), 3 the automatic rollback failed or the
 previous version does not answer (manual intervention), 4 refused,
 nothing changed. To go back later by hand: stop the service, run
 `sudo -u silene /opt/silene/current/bin/silene update restore --backup
-<path from the report>`, point `current` back, start the service.
+<path from the report>`, point `current` back, start the service, then
+resume the publication from the console (it was suspended at start,
+decision I-19).
+
+`install.sh` hands over only to a version that says it speaks this
+contract: it runs `<new>/bin/silene update capabilities --json` (as root,
+offline, reading no data) and checks for contract `silene-update`
+version 1 with an `apply` command. Any other answer (an archive older
+than L7-b exits with a usage error) takes the offline path.

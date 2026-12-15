@@ -2,8 +2,8 @@
 
 Never an arbitrary ``Host`` header:
 
-1. the declared ``proxy.public_base_url``;
-2. else, when ``proxy.allowed_hosts`` is set, the request's ``Host``,
+1. the declared ``network.public_base_url``;
+2. else, when ``network.allowed_hosts`` is set, the request's ``Host``,
    which the edge middleware has already checked against it;
 3. else the address of the socket that accepted the request (a
    workstation install: ``http://127.0.0.1:<port>``), not what the client
@@ -14,15 +14,15 @@ from __future__ import annotations
 
 from starlette.requests import Request
 
-from app.config.models import ProxyConfig
+from app.config.models import NetworkConfig
 
 
-def public_origin(request: Request, proxy: ProxyConfig) -> str:
-    if proxy.public_base_url:
-        return proxy.public_base_url
+def public_origin(request: Request, network: NetworkConfig) -> str:
+    if network.public_base_url:
+        return network.public_base_url
     scheme = str(request.scope.get("scheme") or "http")
     host_header = request.headers.get("host")
-    if proxy.effective_allowed_hosts() and host_header:
+    if network.effective_allowed_hosts() and host_header:
         return f"{scheme}://{host_header.strip().lower()}"
     server = request.scope.get("server")
     if not server:

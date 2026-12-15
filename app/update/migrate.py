@@ -184,6 +184,8 @@ def _restore_after(archive: Path, layout: backup.Layout, step: Step, exc: Except
         "cause": type(exc).__name__,
     }
     try:
+        # Same process, the backup taken a moment ago: no publication
+        # marker (decision I-19); the read guard of I-15 suffices.
         backup.restore(archive, layout)
     except Exception as restore_exc:
         details["restore_error"] = type(restore_exc).__name__

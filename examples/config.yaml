@@ -59,15 +59,19 @@ auth:
   admin_cookie_samesite: strict
   admin_session_ttl_hours: 12
 
-proxy:
-  # Network publication of a server install (spec V1 §4.2). The network
-  # assistant (/admin/ui/network) edits this block and checks it.
+network:
+  # Network publication of a server install (spec V1 §4.2; this block was
+  # called `proxy` before decision I-16: a `proxy:` key no longer loads).
+  # The network assistant (/admin/ui/network) edits this block and checks it.
   # The address the public uses: scheme and host (and port) only, no path.
-  # Once set, links Silene generates (OAI-PMH baseURL...) use it, never the
-  # request's Host header; only its host, allowed_hosts and the loopback
-  # (localhost, 127.0.0.1, ::1) are answered, others get 400 invalid_host;
-  # HSTS is sent when it is https. Silene does not terminate TLS: an https
-  # address needs the reverse proxy in trusted_proxies and
+  # Once set, links Silene generates (OAI-PMH baseURL = this + /v1/oai...)
+  # use it, never the request's Host header. Only its host and
+  # allowed_hosts are answered, others get 400 invalid_host; localhost,
+  # 127.0.0.1 and ::1 pass besides only from this machine itself, without
+  # any X-Forwarded-*/Forwarded/X-Real-IP header (health checks, SSH
+  # tunnels; decision I-17). HSTS (one year) is sent when it is https and
+  # the request came over https (I-18). Silene does not terminate TLS: an
+  # https address needs the reverse proxy in trusted_proxies and
   # auth.admin_cookie_secure: true.
   # public_base_url: https://collections.example.org
   # IP addresses or networks (CIDR) of the reverse proxy. Only these may set
@@ -75,8 +79,9 @@ proxy:
   # (Forwarded, RFC 7239, is never read). ["*"] only if nothing but the
   # proxy can reach Silene.
   trusted_proxies: []        # e.g. [127.0.0.1] when the proxy runs on this server
-  # Further host names answered (wildcards: *.example.org). Empty and no
-  # public_base_url: any Host is answered (fine on a workstation only).
+  # Further host names answered from any peer (wildcards: *.example.org).
+  # List localhost here to reach a published Docker port by that name.
+  # Empty and no public_base_url: any Host is answered (workstation only).
   allowed_hosts: []
 
 cors:
@@ -100,7 +105,8 @@ oai:
   # repository_identifier: collections.example.org
   # admin_email: oai-admin@example.org
   # repository_name: Example heritage collections   # default: first collection label
-  # base_url: https://collections.example.org/v1/oai  # default: proxy.public_base_url + /v1/oai
+  # The baseURL is network.public_base_url + /v1/oai (there is no
+  # oai.base_url since decision I-16).
   # Required when enabled over a search engine read directly (decision
   # DP-9): incremental harvests are complete only if your indexer stamps
   # each record when it becomes searchable. See "OAI-PMH in direct mode"

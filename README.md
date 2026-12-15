@@ -249,7 +249,8 @@ The first `silene init` on a fresh machine will either honour `SILENE_BOOTSTRAP_
 | `silene print-paths` | Show effective config / state-db / bootstrap-key paths |
 | `silene selfcheck --json` | Check what the mirror store needs: SQLite 3.37+ with FTS5, a local (not network-shared) `SILENE_HOME`, a free instance lock; exit 1 otherwise |
 | `silene update migrate [--label L] [--json]` | Back up (`SILENE_HOME/backups/auto-*.silene-backup`), then migrate the state database and mirror store; restore the backup on failure (decision I-12). `silene run`/`start` do the same at start. Service stopped |
-| `silene update restore --backup PATH [--json]` | Put a `.silene-backup` back (checksums verified, newer format refused). Service stopped |
+| `silene update restore --backup PATH [--json] [--rollback]` | Put a `.silene-backup` back (checksums verified, newer format refused). Service stopped. The publication is suspended at the next start (`restored_from_backup`, decision I-19) unless `--rollback` (the automatic rollback of `update apply`) |
+| `silene update capabilities [--json]` | The update contract this version speaks (`silene-update`, version 1), read by `install.sh` before it hands an upgrade over; reads no data |
 | `silene update apply --new VERSION [...]` | Server archive upgrade, run as root by `install.sh --upgrade`: stop, migrate as the service user, switch `/opt/silene/current`, check `/v1/livez`, roll back on failure (exit 0 updated, 1 migration failed, 2 rolled back, 3 needs a human, 4 refused). See INSTALL.md |
 
 Equivalent `make` targets (`make setup`, `make init`, `make dev` for the auto-reload loop, `make run` for a production-style local start, `make check-config`, `make check-backend`, `make print-paths`, `make test`) are provided for convenience.
@@ -272,7 +273,7 @@ auth:             # Admin bootstrap, cookie hardening, session TTL
 cors:             # off | allowlist | wide_open
 cache:            # Public response TTL + kill-switch
 rate_limit:       # Public + admin-login limits
-proxy:            # Public address, trusted reverse proxies, allowed Host names
+network:          # Public address, trusted reverse proxies, allowed Host names
 publication:      # What is public, to whom, and how each field may be used
 mapping:          # Public field → backend source rules
 query_fields:     # Public filter/sort/facet names → backend fields, date
@@ -568,8 +569,8 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 - **Admin session cookie** defaults to `Secure=true` + `SameSite=strict`, with a configurable TTL (default 12 h) enforced at the DB level and purged on read.
 - **Brute-force guard on `/admin/login`** — a dedicated per-IP rate limiter runs **before** credential verification (default 10 attempts / 5 min).
 - **SSRF hardening** — the backend `httpx.Client` is created with `follow_redirects=False`.
-- **Security headers** — `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` + CSP on `/admin`, HSTS when `proxy.public_base_url` is https.
-- **Host and forwarded headers** — once `proxy.public_base_url` is declared, any other `Host` (beyond `proxy.allowed_hosts` and the loopback) gets `400 invalid_host` and links are built on the declared address, never on `Host`; `X-Forwarded-For`/`-Proto` are believed only from `proxy.trusted_proxies` (IP addresses or networks), `Forwarded` never.
+- **Security headers** — `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` + CSP on `/admin`, HSTS (`max-age=31536000`) when `network.public_base_url` is https and the request arrived over https (decision I-18).
+- **Host and forwarded headers** — once `network.public_base_url` is declared, any other `Host` (beyond `network.allowed_hosts`) gets `400 invalid_host` and links are built on the declared address, never on `Host`; `localhost`, `127.0.0.1` and `::1` pass only from a loopback TCP peer without any relay header (decision I-17); `X-Forwarded-For`/`-Proto` are believed only from `network.trusted_proxies` (IP addresses or networks), `Forwarded` never. The block was called `proxy` before decision I-16; a `proxy:` key is refused at load.
 - **CORS off by default** (`cors.mode: off`); enable via `allowlist` (explicit origins) or `wide_open` (`*`, credentials disabled).
 - **Admin UI is autoescaped Jinja2.** `templates.env.autoescape = True` is asserted explicitly, and no route builds HTML via string concatenation.
 - **Key labels are regex-validated** (`^[a-zA-Z0-9_.-]{1,64}$`) at creation and on status-action routes.
@@ -674,8 +675,9 @@ All responses are JSON. Errors follow SPECS §19:
 > harvested (DP-2). Enabling it also requires `oai.repository_identifier`
 > (a domain-like name, used in `oai:<repository_identifier>:<id>`
 > identifiers) and `oai.admin_email`; `oai.repository_name` defaults to
-> `collection.label`. `<baseURL>` is `oai.base_url`, else
-> `proxy.public_base_url` + `/v1/oai`; never an unchecked `Host` header. Resumption tokens are HMAC-signed, expire after
+> `collection.label`. `<baseURL>` is
+> `network.public_base_url` + `/v1/oai` (there is no `oai.base_url`,
+> decision I-16); never an unchecked `Host` header. Resumption tokens are HMAC-signed, expire after
 > 24 h (`expirationDate`) and only resume the list, verb and sort they
 > were issued for. Try
 > `GET /v1/oai?verb=Identify` or
@@ -996,7 +998,7 @@ Environment overrides:
 | `SILENE_DISCOVERY_HOSTS` | Extra `host[:port]` entries the wizard's *Detect* button probes besides loopback (port 8983: probed as Solr) |
 | `SILENE_DISCOVERY_MAX_REQUESTS` / `_CONCURRENCY` / `_TIMEOUT` / `_DEADLINE` | Detection and discovery probe budget (defaults 16, 4, 2 s, 10 s) |
 | `SILENE_OAI_TOKEN_KEY` | Hex HMAC key for OAI-PMH resumption tokens; set the same value on every node of a multi-node deployment |
-| `SILENE_ENV` | `development` (default) or `production` — stricter bootstrap rules (HSTS follows `proxy.public_base_url`) |
+| `SILENE_ENV` | `development` (default) or `production` — stricter bootstrap rules (HSTS follows `network.public_base_url`) |
 | `SILENE_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
 
 Run `silene print-paths` to inspect effective values.

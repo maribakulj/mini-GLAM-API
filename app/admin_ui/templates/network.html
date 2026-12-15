@@ -16,6 +16,7 @@
   {% endif %}
   {% if trust_everyone %}<p class="warning">{{ t('network.warn.trust_everyone') }}</p>{% endif %}
   {% if state.public_base_url and not https %}<p class="warning">{{ t('network.warn.http') }}</p>{% endif %}
+  {% if https %}<p class="warning" id="network-hsts-warning">{{ t('network.warn.hsts') }}</p>{% endif %}
 </div>
 
 <div class="panel">

@@ -221,7 +221,10 @@ def upgrade(
 
     runner.service("stop")
     if report.backup:
-        restored = runner.silene(["update", "restore", "--backup", report.backup, "--json"])
+        # Its own backup, minutes old, service stopped: no suspension (I-19).
+        restored = runner.silene(
+            ["update", "restore", "--backup", report.backup, "--rollback", "--json"]
+        )
         if restored.returncode != 0:
             # Do not start the previous version on data it cannot read.
             report.status, report.exit_code = "rollback_failed", EXIT_ROLLBACK_FAILED

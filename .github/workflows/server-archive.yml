@@ -38,9 +38,15 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      # Pinned, not the runner's distro build: findings (SC2015...) differ
+      # between versions, and the local checks use this same one.
       - name: ShellCheck
         run: |
-          shellcheck scripts/server-archive/*.sh scripts/server-archive/payload/*.sh \
+          python3 -m venv "$RUNNER_TEMP/shellcheck"
+          "$RUNNER_TEMP/shellcheck/bin/pip" install --quiet shellcheck-py==0.11.0.1
+          "$RUNNER_TEMP/shellcheck/bin/shellcheck" --version
+          "$RUNNER_TEMP/shellcheck/bin/shellcheck" \
+            scripts/server-archive/*.sh scripts/server-archive/payload/*.sh \
             scripts/server-archive/payload/bin/silene
 
       - name: Cache the Python runtime

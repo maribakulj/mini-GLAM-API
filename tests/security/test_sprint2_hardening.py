@@ -231,12 +231,12 @@ def test_s2_7_legacy_revoke_falls_back() -> None:
 
 def test_s2_4_proxy_config_empty_by_default() -> None:
     cfg = AppConfig()
-    assert cfg.proxy.trusted_proxies == []
+    assert cfg.network.trusted_proxies == []
 
 
 def test_s2_4_proxy_config_accepts_list() -> None:
-    cfg = AppConfig.model_validate({"proxy": {"trusted_proxies": ["10.0.0.1", "10.0.0.2"]}})
-    assert cfg.proxy.trusted_proxies == ["10.0.0.1", "10.0.0.2"]
+    cfg = AppConfig.model_validate({"network": {"trusted_proxies": ["10.0.0.1", "10.0.0.2"]}})
+    assert cfg.network.trusted_proxies == ["10.0.0.1", "10.0.0.2"]
 
 
 # ---------------------------------------------------------------------------

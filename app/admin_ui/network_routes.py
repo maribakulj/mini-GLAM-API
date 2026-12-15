@@ -24,6 +24,7 @@ from app.errors import AppError
 from app.i18n import EN, resolve_lang, translator
 from app.logging import get_logger
 from app.network import service, snippets
+from app.network.middleware import raw_peer
 from app.network.probe import NetworkReport
 from app.publication import service as publication_service
 
@@ -50,9 +51,9 @@ def _default_upstream(request: Request) -> str:
 def _message(request: Request, exc: AppError) -> str:
     field = exc.details.get("field")
     key = f"network.error.{field}"
-    if exc.code == "invalid_parameter" and field == "proxy":
+    if exc.code == "invalid_parameter" and field == "network":
         # The model's own reason (English): the rule that refused it.
-        return f"{_t(request)('network.error.proxy')} {exc.message}"
+        return f"{_t(request)('network.error.network')} {exc.message}"
     return _t(request)(key) if key in EN else exc.message
 
 
@@ -66,12 +67,12 @@ def _page(
     status_code: int = 200,
 ) -> HTMLResponse:
     cfg = container.config_manager.config
-    proxy = cfg.proxy
+    network = cfg.network
     values = form or {
-        "public_base_url": proxy.public_base_url or "",
-        "behind_proxy": "yes" if proxy.trusted_proxies or not proxy.public_base_url else "no",
-        "trusted_proxies": ", ".join(proxy.trusted_proxies) or "127.0.0.1",
-        "allowed_hosts": ", ".join(proxy.allowed_hosts),
+        "public_base_url": network.public_base_url or "",
+        "behind_proxy": "yes" if network.trusted_proxies or not network.public_base_url else "no",
+        "trusted_proxies": ", ".join(network.trusted_proxies) or "127.0.0.1",
+        "allowed_hosts": ", ".join(network.allowed_hosts),
     }
     upstream_raw = request.query_params.get("upstream", "") or _default_upstream(request)
     try:
@@ -84,14 +85,14 @@ def _page(
         "values": values,
         "state": state,
         "upstream": upstream,
-        "snippets": snippets.render_all(proxy.public_base_url, upstream)
-        if proxy.public_base_url
+        "snippets": snippets.render_all(network.public_base_url, upstream)
+        if network.public_base_url
         else None,
         "report": report.as_dict() if report is not None else state["report"],
         "error": error,
         "message": message,
-        "https": proxy.public_scheme == "https",
-        "trust_everyone": proxy.trusted_proxies == ["*"],
+        "https": network.public_scheme == "https",
+        "trust_everyone": network.trusted_proxies == ["*"],
     }
     return _render("network.html", request, status_code=status_code, **context)
 
@@ -117,7 +118,9 @@ async def network_save(request: Request) -> Response:
     live = container.config_manager.config
     try:
         candidate = service.candidate_config(live, service.Declaration.from_form(form))
-        service.refuse_lockout(candidate, request.headers.get("host"))
+        service.refuse_lockout(
+            candidate, request.headers.get("host"), raw_peer(request.scope), request.headers.keys()
+        )
         publication_service.apply_config(candidate, base=live)
     except AppError as exc:
         logger.info("network_declaration_refused", code=exc.code, field=exc.details.get("field"))
@@ -127,8 +130,8 @@ async def network_save(request: Request) -> Response:
         return _page(request, form=values, error=_message(request, exc), status_code=400)
     logger.warning(
         "network_declared",
-        public_base_url=candidate.proxy.public_base_url,
-        trusted_proxies=len(candidate.proxy.trusted_proxies),
+        public_base_url=candidate.network.public_base_url,
+        trusted_proxies=len(candidate.network.trusted_proxies),
     )
     return RedirectResponse("/admin/ui/network?saved=1", status_code=303)
 

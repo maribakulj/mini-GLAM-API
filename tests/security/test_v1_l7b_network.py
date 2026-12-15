@@ -3,11 +3,13 @@
 Host header injection, forwarded headers from untrusted peers, links on
 the declared public address, HSTS and cookie flags, the network
 assistant (declaration, lockout guard, checks) and the proxy snippets.
+Decisions I-16 (``network`` block), I-17 (loopback names) and I-18 (HSTS).
 """
 
 from __future__ import annotations
 
 import argparse
+import re
 from typing import Any
 
 import httpx
@@ -16,7 +18,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.config.models import AppConfig, ProxyConfig
+from app.config.models import AppConfig, NetworkConfig
 from app.dependencies import container
 from app.network import probe, service, snippets
 from app.network.address import (
@@ -24,6 +26,8 @@ from app.network.address import (
     forwarded_client,
     host_allowed,
     host_of,
+    is_loopback_peer,
+    loopback_exception,
     parse_public_base_url,
 )
 from app.network.middleware import EdgeMiddleware
@@ -31,12 +35,12 @@ from app.network.middleware import EdgeMiddleware
 PUBLIC = "https://collections.example.org"
 
 
-def _declare(**kwargs: Any) -> ProxyConfig:
-    proxy = ProxyConfig(**kwargs)
-    container.config_manager.config.proxy = proxy
-    if proxy.public_scheme == "https":
+def _declare(**kwargs: Any) -> NetworkConfig:
+    network = NetworkConfig(**kwargs)
+    container.config_manager.config.network = network
+    if network.public_scheme == "https":
         container.config_manager.config.auth.admin_cookie_secure = True
-    return proxy
+    return network
 
 
 def _client(peer: str = "testclient") -> TestClient:
@@ -78,55 +82,82 @@ def test_public_base_url_is_normalised(raw: str, expected: str) -> None:
 )
 def test_public_base_url_refuses_anything_but_an_origin(raw: str) -> None:
     with pytest.raises(ValidationError):
-        ProxyConfig(public_base_url=raw)
+        NetworkConfig(public_base_url=raw)
 
 
 def test_trusted_proxies_are_addresses_or_networks() -> None:
-    proxy = ProxyConfig(trusted_proxies=["127.0.0.1", "10.1.2.3/8", "::1"])
-    assert proxy.trusted_proxies == ["127.0.0.1", "10.0.0.0/8", "::1"]
+    network = NetworkConfig(trusted_proxies=["127.0.0.1", "10.1.2.3/8", "::1"])
+    assert network.trusted_proxies == ["127.0.0.1", "10.0.0.0/8", "::1"]
     for bad in (["proxy.local"], ["testclient"], ["*", "127.0.0.1"]):
         with pytest.raises(ValidationError):
-            ProxyConfig(trusted_proxies=bad)
-    assert ProxyConfig(trusted_proxies=["*"]).trusted_proxies == ["*"]
+            NetworkConfig(trusted_proxies=bad)
+    assert NetworkConfig(trusted_proxies=["*"]).trusted_proxies == ["*"]
 
 
 def test_allowed_hosts_are_host_names() -> None:
-    proxy = ProxyConfig(allowed_hosts=["WWW.Example.org", "*.example.org", "[::1]"])
-    assert proxy.allowed_hosts == ["www.example.org", "*.example.org", "::1"]
+    network = NetworkConfig(allowed_hosts=["WWW.Example.org", "*.example.org", "[::1]"])
+    assert network.allowed_hosts == ["www.example.org", "*.example.org", "::1"]
     for bad in (["https://example.org"], ["example.org:8000"], ["*"]):
         with pytest.raises(ValidationError):
-            ProxyConfig(allowed_hosts=bad)
+            NetworkConfig(allowed_hosts=bad)
 
 
 def test_https_requires_a_declared_proxy_and_secure_cookies() -> None:
     with pytest.raises(ValidationError, match="does not terminate TLS"):
-        AppConfig.model_validate({"proxy": {"public_base_url": PUBLIC}})
+        AppConfig.model_validate({"network": {"public_base_url": PUBLIC}})
     with pytest.raises(ValidationError, match="admin_cookie_secure"):
         AppConfig.model_validate(
             {
-                "proxy": {"public_base_url": PUBLIC, "trusted_proxies": ["127.0.0.1"]},
+                "network": {"public_base_url": PUBLIC, "trusted_proxies": ["127.0.0.1"]},
                 "auth": {"admin_cookie_secure": False},
             }
         )
     cfg = AppConfig.model_validate(
-        {"proxy": {"public_base_url": PUBLIC, "trusted_proxies": ["127.0.0.1"]}}
+        {"network": {"public_base_url": PUBLIC, "trusted_proxies": ["127.0.0.1"]}}
     )
-    assert cfg.proxy.effective_allowed_hosts() == [
-        "collections.example.org",
-        "localhost",
-        "127.0.0.1",
-        "::1",
-    ]
+    # The loopback names are no longer answered unconditionally (I-17).
+    assert cfg.network.effective_allowed_hosts() == ["collections.example.org"]
     # Plain HTTP (an intranet) is allowed without a proxy.
-    AppConfig.model_validate({"proxy": {"public_base_url": "http://silene.intra"}})
+    AppConfig.model_validate({"network": {"public_base_url": "http://silene.intra"}})
 
 
 def test_example_config_documents_the_network_fields() -> None:
     from pathlib import Path
 
     text = (Path(__file__).resolve().parents[2] / "examples" / "config.yaml").read_text()
-    for name in ("public_base_url", "trusted_proxies", "allowed_hosts"):
+    for name in ("network:", "public_base_url", "trusted_proxies", "allowed_hosts"):
         assert name in text
+    assert not re.search(r"^proxy:", text, re.M)
+    assert not re.search(r"^\s*#?\s*base_url:", text, re.M)  # oai.base_url is gone (I-16)
+
+
+def test_a_proxy_block_is_refused_with_a_message_naming_network() -> None:
+    # Decision I-16: renamed without a silent migration.
+    with pytest.raises(ValidationError, match="renamed 'network'") as err:
+        AppConfig.model_validate({"proxy": {"trusted_proxies": ["127.0.0.1"]}})
+    assert "network" in str(err.value)
+
+
+def test_a_proxy_block_stops_the_config_from_loading(tmp_path: Any) -> None:
+    from app.config.manager import ConfigManager
+
+    path = tmp_path / "silene.yaml"
+    path.write_text("proxy:\n  trusted_proxies: ['127.0.0.1']\n")
+    with pytest.raises(Exception, match="network"):
+        ConfigManager(path, require_existing=True)
+
+
+def test_shipped_configs_use_the_network_block() -> None:
+    from pathlib import Path
+
+    import yaml
+
+    root = Path(__file__).resolve().parents[2]
+    example = yaml.safe_load((root / "examples" / "config.yaml").read_text())
+    AppConfig.model_validate(example)
+    manifests = list(yaml.safe_load_all((root / "deploy" / "k8s" / "silene.yaml").read_text()))
+    config_map = next(m for m in manifests if m and m["kind"] == "ConfigMap")
+    AppConfig.model_validate(yaml.safe_load(config_map["data"]["silene.yaml"]))
 
 
 # ---------------------------------------------------------------------------
@@ -180,7 +211,7 @@ def test_forwarded_client_is_read_right_to_left() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _echo_app(proxy: ProxyConfig) -> FastAPI:
+def _echo_app(network: NetworkConfig) -> FastAPI:
     app = FastAPI()
 
     @app.get("/echo")
@@ -188,13 +219,13 @@ def _echo_app(proxy: ProxyConfig) -> FastAPI:
         client = request.client
         return {"client": client.host if client else "", "scheme": request.url.scheme}
 
-    app.add_middleware(EdgeMiddleware, proxy_config=lambda: proxy)
+    app.add_middleware(EdgeMiddleware, network_config=lambda: network)
     return app
 
 
 def test_forwarded_headers_from_an_untrusted_peer_are_ignored() -> None:
-    proxy = ProxyConfig(trusted_proxies=["10.0.0.0/8"])
-    client = TestClient(_echo_app(proxy), client=("198.51.100.7", 1234))
+    network = NetworkConfig(trusted_proxies=["10.0.0.0/8"])
+    client = TestClient(_echo_app(network), client=("198.51.100.7", 1234))
     body = client.get(
         "/echo", headers={"x-forwarded-for": "1.2.3.4", "x-forwarded-proto": "https"}
     ).json()
@@ -202,8 +233,8 @@ def test_forwarded_headers_from_an_untrusted_peer_are_ignored() -> None:
 
 
 def test_forwarded_headers_from_a_trusted_proxy_are_applied() -> None:
-    proxy = ProxyConfig(trusted_proxies=["10.0.0.0/8"])
-    client = TestClient(_echo_app(proxy), client=("10.0.0.2", 1234))
+    network = NetworkConfig(trusted_proxies=["10.0.0.0/8"])
+    client = TestClient(_echo_app(network), client=("10.0.0.2", 1234))
     body = client.get(
         "/echo",
         headers={"x-forwarded-for": "6.6.6.6, 203.0.113.9", "x-forwarded-proto": "https"},
@@ -217,7 +248,7 @@ def test_forwarded_headers_from_a_trusted_proxy_are_applied() -> None:
 
 
 def test_no_trusted_proxy_means_no_rewrite_even_from_loopback() -> None:
-    client = TestClient(_echo_app(ProxyConfig()), client=("127.0.0.1", 1234))
+    client = TestClient(_echo_app(NetworkConfig()), client=("127.0.0.1", 1234))
     body = client.get(
         "/echo", headers={"x-forwarded-for": "1.2.3.4", "x-forwarded-proto": "https"}
     ).json()
@@ -225,8 +256,8 @@ def test_no_trusted_proxy_means_no_rewrite_even_from_loopback() -> None:
 
 
 def test_edge_passes_lifespan_through() -> None:
-    proxy = ProxyConfig(public_base_url="http://collections.example.org")
-    with TestClient(_echo_app(proxy), base_url="http://collections.example.org") as client:
+    network = NetworkConfig(public_base_url="http://collections.example.org")
+    with TestClient(_echo_app(network), base_url="http://collections.example.org") as client:
         assert client.get("/echo").status_code == 200
 
 
@@ -248,13 +279,81 @@ def test_host_header_injection_is_refused_with_a_typed_error() -> None:
         assert client.get(path, headers={"host": "evil.example"}).status_code == 400
 
 
-@pytest.mark.parametrize(
-    "host",
-    ["collections.example.org", "COLLECTIONS.example.org:443", "127.0.0.1:8000", "localhost"],
-)
-def test_declared_and_loopback_hosts_are_answered(host: str) -> None:
+@pytest.mark.parametrize("host", ["collections.example.org", "COLLECTIONS.example.org:443"])
+def test_declared_hosts_are_answered(host: str) -> None:
     _declare(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"])
     assert _client().get("/v1/livez", headers={"host": host}).status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Loopback names once an address is declared (decision I-17)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("peer", ["127.0.0.1", "::1", "127.8.9.10", "::ffff:127.0.0.1"])
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1:8000", "[::1]:8000"])
+def test_loopback_name_from_a_loopback_peer_without_relay(peer: str, host: str) -> None:
+    _declare(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"])
+    assert _client(peer).get("/v1/livez", headers={"host": host}).status_code == 200
+
+
+@pytest.mark.parametrize("peer", ["testclient", "198.51.100.7", "172.17.0.1", "::ffff:10.0.0.1"])
+def test_loopback_name_from_any_other_peer_is_refused(peer: str) -> None:
+    _declare(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"])
+    response = _client(peer).get("/v1/livez", headers={"host": "localhost"})
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_host"
+
+
+@pytest.mark.parametrize(
+    "relay",
+    [
+        {"x-forwarded-for": "203.0.113.9"},
+        {"x-forwarded-proto": "https"},
+        {"x-forwarded-host": "localhost"},
+        {"forwarded": "for=203.0.113.9"},
+        {"x-real-ip": "203.0.113.9"},
+    ],
+)
+def test_loopback_name_relayed_by_a_local_proxy_is_refused(relay: dict[str, str]) -> None:
+    # nginx with ``proxy_set_header Host $host`` on the same machine passes
+    # an outside ``Host: localhost`` on: the raw peer is 127.0.0.1, but the
+    # relay headers give it away.
+    _declare(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"])
+    response = _client("127.0.0.1").get("/v1/livez", headers={"host": "localhost", **relay})
+    assert response.status_code == 400
+
+
+def test_the_raw_peer_decides_not_the_forwarded_client() -> None:
+    # A trusted proxy rewriting the client to 127.0.0.1 does not make it local.
+    _declare(public_base_url=PUBLIC, trusted_proxies=["10.0.0.0/8"])
+    response = _client("10.0.0.2").get(
+        "/v1/livez", headers={"host": "localhost", "x-forwarded-for": "127.0.0.1"}
+    )
+    assert response.status_code == 400
+
+
+def test_localhost_listed_explicitly_is_answered_from_any_peer() -> None:
+    _declare(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"], allowed_hosts=["localhost"])
+    for peer in ("testclient", "172.17.0.1", "127.0.0.1"):
+        client = _client(peer)
+        assert client.get("/v1/livez", headers={"host": "localhost"}).status_code == 200
+    relayed = _client("127.0.0.1").get(
+        "/v1/livez", headers={"host": "localhost", "x-forwarded-for": "203.0.113.9"}
+    )
+    assert relayed.status_code == 200
+
+
+def test_loopback_predicate_is_pure() -> None:
+    assert is_loopback_peer("127.0.0.1") and is_loopback_peer("::1")
+    assert is_loopback_peer("::ffff:127.0.0.1")
+    for peer in (None, "", "testclient", "10.0.0.1", "::ffff:10.0.0.1", "0.0.0.0"):
+        assert not is_loopback_peer(peer)
+    assert loopback_exception("localhost:8000", "127.0.0.1", ["host", "user-agent"])
+    assert loopback_exception("[::1]", "::1", [])
+    assert not loopback_exception("example.org", "127.0.0.1", [])
+    assert not loopback_exception("localhost", "127.0.0.1", ["Host", "X-Real-IP"])
+    assert not loopback_exception(None, "127.0.0.1", [])
 
 
 def test_extra_allowed_host_without_public_address() -> None:
@@ -326,10 +425,10 @@ def test_public_origin_socket_fallbacks() -> None:
             {"type": "http", "scheme": scheme, "server": server, "path": "/", "headers": []}
         )
 
-    proxy = ProxyConfig()
-    assert public_origin(request(("127.0.0.1", 8765)), proxy) == "http://127.0.0.1:8765"
-    assert public_origin(request(("::1", 443), "https"), proxy) == "https://[::1]"
-    assert public_origin(request(None), proxy) == "http://localhost"
+    network = NetworkConfig()
+    assert public_origin(request(("127.0.0.1", 8765)), network) == "http://127.0.0.1:8765"
+    assert public_origin(request(("::1", 443), "https"), network) == "https://[::1]"
+    assert public_origin(request(None), network) == "http://localhost"
 
 
 # ---------------------------------------------------------------------------
@@ -341,12 +440,36 @@ def test_hsts_only_when_https_is_declared(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("SILENE_ENV", "production")
     client = _client()
     assert "Strict-Transport-Security" not in client.get("/v1/livez").headers
-    _declare(public_base_url="http://silene.intra")
-    response = client.get("/v1/livez", headers={"host": "silene.intra"})
+    _declare(public_base_url="http://silene.intra", trusted_proxies=["127.0.0.1"])
+    response = _client("127.0.0.1").get(
+        "/v1/livez", headers={"host": "silene.intra", "x-forwarded-proto": "https"}
+    )
     assert "Strict-Transport-Security" not in response.headers
     _declare(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"])
-    response = client.get("/v1/livez", headers={"host": "collections.example.org"})
+    response = _client("127.0.0.1").get(
+        "/v1/livez", headers={"host": "collections.example.org", "x-forwarded-proto": "https"}
+    )
     assert response.headers["Strict-Transport-Security"] == "max-age=31536000"
+
+
+def test_hsts_never_over_plain_http(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Decision I-18, RFC 6797 §7.2: the effective scheme must be https.
+    _declare(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"])
+    host = {"host": "collections.example.org"}
+    # Through the trusted proxy without X-Forwarded-Proto: plain HTTP.
+    assert (
+        "Strict-Transport-Security"
+        not in _client("127.0.0.1").get("/v1/livez", headers=host).headers
+    )
+    # An untrusted peer claiming https is not believed.
+    spoofed = _client("198.51.100.7").get(
+        "/v1/livez", headers={**host, "x-forwarded-proto": "https"}
+    )
+    assert "Strict-Transport-Security" not in spoofed.headers
+    # The loopback health check of ``update apply``.
+    health = _client("127.0.0.1").get("/v1/livez", headers={"host": "127.0.0.1:8000"})
+    assert health.status_code == 200
+    assert "Strict-Transport-Security" not in health.headers
 
 
 def test_cookies_are_https_only_when_https_is_declared(admin_headers: dict[str, str]) -> None:
@@ -405,7 +528,7 @@ def test_probe_answer_only_for_a_valid_token() -> None:
 
 
 def _through_app(peer: str, extra: dict[str, str]) -> probe.Fetch:
-    """A fetcher that reaches the real app as a proxy at ``peer`` would."""
+    """A fetcher that reaches the real app as a network at ``peer`` would."""
 
     def fetch(url: str, headers: dict[str, str]) -> httpx.Response:
         host = url.split("/")[2]
@@ -420,9 +543,9 @@ def _statuses(report: probe.NetworkReport) -> dict[str, tuple[str, str]]:
 
 
 def test_checks_pass_through_a_declared_proxy() -> None:
-    proxy = _declare(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"])
+    network = _declare(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"])
     report = probe.run_checks(
-        proxy,
+        network,
         resolver=lambda host: ["192.0.2.10"],
         fetcher=_through_app("127.0.0.1", {"x-forwarded-proto": "https"}),
     )
@@ -431,36 +554,36 @@ def test_checks_pass_through_a_declared_proxy() -> None:
 
 
 def test_checks_detect_a_proxy_without_forwarded_proto() -> None:
-    proxy = _declare(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"])
+    network = _declare(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"])
     report = probe.run_checks(
-        proxy, resolver=lambda host: ["192.0.2.10"], fetcher=_through_app("127.0.0.1", {})
+        network, resolver=lambda host: ["192.0.2.10"], fetcher=_through_app("127.0.0.1", {})
     )
     assert _statuses(report)["forwarded"] == ("failed", "scheme_mismatch")
     assert not report.ok
 
 
 def test_checks_detect_an_undeclared_proxy_address() -> None:
-    proxy = _declare(public_base_url="http://silene.intra", trusted_proxies=["10.9.9.9"])
+    network = _declare(public_base_url="http://silene.intra", trusted_proxies=["10.9.9.9"])
     report = probe.run_checks(
-        proxy, resolver=lambda host: ["192.0.2.10"], fetcher=_through_app("127.0.0.1", {})
+        network, resolver=lambda host: ["192.0.2.10"], fetcher=_through_app("127.0.0.1", {})
     )
     assert _statuses(report)["forwarded"] == ("failed", "proxy_not_trusted")
 
 
 def test_checks_direct_http_without_proxy() -> None:
-    proxy = _declare(public_base_url="http://192.0.2.10:8000")
-    report = probe.run_checks(proxy, fetcher=_through_app("198.51.100.1", {}))
+    network = _declare(public_base_url="http://192.0.2.10:8000")
+    report = probe.run_checks(network, fetcher=_through_app("198.51.100.1", {}))
     assert _statuses(report)["dns"] == ("ok", "ip_address")
     assert report.ok
 
 
 def test_checks_stop_at_the_first_failure_and_say_what_did_not_run() -> None:
-    proxy = ProxyConfig(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"])
+    network = NetworkConfig(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"])
 
     def unresolved(host: str) -> list[str]:
         raise OSError("no such host")
 
-    report = probe.run_checks(proxy, resolver=unresolved)
+    report = probe.run_checks(network, resolver=unresolved)
     assert _statuses(report) == {
         "address": ("ok", ""),
         "dns": ("failed", "unresolved"),
@@ -468,7 +591,7 @@ def test_checks_stop_at_the_first_failure_and_say_what_did_not_run() -> None:
         "identity": ("not_run", ""),
         "forwarded": ("not_run", ""),
     }
-    report = probe.run_checks(ProxyConfig())
+    report = probe.run_checks(NetworkConfig())
     assert _statuses(report)["address"] == ("failed", "not_declared")
 
 
@@ -481,12 +604,12 @@ def test_checks_stop_at_the_first_failure_and_say_what_did_not_run() -> None:
     ],
 )
 def test_check_transport_failures(exc: Exception, reason: str) -> None:
-    proxy = ProxyConfig(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"])
+    network = NetworkConfig(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"])
 
     def fail(url: str, headers: dict[str, str]) -> httpx.Response:
         raise exc
 
-    report = probe.run_checks(proxy, resolver=lambda h: ["192.0.2.1"], fetcher=fail)
+    report = probe.run_checks(network, resolver=lambda h: ["192.0.2.1"], fetcher=fail)
     assert _statuses(report)["reach"] == ("failed", reason)
 
 
@@ -501,9 +624,9 @@ def test_check_transport_failures(exc: Exception, reason: str) -> None:
 def test_check_answers_that_are_not_this_silene(
     status: int, headers: dict[str, str], check: str, reason: str
 ) -> None:
-    proxy = ProxyConfig(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"])
+    network = NetworkConfig(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"])
     report = probe.run_checks(
-        proxy,
+        network,
         resolver=lambda h: ["192.0.2.1"],
         fetcher=lambda url, h: httpx.Response(status, headers=headers),
     )
@@ -558,9 +681,9 @@ def test_declaration_is_saved_and_applied(client: TestClient, admin_ui_session: 
         follow_redirects=False,
     )
     assert response.status_code == 303, response.text
-    proxy = container.config_manager.config.proxy
-    assert proxy.public_base_url == PUBLIC
-    assert proxy.trusted_proxies == ["127.0.0.1", "10.0.0.0/8"]
+    network = container.config_manager.config.network
+    assert network.public_base_url == PUBLIC
+    assert network.trusted_proxies == ["127.0.0.1", "10.0.0.0/8"]
     page = client.get("/admin/ui/network?saved=1")
     assert "Ready locally, external publication not validated." in page.text
     assert "server_name collections.example.org;" in page.text
@@ -584,7 +707,44 @@ def test_declaration_that_would_lock_the_console_out_is_refused(
     )
     assert response.status_code == 400
     assert "would be refused" in response.text
-    assert container.config_manager.config.proxy.public_base_url is None
+    assert container.config_manager.config.network.public_base_url is None
+
+
+def test_lockout_guard_applies_the_loopback_rule() -> None:
+    # Decision I-17: the same predicate as the edge, on the raw peer.
+    container.config_manager.config.auth.admin_cookie_secure = True
+    candidate = service.candidate_config(
+        container.config_manager.config, service.Declaration(PUBLIC, True, ["127.0.0.1"], [])
+    )
+    # An SSH tunnel: loopback peer, no relay.
+    service.refuse_lockout(candidate, "localhost:8000", "127.0.0.1", ["host"])
+    # A published Docker port: the bridge gateway is not the loopback.
+    with pytest.raises(Exception, match="published Docker port") as err:
+        service.refuse_lockout(candidate, "localhost:8000", "172.17.0.1", ["host"])
+    assert getattr(err.value, "details", {}).get("field") == "allowed_hosts"
+    # Through a proxy on this server that relays Host: localhost.
+    with pytest.raises(Exception, match="would be refused"):
+        service.refuse_lockout(candidate, "localhost", "127.0.0.1", ["x-forwarded-for"])
+    listed = service.candidate_config(
+        container.config_manager.config,
+        service.Declaration(PUBLIC, True, ["127.0.0.1"], ["localhost"]),
+    )
+    service.refuse_lockout(listed, "localhost:8000", "172.17.0.1", ["host"])
+
+
+def test_network_page_warns_about_hsts_when_https(
+    client: TestClient, admin_ui_session: str
+) -> None:
+    page = client.get("/admin/ui/network")
+    assert "network-hsts-warning" not in page.text
+    _declare(public_base_url=PUBLIC, trusted_proxies=["127.0.0.1"], allowed_hosts=["testserver"])
+    page = client.get("/admin/ui/network")
+    assert 'id="network-hsts-warning"' in page.text
+    assert "lock those returning visitors out for a year" in page.text
+    page_fr = client.get("/admin/ui/network?lang=fr")
+    assert "bloquerait ces visiteurs pendant un an" in page_fr.text
+    _declare(public_base_url="http://silene.intra", allowed_hosts=["testserver"])
+    assert "network-hsts-warning" not in client.get("/admin/ui/network").text
 
 
 @pytest.mark.parametrize(
@@ -602,7 +762,7 @@ def test_invalid_declarations_are_explained(
     response = client.post("/admin/ui/network", data={"csrf_token": admin_ui_session, **data})
     assert response.status_code == 400
     assert needle in response.text
-    assert container.config_manager.config.proxy.public_base_url is None
+    assert container.config_manager.config.network.public_base_url is None
 
 
 def test_checks_run_from_the_page_and_mark_the_address_verified(

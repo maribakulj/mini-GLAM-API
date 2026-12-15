@@ -9,11 +9,13 @@ network, an uninstaller that keeps the data, a pinned and checked runtime.
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -101,6 +103,69 @@ def test_install_runs_checks_as_silene_and_switches_atomically() -> None:
     assert "runuser -u" in script
     assert 'mv -fT "$PREFIX/.$1.new" "$PREFIX/$1"' in script  # rename(2) over the link
     assert "update apply" in script  # assisted update of L7-b when available
+
+
+def test_install_asks_the_cli_for_its_update_contract() -> None:
+    # The assisted path follows a probe of the new version's CLI, never a
+    # search for a function name in its source.
+    script = (PAYLOAD / "install.sh").read_text()
+    assert "def cmd_update_apply" not in script
+    assert "update capabilities --json" in script
+    body = script.split("has_update_apply() {", 1)[1].split("\n}\n", 1)[0]
+    assert "grep" not in body
+    from app.cli import UPDATE_CONTRACT, UPDATE_CONTRACT_VERSION
+
+    assert f"UPDATE_CONTRACT_VERSION={UPDATE_CONTRACT_VERSION}\n" in script
+    assert f'"{UPDATE_CONTRACT}"' in body
+    launcher = (PAYLOAD / "bin" / "silene").read_text()
+    assert '[ "${2:-}" = capabilities ]' in launcher  # allowed as root: reads no data
+
+
+def _version_dir(tmp_path: Path, silene: str) -> Path:
+    """A fake version tree: ``bin/silene`` and the bundled ``python3``."""
+    version = tmp_path / "1.1.0"
+    (version / "bin").mkdir(parents=True)
+    (version / "python" / "bin").mkdir(parents=True)
+    os.symlink(sys.executable, version / "python" / "bin" / "python3")
+    launcher = version / "bin" / "silene"
+    launcher.write_text(f"#!/bin/sh\n{silene}\n")
+    launcher.chmod(0o755)
+    return version
+
+
+def _probe(version: Path) -> int:
+    script = PAYLOAD / "install.sh"
+    program = (
+        'eval "$(sed -n -e "/^UPDATE_CONTRACT_VERSION=/p" '
+        '-e "/^has_update_apply() {/,/^}/p" "$1")"; '
+        'SYS_PATH=/usr/local/bin:/usr/bin:/bin; has_update_apply "$2"'
+    )
+    return subprocess.run(
+        ["bash", "-c", program, "probe", str(script), str(version)], check=False, timeout=120
+    ).returncode
+
+
+@pytest.mark.skipif(platform.system() != "Linux", reason="the installer targets Linux")
+def test_update_capability_probe(tmp_path: Path) -> None:
+    from app.cli import update_capabilities
+
+    current = json.dumps(update_capabilities())
+    # The real CLI of this tree answers the contract install.sh speaks.
+    real = _version_dir(
+        tmp_path / "real", f'cd "{ROOT}" && exec "{sys.executable}" -B -m app.cli "$@"'
+    )
+    assert _probe(real) == 0
+    canned = _version_dir(tmp_path / "canned", f"echo '{current}'")
+    assert _probe(canned) == 0
+    newer = json.loads(current)
+    newer["version"] += 1
+    for name, silene in {
+        "older": "echo 'usage: silene update {migrate,restore,apply}' >&2; exit 2",
+        "newer": f"echo '{json.dumps(newer)}'",
+        "garbage": "echo 'not json'",
+        "other": 'echo \'{"contract": "other", "version": 1, "commands": {"apply": {}}}\'',
+    }.items():
+        assert _probe(_version_dir(tmp_path / name, silene)) == 1, name
 
 
 def test_uninstall_keeps_data_unless_purge() -> None:

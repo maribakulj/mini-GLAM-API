@@ -3,28 +3,40 @@
 Pure functions, shared by the strict config model, the edge middleware
 and the network assistant:
 
-* ``proxy.public_base_url`` is the one origin (``scheme://host[:port]``)
+* ``network.public_base_url`` is the one origin (``scheme://host[:port]``)
   every generated link is built on; a request's ``Host`` header is never
   reflected into a link once it is declared;
-* ``proxy.trusted_proxies`` lists the hops (IP addresses or networks)
+* ``network.trusted_proxies`` lists the hops (IP addresses or networks)
   whose ``X-Forwarded-For`` / ``X-Forwarded-Proto`` are believed. From any
   other peer the headers are ignored. ``Forwarded`` (RFC 7239) is never
   read: the documented proxies all send ``X-Forwarded-*``;
-* the allowed ``Host`` values are the public host, ``proxy.allowed_hosts``
-  and the loopback names (health checks and SSH tunnels from the server
-  itself).
+* the allowed ``Host`` values are the public host and
+  ``network.allowed_hosts``; a loopback name (``localhost``, ``127.0.0.1``,
+  ``::1``) is answered besides only from the machine itself, without any
+  relay header (:func:`loopback_exception`, decision I-17).
 """
 
 from __future__ import annotations
 
 import ipaddress
 import re
+from collections.abc import Iterable
 from urllib.parse import urlsplit
 
-# Always answered once a public address is declared: ``silene update``'s
-# health check, Docker's HEALTHCHECK and an SSH tunnel to the console all
-# reach Silene on the loopback.
+# Answered once a public address is declared only under the conditions of
+# :func:`loopback_exception` (decision I-17): ``silene update``'s health
+# check, Docker's HEALTHCHECK and an SSH tunnel to the console all reach
+# Silene from the machine itself, without a relay.
 LOOPBACK_HOSTS: tuple[str, ...] = ("localhost", "127.0.0.1", "::1")
+# A request carrying any of these came through a relay (a reverse proxy
+# passing the client's ``Host`` on), whoever the TCP peer is.
+RELAY_HEADERS: tuple[str, ...] = (
+    "forwarded",
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-forwarded-proto",
+    "x-real-ip",
+)
 
 _LABEL = r"(?!-)[a-z0-9-]{1,63}(?<!-)"
 _HOSTNAME_RE = re.compile(rf"^{_LABEL}(\.{_LABEL})*$")
@@ -51,7 +63,7 @@ def parse_public_base_url(value: str) -> str:
         port = parts.port
     except ValueError:
         raise ValueError(
-            "proxy.public_base_url must be an http(s) address such as "
+            "network.public_base_url must be an http(s) address such as "
             "https://collections.example.org"
         ) from None
     host = (parts.hostname or "").lower()
@@ -66,16 +78,16 @@ def parse_public_base_url(value: str) -> str:
         or "#" in raw
     ):
         raise ValueError(
-            "proxy.public_base_url must be an http(s) address such as "
+            "network.public_base_url must be an http(s) address such as "
             "https://collections.example.org, without credentials, query or fragment"
         )
     if parts.path not in {"", "/"}:
         raise ValueError(
-            "proxy.public_base_url must not carry a path: Silene is published at the "
+            "network.public_base_url must not carry a path: Silene is published at the "
             "root of its address (a path prefix is not supported in V1)"
         )
     if not (_is_ip(host) or _HOSTNAME_RE.match(host)):
-        raise ValueError(f"proxy.public_base_url: {host!r} is not a valid host name")
+        raise ValueError(f"network.public_base_url: {host!r} is not a valid host name")
     netloc = f"[{host}]" if ":" in host else host
     default_port = 443 if parts.scheme == "https" else 80
     if port is not None and port != default_port:
@@ -107,7 +119,7 @@ def check_trusted_proxy(entry: str) -> str:
         return str(ipaddress.ip_address(value))
     except ValueError:
         raise ValueError(
-            f"proxy.trusted_proxies: {entry!r} is not an IP address or a network "
+            f"network.trusted_proxies: {entry!r} is not an IP address or a network "
             "(e.g. 127.0.0.1, 10.0.0.0/8)"
         ) from None
 
@@ -121,7 +133,7 @@ def check_allowed_host(entry: str) -> str:
         return bare
     if not _HOSTNAME_RE.match(name):
         raise ValueError(
-            f"proxy.allowed_hosts: {entry!r} must be a host name such as "
+            f"network.allowed_hosts: {entry!r} must be a host name such as "
             "collections.example.org or *.example.org (no scheme, no port)"
         )
     return value
@@ -166,7 +178,7 @@ def host_allowed(header: str | None, patterns: list[str]) -> bool:
 
 
 class TrustedPeers:
-    """Membership test for ``proxy.trusted_proxies``."""
+    """Membership test for ``network.trusted_proxies``."""
 
     def __init__(self, entries: list[str]) -> None:
         self.any = "*" in entries
@@ -212,3 +224,36 @@ def forwarded_client(header: str, trusted: TrustedPeers) -> str | None:
         if hop not in trusted:
             return hop
     return hops[0]
+
+
+def is_loopback_peer(peer: str | None) -> bool:
+    """Whether a TCP peer address is the loopback (``::ffff:127.0.0.1`` too)."""
+    if not peer:
+        return False
+    try:
+        address = ipaddress.ip_address(peer)
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return address.ipv4_mapped.is_loopback
+    return address.is_loopback
+
+
+def loopback_exception(
+    host_header: str | None, peer: str | None, header_names: Iterable[str]
+) -> bool:
+    """Whether a loopback ``Host`` is answered beyond the declared names (I-17).
+
+    Only when all three hold: the ``Host`` names the loopback, the raw TCP
+    peer (read before any ``X-Forwarded-For`` rewrite) is a loopback
+    address, and the request carries none of :data:`RELAY_HEADERS`. A
+    reverse proxy on the same machine that passes a client's
+    ``Host: localhost`` on always adds a relay header, so it never
+    qualifies. ``Host`` is not an access control: nothing may take this
+    for a proof of local access.
+    """
+    host = host_of(host_header or "")
+    if host not in LOOPBACK_HOSTS or not is_loopback_peer(peer):
+        return False
+    names = {name.lower() for name in header_names}
+    return not any(relay in names for relay in RELAY_HEADERS)

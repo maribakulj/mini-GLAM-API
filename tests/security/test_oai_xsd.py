@@ -220,22 +220,29 @@ def test_review_12_list_metadata_formats_for_a_known_item(
     assert _code(root) is None
 
 
-def test_review_16_configured_base_url_wins_over_the_host_header(
+def test_review_16_public_address_wins_over_the_host_header(
     schema: xmlschema.XMLSchema, client: TestClient, oai: Any
 ) -> None:
-    container.config_manager.config.oai.base_url = "https://oai.example.org/v1/oai"
+    # Decision I-16: the baseURL comes from network.public_base_url only.
+    from app.config.models import NetworkConfig
+
+    container.config_manager.config.network = NetworkConfig(
+        public_base_url="http://oai.example.org", allowed_hosts=["testserver"]
+    )
     root = _valid(schema, client, verb="Identify")
-    assert root.findtext(f".//{_OAI}baseURL") == "https://oai.example.org/v1/oai"
-    assert root.findtext(f"{_OAI}request") == "https://oai.example.org/v1/oai"
+    assert root.findtext(f".//{_OAI}baseURL") == "http://oai.example.org/v1/oai"
+    assert root.findtext(f"{_OAI}request") == "http://oai.example.org/v1/oai"
     spoofed = client.get("/v1/oai", params={"verb": "Identify"}, headers={"Host": "evil.test"})
+    assert spoofed.status_code == 400
     assert "evil.test" not in spoofed.text
 
 
-@pytest.mark.parametrize("url", ["ftp://x.org/oai", "https://u:p@x.org/oai", "https://x.org/oai?a"])
-def test_review_16_base_url_must_be_a_plain_http_url(url: str) -> None:
+def test_review_16_oai_base_url_is_refused_with_a_pointer() -> None:
     from pydantic import ValidationError
 
-    from app.config.models import OaiConfig
+    from app.config.models import AppConfig, OaiConfig
 
-    with pytest.raises(ValidationError):
-        OaiConfig(base_url=url)
+    with pytest.raises(ValidationError, match=r"network\.public_base_url"):
+        OaiConfig.model_validate({"base_url": "https://oai.example.org/v1/oai"})
+    with pytest.raises(ValidationError, match=r"oai\.base_url was removed"):
+        AppConfig.model_validate({"oai": {"base_url": "https://oai.example.org/v1/oai"}})

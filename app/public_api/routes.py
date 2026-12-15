@@ -486,14 +486,11 @@ def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=No
     # A harvest lists every record in scope: the source must enumerate.
     _source_can("enumeration")
 
-    configured = container.config.oai.base_url
-    if configured:
-        request_url = configured
-    else:
-        # The declared public address, never an arbitrary Host (spec V1 §4.2).
-        request_url = build_request_url(
-            origin=public_origin(request, container.config.proxy), path=str(request.url.path)
-        )
+    # The declared public address, never an arbitrary Host (spec V1 §4.2,
+    # decision I-16: no separate OAI base URL).
+    request_url = build_request_url(
+        origin=public_origin(request, container.config.network), path=str(request.url.path)
+    )
     try:
         body = handle(
             request_url=request_url,

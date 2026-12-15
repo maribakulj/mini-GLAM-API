@@ -8,6 +8,7 @@ any other configuration change.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,6 @@ from pydantic import ValidationError
 from app.config.models import AppConfig
 from app.errors import AppError
 from app.network import probe
-from app.network.address import host_allowed
 from app.runtime_paths import get_home_dir
 
 # Shown on the dashboard and the assistant (spec V1 §13.1, I-13).
@@ -71,7 +71,7 @@ def candidate_config(live: AppConfig, declaration: Declaration) -> AppConfig:
             {"field": "trusted_proxies"},
         )
     data = live.model_dump(mode="python")
-    data["proxy"] = {
+    data["network"] = {
         "public_base_url": declaration.public_base_url,
         "trusted_proxies": declaration.trusted_proxies,
         "allowed_hosts": declaration.allowed_hosts,
@@ -81,30 +81,39 @@ def candidate_config(live: AppConfig, declaration: Declaration) -> AppConfig:
     except ValidationError as exc:
         messages = [str(e.get("msg", "")).removeprefix("Value error, ") for e in exc.errors()]
         raise AppError(
-            "invalid_parameter", " ".join(m for m in messages if m), {"field": "proxy"}
+            "invalid_parameter", " ".join(m for m in messages if m), {"field": "network"}
         ) from None
 
 
-def refuse_lockout(candidate: AppConfig, current_host: str | None) -> None:
+def refuse_lockout(
+    candidate: AppConfig,
+    current_host: str | None,
+    peer: str | None,
+    header_names: Iterable[str],
+) -> None:
     """Refuse a declaration that would cut off the console in use.
 
     The operator reaches this page through some address; if the new rules
-    refuse it, the next page would answer ``invalid_host``.
+    refuse it, the next page would answer ``invalid_host``. The same rule
+    as the edge middleware (I-17): ``peer`` is the raw TCP peer, so a
+    console reached through a published Docker port as ``localhost`` (the
+    bridge gateway is not the loopback) is refused here too.
     """
-    allowed = candidate.proxy.effective_allowed_hosts()
-    if allowed and not host_allowed(current_host, allowed):
+    names = list(header_names)
+    if not candidate.network.admits_host(current_host, peer, names):
         raise AppError(
             "invalid_parameter",
             "The address you are using to reach this console would be refused. Open "
             "the console through the public address or an SSH tunnel "
-            "(http://127.0.0.1:<port>), or list this address in the extra host names.",
+            "(http://127.0.0.1:<port>), or add this host name to the extra host "
+            "names (a published Docker port does not count as this server).",
             {"field": "allowed_hosts"},
         )
 
 
 def state(cfg: AppConfig) -> dict[str, Any]:
     """Network state for the dashboard and the assistant."""
-    base = cfg.proxy.public_base_url
+    base = cfg.network.public_base_url
     if not base:
         return {"state": STATE_NOT_DECLARED, "public_base_url": None, "report": None}
     report = probe.load_report(report_path(), base)
@@ -117,7 +126,7 @@ def state(cfg: AppConfig) -> dict[str, Any]:
 
 
 def run_and_record(cfg: AppConfig, **kwargs: Any) -> probe.NetworkReport:
-    report = probe.run_checks(cfg.proxy, **kwargs)
+    report = probe.run_checks(cfg.network, **kwargs)
     if report.public_base_url:
         probe.save_report(report_path(), report)
     return report

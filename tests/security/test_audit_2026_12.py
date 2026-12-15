@@ -417,7 +417,7 @@ def test_p21_lockout_uses_forwarded_client_ip(tmp_path):
 
     config = tmp_path / "silene.yaml"
     config.write_text(
-        "proxy:\n  trusted_proxies: ['10.0.0.2']\n"
+        "network:\n  trusted_proxies: ['10.0.0.2']\n"
         "auth:\n  public_401_lockout_threshold: 3\n"
         "publication:\n  status: partners\n  scope:\n    visibility:\n"
         "      strategy: verified_public_surface\n      evidence: synthetic test index\n"
