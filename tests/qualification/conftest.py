@@ -5,7 +5,11 @@ software: versions, the dataset fingerprint, each test's outcome, a few
 counts and the CI run. When ``SILENE_QUAL_REPORT`` names a file, the
 session writes it there at its end, whatever the outcome.
 
-Tests add counts through the :func:`qual_facts` fixture.
+Tests add counts through the :func:`qual_facts` fixture. A module that
+only checks a harness says so with ``QUALIFIES = False`` (the Koha
+preflight and SRU sentinel): its tests are reported, must pass, and
+never make a run qualified by themselves, so one session may run them
+next to a profile's suite (``pytest -m qualification tests/qualification/koha``).
 """
 
 from __future__ import annotations
@@ -23,6 +27,8 @@ from app.env import env_str
 
 _RESULTS: dict[str, str] = {}
 _FACTS: dict[str, Any] = {}
+# Tests of modules that check a harness only (``QUALIFIES = False``).
+_HARNESS: set[str] = set()
 
 
 @pytest.fixture
@@ -39,6 +45,9 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
         if _qualification_item(item):
             _RESULTS.setdefault(item.nodeid, "not run")
+            module = getattr(item, "module", None)
+            if getattr(module, "QUALIFIES", True) is False:
+                _HARNESS.add(item.nodeid)
 
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
@@ -113,6 +122,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     counts: dict[str, int] = {}
     for outcome in _RESULTS.values():
         counts[outcome] = counts.get(outcome, 0) + 1
+    qualifying = [o for n, o in _RESULTS.items() if n not in _HARNESS]
     report = {
         "profile": profile,
         "version": version,
@@ -120,11 +130,13 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         "results": dict(sorted(_RESULTS.items())),
         "counts": counts,
         "facts": _FACTS,
-        # A suite that only checks a harness (``qualifies`` false in its
-        # facts, e.g. the Koha preflight of lot L5-b) qualifies nothing.
+        "harness_checks": sorted(_HARNESS),
+        # Harness checks (``QUALIFIES = False``, e.g. the Koha preflight of
+        # lot L5-b) must pass but qualify nothing; nor does a run whose
+        # facts say ``qualifies`` false (changes skipped).
         "qualified": bool(_RESULTS)
         and all(outcome in {"passed", "skipped"} for outcome in _RESULTS.values())
-        and counts.get("passed", 0) > 0
+        and qualifying.count("passed") > 0
         and _FACTS.get("qualifies") is not False,
         "exit_status": int(exitstatus),
         "run_url": _run_url(),

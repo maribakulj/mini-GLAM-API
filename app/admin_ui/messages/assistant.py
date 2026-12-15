@@ -110,6 +110,25 @@ EN: dict[str, str] = {
         "Silene will read its public items and their public values only: never a private "
         "item or value, never a media file, never anything behind a password."
     ),
+    "assistant.found.koha": (
+        "We recognised Koha {version}: Silene reads its OAI-PMH server, in MARCXML."
+    ),
+    "assistant.found.koha.reads": (
+        "This version serves over OAI-PMH only what its OPAC shows: a record hidden from the "
+        "OPAC (942$n, or every item hidden by the OpacHiddenItems rules) is left out. Silene "
+        "never reads items (952, 995) or local fields (9XX), and checks the version again "
+        "before each copy. A change of the OpacHiddenItems rules does not change the records: "
+        "Silene sees it at its next full synchronisation, within 24 hours."
+    ),
+    "assistant.found.koha.flavour": "MARC flavour of this catalogue",
+    "assistant.found.koha.flavour.proposed": (
+        "Its first records are in {flavour}: confirm it, or choose the other one."
+    ),
+    "assistant.found.koha.flavour.unknown": (
+        "Its first records do not say: choose the flavour this catalogue uses."
+    ),
+    "assistant.found.koha.flavour.marc21": "MARC 21",
+    "assistant.found.koha.flavour.unimarc": "UNIMARC",
     "assistant.found.oai": "We recognised an OAI-PMH catalogue: Silene reads it in generic mode.",
     "assistant.found.oai.reads": (
         "In generic mode, Silene reads what the catalogue serves to everyone, without a "
@@ -154,6 +173,16 @@ EN: dict[str, str] = {
         "Silene recognises this software, but this assistant does not read it yet. The "
         "support sheet says what to ask for."
     ),
+    "assistant.found.sheet.unsafe_version": (
+        "This Koha version serves over OAI-PMH records its OPAC hides (Koha bug 37713): "
+        "Silene does not read it. Koha 25.11.05 or later leaves them out; the support sheet "
+        "says what to ask for."
+    ),
+    "assistant.found.sheet.version_unknown": (
+        "Silene recognises Koha here, but cannot read its version: some versions serve over "
+        "OAI-PMH records the OPAC hides, so Silene does not read it. The support sheet says "
+        "what to ask for."
+    ),
     "assistant.found.sheet.link": "Prepare the support sheet",
     # Support sheet (INS-13)
     "assistant.sheet.title": "Support sheet",
@@ -171,6 +200,14 @@ EN: dict[str, str] = {
     "assistant.sheet.reason.expert": "This search engine is set up in the expert configuration.",
     "assistant.sheet.reason.expert_sru": (
         "An SRU source is set up on the expert Data imports page, with an acknowledgement."
+    ),
+    "assistant.sheet.reason.unsafe_version": (
+        "This version serves over OAI-PMH records its OPAC hides: update to a version that "
+        "does not (for Koha, 25.11.05 or later)."
+    ),
+    "assistant.sheet.reason.version_unknown": (
+        "The version cannot be read at this address: Silene does not read a catalogue whose "
+        "version may serve hidden records."
     ),
     "assistant.sheet.address": "Address tried",
     "assistant.sheet.software": "Software recognised",
@@ -528,6 +565,26 @@ FR: dict[str, str] = {
         "contenu ou une valeur privés, jamais un fichier média, jamais rien derrière un "
         "mot de passe."
     ),
+    "assistant.found.koha": (
+        "Nous avons reconnu Koha {version} : Silene lit son entrepôt OAI-PMH, en MARCXML."
+    ),
+    "assistant.found.koha.reads": (
+        "Cette version ne sert en OAI-PMH que ce que son OPAC montre : une notice masquée à "
+        "l'OPAC (942$n, ou tous ses exemplaires masqués par les règles OpacHiddenItems) est "
+        "laissée de côté. Silene ne lit jamais les exemplaires (952, 995) ni les champs "
+        "locaux (9XX), et vérifie de nouveau la version avant chaque copie. Un changement des "
+        "règles OpacHiddenItems ne modifie pas les notices : Silene le voit à sa prochaine "
+        "synchronisation complète, dans les 24 heures."
+    ),
+    "assistant.found.koha.flavour": "Variante MARC de ce catalogue",
+    "assistant.found.koha.flavour.proposed": (
+        "Ses premières notices sont en {flavour} : confirmez-le, ou choisissez l'autre."
+    ),
+    "assistant.found.koha.flavour.unknown": (
+        "Ses premières notices ne le disent pas : choisissez la variante de ce catalogue."
+    ),
+    "assistant.found.koha.flavour.marc21": "MARC 21",
+    "assistant.found.koha.flavour.unimarc": "UNIMARC",
     "assistant.found.oai": (
         "Nous avons reconnu un catalogue OAI-PMH : Silene le lit en mode générique."
     ),
@@ -575,6 +632,16 @@ FR: dict[str, str] = {
         "Silene reconnaît ce logiciel, mais cet assistant ne le lit pas encore. La fiche "
         "d'assistance dit quoi demander."
     ),
+    "assistant.found.sheet.unsafe_version": (
+        "Cette version de Koha sert en OAI-PMH des notices que son OPAC masque (bogue Koha "
+        "37713) : Silene ne la lit pas. Koha 25.11.05 ou plus les laisse de côté ; la fiche "
+        "d'assistance dit quoi demander."
+    ),
+    "assistant.found.sheet.version_unknown": (
+        "Silene reconnaît Koha ici, mais ne lit pas sa version : certaines versions servent "
+        "en OAI-PMH des notices que l'OPAC masque, donc Silene ne la lit pas. La fiche "
+        "d'assistance dit quoi demander."
+    ),
     "assistant.found.sheet.link": "Préparer la fiche d'assistance",
     # Fiche d'assistance (INS-13)
     "assistant.sheet.title": "Fiche d'assistance",
@@ -594,6 +661,14 @@ FR: dict[str, str] = {
     ),
     "assistant.sheet.reason.expert_sru": (
         "Une source SRU se règle dans la page experte Imports de données, avec une confirmation."
+    ),
+    "assistant.sheet.reason.unsafe_version": (
+        "Cette version sert en OAI-PMH des notices que son OPAC masque : passez à une version "
+        "qui ne le fait pas (pour Koha, 25.11.05 ou plus)."
+    ),
+    "assistant.sheet.reason.version_unknown": (
+        "La version ne se lit pas à cette adresse : Silene ne lit pas un catalogue dont la "
+        "version peut servir des notices masquées."
     ),
     "assistant.sheet.address": "Adresse essayée",
     "assistant.sheet.software": "Logiciel reconnu",

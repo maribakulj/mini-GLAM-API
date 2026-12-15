@@ -1,0 +1,22 @@
+# Mapping profile koha-marc21-v1 (lot L5-d, MAP-01, I-46): from the flat
+# document app.sync.koha.record_document makes of a Koha MARC 21 record
+# read in MARCXML (``marc_<tag><code>``, item and local fields already
+# dropped) to the public record. A profile proposes; the operator
+# approves each field for display (MAP-02): nothing here publishes a
+# field by itself. Qualified on Koha 25.11.11 (tests/qualification/koha).
+# ``type`` is the leader's type of record (position 06), a closed list
+# that filters and facets well; genre terms stay in the source.
+mapping_profile_version: 1
+id: koha-marc21-v1
+label: Koha, MARC 21 (MARCXML)
+mapping:
+  id: {source: id, mode: direct, criticality: required}
+  type: {source: type, mode: direct, criticality: required}
+  title: {source: marc_245a, mode: direct, criticality: recommended}
+  description: {source: marc_520a, mode: direct}
+  creators: {source: marc_100a, mode: direct}
+  contributors: {source: marc_700a, mode: direct}
+  subjects: {source: marc_650a, mode: direct}
+  languages: {source: marc_041a, mode: direct}
+  date.display: {mode: first_non_empty, sources: [marc_264c, marc_260c]}
+  rights.label: {source: marc_540a, mode: direct}

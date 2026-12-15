@@ -25,11 +25,14 @@ class Found:
     """What screen 1 found at an address: the route it takes, and why."""
 
     address: str
-    route: str  # omeka, oai, expert or sheet
+    route: str  # omeka, koha, oai, expert or sheet
     product: str | None = None
     detection_class: str = "unknown"
     version: str | None = None
     reason: str | None = None  # why the support sheet: unknown, auth_required...
+    # Koha: the MARC flavour its first records show, proposed for the
+    # operator to confirm (I-46); ``None`` when they do not say.
+    flavour: str | None = None
 
 
 @dataclass

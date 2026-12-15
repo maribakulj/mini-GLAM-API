@@ -166,6 +166,18 @@ EN: dict[str, str] = {
     "errors.publication_rebuilding": (
         "The publication changed: Silene is rebuilding what it serves. Wait a moment."
     ),
+    "errors.marc_flavour_mismatch": (
+        "The Koha records read are not in the MARC flavour confirmed for this source "
+        "(MARC21 or UNIMARC). Confirm the flavour again; nothing was written."
+    ),
+    "errors.koha_format_unavailable": (
+        "Koha's OAI-PMH server announces no MARCXML format. Enable it in Koha's OAI-PMH "
+        "configuration, then try again."
+    ),
+    "errors.koha_items_unavailable": (
+        "Koha's OAI-PMH server serves no MARCXML format with items. Enable include_items in "
+        "Koha's OAI-PMH configuration, or keep items unpublished."
+    ),
     "errors.support_level_refused": (
         "This source cannot be published at its measured level. The dashboard says why and "
         "what to do."
@@ -531,6 +543,18 @@ FR: dict[str, str] = {
     "errors.publication_changed": "La publication a changé pendant cette action. Réessayez.",
     "errors.publication_rebuilding": (
         "La publication a changé : Silene reconstruit ce qu'il sert. Patientez un instant."
+    ),
+    "errors.marc_flavour_mismatch": (
+        "Les notices Koha lues ne sont pas dans la variante MARC confirmée pour cette source "
+        "(MARC21 ou UNIMARC). Confirmez de nouveau la variante ; rien n'a été écrit."
+    ),
+    "errors.koha_format_unavailable": (
+        "Le serveur OAI-PMH de Koha n'annonce aucun format MARCXML. Activez-le dans la "
+        "configuration OAI-PMH de Koha, puis réessayez."
+    ),
+    "errors.koha_items_unavailable": (
+        "Le serveur OAI-PMH de Koha ne sert aucun format MARCXML avec exemplaires. Activez "
+        "include_items dans la configuration OAI-PMH de Koha, ou ne publiez pas les exemplaires."
     ),
     "errors.support_level_refused": (
         "Cette source ne peut pas être publiée au niveau mesuré. Le tableau de bord dit "

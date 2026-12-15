@@ -309,7 +309,7 @@ answers from that copy: the Omeka S site is only read, never changed.
 4. **The setup assistant.** *Setup* (`/admin/ui/setup`), in English or
    French (language switch in the header; on the first screen, choosing
    a language previews it, and *Make it the default* saves it in the
-   configuration). Seven screens, the same for an Omeka S site, an
+   configuration). Seven screens, the same for an Omeka S site, a Koha catalogue, an
    OAI-PMH repository and a file:
    0. *Welcome*: the language; Silene runs **on this computer** (a trial
       or a small collection) or **as a service** for other people; the
@@ -325,6 +325,18 @@ answers from that copy: the Omeka S site is only read, never changed.
       10 s in all, shared by every address it tries
       (`SILENE_DISCOVERY_MAX_REQUESTS`, `SILENE_DISCOVERY_DEADLINE`).
       - Omeka S 4.1 or 4.2: the assistant goes on.
+      - Koha 25.11.05 to 25.11.x, at the OPAC's address
+        (`https://opac.example.org`) or its OAI-PMH server's
+        (`…/cgi-bin/koha/oai.pl`): Silene proves the version (Koha's
+        OAI-PMH `Identify` and the version in the OPAC's style and script
+        names, both needed), then proposes the MARC flavour its first
+        records show (MARC 21 or UNIMARC), which you confirm. Silene reads
+        its OAI-PMH server only, in MARCXML, never items (952, 995) or
+        local fields (9XX). Koha before 25.11.05, or 25.12 to 26.04, serves
+        over OAI-PMH records its OPAC hides (bug 37713): the assistant
+        refuses it, and the support sheet says what to ask for; so it does
+        when the version cannot be read. A later Koha goes on as an
+        OAI-PMH repository (below).
       - An OAI-PMH repository: you confirm that what it shows without a
         password is meant for publication, then the assistant goes on.
         Some library systems serve over OAI-PMH records their OPAC
@@ -410,6 +422,42 @@ too many items to check one by one) stops with an explicit error such as
 `source_changed` and changes nothing already published:
 run it again (*Run the copy*). Changing the information to show
 later copies the site again before the API answers.
+
+## Silene in front of a Koha catalogue
+
+Koha is read through its OAI-PMH server, anonymously, in MARCXML (lot
+L5-d). On Koha's side (staff interface, *Administration › System
+preferences › Web services*): `OAI-PMH` set to *Enable*,
+`OAI-PMH:DeletedRecord` set to *persistent*. Koha 25.11.05 or later is
+needed: before it (and from 25.12 to 26.04), Koha serves over OAI-PMH
+records its OPAC hides (bug 37713), and Silene refuses to read it, with
+every connector, the generic OAI-PMH one included.
+
+- **Simple path**: give the assistant the OPAC's address (see above).
+- **Expert path**: on the *Data imports* page, kind *Koha 25.11 —
+  OAI-PMH, MARCXML*, the OPAC's address (Silene stores
+  `…/cgi-bin/koha/oai.pl`) and the MARC flavour; with the admin API,
+  `{"kind": "koha", "url": "https://opac.example.org",
+  "metadata_prefix": "marc21"}` (or `unimarc`). Without a flavour the
+  source is declared, its mapping proposal says which flavour its records
+  show (`marc_flavour.proposed`), and nothing is synchronised until a
+  source is declared with it.
+
+Each synchronisation proves Koha's version again before reading anything
+(`409 support_level_refused` otherwise), chooses the MARCXML format by
+its namespace (Koha's `marcxml`, without items) and checks the records
+against the flavour (`409 marc_flavour_mismatch`: nothing written).
+Withdrawals:
+
+- a record suppressed from the OPAC (942$n) or deleted changes in Koha:
+  the next synchronisation, incremental or full, withdraws it;
+- a change of the `OpacHiddenItems` rules does not touch the records
+  (their date stays): only the full reconciliation sees it, at most
+  `mirror.visibility_max_age_hours` (24 h) later (decision I-44). Lower
+  that setting for a shorter window, or run a full synchronisation after
+  changing the rules.
+
+Items are never read; publishing them is not available in this version.
 
 ## Silene in front of an SRU server (expert)
 

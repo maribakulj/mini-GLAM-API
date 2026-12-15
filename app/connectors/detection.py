@@ -20,6 +20,7 @@ from __future__ import annotations
 import concurrent.futures
 import ipaddress
 import json
+import re
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
@@ -207,6 +208,8 @@ class Finding:
     product: str  # registry id
     detection_class: DetectionClass
     version: str | None = None
+    # Why a version proof gave no version (assets that disagree).
+    note: str | None = None
 
 
 def _json(resp: Response) -> Any:
@@ -419,6 +422,67 @@ def detect_omeka_s(resp: Response) -> Finding | None:
     return None
 
 
+KOHA = "koha"
+
+
+def detect_koha_oai(resp: Response) -> Finding | None:
+    """A valid OAI-PMH 2.0 ``Identify`` on Koha's own path (``/cgi-bin/koha/oai.pl``).
+
+    The structure proof of Koha (I-43): the protocol answers on a path
+    that belongs to Koha (CON-04). It names no version: alone, probable.
+    """
+    if detect_oai(resp) is None:
+        return None
+    return Finding(KOHA, "probable")
+
+
+# What Koha::Template::Plugin::Asset appends to an OPAC asset: ``_`` and
+# Koha's version ``MM.mm.pp.bbb`` written ``MM.mmppbbb``, before the
+# extension (``opac_25.1111000.css`` is 25.11.11).
+_ASSET_ATTR = re.compile(r"""\b(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
+_ASSET_SUFFIX = re.compile(r"_(\d{2})\.(\d{2})(\d{2})(\d{3})\.(?:css|js)$")
+
+
+def koha_asset_version(html: str) -> tuple[str | None, str | None]:
+    """``(version, None)``, or ``(None, why)``, from the OPAC's asset URLs.
+
+    Strict (I-43): at least two distinct assets carry the suffix, every
+    one the same, decoded as ``MM.mmppbbb`` (two-digit minor and patch,
+    three-digit build). Any other value, or two values, is no version.
+    ``(None, None)``: no suffix at all.
+    """
+    suffixes: dict[str, str] = {}
+    for match in _ASSET_ATTR.finditer(html):
+        url = (match.group(1) or match.group(2) or "").split("?", 1)[0].split("#", 1)[0]
+        found = _ASSET_SUFFIX.search(url)
+        if found is not None:
+            suffixes[url] = ".".join(found.groups())
+    if not suffixes:
+        return None, None
+    values = set(suffixes.values())
+    if len(values) > 1:
+        return None, "the OPAC's assets carry different version suffixes"
+    if len(suffixes) < 2:
+        return None, "a single OPAC asset carries a version suffix"
+    major, minor, patch, _build = values.pop().split(".")
+    return f"{int(major)}.{minor}.{patch}", None
+
+
+def detect_koha_opac_assets(resp: Response) -> Finding | None:
+    """The version proof of Koha: its OPAC's asset suffix (I-43).
+
+    It recognises nothing alone: :func:`detect` keeps it only next to the
+    structure proof of the same origin (``evidence_required``).
+    """
+    if _xml(resp) is not None or _json(resp) is not None:
+        return None
+    text = resp.body.decode("utf-8", errors="replace")
+    version, note = koha_asset_version(text)
+    if version is None and note is None:
+        return None
+    return Finding(KOHA, "probable", version, note)
+
+
 DETECTORS: dict[str, Callable[[Response], Finding | None]] = {
     "es_root_version": detect_elasticsearch,
     "os_root_distribution": detect_opensearch,
@@ -426,6 +490,8 @@ DETECTORS: dict[str, Callable[[Response], Finding | None]] = {
     "oai_identify": detect_oai,
     "sru_explain": detect_sru,
     "omeka_s_items": detect_omeka_s,
+    "koha_oai_identify": detect_koha_oai,
+    "koha_opac_assets": detect_koha_opac_assets,
 }
 
 
@@ -520,15 +586,72 @@ class DetectionResult:
 
 def _probe_plan() -> list[tuple[str, str]]:
     """``(probe_path, signature_id)`` pairs from the registry, deduplicated."""
+    return [(path, sig) for path, sig, _at in _located_plan()]
+
+
+def _located_plan(products: frozenset[str] | None = None) -> list[tuple[str, str, bool]]:
+    """``(probe_path, signature_id, at_installation)``, deduplicated.
+
+    ``at_installation``: the signature belongs to a product that declares
+    its interface path (CON-04), so it is probed under the installation an
+    address typed with that path names (:func:`installation_url`).
+    ``products`` keeps the signatures of these registry entries only.
+    """
     seen: set[tuple[str, str]] = set()
-    plan: list[tuple[str, str]] = []
+    plan: list[tuple[str, str, bool]] = []
     for entry in load_registry().values():
+        if products is not None and entry.id not in products:
+            continue
         for sig in entry.signatures:
             key = (sig.probe_path, sig.detector)
             if key not in seen and sig.detector in DETECTORS:
                 seen.add(key)
-                plan.append(key)
+                plan.append((sig.probe_path, sig.detector, entry.interface_path is not None))
     return plan
+
+
+def installation_url(url: str) -> str:
+    """``url`` without a product's interface path it ends with (CON-04).
+
+    ``https://opac.example.org/cgi-bin/koha/oai.pl`` is Koha's OAI-PMH
+    interface of the installation ``https://opac.example.org``: Koha's
+    signatures are probed there, never under the interface itself.
+    """
+    for entry in load_registry().values():
+        suffix = entry.interface_path
+        if suffix and url.endswith(suffix) and len(url) > len(suffix):
+            return url[: -len(suffix)]
+    return url
+
+
+def _combine(
+    product: str, items: list[tuple[Finding, Evidence]]
+) -> tuple[DetectionClass, str | None, list[str]] | None:
+    """The verdict on ``product`` from every proof of one origin (I-43).
+
+    A product that declares ``evidence_required`` is confirmed only when
+    each required signature matched and the version proof gave a version;
+    with its structure proof but not the rest, probable, version unknown;
+    with a version proof alone, not recognised at all. ``None``: no
+    candidate.
+    """
+    entry = load_registry().get(product)
+    if entry is None or not entry.evidence_required:
+        best = max(items, key=lambda item: _CLASS_RANK[item[0].detection_class])[0]
+        return best.detection_class, best.version, []
+    roles = {s.detector: s.proves for s in entry.signatures}
+    matched = {ev.signature: finding for finding, ev in items}
+    if not any(roles.get(sig) == "structure" for sig in matched):
+        return None
+    notes = [f.note for f in matched.values() if f.note]
+    versions = [
+        f.version for sig, f in matched.items() if roles.get(sig) == "version" and f.version
+    ]
+    if all(req in matched for req in entry.evidence_required) and len(set(versions)) == 1:
+        return "confirmed", versions[0], notes
+    if not versions and not notes:
+        notes.append(f"{entry.label}: no proof of its version at this address")
+    return "probable", None, notes
 
 
 def _probe_url(base: str, probe_path: str) -> str:
@@ -559,19 +682,26 @@ def detect(
     budget: ProbeBudget | None = None,
     client: httpx.Client | None = None,
     clock: Callable[[], float] = time.monotonic,
+    products: frozenset[str] | None = None,
 ) -> DetectionResult:
     """Probe ``raw_url`` within ``budget`` and classify what answers.
 
     Probes carry no credentials and stay on the given origin; redirects
     are not followed (a redirect elsewhere is not the source).
+    ``products`` sends only the probes of these registry entries (a
+    configured source's product checked again, I-42).
     """
     target = normalize_target(raw_url)
     budget = budget or ProbeBudget.from_env()
-    plan = _probe_plan()
+    installation = installation_url(target.url)
     # Group by URL: one request serves every detector of the same path.
     by_url: dict[str, list[str]] = {}
-    for probe_path, signature in plan:
-        by_url.setdefault(_probe_url(target.url, probe_path), []).append(signature)
+    shown: dict[str, str] = {}
+    for probe_path, signature, at_installation in _located_plan(products):
+        base = installation if at_installation else target.url
+        url = _probe_url(base, probe_path)
+        by_url.setdefault(url, []).append(signature)
+        shown[url] = (url[len(base) :] or "/") if base == installation else ""
     urls = list(by_url)
     notes: list[str] = []
     exhausted = len(urls) > budget.max_requests
@@ -633,7 +763,7 @@ def detect(
     findings: dict[str, list[tuple[Finding, Evidence]]] = {}
     auth_required = False
     for url in urls:
-        path = url[len(target.url) :] or "/"
+        path = shown[url] or url[len(target.url) :] or "/"
         outcome = responses.get(url, "deadline")
         if isinstance(outcome, str):
             evidence.append(Evidence(path, None, "-", note=outcome))
@@ -648,7 +778,7 @@ def detect(
             if finding is None:
                 continue
             matched = True
-            ev = Evidence(path, outcome.status, signature, finding.version)
+            ev = Evidence(path, outcome.status, signature, finding.version, finding.note)
             evidence.append(ev)
             findings.setdefault(finding.product, []).append((finding, ev))
         if not matched:
@@ -656,11 +786,14 @@ def detect(
 
     candidates: list[Candidate] = []
     for product, items in findings.items():
-        best = max(items, key=lambda item: _CLASS_RANK[item[0].detection_class])[0]
-        cls: DetectionClass = best.detection_class
-        if cls == "confirmed" and _version_supported(product, best.version) is False:
+        verdict = _combine(product, items)
+        if verdict is None:
+            continue
+        cls, version, why = verdict
+        notes.extend(why)
+        if cls == "confirmed" and _version_supported(product, version) is False:
             cls = "unsupported"
-        candidates.append(Candidate(product, cls, best.version, tuple(ev for _, ev in items)))
+        candidates.append(Candidate(product, cls, version, tuple(ev for _, ev in items)))
     candidates.sort(key=lambda c: (-_CLASS_RANK[c.detection_class], c.product))
 
     if candidates:

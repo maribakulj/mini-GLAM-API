@@ -12,7 +12,7 @@ A source record goes through, before anything is stored (SEC-04, I-6):
 
 Modes (SYN-04, SYN-06, I-8):
 
-* ``full`` (OAI, Omeka S, SRU) and ``replace`` (file) build a new
+* ``full`` (OAI, Koha, Omeka S, SRU) and ``replace`` (file) build a new
   generation, activated when complete: what it no longer holds is deleted
   (tombstoned if served). An Omeka S run first asks again, by id, for each
   published record it did not read: one still public joins the generation
@@ -20,7 +20,7 @@ Modes (SYN-04, SYN-06, I-8):
   nothing. An SRU run withdraws by difference once the count it read
   equals the server's, after the same by-id check when the operator chose
   an exact identifier index (I-40);
-* ``incremental`` (OAI) and ``upsert`` (file) write in place on the active
+* ``incremental`` (OAI, Koha) and ``upsert`` (file) write in place on the active
   generation: what the source does not list is kept; a ``status="deleted"``
   record, or one now out of the published scope, is deleted (I-7).
 
@@ -313,6 +313,85 @@ class MirrorSyncTask:
                     {"token": page.token, "from": from_, "started": started},
                 )
 
+    def _koha_pages(self, gen: Generation, resume: dict[str, Any]) -> Iterator[_Page]:
+        """Koha's records through its OAI-PMH server, in MARCXML (lot L5-d).
+
+        A run that starts (not one that resumes) proves Koha's version
+        first: D (a version that serves hidden records, or none readable,
+        I-42) stops it before anything is read. It then chooses the
+        MARCXML format by namespace and checks the operator's MARC flavour
+        against the records (:mod:`app.sync.koha`). Every page is checked
+        against the flavour as well; a resumed run keeps the format it
+        started with (the resumption token names it).
+        """
+        from app.sync import koha
+
+        params = self.params
+        config = self.config()
+        url = str(params["url"])
+        flavour = str(params.get("marc_flavor") or "")
+        if flavour not in koha.FLAVOURS:
+            raise AppError(
+                "invalid_configuration",
+                "Confirm the MARC flavour of this Koha source (marc21 or unimarc)",
+                {"scope": "koha"},
+                status_code=409,
+            )
+        include_items = bool(params.get("include_items"))
+        kwargs: dict[str, Any] = {}
+        if self.sleep is not None:
+            kwargs["sleep"] = self.sleep
+        with self.client_factory() as client:
+            prefix = resume.get("prefix")
+            if not prefix:
+                koha.refuse_unreadable(
+                    koha.assess(
+                        koha.KOHA, url, client=client, variant=flavour, budget=koha.CHECK_BUDGET
+                    )
+                )
+                chosen = koha.choose_prefix(client, url, include_items=include_items, **kwargs)
+                koha.check_flavour(flavour, list(chosen.documents))
+                prefix = chosen.prefix
+            from_ = resume.get("from")
+            if self.mode == "incremental" and not resume:
+                previous = self._last_harvest(gen)
+                if previous:
+                    from app.importers.oaipmh import identify
+
+                    granularity = identify(url, client=client).get("granularity", "")
+                    from_ = incremental_from(previous, granularity, config.mirror.overlap_seconds)
+            started = resume.get("started")
+            for page in harvest_pages(
+                client,
+                url,
+                metadata_prefix=prefix,
+                from_=from_,
+                token=resume.get("token"),
+                parser=koha.record_parser(include_items),
+                **kwargs,
+            ):
+                koha.check_flavour(flavour, [doc for _rid, doc in page.upserts])
+                started = started or page.response_date
+                yield _Page(
+                    page.upserts,
+                    page.deletions,
+                    {"token": page.token, "from": from_, "started": started, "prefix": prefix},
+                )
+
+    def _check_oai_source(self, resume: dict[str, Any]) -> None:
+        """A generic OAI-PMH source recognised as a refused Koha is not read (I-42).
+
+        Only an address on Koha's interface path is checked (Koha is not
+        recognised elsewhere); any other one costs no request.
+        """
+        from app.sync import koha
+
+        url = str(self.params["url"])
+        if resume or not koha.on_interface_path(url):
+            return
+        with self.client_factory() as client:
+            koha.check_generic_source(url, client=client)
+
     def _omeka_pages(self, gen: Generation, resume: dict[str, Any]) -> Iterator[_Page]:
         """The public items of an Omeka S installation (lot L4), read anonymously.
 
@@ -527,7 +606,10 @@ class MirrorSyncTask:
             pages = self._omeka_pages(gen, resume)
         elif self.params.get("connector") == "sru":
             pages = self._sru_pages(gen, resume)
+        elif self.params.get("connector") == "koha":
+            pages = self._koha_pages(gen, resume)
         else:
+            self._check_oai_source(resume)
             pages = self._oai_pages(gen, resume)
         started = resume.get("started")
         for page in pages:

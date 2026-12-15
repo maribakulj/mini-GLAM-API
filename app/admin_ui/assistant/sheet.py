@@ -34,6 +34,8 @@ REASONS = (
     "not_supported",
     "expert",
     "expert_sru",
+    "unsafe_version",
+    "version_unknown",
 )
 
 

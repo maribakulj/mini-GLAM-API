@@ -7,6 +7,11 @@ Omeka S address may be typed as the site (``…/s/<site>``) or its API
 budget. The best verdict routes it:
 
 * Omeka S of a supported version → ``omeka`` (the L4 path);
+* Koha confirmed in its supported range → ``koha`` (lot L5-d): its OAI-PMH
+  server, MARCXML, the flavour proposed from its first records; in a
+  version that serves hidden records, or of unknown version → ``sheet``
+  (level D, I-42); in a later version → ``oai``, its generic fallback
+  (I-2), at its OAI-PMH address;
 * an OAI-PMH repository → ``oai``, the generic mode, which the operator
   confirms (``verified_public_surface``, I-6);
 * Elasticsearch, OpenSearch, Solr → ``expert``: explained, with a link to
@@ -29,6 +34,7 @@ from app.connectors import detection
 from app.errors import AppError
 
 OMEKA = "omeka-s"
+KOHA = "koha"
 OAI = "oai-pmh"
 EXPERT_PRODUCTS = frozenset({"elasticsearch", "opensearch", "solr"})
 SRU = "sru"
@@ -77,9 +83,28 @@ def candidate_addresses(raw: str) -> list[str]:
     return urls
 
 
+def _koha_route(detection_class: str, version: str | None) -> tuple[str, str | None]:
+    """Koha's path by its proven version (I-42, I-43): never read unless it is safe."""
+    from app.connectors.registry import load_registry
+
+    entry = load_registry()[KOHA]
+    # Both proofs, the version outside the supported range or not
+    # (``unsupported``); anything less leaves the version unknown.
+    if detection_class not in {"confirmed", "unsupported"} or version is None:
+        return "sheet", "version_unknown"
+    if entry.unsafe_range(version) is not None:
+        return "sheet", "unsafe_version"
+    if entry.qualification.in_supported_range(version):
+        return "koha", None
+    # A later version, outside every refused range: the generic fallback.
+    return "oai", None
+
+
 def _route(
     product: str, detection_class: str, version: str | None = None
 ) -> tuple[str, str | None]:
+    if product == KOHA:
+        return _koha_route(detection_class, version)
     if product == OMEKA:
         if detection_class in {"confirmed", "probable"}:
             return "omeka", None
@@ -141,6 +166,10 @@ def find_source(
         return Found(address=addresses[0], route="sheet", reason=why)
     _rank, product, detection_class, version, url = best
     route, reason = _route(product, detection_class, version)
+    if product == KOHA:
+        from app.sync.koha import oai_url
+
+        url = oai_url(url)  # what Silene reads: Koha's OAI-PMH server
     return Found(
         address=url,
         route=route,
@@ -164,3 +193,18 @@ def require_route(found: Found, route: str) -> None:
             {"route": found.route, "product": found.product, "reason": found.reason},
             status_code=422,
         )
+
+
+def propose_flavour(
+    address: str, client_factory: Callable[[], httpx.Client] | None = None
+) -> str | None:
+    """The MARC flavour Koha's first records show at ``address``, or ``None`` (I-46).
+
+    One page of each MARCXML format Koha announces is read, items and
+    local fields dropped, nothing kept: the operator confirms the flavour.
+    """
+    from app.sync import koha
+
+    with (client_factory or probe_client)() as client:
+        chosen = koha.choose_prefix(client, address)
+    return koha.propose_flavour(list(chosen.documents))

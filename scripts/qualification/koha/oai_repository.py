@@ -7,6 +7,14 @@ Usage (by ``koha.sh install``, once the instance is populated)::
         --ids DIR/koha-ids.json --oai-url URL --mutate scripts/qualification/koha/koha.sh \
         --out DIR/oai-repository.json
 
+and by ``koha.sh mutate``, once a change is made at the source (lot L5-d)::
+
+    python scripts/qualification/koha/oai_repository.py apply \
+        --descriptor DIR/oai-repository.json --action ACTION < ids
+
+which keeps the descriptor current: a suite run after another one that
+changed the repository starts from what it serves now.
+
 ``tests/qualification/oai_generic`` qualifies the generic OAI-PMH
 harvester against any real repository its harness describes in this
 format (``descriptor_version`` 1, decision I-48): Koha here, AtoM and
@@ -128,7 +136,68 @@ def build(
     }
 
 
+# Where each change moves a record (``mutate``): hidden from the OPAC by
+# 942$n or by the OpacHiddenItems rules alike (both are served deleted).
+_MOVES = {
+    "hide": ("public", "hidden"),
+    "hide-items": ("public", "hidden"),
+    "show": ("hidden", "public"),
+    "show-items": ("hidden", "public"),
+    "delete": (None, "deleted"),
+}
+
+
+def apply(descriptor: dict[str, Any], action: str, ids: list[str]) -> dict[str, Any]:
+    """``descriptor`` once ``action`` changed ``ids`` at the source.
+
+    A changed record is no longer ``mutable``: no later suite changes it
+    again. A modified record's title gains the suffix ``mutate.pl`` writes.
+    """
+    if action not in {*_MOVES, "modify"}:
+        raise ValueError(f"unknown action {action!r}")
+    known = set(descriptor["identifiers"])
+    unknown = [i for i in ids if i not in known]
+    if unknown:
+        raise ValueError(f"not in the descriptor: {unknown[:3]}")
+    out = json.loads(json.dumps(descriptor))
+    for i in ids:
+        if action == "modify":
+            title = out["titles"].get(i)
+            out["titles"][i] = f"{title} (révisé)" if title else title
+        else:
+            source, target = _MOVES[action]
+            for case in ("public", "hidden", "deleted"):
+                if (source is None or case == source) and i in out[case]:
+                    out[case].remove(i)
+            if i not in out[target]:
+                out[target].append(i)
+        if i in out["mutable"]:
+            out["mutable"].remove(i)
+    return out
+
+
+def _apply_main(argv: list[str]) -> int:
+    import sys
+
+    parser = argparse.ArgumentParser(description="keep the descriptor current after a change")
+    parser.add_argument("--descriptor", type=Path, required=True)
+    parser.add_argument("--action", required=True)
+    args = parser.parse_args(argv)
+    ids = [line.strip() for line in sys.stdin if line.strip()]
+    descriptor = json.loads(args.descriptor.read_text(encoding="utf-8"))
+    updated = apply(descriptor, args.action, ids)
+    tmp = args.descriptor.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(updated, indent=2, ensure_ascii=False) + "\n", "utf-8")
+    tmp.replace(args.descriptor)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    import sys
+
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["apply"]:
+        return _apply_main(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     parser.add_argument("--dataset", type=Path, required=True)
     parser.add_argument("--projection", type=Path, required=True)

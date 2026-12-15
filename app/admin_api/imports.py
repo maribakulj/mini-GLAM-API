@@ -50,7 +50,8 @@ class CreateImportSourceRequest(_StrictModel):
     label: str = Field(..., min_length=1, max_length=128)
     # ``url`` is the OAI-PMH base URL of the oaipmh_* kinds, the
     # installation URL of an Omeka S (its REST API is read anonymously),
-    # the address of one SRU database (its path names the database); a
+    # the address of one SRU database (its path names the database), a
+    # Koha OPAC or its OAI-PMH server (``/cgi-bin/koha/oai.pl``); a
     # ``*_file`` source needs none: its file is uploaded (decision I-15).
     kind: Literal[
         "oaipmh",
@@ -65,6 +66,7 @@ class CreateImportSourceRequest(_StrictModel):
         "dc_xml_file",
         "omeka_s",
         "sru",
+        "koha",
     ] = "oaipmh"
     url: str | None = Field(default=None, min_length=1, max_length=2048)
     # For OAI-PMH kinds this is the metadataPrefix; for MARC kinds the
@@ -72,6 +74,8 @@ class CreateImportSourceRequest(_StrictModel):
     # Omitted / empty means "use the kind's default" (``oai_dc``,
     # ``lido``, ``ead``, ``marc21``, UTF-8) — see normalize_metadata_prefix.
     # An SRU source names its record format: ``dc``, ``marc21``, ``unimarc``.
+    # A Koha source: the MARC flavour the operator confirmed (``marc21``,
+    # ``unimarc``); empty until confirmed, and nothing is synchronised.
     metadata_prefix: str | None = Field(default=None, max_length=64)
     # The OAI-PMH set; for SRU, the exact identifier index (``rec.id``)
     # used to ask again for a record before withdrawing it (optional).
@@ -93,6 +97,13 @@ class CreateImportSourceRequest(_StrictModel):
 
             try:
                 self.url = installation_url(self.url)
+            except AppError as exc:
+                raise ValueError(exc.message) from None
+        if self.kind == "koha" and self.url:
+            from app.sync.koha import oai_url
+
+            try:
+                self.url = oai_url(self.url)
             except AppError as exc:
                 raise ValueError(exc.message) from None
         if self.kind == "sru" and self.url:
@@ -290,6 +301,14 @@ def pull_params(src: Any) -> dict[str, Any]:
     """
     if src.kind == "omeka_s":
         return {"url": src.url, "connector": "omeka_s"}
+    if src.kind == "koha":
+        # Items are never read (I-44, I-46): widening to them is deferred.
+        return {
+            "url": src.url,
+            "connector": "koha",
+            "marc_flavor": src.metadata_prefix,
+            "include_items": False,
+        }
     if src.kind == "sru":
         return {
             "url": src.url,

@@ -6,10 +6,13 @@
 # Usage: scripts/qualification/koha/koha.sh COMMAND marc21|unimarc [ACTION]
 #   install  start an instance and populate it (install.sh)
 #   pull     pull the images by digest (part of install)
-#   mutate   change records of the running instance (lot L5-c): ACTION is
-#            modify, hide, show or delete, the dataset ids come on stdin,
-#            one per line (container/mutate.pl); the generic OAI-PMH
-#            suite's incremental harvests need real changes. Only the
+#   mutate   change records of the running instance (lots L5-c, L5-d):
+#            ACTION is modify, hide, show, delete, hide-items or
+#            show-items (the OpacHiddenItems rules), the dataset ids come
+#            on stdin, one per line (container/mutate.pl); the OAI-PMH
+#            suites' incremental harvests need real changes. The
+#            descriptor (oai-repository.json) is kept current: a later
+#            suite starts from what the source serves now. Only the
 #            harness changes Koha: Silene never writes to it
 #   logs     collect the instance's logs into DIR/logs
 #   stop     remove the instance: containers, volumes, network (stop.sh)
@@ -94,7 +97,7 @@ PYTHON="${PYTHON:-python3}"
 
 usage() {
     printf 'usage: %s install|pull|logs|stop marc21|unimarc\n' "$0" >&2
-    printf '       %s mutate marc21|unimarc modify|hide|show|delete < ids\n' "$0" >&2
+    printf '       %s mutate marc21|unimarc modify|hide|show|delete|hide-items|show-items < ids\n' "$0" >&2
     exit 2
 }
 
@@ -433,9 +436,9 @@ EOF
 
 # The harness's own changes to the instance's records (container/mutate.pl).
 cmd_mutate() {
-    local cid
+    local cid ids
     case "$ACTION" in
-        modify | hide | show | delete) ;;
+        modify | hide | show | delete | hide-items | show-items) ;;
         *) usage ;;
     esac
     cid="$(koha_container)"
@@ -443,7 +446,13 @@ cmd_mutate() {
         log "no running Koha instance in project $PROJECT"
         return 1
     fi
-    docker exec -i "$cid" koha-shell "$KOHA_INSTANCE" -c "perl /silene/mutate.pl $ACTION"
+    ids="$(cat)"
+    printf '%s\n' "$ids" |
+        docker exec -i "$cid" koha-shell "$KOHA_INSTANCE" -c "perl /silene/mutate.pl $ACTION"
+    if [ -f "$DIR/oai-repository.json" ]; then
+        printf '%s\n' "$ids" | "$PYTHON" "$HERE/oai_repository.py" apply \
+            --descriptor "$DIR/oai-repository.json" --action "$ACTION"
+    fi
 }
 
 case "$COMMAND" in

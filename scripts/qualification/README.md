@@ -179,12 +179,20 @@ export SILENE_QUAL_WORKDIR=/tmp/silene-qualification   # never inside the reposi
 export SILENE_QUAL_DATASET=/tmp/silene-synthetic-v1.json
 scripts/qualification/koha/install.sh marc21           # or unimarc; 15 to 25 minutes
 set -a; . "$SILENE_QUAL_WORKDIR/koha-marc21/instance.env"; set +a
-export SILENE_QUAL_REPORT=/tmp/qualification-report-koha-25.11.11-marc21.json
-pytest -m qualification --no-cov -p no:randomly tests/qualification/koha
+SILENE_QUAL_REPORT=/tmp/qualification-report-koha-preflight-marc21.json \
+    pytest -m qualification --no-cov -p no:randomly \
+    tests/qualification/koha/test_preflight_koha.py tests/qualification/koha/test_sru_sentinel_koha.py
 python scripts/qualification/koha/record_fixtures.py \
     --instance-env "$SILENE_QUAL_WORKDIR/koha-marc21/instance.env"   # optional
-# The generic OAI-PMH suite (lot L5-c) last: its incremental tests change
-# records at the source (koha.sh mutate).
+# The simple assistant in a browser (lot L5-d), before any change.
+SILENE_TEST_BROWSER=required pytest -m "browser and qualification" --no-cov -p no:randomly \
+    tests/browser/test_l5d_qualification_koha.py
+# The Koha profile (lot L5-d), with the preflight and the sentinel; its
+# last tests change records at the source (koha.sh mutate).
+SILENE_QUAL_DESTRUCTIVE=1 SILENE_QUAL_REPORT=/tmp/qualification-report-koha-25.11.11-marc21.json \
+    pytest -m qualification --no-cov -p no:randomly tests/qualification/koha
+# The generic OAI-PMH suite (lot L5-c) last: it starts from the state the
+# descriptor says, and changes records too.
 SILENE_QUAL_DESTRUCTIVE=1 SILENE_QUAL_REPORT=/tmp/qualification-report-oai-generic-koha-25.11.11-marc21.json \
     pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic
 scripts/qualification/koha/koha.sh logs marc21         # into $DIR/logs
@@ -266,9 +274,12 @@ server, turned on through KTD's `koha-sites.conf` template:
   (CSRF tokens redacted) and SRU answers, each answer checked to name only
   dataset records.
 
-The preflight suite (`tests/qualification/koha`, skipped without
-`SILENE_QUAL_KOHA_OAI_URL`) qualifies nothing (`qualified: false` in the
-report; the profile is lot L5-d). It checks, in Koha's database through
+The preflight suite (`tests/qualification/koha/test_preflight_koha.py`,
+skipped without `SILENE_QUAL_KOHA_OAI_URL`) is a harness check
+(`QUALIFIES = False`): its tests must pass, are listed in the report's
+`harness_checks`, and qualify nothing by themselves (`qualified: false`
+when they run alone). It runs before any change: its counts are the
+installed projection's. It checks, in Koha's database through
 `koha-mysql`, that every canary is where the projection put it (and the
 deleted ones nowhere else), the preferences, the framework rows, the
 items by type, the suppressed records and the sets; then that OAI-PMH
@@ -278,12 +289,44 @@ assets, and that SRU answers `explain`. What `GetRecord` answers for a
 suppressed and a deleted record goes to the report as facts.
 
 The SRU sentinel (lot L5-e, `tests/qualification/koha/test_sru_sentinel_koha.py`,
-decision I-41) runs with the preflight and qualifies nothing either: it
+decision I-41) runs with the preflight and is a harness check too: it
 asks Zebra's public server, anonymously, for each suppressed record by
 `rec.id` and finds it, canaries included, and finds every item's
 non-public note (952$x, 995$z) (bug 42952); the OPAC-hidden subfield and
 hidden items go to the report as facts. Should it fail on a tested line
 (bug 42952 fixed there), decision I-41 is to be revised.
+
+## The Koha profile's suite (lot L5-d)
+
+`tests/qualification/koha/test_qualification_koha.py` (skipped without
+`SILENE_QUAL_KOHA_OAI_URL` and `SILENE_QUAL_OAI_REPOSITORY`) qualifies
+the Koha profile on the instance: detection `confirmed` at the installed
+version from the OPAC's and the OAI-PMH addresses (I-43), the profile's
+level (C while the entry is experimental, A once certified on this line
+and flavour) and the generic fallback's (B); a full synchronisation of a
+`koha` source (MARCXML chosen by namespace, the instance's flavour, its
+mapping profile) storing exactly what Koha serves, in its sets, with the
+dataset's titles, no barcode and no canary; the canary crawl of every
+public surface; the other flavour refused; a run interrupted at its third
+page resumed at its checkpoint. With `SILENE_QUAL_DESTRUCTIVE=1`, last:
+942$n set (`mutate hide`), withdrawn at the next incremental (TST-08);
+the record's items hidden by an `OpacHiddenItems` rule (`mutate
+hide-items`: the rule changes, not the record, whose datestamp is
+recorded as a fact), withdrawn by the full reconciliation (I-44), the
+rule restored (`show-items`); a deletion at the source withdrawn
+(TST-16). It takes its records from the end of the descriptor's
+`mutable` list.
+
+`koha.sh mutate` keeps the descriptor current
+(`oai_repository.py apply`): each change moves the record between
+`public`, `hidden` and `deleted` and takes it out of `mutable`, so the
+generic suite, run after it in the same job, starts from what Koha
+serves then. The browser test (`tests/browser/test_l5d_qualification_koha.py`)
+takes the simple assistant from screen 0 to the go-live with the OPAC's
+address, in French and English: version confirmed, flavour proposed and
+confirmed, every set published (the set of withdrawn records, empty at
+the source, accepted knowingly), and the public API answering without a
+canary.
 
 ## The generic OAI-PMH suite (lot L5-c)
 
@@ -306,9 +349,11 @@ on KTD's sample records a `dc:relation` with a `type` attribute and
   the suite. Metadata in a namespace whose schema is not shipped (the
   MARC formats, read only by the formats control) has its envelope
   checked, not its record, and the report says so.
-- `koha.sh mutate FLAVOUR modify|hide|show|delete` (dataset ids on stdin)
-  runs `koha/container/mutate.pl` in the Koha container: a title suffix,
-  942$n set or removed, a deletion (items first). It is the harness
+- `koha.sh mutate FLAVOUR modify|hide|show|delete|hide-items|show-items`
+  (dataset ids on stdin) runs `koha/container/mutate.pl` in the Koha
+  container: a title suffix, 942$n set or removed, a deletion (items
+  first), the record's item barcodes added to or removed from the
+  `OpacHiddenItems` rules (lot L5-d), then updates the descriptor. It is the harness
   changing its own instance: Silene only reads Koha. Tests that change
   the source run only with `SILENE_QUAL_DESTRUCTIVE=1`, last in the job.
 - Silene harvests in mirror mode with the `oaipmh` kind and the

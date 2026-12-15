@@ -11,6 +11,9 @@ request only: it is never written to the store, logged or persisted.
   not waited: ``503 backend_unavailable``);
 * OAI-PMH: ``ListRecords`` pages until the sample is full, at most
   :data:`MAX_PAGES` pages;
+* Koha (lot L5-d): its version is proven first (nothing is read at
+  level D, I-42), then its MARCXML pages as for OAI-PMH, item and local
+  fields dropped;
 * SRU: the explain, then ``cql.allRecords`` pages until the sample is
   full, with the record schema checks of a synchronisation;
 * Omeka S: the public items, by page, until the sample is full; then the
@@ -75,8 +78,10 @@ def _oai(
     clock: Callable[[], float],
 ) -> list[tuple[str, dict[str, Any]]]:
     from app.sync.harvest import harvest_pages
+    from app.sync.koha import check_generic_source
     from app.sync.task import _oai_parser
 
+    check_generic_source(str(params["url"]), client=client)
     out: list[tuple[str, dict[str, Any]]] = []
     pages = harvest_pages(
         client,
@@ -86,6 +91,47 @@ def _oai(
         parser=_oai_parser(
             str(params.get("parser") or "dc"), str(params.get("marc_flavor") or "marc21")
         ),
+        sleep=sleep,
+        max_seconds=MAX_SECONDS,
+        deadline=deadline,
+        clock=clock,
+    )
+    for count, page in enumerate(pages, start=1):
+        out.extend(page.upserts)
+        if len(out) >= limit or count >= MAX_PAGES:
+            break  # nothing more is requested
+    return out[:limit]
+
+
+def _koha(
+    client: httpx.Client,
+    params: dict[str, Any],
+    limit: int,
+    sleep: Callable[[float], None],
+    deadline: float,
+    clock: Callable[[], float],
+) -> list[tuple[str, dict[str, Any]]]:
+    """The first records of a Koha source, read as its synchronisation reads them.
+
+    The version is proven first: at D nothing is read (I-42). The MARC
+    flavour may still be unconfirmed: each document keeps the evidence
+    the assistant proposes it from (``@marc_flavour``, never published).
+    """
+    from app.sync import koha
+    from app.sync.harvest import harvest_pages
+
+    url = str(params["url"])
+    flavour = str(params.get("marc_flavor") or "") or None
+    koha.refuse_unreadable(
+        koha.assess(koha.KOHA, url, client=client, variant=flavour, budget=koha.CHECK_BUDGET)
+    )
+    chosen = koha.choose_prefix(client, url, sleep=sleep)
+    out: list[tuple[str, dict[str, Any]]] = []
+    pages = harvest_pages(
+        client,
+        url,
+        metadata_prefix=chosen.prefix,
+        parser=koha.record_parser(False),
         sleep=sleep,
         max_seconds=MAX_SECONDS,
         deadline=deadline,
@@ -195,6 +241,8 @@ def sample_source(
         reader = _oai
     elif kind == "sru":
         reader = _sru
+    elif kind == "koha":
+        reader = _koha
     else:
         raise _unavailable(kind)
     if not params.get("url"):

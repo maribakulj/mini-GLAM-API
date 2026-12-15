@@ -365,7 +365,9 @@ def test_the_workflow_runs_both_flavours_in_parallel() -> None:
     assert job["name"] == "Koha 25.11.11 (${{ matrix.flavour }})"
     assert job["strategy"]["matrix"]["flavour"] == ["marc21", "unimarc"]
     assert job["strategy"]["fail-fast"] is False
-    assert job["timeout-minutes"] == 45
+    # 45 minutes until lot L5-d added the assistant in a browser and the
+    # Koha profile's suite to the job.
+    assert job["timeout-minutes"] == 75
     for step in job["steps"]:
         if "uses" in step:
             assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", step["uses"]), step["uses"]

@@ -56,6 +56,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -377,7 +378,9 @@ class Recorder(httpx.BaseTransport):
         resp.close()
         params = dict(request.url.params)
         self.requests.append(params)
-        if resp.status_code == 200:
+        # Only the repository's answers are OAI-PMH: the version probes of
+        # a Koha repository (its OPAC page, lot L5-d) are not checked here.
+        if resp.status_code == 200 and request.url.path == urlsplit(self.repo.url).path:
             self.problems.extend(schema_problems(self.repo, params, body))
         headers = [
             (k, v)
@@ -616,14 +619,20 @@ def test_the_repository_is_recognised_and_its_answers_are_valid(
         "canaries": len(repo.tokens),
     }
     result = detect(repo.url)
-    best = result.best
-    assert best is not None, result.evidence
+    found = {c.product: (c.detection_class, c.version) for c in result.candidates}
     # Detection recognises the protocol; the generic path names no software.
-    assert (best.product, best.detection_class, best.version) == (
-        "oai-pmh",
-        "protocol_recognized",
-        "2.0",
-    )
+    assert found.get("oai-pmh") == ("protocol_recognized", "2.0"), result.evidence
+    # Since lot L5-d detection also recognises Koha at its own OAI-PMH path
+    # (``Identify`` there and the OPAC's asset suffix, I-43): what the
+    # descriptor says the repository is, at its version. The generic path
+    # still reads it as the protocol, but never in a refused Koha version
+    # (I-42): the level of this source is checked before each harvest.
+    others = {p: v for p, v in found.items() if p != "oai-pmh"}
+    if repo.data["software"] == "Koha":
+        assert others == {"koha": ("confirmed", repo.data["version"])}, others
+    else:
+        assert others == {}, others
+    qual_facts["detection"] = {p: list(v) for p, v in found.items()}
     identify = source.get({"verb": "Identify"}).find(f"{OAI}Identify")
     assert identify is not None
     assert identify.findtext(f"{OAI}protocolVersion") == "2.0"

@@ -57,6 +57,8 @@ pytestmark = [
     pytest.mark.qualification,
     pytest.mark.skipif(not OAI_URL, reason="needs a Koha instance (SILENE_QUAL_KOHA_OAI_URL)"),
 ]
+# A harness check: it must pass, and qualifies nothing (conftest.py).
+QUALIFIES = False
 
 # What a canary place may name: SQL is built from these, never from text.
 PLACES = {
@@ -74,8 +76,9 @@ OPAC_HIDDEN = {-8, 1, 2, 3, 4, 5, 6, 7, 8}
 
 @pytest.fixture(autouse=True)
 def _harness_only(qual_facts: dict[str, Any]) -> None:
-    qual_facts["qualifies"] = False
-    qual_facts["scope"] = "harness preflight (lot L5-b): instance and canaries, no profile level"
+    qual_facts.setdefault(
+        "harness", "preflight (lot L5-b): instance and canaries, no profile level"
+    )
 
 
 @cache

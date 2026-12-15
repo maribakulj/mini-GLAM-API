@@ -204,6 +204,78 @@ I-40 to I-42, I-48, I-49.
     client that keeps one event loop: one per request opened a read
     connection to the store per worker thread and ran out of file
     descriptors on a crawl of thousands of requests.
+- **Koha profile over OAI-PMH (L5-d).** Spec V1 §2.2, §6.2, TST-02,
+  TST-07, TST-08, TST-16; decisions I-2, I-3, I-6, I-41 to I-46. Tests:
+  `tests/qualification/koha/test_qualification_koha.py` (step « Koha
+  profile » of both Koha jobs, the job's report),
+  `tests/browser/test_l5d_qualification_koha.py` (step « The simple
+  assistant in a browser »), `tests/security/test_v1_l5d_koha.py`.
+  - *Detection (I-43).* Koha is `confirmed` only with two proofs at the
+    same origin: a valid `Identify` on `/cgi-bin/koha/oai.pl` and the
+    version in the OPAC's asset names (`_25.1111000` is 25.11.11), on at
+    least two assets with the same value, decoded strictly; one proof
+    alone, or suffixes that disagree, is `probable` with no version. The
+    registry says which signatures prove the structure and the version
+    (`proves`, `evidence_required`) and the profile's interface path
+    (`interface_path`): Koha's probes go to the installation, whatever
+    address was typed. No SRU probe (I-41).
+  - *Refused versions (I-42).* New registry field `unsafe_ranges`
+    (reason, fix, reference; it may not overlap a supported range, nor
+    hold a tested version). Koha `0 ≤ v < 25.11.05` and
+    `25.12 ≤ v < 26.05` serve over OAI-PMH records the OPAC hides (bug
+    37713): level D, with no fallback and no acknowledgement, and so is a
+    Koha whose version cannot be read; the rule applies to the product
+    recognised, whatever the connector chosen (an `oaipmh` source on
+    Koha's path is checked as well). A later Koha is C with the generic
+    fallback, judged at B as the protocol it reads. The compatibility
+    matrix has a « Refused versions » column.
+  - *Connector.* Kind `koha` (API, imports page, assistant): the OPAC's
+    address or its OAI-PMH server's, stored as `…/cgi-bin/koha/oai.pl`;
+    the MARC flavour confirmed by the operator (`metadata_prefix`). Each
+    run proves the version before reading anything (`409
+    support_level_refused` at D), chooses the MARCXML format by namespace
+    (the first token of `metadataNamespace`; formats sampled in Koha's
+    order, one with items read only if every one before carries items),
+    and checks the records against the flavour (`409
+    marc_flavour_mismatch`, nothing written); a resumed run keeps its
+    format. Items (952, 995), local fields (9XX) and local subfields
+    (`$9`) are dropped from every record before anything reads it; the
+    record id is the biblionumber. Mapping profiles `koha-marc21-v1` and
+    `koha-unimarc-v1`, chosen by flavour (`variant_mapping_profiles`); a
+    mapping proposal reports the flavour the records show.
+  - *Assistant.* The simple path takes Koha in its supported range:
+    detection, the flavour proposed from the first records and
+    confirmed, collections = OAI-PMH sets, preview, publication. A
+    refused or unreadable version goes to the support sheet (« version
+    qui sert des notices masquées », « version illisible »); a later
+    version to the generic OAI-PMH path.
+  - *Visibility (I-44).* `harvest_scope`: 942$n and deletions are seen by
+    the next synchronisation; an `OpacHiddenItems` rule changed without
+    touching the record only by the full reconciliation, at most
+    `visibility_max_age_hours` later; the registry, the assistant and
+    INSTALL name the delay. Publishing items is not offered (deferred).
+  - *Suite.* On the live instance: detection confirmed at the installed
+    version from the OPAC's and the OAI-PMH addresses, the profile's
+    level and the generic one's; a full synchronisation storing exactly
+    the records Koha serves, in their sets, with the dataset's titles, no
+    barcode, no withheld record and no canary in the store; the canary
+    crawl of every public surface; the other flavour refused; a run
+    interrupted at its third page resumed at its checkpoint; 942$n set
+    during the session, withdrawn at the next incremental (TST-08); an
+    `OpacHiddenItems` rule changed, the record's datestamp unchanged and
+    the incremental blind to it, withdrawn by the full reconciliation;
+    a deletion at the source withdrawn (TST-16).
+  - *Harness.* `koha.sh mutate` gains `hide-items` and `show-items`
+    (barcodes added to or removed from the `OpacHiddenItems` rules, the
+    record untouched) and keeps the descriptor current
+    (`oai_repository.py apply`), so the generic suite run after the Koha
+    suite starts from what Koha serves. A module that only checks a
+    harness says `QUALIFIES = False` (the preflight, the SRU sentinel):
+    one session can run them next to the profile's suite, and the report
+    lists them (`harness_checks`). The Koha jobs run the preflight and
+    sentinel alone first (report `qualification-report-koha-preflight-*`),
+    record the fixtures, then the assistant in a browser, the Koha suite,
+    and the generic suite last; timeout 75 minutes.
 - **Koha's SRU, a sentinel (L5-e).** Spec V1 §2.1, §2.2, TST-04;
   decisions I-40, I-41. Tests: `tests/qualification/koha/test_sru_sentinel_koha.py`
   (step « Preflight and SRU sentinel » of both Koha jobs),

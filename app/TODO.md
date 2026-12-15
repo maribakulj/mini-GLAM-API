@@ -31,6 +31,13 @@ what is *still* deliberately deferred.
   mode only (lot L5-a): searching an SRU server live, with CQL built by
   Silene from public queries, waits until after V1. Also deferred: the
   `scan` operation, and SRU 2.0 (outside the supported range).
+- TODO: Koha items (lot L5-d, decisions I-32, I-44, I-46). The Koha
+  connector never reads items (952, 995): publishing them is a widening
+  whose confirmation must name the reconciliation delay of the
+  `OpacHiddenItems` rules. The reader (`app.sync.koha.record_document`,
+  `include_items`) and the format choice (`choose_prefix`, `409
+  koha_items_unavailable`) are ready; the source setting, its
+  confirmation screen and an item mapping are not.
 - TODO: Generic OAI-PMH beyond Dublin Core (lot L5-c, decision I-48).
   The generic connector is qualified on `oai_dc` with the `oai-dc-v1`
   profile; the MARCXML, LIDO and EAD kinds over OAI-PMH use the same

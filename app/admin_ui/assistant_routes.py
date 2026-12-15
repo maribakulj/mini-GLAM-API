@@ -254,6 +254,8 @@ async def connect_page(request: Request) -> Response:
 
 def _detect(address: str) -> states.Found:
     found = detect.find_source(address)
+    if found.route == "koha":
+        found.flavour = detect.propose_flavour(found.address)
     state = states.load()
     state.found = found
     states.save(state)
@@ -275,10 +277,12 @@ async def connect_detect(request: Request) -> Response:
     return await _connect_page(request, address=found.address, found=found)
 
 
-def _connect(address: str, route: str, acknowledged: bool, key_id: str | None) -> int:
+def _connect(
+    address: str, route: str, acknowledged: bool, key_id: str | None, flavour: str | None
+) -> int:
     found = detect.find_source(address)
     detect.require_route(found, route)
-    src = source.connect(found, acknowledged=acknowledged, key_id=key_id)
+    src = source.connect(found, acknowledged=acknowledged, key_id=key_id, flavour=flavour)
     state = states.load()
     if state.source_id != src.id:
         source.forget_file(state.file)
@@ -298,12 +302,22 @@ async def connect_source(request: Request) -> Response:
     address = data.get("address", "").strip()
     route = data.get("route", "").strip()
     acknowledged = data.get("acknowledge") == "yes"
+    flavour = data.get("flavour", "").strip() or None
     result = await _attempt(
-        "assistant_connect", _connect, address, route, acknowledged, get_ui_key_id(request)
+        "assistant_connect",
+        _connect,
+        address,
+        route,
+        acknowledged,
+        get_ui_key_id(request),
+        flavour,
     )
     if isinstance(result, AppError):
-        shown = "" if result.code == "invalid_parameter" else address
-        found = states.load().found if result.code == "acknowledgement_required" else None
+        kept = result.code == "acknowledgement_required" or (
+            result.code == "invalid_parameter" and result.details.get("field") == "flavour"
+        )
+        shown = "" if result.code == "invalid_parameter" and not kept else address
+        found = states.load().found if kept else None
         return await _connect_page(request, address=shown, found=found, error=result)
     logger.info("assistant_connected", source_id=result, route=route)
     return RedirectResponse(_back(result, "collections"), status_code=303)
@@ -402,7 +416,7 @@ async def connect_withdraw(request: Request) -> Response:
 
 def _sheet() -> sheet.Sheet | None:
     found = states.load().found
-    if found is None or found.route in {"omeka", "oai"}:
+    if found is None or found.route in {"omeka", "oai", "koha"}:
         return None
     return sheet.build(found)
 

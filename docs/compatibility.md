@@ -8,20 +8,24 @@ What Silene can read, how, and how far it has been qualified. A version
 is *qualified* only when the real software ran in CI against Silene's
 synthetic dataset; a *supported range* is closed and justified (CON-01).
 
-| Source | Category | Status | Qualified versions | Supported ranges | Interface (modes) | Visibility |
-|---|---|---|---|---|---|---|
-| AtoM | application | Not available yet | — | — | oai_pmh (mirror) | harvest_scope |
-| CollectiveAccess | application | Not available yet | — | — | rest_json (mirror) | public_api_scope |
-| Koha | application | Not available yet | — | — | oai_pmh (mirror) | harvest_scope |
-| Omeka S | application | Qualified in CI | 4.2.1 (2026-12-15)<br>4.1.1 (2026-12-15) | 4.1 ≤ v < 4.3 | rest_json (mirror) | public_api_scope |
-| PMB | application | Not available yet | — | — | oai_pmh (mirror) | harvest_scope |
-| CSV, Dublin Core XML, MARC, LIDO and EAD files | file | Experimental | — | — | file (mirror) | file_scope |
-| Silene local store (SQLite FTS5) | local_store | Experimental | — | — | sqlite_fts5 (mirror) | harvest_scope |
-| OAI-PMH 2.0 repository (generic) | protocol | Qualified in CI | 2.0 (2026-12-15) | 2.0 ≤ v < 2.1 | oai_pmh (mirror) | verified_public_surface |
-| SRU 1.1 / 1.2 (generic) | protocol | Qualified in CI | 1.2 (2026-12-15)<br>1.1 (2026-12-15) | 1.1 ≤ v < 1.3 | sru (mirror) | verified_public_surface |
-| Elasticsearch | search_engine | Qualified in CI | 7.17.29 (2026-12-14)<br>8.15.3 (2026-12-14) | 7.17 ≤ v < 8<br>8.15 ≤ v < 9 | es_rest (direct) | field_predicate |
-| OpenSearch | search_engine | Qualified in CI | 1.3.20 (2026-12-14)<br>2.19.8 (2026-12-14) | 1.3 ≤ v < 2<br>2.19 ≤ v < 3 | es_rest (direct) | field_predicate |
-| Apache Solr | search_engine | Qualified in CI | 9.11.0 (2026-12-15)<br>10.1.0 (2026-12-15) | 9.11 ≤ v < 10<br>10.1 ≤ v < 11 | solr_rest (direct) | field_predicate |
+A *refused* version is never published, whatever the connector chosen:
+the software is known to serve there what its public interface hides,
+and an unreadable version cannot exclude it (decision I-42).
+
+| Source | Category | Status | Qualified versions | Supported ranges | Refused versions | Interface (modes) | Visibility |
+|---|---|---|---|---|---|---|---|
+| AtoM | application | Not available yet | — | — | — | oai_pmh (mirror) | harvest_scope |
+| CollectiveAccess | application | Not available yet | — | — | — | rest_json (mirror) | public_api_scope |
+| Koha | application | Experimental | — | 25.11.05 ≤ v < 25.12 | v < 25.11.05<br>25.12 ≤ v < 26.05<br>unknown version | oai_pmh (mirror) | harvest_scope |
+| Omeka S | application | Qualified in CI | 4.2.1 (2026-12-15)<br>4.1.1 (2026-12-15) | 4.1 ≤ v < 4.3 | — | rest_json (mirror) | public_api_scope |
+| PMB | application | Not available yet | — | — | — | oai_pmh (mirror) | harvest_scope |
+| CSV, Dublin Core XML, MARC, LIDO and EAD files | file | Experimental | — | — | — | file (mirror) | file_scope |
+| Silene local store (SQLite FTS5) | local_store | Experimental | — | — | — | sqlite_fts5 (mirror) | harvest_scope |
+| OAI-PMH 2.0 repository (generic) | protocol | Qualified in CI | 2.0 (2026-12-15) | 2.0 ≤ v < 2.1 | — | oai_pmh (mirror) | verified_public_surface |
+| SRU 1.1 / 1.2 (generic) | protocol | Qualified in CI | 1.2 (2026-12-15)<br>1.1 (2026-12-15) | 1.1 ≤ v < 1.3 | — | sru (mirror) | verified_public_surface |
+| Elasticsearch | search_engine | Qualified in CI | 7.17.29 (2026-12-14)<br>8.15.3 (2026-12-14) | 7.17 ≤ v < 8<br>8.15 ≤ v < 9 | — | es_rest (direct) | field_predicate |
+| OpenSearch | search_engine | Qualified in CI | 1.3.20 (2026-12-14)<br>2.19.8 (2026-12-14) | 1.3 ≤ v < 2<br>2.19 ≤ v < 3 | — | es_rest (direct) | field_predicate |
+| Apache Solr | search_engine | Qualified in CI | 9.11.0 (2026-12-15)<br>10.1.0 (2026-12-15) | 9.11 ≤ v < 10<br>10.1 ≤ v < 11 | — | solr_rest (direct) | field_predicate |
 
 ## Details
 
@@ -49,14 +53,17 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 
 ### Koha
 
-- **Status:** Not available yet. Target Koha 25.11 (decision D-5); profile written and qualified in lot L5.
-- **Source configuration:** A Koha OPAC, 25.11.05 or later, with its OAI-PMH server enabled (Administration, System preferences, Web services: OAI-PMH set to Enable, OAI-PMH:DeletedRecord set to persistent), read at /cgi-bin/koha/oai.pl. Never through SRU: Koha's Zebra server answers records suppressed from the OPAC and non-public item notes (bug 42952), so Silene reads Koha through OAI-PMH only (decision I-41).
-- **Authentication:** Anonymous preferred; never the source's administrator password.
-- **Formats:** OAI-PMH (oai_dc, MARCXML)
-- **Limits:** Bounded harvest; Retry-After honoured.
-- **Visibility:** harvest_scope — Public records only; item policy and hidden records verified; no patron data. Unknown visibility blocks publication.
-- **Synchronisation and deletions:** Incremental where the interface allows it; otherwise full re-extraction.
-- **When not eligible:** falls back to `oai-pmh`.
+- **Status:** Experimental. Lot L5-d: qualified against Koha 25.11.11 in MARC 21 and UNIMARC by the Koha jobs of the qualification workflow (tests/qualification/koha); certified once a run passes both.
+- **Source configuration:** The address of a Koha OPAC, 25.11.05 or later (before 25.12), with its OAI-PMH server enabled (Administration, System preferences, Web services: OAI-PMH set to Enable, OAI-PMH:DeletedRecord set to persistent), read anonymously at /cgi-bin/koha/oai.pl; the OPAC's home page at the same address proves the version. The MARC flavour (MARC 21 or UNIMARC) is proposed from the records and confirmed by the operator; the OAI sets are the collections. Never through SRU: Koha's Zebra server answers records suppressed from the OPAC and non-public item notes (bug 42952), so Silene reads Koha through OAI-PMH only (decision I-41).
+- **Authentication:** Anonymous only; never a Koha account.
+- **Formats:** OAI-PMH, MARCXML (prefix chosen by its namespace)
+- **Limits:** Bounded harvest (pages, duration); Retry-After honoured; resumption tokens followed with cycle detection.
+- **Visibility:** harvest_scope — What Koha's OAI-PMH serves anonymously, which applies the OPAC's rules since 25.11.05: a record suppressed from the OPAC (942$n, OpacSuppression) or whose items are all hidden (OpacHiddenItems with OpacHiddenItemsHidesRecord) is served as deleted and withdrawn; subfields hidden at the OPAC are left out. Read in MARCXML without items: item fields (952, 995), local fields (9XX) and local subfields ($9) are dropped before anything is stored; publishing items, a widening (I-32), is not offered in this version. Suppressing a record changes its datestamp and is withdrawn at the next synchronisation; a change of the OpacHiddenItems rules does not, and is withdrawn at the next full reconciliation, at most visibility_max_age_hours (24 hours) later (decision I-44). No patron data is read. Unknown visibility blocks publication.
+- **Synchronisation and deletions:** Incremental from the last harvest (OAI-PMH from/until), and a full reconciliation at least every 24 hours (decision I-6): a record Koha serves as deleted (deleted, suppressed, or all its items hidden) is withdrawn, with a tombstone only if Silene served it (I-7). Changes of the OpacHiddenItems rules do not move a record's datestamp: they are taken up at the full reconciliation (I-44).
+- **Refused:** 0 ≤ v < 25.11.05 — OpacSuppression is not applied to OAI-PMH (Koha bug 37713): records hidden from the OPAC are served (https://bugs.koha-community.org/bugzilla3/show_bug.cgi?id=37713). Update Koha to 25.11.05 or later. No fallback, no acknowledgement.
+- **Refused:** 25.12 ≤ v < 26.05 — Koha's development series before 26.05.00, which may predate the fix of bug 37713: records hidden from the OPAC may be served over OAI-PMH (https://bugs.koha-community.org/bugzilla3/show_bug.cgi?id=37713). Use a stable Koha release, 25.11.05 or later. No fallback, no acknowledgement.
+- **Refused:** a version that cannot be read (no fallback, no acknowledgement).
+- **When not eligible:** falls back to `oai-pmh`, except in a refused version.
 
 ### Omeka S
 

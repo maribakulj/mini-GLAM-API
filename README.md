@@ -1171,6 +1171,23 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     request), the index having found a record the run read, and only it
     (`409 id_index_unusable` otherwise). Direct mode (searching the SRU
     server live) is deferred after V1.
+  - **Koha** (lot L5-d): kind `koha`, the OPAC's address (stored as
+    `…/cgi-bin/koha/oai.pl`) and the MARC flavour (`metadata_prefix`:
+    `marc21` or `unimarc`, proposed by the mapping proposal from the
+    records). Read through Koha's OAI-PMH server only (never SRU, I-41),
+    in MARCXML chosen by namespace, items (952, 995), local fields (9XX)
+    and `$9` dropped; mapping profiles `koha-marc21-v1` and
+    `koha-unimarc-v1`. Detection confirms Koha with two proofs, its
+    `Identify` on Koha's path and the version in the OPAC's asset names
+    (I-43). Koha before 25.11.05, or 25.12 to 26.04, serves over OAI-PMH
+    records its OPAC hides (bug 37713): level D, refused before anything
+    is read, as is a Koha whose version cannot be read, whatever the
+    connector, the generic OAI-PMH one included (I-42, registry
+    `unsafe_ranges`, « Refused versions » in
+    [docs/compatibility.md](./docs/compatibility.md)). Supported range
+    25.11.05 ≤ v < 25.12. A change of the `OpacHiddenItems` rules is seen
+    by the full reconciliation, at most `visibility_max_age_hours` later
+    (I-44). The simple assistant takes it from the OPAC's address.
   - **OAI-PMH — Dublin Core** (S22): universal SIGB/OAI protocol.
     Generic mode (decision I-6): Silene publishes what the repository
     serves anonymously, on the operator's acknowledgement, which names
@@ -1363,7 +1380,16 @@ Dublin Core XSDs, resumption tokens followed to the end, full and
 incremental harvests (`from`/`until`) on real changes the harness makes
 at the source, hidden records received as deleted, no tombstone for a
 record never served, no canary on any public surface or in the store.
-The Koha profile itself is lot L5-d.
+The Koha profile (lot L5-d) is qualified in the same jobs
+(`tests/qualification/koha/test_qualification_koha.py`, its report the
+job's): detection confirmed at the installed version, a `koha` source
+synchronised in MARCXML storing exactly what Koha serves, no canary,
+no item, the other flavour refused, a resumed run, and the withdrawals
+of a record suppressed (942$n, next incremental), hidden by an
+`OpacHiddenItems` rule (full reconciliation) and deleted; the simple
+assistant runs in a browser from the OPAC's address
+(`tests/browser/test_l5d_qualification_koha.py`). Its offline tests are
+`tests/security/test_v1_l5d_koha.py`.
 Without Playwright or a Chromium it can launch, the suite is skipped;
 `SILENE_TEST_BROWSER=required` (the CI `browser` job, a release gate)
 turns that into a failure.

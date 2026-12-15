@@ -17,7 +17,7 @@
     <label>
       {{ t('imports.add.kind') }}
       <select name="kind">
-        {% for kind in ['oaipmh', 'oaipmh_lido', 'oaipmh_marcxml', 'oaipmh_ead', 'lido_file', 'marc_file', 'marcxml_file', 'csv_file', 'ead_file', 'dc_xml_file', 'omeka_s', 'sru'] %}
+        {% for kind in ['oaipmh', 'oaipmh_lido', 'oaipmh_marcxml', 'oaipmh_ead', 'lido_file', 'marc_file', 'marcxml_file', 'csv_file', 'ead_file', 'dc_xml_file', 'omeka_s', 'sru', 'koha'] %}
         <option value="{{ kind }}"{% if loop.first %} selected{% endif %}>{{ t('imports.kind.' ~ kind) }}</option>
         {% endfor %}
       </select>

@@ -48,11 +48,12 @@ pytestmark = [
     pytest.mark.qualification,
     pytest.mark.skipif(not SRU_URL, reason="needs a Koha instance (SILENE_QUAL_KOHA_SRU_URL)"),
 ]
+# A harness check: it must pass, and qualifies nothing (conftest.py).
+QUALIFIES = False
 
 
 @pytest.fixture(autouse=True)
 def _sentinel_only(qual_facts: dict[str, Any]) -> None:
-    qual_facts["qualifies"] = False
     qual_facts["sru_sentinel"] = "Koha bug 42952 (I-41): Zebra's public server, anonymous"
 
 

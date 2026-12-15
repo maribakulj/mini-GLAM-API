@@ -12,7 +12,8 @@ name: Qualification
 # Koha 25.11.11 (lot L5-b, decisions I-46, I-48, I-49) runs with
 # koha-testing-docker, one instance per MARC flavour: images by digest,
 # KTD, koha-misc4dev and Koha pinned in scripts/qualification/koha/koha.sh.
-# Each Koha job also runs the SRU sentinel (lot L5-e, I-41) and the generic
+# Each Koha job runs the Koha profile's suite and the simple assistant in a
+# browser (lot L5-d), the SRU sentinel (lot L5-e, I-41) and the generic
 # OAI-PMH suite on Koha's repository (lot L5-c, I-48).
 
 on:
@@ -32,6 +33,7 @@ on:
       - "app/admin_ui/assistant_routes.py"
       - "app/admin_ui/templates/setup/assistant/**"
       - "tests/browser/test_l6f_qualification_omeka.py"
+      - "tests/browser/test_l5d_qualification_koha.py"
       - "app/public_api/**"
       - "app/adapters/mirror/**"
       - "scripts/qualification/**"
@@ -219,7 +221,7 @@ jobs:
   koha:
     name: Koha 25.11.11 (${{ matrix.flavour }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -270,18 +272,46 @@ jobs:
           scripts/qualification/koha/install.sh "${{ matrix.flavour }}"
           cat "$SILENE_QUAL_WORKDIR/koha-${{ matrix.flavour }}/instance.env" >> "$GITHUB_ENV"
 
-      # Lot L5-e: the SRU sentinel (bug 42952, I-41) runs with the preflight.
+      # Lot L5-e: the SRU sentinel (bug 42952, I-41) runs with the preflight,
+      # on the instance as installed. Harness checks: they qualify nothing.
       - name: Preflight (every canary in Koha's database) and SRU sentinel
-        run: pytest -m qualification --no-cov -p no:randomly tests/qualification/koha
+        run: >-
+          SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-koha-preflight-${{ matrix.flavour }}.json"
+          pytest -m qualification --no-cov -p no:randomly
+          tests/qualification/koha/test_preflight_koha.py
+          tests/qualification/koha/test_sru_sentinel_koha.py
 
       - name: Record fixtures (dataset records only)
         run: |
           python scripts/qualification/koha/record_fixtures.py \
             --instance-env "$SILENE_QUAL_KOHA_DIR/instance.env" --out "$SILENE_QUAL_KOHA_FIXTURES"
 
+      - name: Install Chromium (the build the locked playwright expects)
+        run: python -m playwright install --with-deps chromium
+
+      # Lot L5-d: an operator's browser takes the simple assistant from
+      # screen 0 to the go-live with the OPAC's address, before any change.
+      - name: The simple assistant in a browser
+        env:
+          SILENE_TEST_BROWSER: required
+          SILENE_AXE_REPORT_DIR: ${{ runner.temp }}/axe-report-koha-${{ matrix.flavour }}
+        run: >-
+          pytest -m "browser and qualification" --no-cov -p no:randomly
+          tests/browser/test_l5d_qualification_koha.py
+
+      # Lot L5-d: the Koha profile's suite (the job's report), in one session
+      # with the preflight, before its changes, and the sentinel, which reads
+      # records it does not change. Its changes go through koha.sh mutate,
+      # which keeps the descriptor current for the generic suite after it.
+      - name: Koha profile (tests/qualification/koha)
+        env:
+          SILENE_QUAL_DESTRUCTIVE: "1"
+        run: pytest -m qualification --no-cov -p no:randomly tests/qualification/koha
+
       # Lot L5-c (I-48): the generic OAI-PMH suite on Koha's repository, its
       # own report. Last: its incremental tests change records at the source
-      # (koha.sh mutate), the fixtures above are recorded before.
+      # (koha.sh mutate) from the state the Koha suite left (the descriptor
+      # says it); the fixtures above are recorded before any change.
       - name: Generic OAI-PMH suite (tests/qualification/oai_generic)
         env:
           SILENE_QUAL_DESTRUCTIVE: "1"
@@ -300,7 +330,9 @@ jobs:
           name: qualification-koha-25.11.11-${{ matrix.flavour }}
           path: |
             ${{ runner.temp }}/qualification-report-koha-25.11.11-${{ matrix.flavour }}.json
+            ${{ runner.temp }}/qualification-report-koha-preflight-${{ matrix.flavour }}.json
             ${{ runner.temp }}/qualification-report-oai-generic-koha-25.11.11-${{ matrix.flavour }}.json
+            ${{ runner.temp }}/axe-report-koha-${{ matrix.flavour }}
             ${{ runner.temp }}/silene-qualification/koha-${{ matrix.flavour }}/oai-repository.json
             ${{ runner.temp }}/koha-fixtures/${{ matrix.flavour }}
             ${{ runner.temp }}/silene-qualification/koha-${{ matrix.flavour }}/logs

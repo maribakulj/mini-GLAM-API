@@ -1390,6 +1390,10 @@ Le système doit toujours répondre avec un code métier stable.
 - `no_active_generation` (synchronisation incrémentale sans rien de publié pour la source)
 - `full_only` (une source Omeka S se synchronise en complet ou en reconstruction seulement : son API ne date pas les suppressions, lot L4-b ; de même une source SRU, qui ne liste ni changements ni suppressions, lot L5-a)
 - `acknowledgement_required` (400 : une source `sru` n'est créée qu'avec `acknowledge: true`. SRU ne connaît ni public ni privé et Silene publie tout ce que la base répond anonymement ; le texte nomme le Zebra de Koha, bogue 42952, et renvoie à l'OAI-PMH, décision I-40, lot L5-a)
+- `support_level_refused` (409 à la synchronisation et à l'échantillon : la source est de niveau D, par exemple un Koha d'une version refusée ou de version illisible ; rien n'est lu, décision I-42, lot L5-d)
+- `marc_flavour_mismatch` (409 : les notices Koha lues ne sont pas dans la variante MARC confirmée, ou l'assistant reprend une source Koha dans l'autre variante ; rien n'est écrit, décision I-46, lot L5-d)
+- `koha_format_unavailable` (409 : l'OAI-PMH de Koha n'annonce aucun format dans l'espace de noms MARCXML, lot L5-d)
+- `koha_items_unavailable` (409 : aucun format MARCXML de Koha ne porte les exemplaires demandés ; réservé à l'élargissement aux exemplaires, reporté, lot L5-d)
 - `enumeration_refused` (409 : le serveur SRU refuse `cql.allRecords`, niveau D ; aucune autre requête n'est inventée et rien n'est retiré, décision I-40, lot L5-a)
 - `record_schema_mismatch` (502 : une notice SRU arrive dans un autre schéma ou un autre espace de noms que celui demandé ; le job échoue et rien n'est retiré, lot L5-a)
 - `id_index_unusable` (409 : l'index d'identifiant exact choisi pour une source SRU ne retrouve pas une notice que la lecture vient de lister, ou en rend d'autres ; rien n'est retiré, lot L5-a)
@@ -1548,6 +1552,41 @@ réviser.
   Koha 25.11.11 en MARC 21 et en UNIMARC. Chaque autre dépôt réel de
   la CI ajoute sa ligne (I-48). MARCXML, LIDO et EAD en OAI-PMH ne
   sont pas qualifiés par cette ligne.
+
+### 25.4 ter Koha *(miroir, OAI-PMH, lot L5-d)*
+
+- Détection (décision I-43) : `Identify` valide sur `/cgi-bin/koha/oai.pl`
+  (preuve de structure) et version lue dans le suffixe des actifs de
+  l'OPAC à la même origine (`_25.1111000` = 25.11.11), sur au moins deux
+  actifs de même valeur, décodée strictement. `confirmé` exige les deux
+  preuves ; sinon `probable`, version inconnue. Les sondes de Koha vont à
+  l'installation, quelle que soit l'adresse donnée ; aucune sonde SRU.
+- Versions refusées (champ de registre `unsafe_ranges`, décision I-42) :
+  `0 ≤ v < 25.11.05` et `25.12 ≤ v < 26.05` (bogue 37713, l'OAI-PMH sert
+  les notices masquées à l'OPAC) et version illisible : niveau D, sans
+  repli ni acquittement, quel que soit le connecteur choisi (une source
+  `oaipmh` sur le chemin de Koha est vérifiée aussi). Une plage refusée
+  ne chevauche aucune plage prise en charge. Plage prise en charge :
+  `25.11.05 ≤ v < 25.12` ; au-delà des plages refusées, C avec repli
+  générique B.
+- Lecture : MARCXML, format choisi par l'espace de noms (premier jeton
+  de `metadataNamespace`), sans exemplaires ; variante MARC (MARC 21 ou
+  UNIMARC) proposée d'après l'échantillon et confirmée par l'opérateur,
+  vérifiée sur chaque page (décision I-46). Exemplaires (952, 995),
+  champs locaux (9XX) et sous-champs `$9` écartés avant toute lecture ;
+  identifiant : le biblionumber. Profils `koha-marc21-v1` et
+  `koha-unimarc-v1`. La version est reprouvée avant chaque
+  synchronisation.
+- Visibilité `harvest_scope` (décision I-44) : 942$n et suppressions
+  vus à la synchronisation suivante ; une règle `OpacHiddenItems`
+  changée sans toucher la notice, à la réconciliation complète, au plus
+  `visibility_max_age_hours` plus tard. La publication des exemplaires
+  n'est pas offerte en V1.
+- Assistant : détection → variante confirmée → collections = sets →
+  aperçu → publication ; version refusée ou illisible : fiche
+  d'assistance.
+- Qualification : `tests/qualification/koha` dans les jobs Koha 25.11.11
+  (MARC 21, UNIMARC) ; `variant` dans `tested_versions`.
 
 ### 25.5 Règles
 
