@@ -1,12 +1,14 @@
-"""Lot L7-c: the release chain (decisions D-6, I-12; spec V1 INS-02, SEC-19, TST-19).
+"""Lot L7-c: the release chain (decisions D-6, I-12, I-20 to I-25; spec V1 INS-02, SEC-19, TST-19).
 
 The chain itself runs in GitHub Actions (``release.yml``): a pull request
-touching it gets a dry run, a pushed ``v*`` tag publishes. These tests pin
+or a dispatch gets a dry run, a pushed ``v*`` tag publishes. These tests pin
 what must hold whatever the run: nothing pushed, signed or published
-without a publishing tag run, minimal permissions, pinned tools, the real
-suites and docker-e2e as gates of publication, signing steps gated by
-their secrets, an explicit TST-19 skip; and they exercise the scripts the
-workflow calls (plan, OCI merge by digest, SHA256SUMS and SBOM checks).
+without a pushed tag, minimal permissions, pinned tools, the real suites
+and docker-e2e as gates of publication, secrets only in the jobs of the
+``release`` environment, an explicit TST-19 skip; and they exercise the
+scripts the workflow calls (plan, OCI merge by digest, SHA256SUMS and SBOM
+checks). The publication itself (lot L7-e) is in
+``test_v1_l7e_publication.py``.
 """
 
 from __future__ import annotations
@@ -28,13 +30,18 @@ from typing import Any
 import pytest
 import yaml
 
+from tests._release_fakes import Fakes
+
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 RELEASE_DIR = ROOT / "scripts" / "release"
 SHELL_SCRIPTS = sorted(RELEASE_DIR.glob("*.sh"))
 TAG_CONDITION = "startsWith(github.ref, 'refs/tags/v')"
 PUBLISH_CONDITION = "needs.plan.outputs.publish == 'true'"
-PUBLISHING_JOBS = {"publish-image", "github-release"}
+PUBLISHING_JOBS = {"publish"}
+SIGNING_JOBS = {"sign-windows", "sign-macos"}
+ENVIRONMENT_JOBS = PUBLISHING_JOBS | SIGNING_JOBS
+PUSH_CONDITION = "github.event_name == 'push'"
 ISSUER = "https://token.actions.githubusercontent.com"
 
 
@@ -64,7 +71,7 @@ def _is_sensitive(step: dict[str, Any]) -> bool:
     run = str(step.get("run", ""))
     env = json.dumps(step.get("env", {}))
     if uses.split("@")[0] in {
-        "softprops/action-gh-release",
+        "SignPath/github-action-submit-signing-request",
         "actions/attest-build-provenance",
         "actions/attest",
         "actions/attest-sbom",
@@ -79,9 +86,8 @@ def _is_sensitive(step: dict[str, Any]) -> bool:
         "docker login",
         "docker push",
         "skopeo login",
-        "gh release create",
-        "gh release upload",
-        "signtool",
+        "github-release.sh",
+        "registry-state.sh",
         "notarytool",
         "--identity",
         "security import",
@@ -107,11 +113,11 @@ def _transitive_needs(job: str) -> set[str]:
 # ---------------------------------------------------------------------------
 
 
-def test_triggers_tag_dispatch_dry_run_and_pull_requests() -> None:
+def test_triggers_tag_dispatch_and_pull_requests() -> None:
     on = RELEASE["on"]
     assert on["push"] == {"tags": ["v*.*.*"]}
-    dry_run = on["workflow_dispatch"]["inputs"]["dry_run"]
-    assert dry_run["type"] == "boolean" and dry_run["default"] is True
+    # I-20: no input, a dispatch is always a dry run.
+    assert on["workflow_dispatch"] in (None, {})
     paths = on["pull_request"]["paths"]
     for path in (
         ".github/workflows/release.yml",
@@ -126,7 +132,7 @@ def test_every_gate_runs_on_pull_requests() -> None:
     """The dry run of a pull request exercises the whole chain but publication."""
     for name, job in JOBS.items():
         condition = str(job.get("if", ""))
-        if name in PUBLISHING_JOBS:
+        if name in ENVIRONMENT_JOBS:
             continue
         assert "github.event_name" not in condition, name
         assert "refs/tags" not in condition, name
@@ -137,46 +143,44 @@ def test_every_gate_runs_on_pull_requests() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_publishing_jobs_need_a_publishing_tag_run() -> None:
-    for name in PUBLISHING_JOBS:
+def test_publishing_jobs_need_a_pushed_tag() -> None:
+    for name in ENVIRONMENT_JOBS:
         condition = str(JOBS[name]["if"])
         assert PUBLISH_CONDITION in condition and TAG_CONDITION in condition, name
+        assert PUSH_CONDITION in condition, name  # I-20: never a dispatch
         assert "github.repository_owner == 'maribakulj'" in condition, name
 
 
-def test_every_sensitive_step_is_tag_gated() -> None:
+def test_every_sensitive_step_is_in_a_release_environment_job() -> None:
+    """Pushing, signing, publishing, reading a secret: only after approval."""
     sensitive = 0
     for name, job in JOBS.items():
-        job_gated = TAG_CONDITION in str(job.get("if", ""))
         for step in _steps(job):
             if not _is_sensitive(step):
                 continue
             sensitive += 1
-            if job_gated:
-                continue
-            condition = str(step.get("if", ""))
-            assert TAG_CONDITION in condition, (name, step.get("name"))
-            assert re.search(r"env\.SIGN_[A-Z]+ == 'true'", condition), (name, step.get("name"))
-    assert sensitive >= 10  # the classifier still sees the publishing steps
+            assert name in ENVIRONMENT_JOBS, (name, step.get("name"))
+            assert job["environment"] == "release", name
+            condition = str(job["if"])
+            assert TAG_CONDITION in condition and PUSH_CONDITION in condition, name
+    assert sensitive >= 14  # the classifier still sees the publishing and signing steps
 
 
 def test_only_publishing_jobs_hold_write_permissions() -> None:
     assert RELEASE["permissions"] == {"contents": "read"}
     for name, job in JOBS.items():
         permissions = job.get("permissions")
-        if name == "publish-image":
+        if name == "publish":
+            # I-22: the union of the former publish-image and github-release.
             assert permissions == {
-                "contents": "read",
+                "contents": "write",
                 "packages": "write",
                 "id-token": "write",
                 "attestations": "write",
             }
-        elif name == "github-release":
-            assert permissions == {
-                "contents": "write",
-                "id-token": "write",
-                "attestations": "write",
-            }
+        elif name in {"plan", "sign-windows"}:
+            # The release environment's protection; SignPath reads the run.
+            assert permissions == {"contents": "read", "actions": "read"}, name
         else:
             assert permissions in (None, {"contents": "read"}), name
     for called in ("ci.yml", "server-archive.yml"):
@@ -192,10 +196,21 @@ def test_the_registry_of_a_dry_run_is_local() -> None:
 
 
 def test_no_secret_outside_publication_and_signing() -> None:
+    """I-22, I-25, I-30: secrets only in the jobs of the release environment.
+
+    No gate reads one, ``desktop`` included; publish reads only the run's
+    GITHUB_TOKEN; the signing jobs read their platform's secrets.
+    """
     for name, job in JOBS.items():
-        if name in PUBLISHING_JOBS or name == "desktop":
-            continue
-        assert "secrets." not in json.dumps(job), name
+        found = set(re.findall(r"secrets\.([A-Z0-9_]+)", json.dumps(job)))
+        if name == "publish":
+            assert found == {"GITHUB_TOKEN"}, found
+        elif name == "sign-windows":
+            assert found == {"SIGNPATH_API_TOKEN"}, found
+        elif name == "sign-macos":
+            assert found and all(secret.startswith("APPLE_") for secret in found), found
+        else:
+            assert not found, (name, found)
 
 
 # ---------------------------------------------------------------------------
@@ -204,7 +219,7 @@ def test_no_secret_outside_publication_and_signing() -> None:
 
 
 def test_publication_is_gated_by_the_real_suites_and_docker_e2e() -> None:
-    gates = _transitive_needs("publish-image")
+    gates = _transitive_needs("publish")
     for gate in (
         "plan",
         "ci",
@@ -216,9 +231,11 @@ def test_publication_is_gated_by_the_real_suites_and_docker_e2e() -> None:
         "wheel",
         "desktop",
         "bundle",
+        "gates",
     ):
         assert gate in gates, gate
-    assert {"publish-image", "bundle"} <= _transitive_needs("github-release")
+    for name in SIGNING_JOBS:
+        assert {"gates", "bundle", "docker-e2e", "archive-upgrade"} <= _transitive_needs(name)
 
 
 def test_ci_is_reused_with_its_real_backend_matrix() -> None:
@@ -261,7 +278,7 @@ def test_images_are_built_natively_and_merged_by_digest() -> None:
     text = json.dumps(RELEASE)
     assert "setup-qemu-action" not in text and "binfmt" not in text
     assert "oci_merge.py" in json.dumps(JOBS["image-index"])
-    push = json.dumps(JOBS["publish-image"])
+    push = json.dumps(JOBS["publish"])
     assert "VERIFIED_DIGEST" in push and "needs.image-index.outputs.digest" in push
 
 
@@ -276,7 +293,9 @@ def test_tst19_skip_is_logged_never_silent() -> None:
         assert "::warning title=TST-19 skipped" in runs, name
         assert "TST19_REASON" in runs, name
     upgrade = json.dumps(JOBS["archive-upgrade"])
-    assert "test-systemd.sh" in upgrade and "sha256sum --strict -c" in upgrade
+    assert "test-systemd.sh" in upgrade and "previous-archive.sh" in upgrade
+    script = (RELEASE_DIR / "previous-archive.sh").read_text(encoding="utf-8")
+    assert "cosign verify-blob" in script and "sha256sum --strict -c" in script
 
 
 def test_docker_e2e_starts_silene_run_and_checks_the_backup() -> None:
@@ -294,44 +313,55 @@ def test_docker_e2e_starts_silene_run_and_checks_the_backup() -> None:
 
 
 def test_cosign_is_keyless_and_verified() -> None:
-    publish = json.dumps(JOBS["publish-image"]) + json.dumps(JOBS["github-release"])
+    publish = json.dumps(JOBS["publish"])
     assert "cosign sign --yes --recursive" in publish
     assert "cosign sign-blob --yes --bundle" in publish
     assert "cosign attest --yes --type cyclonedx" in publish
     assert "--key" not in publish
     assert publish.count(ISSUER) >= 2
-    assert "--certificate-identity-regexp" in publish
+    # Verified against this very tag, not any tag.
+    assert publish.count("release.yml@refs/tags/$TAG") == 2
     install = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
     assert "cosign verify-blob" in install and "cosign verify " in install
     assert ISSUER in install and "--certificate-identity-regexp" in install
 
 
 def test_platform_signing_is_secret_gated() -> None:
+    """I-25: signing jobs after approval, enabled by a variable, never desktop.
+
+    The secrets live in the release environment; a variable (readable in a
+    job's ``if:``, unlike a secret) enables each platform, and plan freezes
+    the choice for the whole run.
+    """
     desktop = JOBS["desktop"]
-    for variable, secret in (
-        ("SIGN_MACOS", "secrets.APPLE_CERTIFICATE_P12 != ''"),
-        ("SIGN_WINDOWS", "secrets.WINDOWS_CERTIFICATE_PFX != ''"),
-    ):
-        value = desktop["env"][variable]
-        assert secret in value and TAG_CONDITION in value and PUBLISH_CONDITION in value
+    assert "secrets." not in json.dumps(desktop)
     by_name = {s.get("name"): s for s in _steps(desktop)}
-    windows = by_name["Sign the MSI (Windows Authenticode)"]
-    assert "env.SIGN_WINDOWS == 'true'" in windows["if"]
-    macos = by_name["Package (macOS, signed and notarized)"]
-    assert "env.SIGN_MACOS == 'true'" in macos["if"]
-    unsigned = by_name["Package (unsigned)"]
-    assert unsigned["if"] == "matrix.name != 'macOS' || env.SIGN_MACOS != 'true'"
-    # Secrets reach scripts through env, never pasted into the command.
-    for step in _steps(desktop):
-        assert "${{ secrets." not in str(step.get("run", "")), step.get("name")
+    assert "if" not in by_name["Package (unsigned)"]  # always unsigned here
+    for name, variable, frozen in (
+        ("sign-windows", "vars.SIGNPATH_PROJECT_SLUG != ''", "sign_windows"),
+        ("sign-macos", "vars.MACOS_SIGNING == 'developer-id'", "sign_macos"),
+    ):
+        job = JOBS[name]
+        assert job["environment"] == "release"
+        condition = job["if"]
+        assert variable in condition and f"needs.plan.outputs.{frozen} == 'true'" in condition
+        assert PUBLISH_CONDITION in condition and PUSH_CONDITION in condition
+        assert TAG_CONDITION in condition
+        # Secrets reach scripts through env or action inputs, never a command.
+        for step in _steps(job):
+            assert "secrets." not in str(step.get("run", "")), step.get("name")
     signing = (ROOT / "docs" / "signing.md").read_text(encoding="utf-8")
+    macos = json.dumps(JOBS["sign-macos"])
     for secret in (
         "APPLE_CERTIFICATE_P12",
         "APPLE_SIGNING_IDENTITY",
+        "APPLE_INSTALLER_IDENTITY",
         "APPLE_NOTARY_PASSWORD",
-        "WINDOWS_CERTIFICATE_PFX",
     ):
-        assert secret in signing and secret in json.dumps(desktop)
+        assert secret in signing and secret in macos, secret
+    assert "SIGNPATH_API_TOKEN" in signing and "SIGNPATH_API_TOKEN" in json.dumps(
+        JOBS["sign-windows"]
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -384,42 +414,24 @@ def test_actions_and_pip_tools_are_pinned() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _git(repo: Path, *args: str) -> None:
-    env = {
-        **os.environ,
-        "GIT_AUTHOR_NAME": "t",
-        "GIT_AUTHOR_EMAIL": "t@example.org",
-        "GIT_COMMITTER_NAME": "t",
-        "GIT_COMMITTER_EMAIL": "t@example.org",
-    }
-    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env=env)
-
-
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    if shutil.which("git") is None:
-        pytest.skip("git not installed")
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "2.0.0"\n')
-    _git(repo, "init", "-q")
-    _git(repo, "add", ".")
-    _git(repo, "commit", "-q", "-m", "init")
     return repo
 
 
 def _plan(repo: Path, **env: str) -> dict[str, str]:
-    variables = {
-        key: value
-        for key, value in os.environ.items()
-        if not key.startswith("GITHUB_") and key != "DRY_RUN"
-    }
+    """plan.sh with a fake ``gh``: the reference repository has no release."""
+    fakes = Fakes(repo.parent / f"fakes-{len(list(repo.parent.glob('fakes-*')))}")
+    fakes.route("GET", "repos/maribakulj/mini-GLAM-API/releases?per_page=100", [])
     result = subprocess.run(
         ["bash", str(RELEASE_DIR / "plan.sh")],
         capture_output=True,
         text=True,
         check=False,
-        env={**variables, "RELEASE_ROOT": str(repo), **env},
+        env=fakes.env(RELEASE_ROOT=str(repo), **env),
     )
     if result.returncode != 0:
         raise AssertionError(result.stderr)
@@ -435,8 +447,8 @@ TAG = {"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": "v2.0.0"}
         ({"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF_TYPE": "branch"}, "false"),
         ({"GITHUB_EVENT_NAME": "push", **TAG}, "true"),
         ({"GITHUB_EVENT_NAME": "workflow_dispatch", **TAG}, "false"),
-        ({"GITHUB_EVENT_NAME": "workflow_dispatch", "DRY_RUN": "true", **TAG}, "false"),
-        ({"GITHUB_EVENT_NAME": "workflow_dispatch", "DRY_RUN": "false", **TAG}, "true"),
+        # I-20: the former dry_run input is not read any more.
+        ({"GITHUB_EVENT_NAME": "workflow_dispatch", "DRY_RUN": "false", **TAG}, "false"),
         (
             {
                 "GITHUB_EVENT_NAME": "workflow_dispatch",
@@ -448,7 +460,7 @@ TAG = {"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": "v2.0.0"}
         ({"GITHUB_EVENT_NAME": "pull_request", **TAG}, "false"),
     ],
 )
-def test_plan_publishes_only_a_tag_run(repo: Path, env: dict[str, str], publish: str) -> None:
+def test_plan_publishes_only_a_pushed_tag(repo: Path, env: dict[str, str], publish: str) -> None:
     plan = _plan(repo, **env)
     assert plan["publish"] == publish
     assert plan["version"] == "2.0.0" and plan["image"] == "ghcr.io/maribakulj/silene"
@@ -462,23 +474,13 @@ def test_plan_refuses_a_tag_that_does_not_match(repo: Path) -> None:
 def test_plan_without_previous_release_skips_tst19_with_a_reason(repo: Path) -> None:
     plan = _plan(repo, GITHUB_EVENT_NAME="push", **TAG)
     assert plan["tst19"] == "skip" and plan["previous_tag"] == ""
-    assert "no previous release" in plan["tst19_reason"]
-
-
-def test_plan_finds_the_previous_final_release(repo: Path) -> None:
-    for tag in ("v1.0.0", "v1.10.0", "v1.9.3", "v2.0.0-rc1", "v2.0.0", "v3.0.0", "vnext"):
-        _git(repo, "tag", tag)
-    on_tag = _plan(repo, GITHUB_EVENT_NAME="push", **TAG)
-    assert (on_tag["tst19"], on_tag["previous_tag"]) == ("run", "v1.10.0")
-    assert on_tag["previous_version"] == "1.10.0"
-    # Not a tag run (pull request, dispatch on a branch): the newest release.
-    branch = _plan(repo, GITHUB_EVENT_NAME="pull_request", GITHUB_REF_TYPE="branch")
-    assert branch["previous_tag"] == "v3.0.0"
+    assert "first release" in plan["tst19_reason"]
 
 
 def test_plan_owner_is_lowercased(repo: Path) -> None:
     plan = _plan(repo, GITHUB_REPOSITORY_OWNER="SomeOrg")
     assert plan["image"] == "ghcr.io/someorg/silene" and plan["prerelease"] == "false"
+    assert plan["tst19_image"] == "ghcr.io/maribakulj/silene"
 
 
 # ---------------------------------------------------------------------------
@@ -740,10 +742,14 @@ def test_backup_manifest_records_the_state_schema(tmp_path: Path) -> None:
 def test_release_scripts_are_executable() -> None:
     assert {p.name for p in SHELL_SCRIPTS} == {
         "build-image.sh",
+        "check-environment.sh",
         "dry-run.sh",
+        "github-release.sh",
         "install-tools.sh",
         "plan.sh",
+        "previous-archive.sh",
         "push-image.sh",
+        "registry-state.sh",
         "sbom.sh",
     }
     for script in [*SHELL_SCRIPTS, ROOT / "scripts" / "docker-e2e.sh"]:

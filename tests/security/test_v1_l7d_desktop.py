@@ -5,10 +5,11 @@ and a macOS runner). These tests pin what must hold there: valid
 Briefcase 0.4.8 targets (output format ``app``, ``-p msi`` / ``-p pkg``),
 an install test on the same runner after packaging (install, ``selfcheck``
 with no Python on the ``PATH``, headless launch, assistant probed on
-loopback, stop, uninstall), preview naming, pinned runners, signing still
-gated by its secrets, no Linux desktop package. They also exercise the
-launcher: ``--selfcheck``, ``--headless``, backup before migration at
-start (I-12) and the restore marker (I-19), in process and for real.
+loopback, stop, uninstall), preview naming, pinned runners, no secret
+and no signing in ``desktop`` (signing jobs: lot L7-e), no Linux desktop
+package. They also exercise the launcher: ``--selfcheck``, ``--headless``,
+backup before migration at start (I-12) and the restore marker (I-19), in
+process and for real.
 """
 
 from __future__ import annotations
@@ -240,24 +241,21 @@ def test_desktop_package_reads_no_secret_and_signs_nothing() -> None:
     assert PACKAGE["permissions"] == {"contents": "read"}
 
 
-def test_release_signing_stays_gated_and_packages_a_pkg() -> None:
+def test_release_desktop_signs_nothing_and_sign_macos_packages_a_pkg() -> None:
+    """I-25, I-30: desktop builds unsigned on every run and reads no secret;
+    sign-macos (release environment, publishing tag push) signs a .pkg."""
     job = RELEASE["jobs"]["desktop"]
-    for variable, secret in (
-        ("SIGN_MACOS", "secrets.APPLE_CERTIFICATE_P12 != ''"),
-        ("SIGN_WINDOWS", "secrets.WINDOWS_CERTIFICATE_PFX != ''"),
-    ):
-        value = job["env"][variable]
-        assert secret in value and "needs.plan.outputs.publish == 'true'" in value
-        assert "startsWith(github.ref, 'refs/tags/v')" in value
+    text = json.dumps(job)
+    assert "secrets." not in text and "SIGN_" not in text
+    for word in ("--identity", "notarytool", "security import"):
+        assert word not in text, word
     by_name = {s.get("name"): s for s in _steps(job)}
-    signed = by_name["Package (macOS, signed and notarized)"]
-    assert "env.SIGN_MACOS == 'true'" in signed["if"]
-    assert "-p pkg" in signed["run"]  # without it Briefcase makes a .dmg
-    assert by_name["Package (unsigned)"]["if"] == (
-        "matrix.name != 'macOS' || env.SIGN_MACOS != 'true'"
-    )
-    assert "env.SIGN_WINDOWS == 'true'" in by_name["Sign the MSI (Windows Authenticode)"]["if"]
-    # The install test and the naming read no secret.
+    assert "if" not in by_name["Package (unsigned)"]
+    sign = RELEASE["jobs"]["sign-macos"]
+    assert sign["environment"] == "release"
+    package = next(s for s in _steps(sign) if "briefcase package" in str(s.get("run", "")))
+    assert "-p pkg" in package["run"]  # without it Briefcase makes a .dmg
+    # The install test and the naming read no secret, in either job.
     for step in _steps(job):
         if step.get("name", "").startswith(("Install test", "Name the preview")):
             assert "secrets." not in json.dumps(step), step["name"]

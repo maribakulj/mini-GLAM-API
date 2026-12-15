@@ -23,7 +23,7 @@ proposal under review; `SPECS.md` stays the specification in force.
 
 ### V1 conformity, lot L7: distribution
 
-Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13, I-19, I-24, I-25.
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13, I-19, I-20 to I-25, I-30.
 
 - **Linux server archive (L7-a).** Decision D-6, I-12, INS-10, TST-23.
   Tests: `tests/security/test_v1_l7a_server_archive.py`, the
@@ -331,6 +331,90 @@ Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13, I-19, I
     Gatekeeper bypass, knowingly; data kept on uninstall; options) and
     *Release dry run* (dispatch before tagging, I-24); README;
     `docs/signing.md`; `docs/first-launch.md`; plan, *Écarts L7-d*.
+
+- **Conformant publication chain (L7-e, part 1).** Decisions I-20, I-21,
+  I-22, I-23, I-25, applied in the order of I-30. Tests:
+  `tests/security/test_v1_l7e_publication.py` (new; the scripts run
+  against fakes of `gh`, `cosign`, `skopeo`, `docker` and GitHub's
+  documented answers in `tests/fixtures/github/`),
+  `test_v1_l7c_release.py` and `test_v1_l7d_desktop.py` rewritten where
+  the decisions name them. The signed and publishing paths have not run:
+  they need the `release` environment, the signing accounts and a tag.
+  - *No secret in `desktop` (I-25, I-30).* The `desktop` gate always
+    builds and tests unsigned installers and reads no secret: the
+    `SIGN_MACOS`/`SIGN_WINDOWS` variables, the macOS keychain, notary and
+    `--identity` steps and the Windows Authenticode step with its PFX
+    certificate secrets are gone from it. It exposes the `artifact-id` of
+    the Windows installer it uploaded.
+  - *Protected `release` environment (I-22).* `publish-image` and
+    `github-release` become one `publish` job (`contents`, `packages`,
+    `id-token`, `attestations` in write). `publish`, `sign-windows` and
+    `sign-macos` alone carry `environment: release`; no other job reads a
+    secret, and `publish` reads only `GITHUB_TOKEN`. On a publishing run,
+    `plan` (now with `actions: read`) runs
+    `scripts/release/check-environment.sh` before any job names the
+    environment: it fails, naming the setting, when the environment is
+    missing, has no required reviewer, or does not restrict its
+    deployments. A `gates` job succeeds only when every gate did; the
+    signing jobs and `publish` start after it. The run summary announces
+    the approvals.
+  - *Transient draft (I-21).* `scripts/release/github-release.sh`
+    replaces `softprops/action-gh-release`: the release is created as a
+    draft with its files, downloaded again by its id into an empty
+    directory and checked (same file list and bytes as the bundle, every
+    Sigstore bundle verified with the identity pinned on the tag,
+    `sha256sum --strict -c SHA256SUMS`), then published by the same job
+    as its last step, pre-release per the version, *latest* for a final
+    version only.
+  - *Tag push only, idempotent re-run (I-20).* The `dry_run` input is
+    removed: `workflow_dispatch` has no input and never publishes, and
+    `plan.sh` no longer reads `DRY_RUN` (publish only for a pushed tag).
+    `publish` and the signing jobs require `github.event_name == 'push'`.
+    Re-running the failed jobs of a tag run is idempotent: a published
+    release for the tag stops `publish` before anything is pushed
+    (`preflight`); `scripts/release/registry-state.sh` skips the push of a
+    version already in the registry with the verified digest and refuses
+    another digest; drafts left by a failed attempt are deleted and
+    recreated. The image and blob signatures are verified against this
+    very tag's identity.
+  - *Strict TST-19 (I-23).* `plan.sh` finds the previous release among the
+    published final releases of the reference repository
+    (`maribakulj/mini-GLAM-API`, image `ghcr.io/maribakulj/silene`), not
+    among git tags or the run owner's releases, and outputs it with its
+    signing identity; TST-19 is skipped only before the first release.
+    `docker-e2e.sh` pulls `PREVIOUS_IMAGE` in three spaced attempts, then
+    fails with the likely causes, and with the new `PREVIOUS_IDENTITY`
+    verifies it with `cosign verify` by registry digest before running
+    that digest; `release.yml` no longer sets `PREVIOUS_REF` (kept for
+    `ci.yml`'s upgrade from `main`). `scripts/release/previous-archive.sh`
+    downloads the previous archive, `SHA256SUMS` and its Sigstore bundle,
+    verifies the signature then the sum, and fails when any is missing.
+  - *Signing jobs (I-25).* `sign-windows` (Ubuntu) submits the
+    `desktop-Windows` artifact the gate tested to SignPath
+    (`SignPath/github-action-submit-signing-request` pinned by commit,
+    v3.2; organization, project and policy in variables,
+    `SIGNPATH_API_TOKEN` in the environment), checks that an Authenticode
+    signature came back and uploads the signed MSI; it runs only when
+    `vars.SIGNPATH_PROJECT_SLUG` is set. `sign-macos` (macOS, when
+    `vars.MACOS_SIGNING == 'developer-id'`) builds the app again, then
+    imports the Developer ID certificates, packages with `--identity`
+    and the new `--installer-identity` (`APPLE_INSTALLER_IDENTITY`),
+    notarizes, and checks the signature, the stapled ticket and
+    Gatekeeper. `install-test-windows-signed` (Authenticode `Valid` and
+    timestamped) and `install-test-macos-signed` rerun the L7-d install
+    test on the signed installers, with no secret. `publish` swaps the
+    signed installers in under the same names, recomputes and verifies
+    `SHA256SUMS`, then attests and signs; the release notes say for each
+    installer whether it is signed. `plan` freezes the choice
+    (`sign_windows`, `sign_macos`) and refuses inconsistent variables.
+    Reference copy of the SignPath artifact configuration:
+    `scripts/release/signpath-artifact-configuration.xml`.
+  - *Docs.* `docs/signing.md` rewritten (no signing secret at repository
+    level, the `release` environment and its approvals, the publish
+    sequence, SignPath for Windows, Developer ID in `sign-macos`,
+    variables); INSTALL, *Verifying a release* (approval, draft, signed
+    installers), *Release dry run* (dispatch before tagging) and the new
+    *Re-running a release*; README; plan, *Écarts L7-e*.
 
 ### V1 conformity, lot L2-S: Solr
 

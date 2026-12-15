@@ -1,0 +1,45 @@
+{
+  "id": 4876543210,
+  "node_id": "EN_kwDOLb1example",
+  "name": "release",
+  "url": "https://api.github.com/repos/maribakulj/mini-GLAM-API/environments/release",
+  "html_url": "https://github.com/maribakulj/mini-GLAM-API/deployments/activity_log?environments_filter=release",
+  "created_at": "2026-12-15T10:00:00Z",
+  "updated_at": "2026-12-15T10:05:00Z",
+  "can_admins_bypass": true,
+  "protection_rules": [
+    {
+      "id": 31001,
+      "node_id": "GA_kwDOLb1example1",
+      "prevent_self_review": false,
+      "type": "required_reviewers",
+      "reviewers": [
+        {
+          "type": "User",
+          "reviewer": {
+            "login": "maribakulj",
+            "id": 1000001,
+            "node_id": "MDQ6VXNlcjEwMDAwMDE=",
+            "avatar_url": "https://avatars.githubusercontent.com/u/1000001?v=4",
+            "gravatar_id": "",
+            "url": "https://api.github.com/users/maribakulj",
+            "html_url": "https://github.com/maribakulj",
+            "followers_url": "https://api.github.com/users/maribakulj/followers",
+            "following_url": "https://api.github.com/users/maribakulj/following{/other_user}",
+            "gists_url": "https://api.github.com/users/maribakulj/gists{/gist_id}",
+            "starred_url": "https://api.github.com/users/maribakulj/starred{/owner}{/repo}",
+            "subscriptions_url": "https://api.github.com/users/maribakulj/subscriptions",
+            "organizations_url": "https://api.github.com/users/maribakulj/orgs",
+            "repos_url": "https://api.github.com/users/maribakulj/repos",
+            "events_url": "https://api.github.com/users/maribakulj/events{/privacy}",
+            "received_events_url": "https://api.github.com/users/maribakulj/received_events",
+            "type": "User",
+            "user_view_type": "public",
+            "site_admin": false
+          }
+        }
+      ]
+    }
+  ],
+  "deployment_branch_policy": null
+}

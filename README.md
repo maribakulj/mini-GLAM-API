@@ -75,8 +75,9 @@ roadmap in early sprints are now in the codebase:
    each pull request touching the desktop app (``desktop-package.yml``),
    installs them on a clean runner, runs ``silene selfcheck`` with no
    Python on the ``PATH``, launches them headless and reaches the setup
-   assistant before uninstalling. No Linux desktop package. Signing steps
-   stay inactive until the certificates exist
+   assistant before uninstalling. No Linux desktop package. Signing
+   (SignPath for Windows, Developer ID for macOS) happens in dedicated
+   jobs after a maintainer's approval, inactive until the accounts exist
    ([docs/signing.md](./docs/signing.md)).
 3. **First-run UX** — ``silene start`` generates the admin key, opens
    the wizard via a one-time token, and persists runtime data under the
@@ -92,16 +93,20 @@ roadmap in early sprints are now in the codebase:
    tested by the ``server-archive`` workflow, released with its SBOM and
    a keyless signature by ``release.yml``. See [INSTALL.md](./INSTALL.md),
    *Linux server*.
-5. **Release chain** (lot L7-c) — on a ``v<version>`` tag,
-   ``release.yml`` reruns lint, tests, the real-backend suites and
-   docker-e2e on the image it built, tests the upgrade from the previous
-   release (TST-19), then publishes the OCI image
-   ``ghcr.io/maribakulj/silene`` (``linux/amd64`` and ``linux/arm64``,
-   built natively), the server archives, CycloneDX SBOMs, ``SHA256SUMS``,
-   SLSA provenance and cosign keyless signatures. Pull requests that touch
-   the chain run it as a dry run (nothing pushed, signed or published);
-   ``make release-dry-run`` does the same locally. No release has been
-   published yet: see [INSTALL.md](./INSTALL.md), *Verifying a release*.
+5. **Release chain** (lots L7-c, L7-e) — on a pushed ``v<version>`` tag,
+   the only publishing path, ``release.yml`` reruns lint, tests, the
+   real-backend suites and docker-e2e on the image it built, tests the
+   upgrade from the previous release's verified image and archive
+   (TST-19), then, once a maintainer approved the protected ``release``
+   environment, publishes the OCI image ``ghcr.io/maribakulj/silene``
+   (``linux/amd64`` and ``linux/arm64``, built natively), the server
+   archives, CycloneDX SBOMs, ``SHA256SUMS``, SLSA provenance and cosign
+   keyless signatures, as a draft release verified before it is
+   published. A failed run is resumed with *Re-run failed jobs*, which
+   never rewrites a published version. Pull requests and manual runs are
+   dry runs (nothing pushed, signed or published); ``make release-dry-run``
+   does the same locally. No release has been published yet: see
+   [INSTALL.md](./INSTALL.md), *Verifying a release*.
 
 **Maturity honesty.** Silene is past prototype but not yet packaged as
 a shrink-wrapped appliance: the Python / Docker install path is
@@ -1077,7 +1082,8 @@ workstation stays a human step. See `docs/perf/` for a recorded run.
 `scripts/docker-e2e.sh` runs the whole Docker journey: build the image
 (or take `IMAGE`, already built), start it with its own `silene run`,
 configure and publish through the Admin API, search with a public key,
-restart, and — with `PREVIOUS_IMAGE` or `PREVIOUS_REF=origin/main` —
+restart, and — with `PREVIOUS_IMAGE` (verified with cosign when
+`PREVIOUS_IDENTITY` is set) or `PREVIOUS_REF=origin/main` —
 first start the previous release on the same state volume so the new
 image migrates it in place: a schema change must leave a verified
 automatic backup (I-10 manifest and checksums, the schema it holds), no
@@ -1085,17 +1091,26 @@ change must leave none. CI runs it in the `docker-e2e` job; `release.yml`
 runs it on the release candidate image, from the previous release's
 image (TST-19).
 
-`scripts/release/` holds the release chain's steps (lot L7-c):
-`plan.sh` (version, whether the run may publish, the previous release),
+`scripts/release/` holds the release chain's steps (lots L7-c, L7-e):
+`plan.sh` (version, whether the run may publish, platform signing, the
+previous release of the reference repository), `check-environment.sh`
+(the `release` environment's protection), `registry-state.sh` and
+`github-release.sh` (idempotent image push; draft release, verified, then
+published), `previous-archive.sh` (TST-19's archive, verified with
+cosign), `signpath-artifact-configuration.xml` (reference copy of the
+SignPath configuration),
 `build-image.sh` (native BuildKit build to an OCI archive),
 `oci_merge.py` (platforms joined by digest into one index),
 `push-image.sh` (`skopeo --preserve-digests`, read back),
 `sbom.sh` (CycloneDX with syft), `bundle.py` (`SHA256SUMS` and its
 checks), `install-tools.sh` with `tools.lock` (syft, cosign and BuildKit
 pinned with their SHA-256), and `dry-run.sh` (`make release-dry-run`).
-`tests/security/test_v1_l7c_release.py` pins the workflow's invariants
-(nothing published or signed without a release tag, permissions, pinned
-tools, gates, explicit TST-19 skip) and tests the scripts.
+`tests/security/test_v1_l7c_release.py` and
+`tests/security/test_v1_l7e_publication.py` pin the workflow's invariants
+(nothing published or signed without a pushed tag, secrets only in the
+`release` environment's jobs, permissions, pinned tools and actions,
+gates, draft then verify then publish, strict TST-19) and test the
+scripts against fakes of `gh`, `cosign`, `skopeo` and `docker`.
 
 `scripts/server-archive/` builds and tests the Linux server archive:
 `build.sh` (also `make server-archive`), `test-install.sh` (offline
@@ -1112,7 +1127,7 @@ app's `--selfcheck` with no Python on the `PATH`, launch it `--headless`
 and probe the assistant with `probe.sh` (sign-in page, admin key, setup
 wizard, `/v1/livez`) before stopping and uninstalling it.
 `tests/security/test_v1_l7d_desktop.py` pins the workflows (Briefcase
-targets, pinned runners, install test, preview names, signing gated) and
+targets, pinned runners, install test, preview names, no secret) and
 tests the launcher (selfcheck, headless, backup before migration, restore
 marker).
 

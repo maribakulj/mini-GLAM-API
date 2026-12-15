@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# End-to-end Docker journey (phase 2, R2.19; TST-19 in lot L7-c).
+# End-to-end Docker journey (phase 2, R2.19; TST-19 in lots L7-c, L7-e).
 #
 #   build → start → configure → publish → search → restart → migrate
 #
+# 0. With PREVIOUS_IMAGE set: pulls it (three attempts, then a failure that
+#    names the likely causes) and, with PREVIOUS_IDENTITY, verifies its
+#    cosign signature by digest before anything else (decision I-23).
 # 1. Starts (or reuses) an Elasticsearch and seeds a small heritage index.
 # 2. With PREVIOUS_IMAGE or PREVIOUS_REF set: starts that version on a fresh
 #    state volume and creates a public API key, then stops it.
@@ -24,10 +27,18 @@
 #   ES_IMAGE        default docker.elastic.co/elasticsearch/elasticsearch:8.15.3
 #   IMAGE           the current image, already built (release.yml loads the
 #                   release candidate); empty builds the working tree.
-#   PREVIOUS_IMAGE  image of the previous release (pulled when absent);
-#                   takes precedence over PREVIOUS_REF.
-#   PREVIOUS_REF    git ref of the previous release, built from source;
-#                   empty (and no PREVIOUS_IMAGE) skips the migration.
+#   PREVIOUS_IMAGE  image of the previous release (pulled when absent, in
+#                   three spaced attempts, then a failure); takes
+#                   precedence over PREVIOUS_REF. release.yml (TST-19)
+#                   sets it, never PREVIOUS_REF.
+#   PREVIOUS_IDENTITY  with PREVIOUS_IMAGE: the certificate identity of its
+#                   keyless signature (release.yml@refs/tags/<previous
+#                   tag>); the image is verified with `cosign verify` by
+#                   its registry digest, then run by that digest. Needs
+#                   cosign.
+#   PREVIOUS_REF    git ref of the previous version, built from source
+#                   (ci.yml: the upgrade from main, not TST-19); empty (and
+#                   no PREVIOUS_IMAGE) skips the migration.
 #   API_PORT        default 8000.
 #   E2E_BUILD_CA    PEM file trusted during image builds (TLS-intercepting
 #                   proxies); the shipped Dockerfile is not modified.
@@ -38,6 +49,8 @@ BACKEND_URL="${BACKEND_URL:-http://127.0.0.1:9200}"
 ES_IMAGE="${ES_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:8.15.3}"
 PREVIOUS_REF="${PREVIOUS_REF:-}"
 PREVIOUS_IMAGE="${PREVIOUS_IMAGE:-}"
+PREVIOUS_IDENTITY="${PREVIOUS_IDENTITY:-}"
+OIDC_ISSUER="https://token.actions.githubusercontent.com"
 IMAGE="${IMAGE:-}"
 API_PORT="${API_PORT:-8000}"
 API="http://127.0.0.1:${API_PORT}"
@@ -136,6 +149,41 @@ json() {  # python expression on `d` (parsed stdin)
   python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"
 }
 
+# --- 0. previous image: pulled and verified before anything starts -------
+# I-23: what operators installed, or nothing: a missing image is an error.
+pull_previous() {
+  local attempt
+  for attempt in 1 2 3; do
+    if docker pull -q "$PREVIOUS_IMAGE" >/dev/null; then
+      return 0
+    fi
+    if [ "$attempt" -lt 3 ]; then
+      log "pull of $PREVIOUS_IMAGE failed (attempt $attempt of 3), retrying in $((attempt * 15)) s"
+      sleep "$((attempt * 15))"
+    fi
+  done
+  fail "previous image $PREVIOUS_IMAGE cannot be pulled after 3 attempts: the registry is unavailable, the package is private (make it public), or the image was deleted"
+}
+
+if [ -n "$PREVIOUS_IMAGE" ]; then
+  log "previous image $PREVIOUS_IMAGE"
+  if ! docker image inspect "$PREVIOUS_IMAGE" >/dev/null 2>&1; then
+    pull_previous
+  fi
+  if [ -n "$PREVIOUS_IDENTITY" ]; then
+    command -v cosign >/dev/null || fail "cosign is required to verify $PREVIOUS_IMAGE"
+    repo="${PREVIOUS_IMAGE%:*}"
+    digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$PREVIOUS_IMAGE" \
+      | grep -F "$repo@sha256:" | head -n 1 || true)"
+    [ -n "$digest" ] || fail "$PREVIOUS_IMAGE has no registry digest: pull it from its registry"
+    log "verify the signature of $digest ($PREVIOUS_IDENTITY)"
+    cosign verify "$digest" --certificate-identity "$PREVIOUS_IDENTITY" \
+      --certificate-oidc-issuer "$OIDC_ISSUER" >/dev/null \
+      || fail "the signature of $digest does not verify for $PREVIOUS_IDENTITY"
+    PREVIOUS_IMAGE="$digest"  # run exactly what was verified
+  fi
+fi
+
 # --- 1. backend and heritage corpus --------------------------------------
 log "backend"
 if ! curl -fs -o /dev/null "$BACKEND_URL"; then
@@ -177,8 +225,6 @@ PUBLIC_KEY=""
 PREVIOUS=""
 if [ -n "$PREVIOUS_IMAGE" ]; then
   log "previous version (image $PREVIOUS_IMAGE)"
-  docker image inspect "$PREVIOUS_IMAGE" >/dev/null 2>&1 || docker pull -q "$PREVIOUS_IMAGE" >/dev/null \
-    || fail "previous image $PREVIOUS_IMAGE cannot be pulled"
   PREVIOUS="$PREVIOUS_IMAGE"
 elif [ -n "$PREVIOUS_REF" ]; then
   log "previous version ($PREVIOUS_REF)"

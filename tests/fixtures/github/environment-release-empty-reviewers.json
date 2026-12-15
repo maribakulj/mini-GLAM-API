@@ -1,0 +1,28 @@
+{
+  "id": 4876543210,
+  "node_id": "EN_kwDOLb1example",
+  "name": "release",
+  "url": "https://api.github.com/repos/maribakulj/mini-GLAM-API/environments/release",
+  "html_url": "https://github.com/maribakulj/mini-GLAM-API/deployments/activity_log?environments_filter=release",
+  "created_at": "2026-12-15T10:00:00Z",
+  "updated_at": "2026-12-15T10:05:00Z",
+  "can_admins_bypass": true,
+  "protection_rules": [
+    {
+      "id": 31001,
+      "node_id": "GA_kwDOLb1example1",
+      "prevent_self_review": false,
+      "type": "required_reviewers",
+      "reviewers": []
+    },
+    {
+      "id": 31002,
+      "node_id": "GA_kwDOLb1example2",
+      "type": "branch_policy"
+    }
+  ],
+  "deployment_branch_policy": {
+    "protected_branches": false,
+    "custom_branch_policies": true
+  }
+}

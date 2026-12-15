@@ -82,7 +82,13 @@ gate, decision I-24) and, on the same clean runner, installs the package,
 runs `silene selfcheck` from the installed app with no Python on the
 `PATH`, launches it headless, signs in to the setup assistant on
 loopback, stops it and uninstalls it (`scripts/desktop/`). Pull requests
-touching the desktop app run the same test (`desktop-package.yml`).
+touching the desktop app run the same test (`desktop-package.yml`). The
+`desktop` job reads no secret and signs nothing; once the signing
+services exist, the jobs `sign-windows` (SignPath) and `sign-macos`
+(Developer ID) sign them on a release tag after a maintainer's approval,
+and the signed installer goes through the same install test again before
+it is published ([docs/signing.md](./docs/signing.md)). Until then, every
+release says which installers are unsigned.
 
 **Windows (MSI, per user).** Installs for the current user only, without
 administrator rights, under `%LOCALAPPDATA%\Programs\Silene Contributors\Silene`,
@@ -515,11 +521,17 @@ publishes nothing.
 
 ## Verifying a release
 
-Each release (lot L7-c) comes from the `release.yml` workflow, run on the
-pushed tag `v<version>` after lint, tests, the real-backend suites
+Each release (lots L7-c, L7-e) comes from the `release.yml` workflow, run
+on the pushed tag `v<version>` after lint, tests, the real-backend suites
 (Elasticsearch, OpenSearch, Solr), docker-e2e on the very image published,
-the server archive install tests and, when a previous release exists, the
-upgrade from it (TST-19). Nothing in it is signed with a stored key: the
+the server archive and desktop install tests and, once a previous release
+exists, the upgrade from that release's published image and archive,
+both verified with cosign (TST-19: a missing one stops the release). A
+maintainer then approves the protected `release` environment; the GitHub
+release is created as a draft, its files downloaded again and verified,
+and only then published, so a release is complete or absent
+([docs/signing.md](./docs/signing.md)). Nothing in it is signed with a
+stored key: the
 signatures are *keyless* (Sigstore), bound to the workflow identity
 `https://github.com/maribakulj/mini-GLAM-API/.github/workflows/release.yml@refs/tags/v<version>`
 and logged in the public Rekor transparency log. Install
@@ -586,10 +598,21 @@ Dependency-Track...). They list the Python runtime and every package the
 archive or the image ships.
 
 **Desktop installers** are unsigned technical-evaluation previews until
-the certificates of [docs/signing.md](./docs/signing.md) exist;
-`SHA256SUMS` and its signature cover them meanwhile. Each was installed,
+the signing services of [docs/signing.md](./docs/signing.md) are set up;
+the release notes say, for each installer, whether it is signed.
+`SHA256SUMS` and its signature cover them either way. Each was installed,
 self-checked with no Python on the `PATH`, launched and probed on a
-clean runner before the release (*Desktop bundle*).
+clean runner before the release (*Desktop bundle*), and again once
+signed. A signed one can also be checked on its platform:
+
+```powershell
+Get-AuthenticodeSignature .\silene-<v>-preview-windows-x64.msi   # Status: Valid
+```
+
+```bash
+pkgutil --check-signature silene-<v>-preview-macos-arm64.pkg        # Developer ID Installer
+spctl --assess --type install -v silene-<v>-preview-macos-arm64.pkg # accepted, Notarized Developer ID
+```
 
 ### Release dry run
 
@@ -604,11 +627,43 @@ image; `ARGS=--no-registry` skips the registry. It needs Docker (buildx),
 skopeo, curl and the network; it signs and publishes nothing. In CI, a
 pull request touching the release chain (or the desktop app, whose
 installers are release gates, decision I-24) runs the whole `release.yml`
-as a dry run, and so does a manual run (`workflow_dispatch`, `dry_run`
-ticked by default). Before pushing a release tag, run `release.yml` by
-`workflow_dispatch` on the commit to tag, and push the tag only if that
-run is green: its runners are pinned (`ubuntu-24.04`, `windows-2025`,
-`macos-15`), so the tag run builds on the same systems.
+as a dry run, and so does a manual run (`workflow_dispatch`): it has no
+input and never publishes (decision I-20). The tag push is the only way
+to publish.
+
+**Dispatch before tagging.** Before pushing a release tag, run
+`release.yml` by `workflow_dispatch` on the commit to tag (Actions →
+Release → Run workflow, or `gh workflow run release.yml --ref <branch>`),
+and push the tag only if that run is green: its runners are pinned
+(`ubuntu-24.04`, `windows-2025`, `macos-15`), so the tag run builds on the
+same systems. Then push `v<version>` (matching `pyproject.toml`); after
+the gates, approve the `release` environment when the run asks
+(docs/signing.md, *The `release` environment*).
+
+### Re-running a release
+
+A version keeps one content (decision I-20): a tag is never moved nor
+reused, and nothing rebuilds a published version.
+
+- **A job of the tag run failed** (a transient outage, a registry or API
+  error): use **Re-run failed jobs** on that same run. GitHub reuses the
+  artifacts of the jobs that passed and the same commit; `publish` asks
+  for a new approval and picks up where it stopped: an image already in
+  the registry with the verified digest is not pushed again, a draft left
+  for the tag is deleted and recreated. A version already present with
+  another digest, or a release already published for the tag, stops the
+  job.
+- **`plan` failed on the `release` environment** (missing, no reviewer,
+  unrestricted): fix it, then **Re-run all jobs** on that run.
+- **The re-run cannot finish** (a fix is needed in the tree, the run's
+  artifacts expired after 7 days, GitHub refuses to re-run a run older
+  than 30 days): publish a new version (`v<version+1>`, after the dispatch
+  above). Leave the failed tag in place; a draft it left can be deleted by
+  hand.
+
+TST-19 reads the previous release of `maribakulj/mini-GLAM-API` and
+`ghcr.io/maribakulj/silene`: once the first release is out, make its GHCR
+package public, or the next release fails at TST-19.
 
 ## Deploying behind a reverse proxy
 
