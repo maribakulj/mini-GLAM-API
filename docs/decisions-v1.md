@@ -92,8 +92,9 @@ garde le mode direct sur son propre moteur (SYN-02).
     suppressions, datestamps et checkpoint ensemble. Le checkpoint vit dans
     le même fichier que les données, si bien qu'il ne peut pas être en
     avance ou en retard sur elles.
-  - *Retrait d'un champ :* effet immédiat par le filtre de sortie de la
-    politique, puis reconstruction de la génération sans ce champ.
+  - *Retrait d'un champ :* effet immédiat par l'arrêt du service jusqu'à
+    la reconstruction de la génération sans ce champ (précisé par I-15) ;
+    le filtre de sortie de la politique reste en défense en profondeur.
 - **Tables.**
   - `documents` : `rowid`, `gen_id`, `source_id`, `source_record_id`,
     `public_id`, le `record_json` (Record public normalisé, champs approuvés
@@ -201,8 +202,9 @@ les geler jusqu'à L3 ?
     du job. Dublin Core XML est ajouté (obligatoire, §2.3).
   - Le planificateur devient un client de l'exécuteur de jobs (I-4).
 - **Configuration.** Le bloc `imports` est remplacé par `sources` (liste)
-  et `mirror` (`enabled: false` par défaut, `max_records`,
-  `visibility_max_age_hours: 24`). Les noms sont indicatifs.
+  et `mirror` (`max_records`, `visibility_max_age_hours: 24`). Les noms
+  sont indicatifs. Le mode miroir se choisit par `backend.type: mirror`
+  (I-15), pas par un interrupteur `enabled`.
 - **Gel sémantique de l'ADR-002 maintenu :** aucune couverture sémantique
   nouvelle dans les parseurs.
 
@@ -863,6 +865,59 @@ en OAI-PMH générique ».
     référence ».
   - Il donne la configuration, le cache froid et chaud, et la mémoire.
 - **Reste humain (L8) :** la mesure sur le poste de référence.
+
+### I-15 — Service public sur le miroir (L3-e)
+
+Arbitrage du sous-agent Opus de la boucle (décembre 2026).
+
+- **Mode.** `backend.type: mirror` fait lire le magasin (D-1) à l'API
+  publique et à l'OAI ; `mirror.enabled` disparaît. Un bloc `backend` de
+  type `mirror` n'a ni URL, ni index, ni identifiants. Sources et imports
+  n'existent qu'en mode miroir (`409 imports_unavailable` sinon). Un
+  statut servant exige une génération active (`409 mirror_empty`) ;
+  publier n'appelle jamais ES ou OS.
+- **Empreinte.** Chaque génération garde le SHA-256 de `schema_profile`,
+  `mapping`, `publication.fields`, visibilité (stratégie, champ, valeurs)
+  et collections (id, prédicat), à la place de `mapping_fingerprint`.
+  `policy_revision` reste informatif : il bouge à chaque suspension.
+- **Garde de lecture.** Chaque génération active porte l'empreinte en
+  vigueur et, pour une source moissonnée, une visibilité vérifiée depuis
+  moins de `visibility_max_age_hours`. Sinon toute la publication répond
+  503 (`publication_rebuilding` ou `publication_suspended`), et
+  `/v1/readyz` aussi : jamais de résultats partiels silencieux.
+- **Changement de publication.** Le service s'arrête jusqu'à la
+  reconstruction, lancée d'office : locale depuis `record_json` pour un
+  retrait (champ, usage, collection) ou un usage nouveau d'un champ déjà
+  affiché ; depuis la source sinon (`full` OAI, nouveau téléversement d'un
+  fichier). Incrémental et ajout/mise à jour refusent une autre empreinte
+  (`409 resync_required`). Le filtre de sortie de D-1 reste en défense en
+  profondeur (un champ retiré resterait sinon dans le texte indexé).
+- **Fraîcheur** (I-6). L'horloge est le début du dernier `full` activé ;
+  une reconstruction locale en hérite. Les fichiers en sont exemptés :
+  instantané acquitté à la déclaration (SEC-05). Le planificateur lance
+  un `full` à 75 % du délai. Au-delà : garde, puis `suspend()` avec sa
+  raison, comme le niveau D ; reprise manuelle, refusée tant que la
+  source est périmée (`409 visibility_stale`).
+- **OAI sortant** (I-7).
+  - Le datestamp ne bouge que si la représentation publique (notice et
+    collections) change ; à l'activation, les lignes changées prennent
+    l'heure d'activation.
+  - Borne `min(until, maintenant)` ; une transaction d'écriture ouverte
+    est attendue 5 s, sinon `503`. Corrige DP-9 : le filigrane − 1 ms
+    laissait un trou jusqu'au `responseDate`.
+  - Sets = collections publiées ; les tombstones figurent dans toutes les
+    listes, `set` compris (un identifiant déjà public ne révèle rien).
+  - Source périmée ou en reconstruction : tout l'OAI répond 503 avec
+    `Retry-After`, si bien qu'aucune notice ne disparaît sans suppression.
+  - `oai.datestamp_field` et l'acquittement DP-9 ne valent qu'en direct.
+- **Sources.** Un fichier se téléverse vers une source déclarée
+  `source-<n>`. Supprimer une source retire sa génération (tombstones) et
+  est refusé pendant un job de la source. Une collision de `public_id`
+  entre sources va en quarantaine ; la première notice publiée garde
+  l'identifiant.
+
+**Réviser si** les pilotes jugent l'arrêt pendant une resynchronisation
+trop long : servir l'ancienne projection pour les seuls ajouts.
 
 ---
 
