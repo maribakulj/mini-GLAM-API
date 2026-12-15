@@ -59,7 +59,9 @@ cleanup() {
     done
   fi
   docker rm -f "${RUN_ID}-api" "${RUN_ID}-prev" >/dev/null 2>&1 || true
-  [ -n "$STARTED_ES" ] && docker rm -f "$STARTED_ES" >/dev/null 2>&1 || true
+  if [ -n "$STARTED_ES" ]; then
+    docker rm -f "$STARTED_ES" >/dev/null 2>&1 || true
+  fi
   docker volume rm -f "$VOLUME" >/dev/null 2>&1 || true
   if [ -d "$WORK/previous" ]; then
     git -C "$ROOT" worktree remove --force "$WORK/previous" >/dev/null 2>&1 || true
