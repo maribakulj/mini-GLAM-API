@@ -502,7 +502,7 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
     - les fixtures ne contiennent que des notices du jeu.
   - Preuve CI : jobs `Koha 25.11.11 (marc21)` et `Koha 25.11.11 (unimarc)` de `qualification.yml`, en parallèle, rapport et journaux en artefacts, `timeout-minutes: 45`.
   - **BLOQUÉ (humain)** après deux échecs (I-48) : une instance Koha. Effet : profil Koha C ; OAI générique certifié par un autre dépôt de la CI, s'il en passe un.
-- [ ] **L5-c** OAI-PMH générique certifié (B) sur le dépôt réel de Koha. Décisions : I-48, I-42.
+- [x] **L5-c** (b59cfb3, bc53004, 0a93cde) OAI-PMH générique certifié (B) sur le dépôt réel de Koha. Décisions : I-48, I-42.
   - Contenu :
     - profil `oai-dc-v1` livré (reste de L4-c) ;
     - réponses validées par les XSD OAI (`tests/fixtures/xsd`) ;
@@ -542,7 +542,7 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
     - corpus négatif : faux suffixe sans `Identify`, `Identify` au chemin de Koha sans OPAC (→ `probable`), suffixes discordants (I-43) ;
     - parcours de l'assistant en navigateur, comme L6-f pour Omeka S.
   - Preuve CI : jobs `Koha 25.11.11 (marc21)` et `(unimarc)`, `pytest -m qualification tests/qualification/koha` ; `tested_versions` inscrit avec le lien du run.
-- [ ] **L5-e** Koha en SRU : preuve négative. Décisions : I-41, I-40.
+- [x] **L5-e** (b59cfb3) Koha en SRU : preuve négative. Décisions : I-41, I-40.
   - Sur l'instance de L5-b, avec Zebra `publicserver` activé, un test montre que la notice supprimée et la note 952$x sont lisibles en SRU.
   - Le registre retire SRU de l'interface Koha et l'écrit dans `formats` et `source_configuration` (I-41). L'acquittement SRU générique nomme ce cas (I-40).
   - Le test reste une sentinelle : s'il échoue sur une ligne testée (bug 42952 corrigé), I-41 est à réviser.
