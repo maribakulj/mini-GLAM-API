@@ -24,8 +24,28 @@ proposal under review; `SPECS.md` stays the specification in force.
 ### V1 conformity, lot L4: Omeka S vertical slice
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L4; spec V1 §7.1-7.2 (MAP-01,
-MAP-02, MAP-04). Tests: `tests/security/test_v1_l4_mapping.py`.
+MAP-02, MAP-04). Tests: `tests/security/test_v1_l4_omeka.py`,
+`tests/security/test_v1_l4_mapping.py`.
 
+- **Omeka S connector (L4-b).** New source kind `omeka_s`: the base
+  URL of an Omeka S site, read anonymously through its REST API
+  (`app/sync/omeka.py`). Items are paged with `page`/`per_page` sorted
+  by id (Omeka S ignores `offset`/`limit`, found on a real instance),
+  every page must carry `Omeka-S-Total-Results`, and a count that moves
+  during the read fails it (`409 source_changed`). A synchronisation is
+  `full` or `rebuild` only (`400 full_only`: Omeka S does not date its
+  deletions). Only public values are read; `o:title`, which can show a
+  private first title, links to other resources, media and thumbnails
+  are never read. Detection confirms Omeka S by its `Omeka-S-Version`
+  header and the shape of `/api/items` (registry profile `omeka-s`,
+  mapping profile `omeka-s-dcterms-v1`, shipped with the package).
+- **Qualification harness (L4-a).** A synthetic, seeded, CC0 data set
+  (`scripts/qualification/make_dataset.py --seed 20261214`, 240 records
+  of which 88 carry `SILENECANARY` markers in private places), scripts
+  that install Omeka S 4.2.1 and 4.1.1 on PHP and MariaDB and populate
+  them, fixtures recorded from both instances
+  (`tests/fixtures/omeka_s/`) and the `qualification` workflow that
+  runs the qualification suite against both versions.
 - **Mapping proposal by sample (L4-c, MAP-01, MAP-02).** `app/mapping/`:
   `POST /admin/v1/imports/{id}/proposal?limit=` reads a bounded sample
   of an OAI-PMH or Omeka S source (100 records, up to 500) the way a

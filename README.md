@@ -721,7 +721,19 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   Orphée, Aleph, Symphony, Mnesys, Ligeo, ArchivesSpace, PLEADE, …).
   Silene does **not** ship native connectors for those products — it
   reads the OAI-PMH / MARC / LIDO / EAD / CSV exports they already
-  expose. Nine importer kinds are available:
+  expose, and reads Omeka S directly. Ten importer kinds are available:
+  - **Omeka S — REST API** (lot L4-b): the source's base URL (the
+    site, or its `/api`). Silene reads the public items anonymously,
+    page by page (`page`/`per_page`; Omeka ignores `offset`/`limit`),
+    with the public item sets and resource classes. It never reads
+    `o:title` (it can show a private first title), private values,
+    links to other resources, media or thumbnails: the title comes
+    from the public `dcterms:title` values. Omeka S does not date its
+    deletions, so a source runs `full` or `rebuild` only
+    (`incremental` answers `400 full_only`), and a read whose item
+    count moves answers `409 source_changed` (a shifted page would
+    miss a record): run it again. Silene never forwards a search to
+    Omeka S, whose full-text search reveals private values exist.
   - **OAI-PMH — Dublin Core** (S22): universal SIGB/OAI protocol.
   - **OAI-PMH — LIDO** (S24): same protocol with the LIDO museum
     metadata prefix. Maps into the museum schema profile.

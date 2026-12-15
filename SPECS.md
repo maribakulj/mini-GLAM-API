@@ -1277,6 +1277,8 @@ Le système doit toujours répondre avec un code métier stable.
 - `source_busy` (suppression d'une source dont un job n'est pas terminé, décision I-15)
 - `visibility_undeclared` (synchronisation refusée tant que la visibilité n'est pas déclarée)
 - `no_active_generation` (synchronisation incrémentale sans rien de publié pour la source)
+- `full_only` (une source Omeka S se synchronise en complet ou en reconstruction seulement : son API ne date pas les suppressions, lot L4-b)
+- `source_changed` (le nombre d'items d'une source Omeka S a changé pendant la lecture : une page décalée ferait manquer une notice, la synchronisation échoue et se relance à la main, lot L4-b)
 - `mirror_full` (le magasin atteint `mirror.max_records`)
 - `empty_generation` (un résultat vide ne dépublie jamais une source)
 - `bad_resumption_token` (le dépôt OAI-PMH refuse le jeton de reprise)
@@ -1297,11 +1299,11 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 
 ### 24.2 Correspondance HTTP
 
-- `400` → `invalid_parameter`, `missing_parameter`, `unsupported_operation`, `capability_check_failed`, `support_level_refused`
+- `400` → `invalid_parameter`, `missing_parameter`, `unsupported_operation`, `capability_check_failed`, `support_level_refused`, `full_only`
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`
-- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`
+- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`
 - `413` → `payload_too_large`
 - `422` → `empty_generation`, `mapping_invalid`
 - `429` → `quota_exceeded`
