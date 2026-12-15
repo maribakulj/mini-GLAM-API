@@ -1,9 +1,5 @@
 # Silene
 
-> A modest catalogue on the outside, a heritage collection inside:
-> Silene opens the box safely. (Working name until December 2026:
-> EGG-API, Easy GLAM Gateway API.)
-
 **A plug-and-play, safely-exposed public API for the collections of small heritage institutions (GLAM: Galleries, Libraries, Archives, Museums).**
 
 Silene exists for a simple reason: small GLAM institutions have *data* — a catalog, an ILS, a DAMS, an Elasticsearch index — but rarely a software team. They still deserve to publish a clean, stable, secured public API on top of that data, without hiring a developer and without rewriting the backend they already run.
