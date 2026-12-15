@@ -47,15 +47,22 @@ jobs:
           --health-timeout=5s
           --health-retries=20
     env:
-      SILENE_QUAL_WORKDIR: ${{ runner.temp }}/silene-qualification
       SILENE_QUAL_DB_HOST: 127.0.0.1
       SILENE_QUAL_DB_PORT: "3306"
       # Throwaway password of a CI-only database service, not a secret.
       SILENE_QUAL_DB_ROOT_PASSWORD: silene-qual-root
-      SILENE_QUAL_DATASET: ${{ runner.temp }}/silene-synthetic-v1.json
-      SILENE_QUAL_REPORT: ${{ runner.temp }}/qualification-report-omeka_s-${{ matrix.version }}.json
     steps:
       - uses: actions/checkout@v6
+
+      # The runner context is not available in a job's env: paths under
+      # the runner's temporary directory are set here.
+      - name: Paths
+        run: |
+          {
+            echo "SILENE_QUAL_WORKDIR=$RUNNER_TEMP/silene-qualification"
+            echo "SILENE_QUAL_DATASET=$RUNNER_TEMP/silene-synthetic-v1.json"
+            echo "SILENE_QUAL_REPORT=$RUNNER_TEMP/qualification-report-omeka_s-${{ matrix.version }}.json"
+          } >> "$GITHUB_ENV"
 
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
