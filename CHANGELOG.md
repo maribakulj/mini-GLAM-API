@@ -25,6 +25,13 @@ proposal under review; `SPECS.md` stays the specification in force.
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decision I-9.
 
+- **README no longer reads as Elasticsearch-only.** The introduction
+  names the sources Silene reads today (Omeka S, OAI-PMH, files,
+  Elasticsearch, OpenSearch, Solr); the "I don't have anything yet"
+  note points to the Omeka S assistant (L4) instead of the old OAI-PMH
+  importer route; the architecture diagram shows the two read paths
+  (a search engine read live, or Silene's own `mirror` store filled by
+  imports) in place of a single Elasticsearch box.
 - **Browser and accessibility harness (L6-a).** Spec V1 §5.1, §14,
   §15.4. Tests: `tests/browser/` (marker `browser`),
   `tests/security/test_v1_l6a_browser.py`, the CI `browser` job.

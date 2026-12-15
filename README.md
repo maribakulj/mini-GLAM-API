@@ -11,7 +11,7 @@
 
 **A plug-and-play, safely-exposed public API for the collections of small heritage institutions (GLAM: Galleries, Libraries, Archives, Museums).**
 
-Silene exists for a simple reason: small GLAM institutions have *data* — a catalog, an ILS, a DAMS, an Elasticsearch index — but rarely a software team. They still deserve to publish a clean, stable, secured public API on top of that data, without hiring a developer and without rewriting the backend they already run.
+Silene exists for a simple reason: small GLAM institutions have *data* — an Omeka S site, an OAI-PMH repository, a spreadsheet export, an Elasticsearch, OpenSearch or Solr index — but rarely a software team. They still deserve to publish a clean, stable, secured public API on top of that data, without hiring a developer and without rewriting the backend they already run.
 
 Silene is the middle layer that makes this possible. It sits between the public and the existing backend, learns how to read it through **standard configuration menus** (no code, no custom query DSL to learn), and exposes a normalized, safe API in front of it.
 
@@ -23,15 +23,17 @@ Silene is the middle layer that makes this possible. It sits between the public 
 
 > Silene does not replace your source search engine, ILS, DAMS, or portal. It is a **normalizing, protective facade** that plugs on top of what you already run, and that can later serve as the base for an MCP connector (see SPECS §4).
 
-> **"But I don't have anything yet" (Sprint 30 note).** If your institution
-> does not already run an SIGB / DAMS / archive CMS, Silene is *not*
-> the right answer by itself — it is a publication layer, not a
-> content management system. The usual low-cost pairing is to install
+> **"But I don't have anything yet."** If your institution does not
+> already run a SIGB / DAMS / archive CMS, Silene is *not* the right
+> answer by itself — it is a publication layer, not a content
+> management system. The usual low-cost pairing is to install
 > [Omeka S](https://omeka.org/s/) (free, open-source, widely used for
-> small heritage collections) and point Silene at its built-in OAI-PMH
-> endpoint with the Sprint 22 `oaipmh` importer. Omeka handles the
-> CMS + storage side; Silene handles the public API + aggregator-facing
-> OAI-PMH + IIIF passthrough. No additional dev needed.
+> small heritage collections) and point the Silene *Omeka S assistant*
+> at it: Silene reads Omeka S through its REST API (lot L4), copies the
+> records into its own store and publishes only what you approve.
+> Omeka handles the CMS + storage side; Silene handles the public API
+> + aggregator-facing OAI-PMH + IIIF passthrough. No additional dev
+> needed.
 
 ### Who it is for
 
@@ -204,44 +206,39 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 
 ## Architecture
 
+Silene reads from one source per installation (`backend.type`): a
+search engine it queries live and never writes to, or its own store,
+filled by imports and synchronisations (decisions D-1, D-2).
+
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                                Public caller                                │
-└──────────────┬──────────────────────────────────────────────────────────────┘
-               │ HTTPS
-┌──────────────▼──────────────────────────────────────────────────────────────┐
-│                             FastAPI application                             │
-│                                                                             │
-│   ┌─────────────┐    ┌──────────────────┐    ┌───────────────────────┐      │
-│   │ Public API  │──▶ │ QueryPolicyEngine│──▶ │ ElasticsearchAdapter  │      │
-│   │ /v1/*       │    │  (enforces       │    │  (retries, typed      │      │
-│   │             │    │   SecurityProfile)│   │   errors, version gate)│     │
-│   └──────┬──────┘    └────────┬─────────┘    └────────────┬──────────┘      │
-│          │                    │                           │                 │
-│          │              ┌─────▼───────┐           ┌───────▼────────┐        │
-│          └─────────────▶│ SchemaMapper│           │ httpx (no      │        │
-│                         │ (public     │           │ redirects)     │        │
-│                         │  Record)    │           └───────┬────────┘        │
-│                         └─────────────┘                   │                 │
-│   ┌──────────────┐    ┌──────────────────┐                │                 │
-│   │ Admin API    │──▶ │ ConfigManager    │                │                 │
-│   │ /admin/v1/*  │    │ (YAML, redacts   │                │                 │
-│   └──────┬───────┘    │  secrets)        │                │                 │
-│          │            └──────────────────┘                │                 │
-│   ┌──────▼───────┐    ┌──────────────────┐                │                 │
-│   │ Admin UI     │    │ SQLiteStore      │                │                 │
-│   │ /admin/*     │    │ (keys, sessions, │                │                 │
-│   │ (Jinja2)     │    │  usage, quotas)  │                │                 │
-│   └──────────────┘    └──────────────────┘                │                 │
-│                                                           │                 │
-│   Cross-cutting: security headers • CORS • rate limit •   │                 │
-│   structured logs (structlog) • Prometheus /metrics        │                │
-└────────────────────────────────────────────────────────────│────────────────┘
-                                                             ▼
-                                                     ┌──────────────┐
-                                                     │Elasticsearch │
-                                                     │  (read-only) │
-                                                     └──────────────┘
+                 Public caller (portal, partner, aggregator)
+                                    │ HTTPS
+┌───────────────────────────────────▼─────────────────────────────────────┐
+│                         FastAPI application                             │
+│                                                                         │
+│  Public API /v1/*  ──▶  QueryPolicyEngine  ──▶  BackendAdapter          │
+│  OAI-PMH /v1/oai        (publication policy,     (typed errors,         │
+│        │                 SecurityProfile)         version gate)         │
+│        └──▶ SchemaMapper (public Record)              │                 │
+│                                                       │                 │
+│  Admin API /admin/v1/*  ──▶ configuration, keys,      │                 │
+│  Admin UI  /admin/*         sessions, usage, quotas   │                 │
+│  (wizard, Omeka S           (SQLite state DB)         │                 │
+│   assistant, imports)  ──▶ importers and sync jobs    │                 │
+│                                       │               │                 │
+└───────────────────────────────────────┼───────────────┼─────────────────┘
+                     writes (only here) │               │ reads (one source,
+                                        ▼               ▼  `backend.type`)
+           ┌──────────────────────────────┐   ┌───────────────────────────┐
+           │ Silene's own store           │   │ Elasticsearch 7.17 / 8.15 │
+           │ SQLite FTS5, type `mirror`   │   │ OpenSearch 1.3 / 2.19     │
+           │ fed by Omeka S REST, OAI-PMH,│   │ Apache Solr 9.11 / 10.1   │
+           │ CSV, MARC, LIDO, EAD files   │   │ read-only, never written  │
+           └──────────────────────────────┘   └───────────────────────────┘
+             (also read by the adapter when `backend.type: mirror`)
+
+Cross-cutting: security headers • CORS • rate limit • structured logs
+(structlog) • Prometheus /metrics
 ```
 
 ---
