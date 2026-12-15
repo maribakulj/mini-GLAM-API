@@ -312,9 +312,15 @@ jobs:
       # own report. Last: its incremental tests change records at the source
       # (koha.sh mutate) from the state the Koha suite left (the descriptor
       # says it); the fixtures above are recorded before any change.
+      # Detection runs with the per-request limit extended to 10 s, as an
+      # operator may (CON-03: 2 s by default, "extensible on user action").
+      # Run 49670219556 (UNIMARC, about 5,000 records) answered Identify in
+      # about 2 s, behind three other probes on two Plack workers: the 2 s
+      # default cut it off and nothing was recognised.
       - name: Generic OAI-PMH suite (tests/qualification/oai_generic)
         env:
           SILENE_QUAL_DESTRUCTIVE: "1"
+          SILENE_DISCOVERY_TIMEOUT: "10"
         run: >-
           SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-oai-generic-koha-25.11.11-${{ matrix.flavour }}.json"
           pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic

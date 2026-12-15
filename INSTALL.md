@@ -323,7 +323,11 @@ answers from that copy: the Omeka S site is only read, never changed.
       repository), or a file (CSV or Dublin Core XML). Silene checks an
       address with a few anonymous requests: 16 requests at most and
       10 s in all, shared by every address it tries
-      (`SILENE_DISCOVERY_MAX_REQUESTS`, `SILENE_DISCOVERY_DEADLINE`).
+      (`SILENE_DISCOVERY_MAX_REQUESTS`, `SILENE_DISCOVERY_DEADLINE`),
+      2 s each (`SILENE_DISCOVERY_TIMEOUT`). A large repository can take
+      longer than that to answer `Identify`: raise the per-request limit
+      if the address is not recognised (the generic OAI-PMH suite on
+      Koha's UNIMARC repository runs with 10 s).
       - Omeka S 4.1 or 4.2: the assistant goes on.
       - Koha 25.11.05 to 25.11.x, at the OPAC's address
         (`https://opac.example.org`) or its OAI-PMH server's

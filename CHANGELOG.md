@@ -210,6 +210,11 @@ I-40 to I-42, I-48, I-49.
   profile » of both Koha jobs, the job's report),
   `tests/browser/test_l5d_qualification_koha.py` (step « The simple
   assistant in a browser »), `tests/security/test_v1_l5d_koha.py`.
+  - *Detection budget in CI.* The generic OAI-PMH step of the Koha jobs
+    runs detection with `SILENE_DISCOVERY_TIMEOUT=10`, the extension
+    CON-03 allows: Koha's UNIMARC repository answered `Identify` in
+    about 2 s behind the other probes (run 49670219556), past the 2 s
+    default. INSTALL says when to raise it.
   - *Detection (I-43).* Koha is `confirmed` only with two proofs at the
     same origin: a valid `Identify` on `/cgi-bin/koha/oai.pl` and the
     version in the OPAC's asset names (`_25.1111000` is 25.11.11), on at
