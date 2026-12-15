@@ -248,7 +248,7 @@ def test_save_still_strips_secrets_from_disk(tmp_path) -> None:
     # (leaving ``"***"`` on disk) instead of mask=False (stripping entirely).
     import yaml
 
-    cfg_path = tmp_path / "egg.yaml"
+    cfg_path = tmp_path / "silene.yaml"
     manager = ConfigManager(path=cfg_path)
     cfg = AppConfig()
     cfg.auth.bootstrap_admin_key = "on-disk-secret"

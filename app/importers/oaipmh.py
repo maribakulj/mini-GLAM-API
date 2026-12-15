@@ -10,7 +10,7 @@ streams records from the upstream, chunks them by 500, and hands
 each chunk to the adapter's ``bulk_index()`` so the server never
 holds the whole response in memory.
 
-Dublin Core mapping targets the public EGG record shape:
+Dublin Core mapping targets the public Silene record shape:
 
     dc:identifier  →  id  (first non-empty)
     dc:type        →  type (fallback "record")
@@ -49,7 +49,7 @@ from defusedxml.ElementTree import fromstring as _safe_fromstring
 
 from app.errors import AppError
 
-logger = logging.getLogger("egg.importers.oaipmh")
+logger = logging.getLogger("silene.importers.oaipmh")
 
 
 RecordParser = Callable[

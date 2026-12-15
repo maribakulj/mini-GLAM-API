@@ -4,13 +4,13 @@ Covers the pure-Python pieces of the Briefcase bundle without actually
 launching pywebview or uvicorn:
 
 - ``desktop_home_dir`` picks the OS-native data directory;
-- ``ensure_desktop_home`` honours an operator-set ``EGG_HOME`` and
+- ``ensure_desktop_home`` honours an operator-set ``SILENE_HOME`` and
   otherwise writes one;
 - ``find_free_port`` returns an actually-bindable port and falls
   back when the preferred window is busy;
 - ``prepare_state_and_mint_otp`` creates config/DB on first run and
   mints a usable magic-link OTP;
-- ``pyproject.toml`` registers the ``egg-api-desktop`` entry point,
+- ``pyproject.toml`` registers the ``silene-desktop`` entry point,
   the ``[desktop]`` extra and the Briefcase bundle metadata.
 """
 
@@ -44,15 +44,15 @@ _PYPROJECT = _toml.loads((_REPO_ROOT / "pyproject.toml").read_text())
 def test_desktop_home_dir_is_os_specific(monkeypatch: pytest.MonkeyPatch) -> None:
     home = desktop_home_dir()
     if sys.platform == "darwin":
-        assert "Library/Application Support/EGG-API" in str(home)
+        assert "Library/Application Support/Silene" in str(home)
     elif os.name == "nt":
-        assert "EGG-API" in str(home)
+        assert "Silene" in str(home)
     else:
         # Respects XDG_DATA_HOME when set.
         monkeypatch.setenv("XDG_DATA_HOME", "/tmp/xdg-for-test")
-        assert str(desktop_home_dir()) == "/tmp/xdg-for-test/egg-api"
+        assert str(desktop_home_dir()) == "/tmp/xdg-for-test/silene"
         monkeypatch.delenv("XDG_DATA_HOME", raising=False)
-        assert str(desktop_home_dir()).endswith(".local/share/egg-api")
+        assert str(desktop_home_dir()).endswith(".local/share/silene")
     # No exception for the outer home either.
     assert home
 
@@ -60,22 +60,22 @@ def test_desktop_home_dir_is_os_specific(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_ensure_desktop_home_honours_existing_env(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
     assert desktop.ensure_desktop_home() == tmp_path
 
 
 def test_ensure_desktop_home_creates_directory_when_unset(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    target = tmp_path / "Application Support" / "EGG-API"
-    monkeypatch.delenv("EGG_HOME", raising=False)
+    target = tmp_path / "Application Support" / "Silene"
+    monkeypatch.delenv("SILENE_HOME", raising=False)
     monkeypatch.setattr(desktop, "desktop_home_dir", lambda: target)
 
     result = desktop.ensure_desktop_home()
     assert result == target
     assert target.exists()
     # Subsequent calls become no-ops via the now-set env var.
-    assert os.environ.get("EGG_HOME") == str(target)
+    assert os.environ.get("SILENE_HOME") == str(target)
 
 
 # ---------------------------------------------------------------------------
@@ -127,19 +127,19 @@ def test_prepare_state_and_mint_otp_returns_usable_token(
 ) -> None:
     # Pin both the home and the state-db explicitly so the desktop
     # helper writes deterministically inside the tmp_path sandbox.
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
-    monkeypatch.setenv("EGG_STATE_DB_PATH", str(tmp_path / "egg_state.sqlite3"))
-    monkeypatch.setenv("EGG_BOOTSTRAP_ADMIN_KEY", "test-key-long-enough-to-pass")
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
+    monkeypatch.setenv("SILENE_STATE_DB_PATH", str(tmp_path / "silene_state.sqlite3"))
+    monkeypatch.setenv("SILENE_BOOTSTRAP_ADMIN_KEY", "test-key-long-enough-to-pass")
 
     bootstrap_key, otp = desktop.prepare_state_and_mint_otp(ttl_seconds=60)
     assert bootstrap_key == "test-key-long-enough-to-pass"
     assert otp
     # The helper must have created the DB file at the pinned path.
-    assert (tmp_path / "egg_state.sqlite3").exists()
+    assert (tmp_path / "silene_state.sqlite3").exists()
     # And the OTP must redeem through a fresh store pointed at the same file.
     from app.storage.sqlite_store import SQLiteStore
 
-    store = SQLiteStore(tmp_path / "egg_state.sqlite3")
+    store = SQLiteStore(tmp_path / "silene_state.sqlite3")
     store.initialize()
     assert store.consume_setup_otp(otp) == "admin"
 
@@ -157,14 +157,14 @@ def test_desktop_extra_declared() -> None:
 
 def test_desktop_entry_point_declared() -> None:
     scripts = _PYPROJECT["project"]["scripts"]
-    assert scripts.get("egg-api-desktop") == "app.desktop:main"
+    assert scripts.get("silene-desktop") == "app.desktop:main"
 
 
 def test_briefcase_bundle_is_configured() -> None:
     tool = _PYPROJECT["tool"]["briefcase"]
-    assert tool["project_name"] == "EGG-API"
-    app_cfg = tool["app"]["egg-api"]
-    assert app_cfg["formal_name"] == "EGG-API"
+    assert tool["project_name"] == "Silene"
+    app_cfg = tool["app"]["silene"]
+    assert app_cfg["formal_name"] == "Silene"
     assert "pywebview" in " ".join(app_cfg["requires"])
 
 

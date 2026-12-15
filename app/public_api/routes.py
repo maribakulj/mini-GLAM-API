@@ -152,7 +152,7 @@ def search(
 
     nq = container.policy.parse(request)
     # The backend is always queried: the ETag is a digest of the rendered
-    # representation, so a revalidation sees writes made outside EGG too
+    # representation, so a revalidation sees writes made outside Silene too
     # (phase 2, R2.11, decision DP-3).
     payload = container.adapter.search(nq)
     hits = payload.get("hits", {}).get("hits", [])
@@ -327,7 +327,7 @@ def iiif_manifest_redirect(
 ) -> RedirectResponse:
     """Redirect to the IIIF manifest URL of ``record_id`` (SPECS §12.3).
 
-    Sprint 23 restores this endpoint as a **302 redirect**: EGG-API
+    Sprint 23 restores this endpoint as a **302 redirect**: Silene
     does not host or generate IIIF manifests, but a museum that
     mapped the ``links.iiif_manifest`` field gets a stable, public
     pointer to the upstream manifest. Returns 404 when the record

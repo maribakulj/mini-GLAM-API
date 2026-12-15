@@ -47,7 +47,7 @@ from defusedxml.ElementTree import fromstring as _safe_fromstring
 
 from app.errors import AppError
 
-logger = logging.getLogger("egg.importers.marc")
+logger = logging.getLogger("silene.importers.marc")
 
 
 # ISO 2709 delimiters

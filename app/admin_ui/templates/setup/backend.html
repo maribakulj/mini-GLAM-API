@@ -3,8 +3,8 @@
 <div class="panel">
   <h3>Step 1 — Connect to your search backend</h3>
   <p class="help">
-    EGG-API does not host your data. Point it at the search engine you
-    already run (Elasticsearch or OpenSearch). EGG reads from it in
+    Silene does not host your data. Point it at the search engine you
+    already run (Elasticsearch or OpenSearch). Silene reads from it in
     read-only mode.
   </p>
 
@@ -85,7 +85,7 @@
       </label>
       <label>
         Password env var <small>(basic — recommended, value never persisted)</small>
-        <input name="auth_password_env" value="{{ draft.backend.auth.password_env or '' }}" placeholder="EGG_BACKEND_PASSWORD" />
+        <input name="auth_password_env" value="{{ draft.backend.auth.password_env or '' }}" placeholder="SILENE_BACKEND_PASSWORD" />
       </label>
       <label>
         Password (inline) <small>(not recommended — stripped from YAML on save)</small>
@@ -94,7 +94,7 @@
       </label>
       <label>
         Token env var <small>(bearer / api_key — recommended)</small>
-        <input name="auth_token_env" value="{{ draft.backend.auth.token_env or '' }}" placeholder="EGG_BACKEND_TOKEN" />
+        <input name="auth_token_env" value="{{ draft.backend.auth.token_env or '' }}" placeholder="SILENE_BACKEND_TOKEN" />
       </label>
       <label>
         Token (inline) <small>(stripped from YAML on save)</small>

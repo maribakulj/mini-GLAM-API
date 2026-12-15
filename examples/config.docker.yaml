@@ -10,7 +10,7 @@ backend:
   retry_backoff_seconds: 0.2
 
 storage:
-  sqlite_path: /var/lib/egg/data/egg_state.sqlite3
+  sqlite_path: /var/lib/silene/data/silene_state.sqlite3
 
 security_profile: prudent
 profiles:

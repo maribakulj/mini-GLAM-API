@@ -1,10 +1,19 @@
-# EGG-API — Easy GLAM Gateway API
+# Silene
+
+> *Silenes, in the old days, were little boxes painted on the outside
+> with odd, frivolous figures, and inside they kept the fine drugs.*
+> — Rabelais, prologue to *Gargantua*, after Alcibiades' portrait of
+> Socrates in Plato's *Symposium*.
+>
+> A modest catalogue on the outside, a heritage collection inside:
+> Silene opens the box safely. (Working name until December 2026:
+> EGG-API, Easy GLAM Gateway API.)
 
 **A plug-and-play, safely-exposed public API for the collections of small heritage institutions (GLAM: Galleries, Libraries, Archives, Museums).**
 
-EGG-API exists for a simple reason: small GLAM institutions have *data* — a catalog, an ILS, a DAMS, an Elasticsearch index — but rarely a software team. They still deserve to publish a clean, stable, secured public API on top of that data, without hiring a developer and without rewriting the backend they already run.
+Silene exists for a simple reason: small GLAM institutions have *data* — a catalog, an ILS, a DAMS, an Elasticsearch index — but rarely a software team. They still deserve to publish a clean, stable, secured public API on top of that data, without hiring a developer and without rewriting the backend they already run.
 
-EGG-API is the middle layer that makes this possible. It sits between the public and the existing backend, learns how to read it through **standard configuration menus** (no code, no custom query DSL to learn), and exposes a normalized, safe API in front of it.
+Silene is the middle layer that makes this possible. It sits between the public and the existing backend, learns how to read it through **standard configuration menus** (no code, no custom query DSL to learn), and exposes a normalized, safe API in front of it.
 
 ### What it does today
 
@@ -12,16 +21,16 @@ EGG-API is the middle layer that makes this possible. It sits between the public
 2. **Protect** — never expose the raw backend query DSL, enforce a configurable `SecurityProfile` (page size, facet/sort allowlists, pagination depth, field exposure), and rate-limit callers.
 3. **Observe** — emit structured JSON logs and Prometheus metrics, persist an auditable usage log, and surface backend health.
 
-> EGG-API does not replace your source search engine, ILS, DAMS, or portal. It is a **normalizing, protective facade** that plugs on top of what you already run, and that can later serve as the base for an MCP connector (see SPECS §4).
+> Silene does not replace your source search engine, ILS, DAMS, or portal. It is a **normalizing, protective facade** that plugs on top of what you already run, and that can later serve as the base for an MCP connector (see SPECS §4).
 
 > **"But I don't have anything yet" (Sprint 30 note).** If your institution
-> does not already run an SIGB / DAMS / archive CMS, EGG-API is *not*
+> does not already run an SIGB / DAMS / archive CMS, Silene is *not*
 > the right answer by itself — it is a publication layer, not a
 > content management system. The usual low-cost pairing is to install
 > [Omeka S](https://omeka.org/s/) (free, open-source, widely used for
-> small heritage collections) and point EGG at its built-in OAI-PMH
+> small heritage collections) and point Silene at its built-in OAI-PMH
 > endpoint with the Sprint 22 `oaipmh` importer. Omeka handles the
-> CMS + storage side; EGG handles the public API + aggregator-facing
+> CMS + storage side; Silene handles the public API + aggregator-facing
 > OAI-PMH + IIIF passthrough. No additional dev needed.
 
 ### Who it is for
@@ -30,9 +39,9 @@ EGG-API is the middle layer that makes this possible. It sits between the public
 - **Librarians, archivists, documentalists, curators** who need to expose their holdings to a portal, a partner, or an aggregator, and want to do so *safely* without improvising a custom API.
 - **Consortiums and aggregators** that need a predictable, stable contract regardless of which backend each member institution happens to run.
 
-You should **not** need to write Python, a query DSL, or a REST spec to deploy it. If you can edit a settings form, you can run EGG-API.
+You should **not** need to write Python, a query DSL, or a REST spec to deploy it. If you can edit a settings form, you can run Silene.
 
-A public **landing page** (Sprint 28) lives at `/` and introduces EGG
+A public **landing page** (Sprint 28) lives at `/` and introduces Silene
 to first-time visitors — three collection profiles (library / museum /
 archive), nine importers, the outbound OAI-PMH provider, and a
 *Start the setup wizard* CTA. `/about` explains design principles
@@ -41,14 +50,14 @@ gracefully when the backend is offline.
 
 **Bilingual by default (Sprint 29).** The landing page and `/about`
 render in English or French depending on a `?lang=fr` / `?lang=en`
-query parameter, an `egg_lang` cookie, or the browser's
-`Accept-Language` header. An `EGG_DEFAULT_LANG=fr` environment
+query parameter, a `silene_lang` cookie, or the browser's
+`Accept-Language` header. A `SILENE_DEFAULT_LANG=fr` environment
 variable lets a francophone deployment (Koha / PMB / AtoM / Mnesys /
 Ligeo) boot directly in French.
 
 ### Current delivery
 
-EGG-API ships as a FastAPI service with a web-based admin UI at
+Silene ships as a FastAPI service with a web-based admin UI at
 ``/admin/*`` and a guided setup wizard. The three milestones that were
 roadmap in early sprints are now in the codebase:
 
@@ -58,13 +67,13 @@ roadmap in early sprints are now in the codebase:
    Briefcase + ``pywebview`` — launches the FastAPI runtime in a native
    window. **Experimental**: the release artefacts are unsigned, and the
    packaging matrix is only exercised by the ``desktop-package.yml``
-   workflow on an opt-in push. A regular ``egg-api run`` / Docker
+   workflow on an opt-in push. A regular ``silene run`` / Docker
    deployment remains the production path.
-3. **First-run UX** — ``egg-api start`` generates the admin key, opens
+3. **First-run UX** — ``silene start`` generates the admin key, opens
    the wizard via a one-time token, and persists runtime data under the
    OS-native user directory.
 
-**Maturity honesty.** EGG-API is past prototype but not yet packaged as
+**Maturity honesty.** Silene is past prototype but not yet packaged as
 a shrink-wrapped appliance: the Python / Docker install path is
 solid, the OAI-PMH provider, OpenAPI public schema, bounded pagination,
 sort / date / include_fields query parameters, and secret redaction
@@ -74,13 +83,13 @@ that before making purchasing or deployment decisions.
 
 ### Scope boundary: publication, not transformation
 
-EGG-API is a **publication runtime**: it serves a public API over an
+Silene is a **publication runtime**: it serves a public API over an
 existing index, runs an admin UI, schedules imports, caches responses,
 tracks usage. It is *not* a semantic transformation engine. Advanced
 format conversion (rich LIDO / EAD / MARC mapping, Linked Art JSON-LD,
 CIDOC CRM alignment, patrimonial date normalisation, agent fusion)
 will be delegated to an **optional external document compiler** — a
-separate project communicating with EGG via a CLI subprocess or HTTP
+separate project communicating with Silene via a CLI subprocess or HTTP
 sidecar, never an in-process dependency. The built-in LIDO / EAD /
 MARC importers in ``app/importers/`` stay at their current
 "extract flat fields" level as a zero-dependency fallback; they are
@@ -124,15 +133,15 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 | **Pagination** | `page` + `page_size`, always bounded by `max_depth` (no cursor, no deep-pagination bypass). Exhaustive traversal is only offered to harvesters through OAI-PMH resumption tokens. |
 | **Query policy** | Unknown-param rejection, sort/facet/field allowlists, hard caps on `q`/filter/`include_fields`, strict boolean parsing |
 | **Mapping** | 9 modes (`direct`, `constant`, `split_list`, `first_non_empty`, `template`, `nested_object`, `date_parser`, `boolean_cast`, `url_passthrough`) with dispatch-dict handlers |
-| **Caching** | `Cache-Control` + `Vary: Accept` + **weak** `ETag` (`W/"…"`), a digest of the exact representation sent (body + media type). Every request, conditional or not, queries the backend; `If-None-Match` → `304` only when the freshly rendered body is unchanged, so writes made outside EGG (another indexer, a reindex) are always seen on revalidation. The `304` saves bandwidth, not backend load (`docs/decisions-phase2.md`, DP-3). `*` is never honoured; `private` when auth is required, `public` when anonymous is allowed. |
+| **Caching** | `Cache-Control` + `Vary: Accept` + **weak** `ETag` (`W/"…"`), a digest of the exact representation sent (body + media type). Every request, conditional or not, queries the backend; `If-None-Match` → `304` only when the freshly rendered body is unchanged, so writes made outside Silene (another indexer, a reindex) are always seen on revalidation. The `304` saves bandwidth, not backend load (`docs/decisions-phase2.md`, DP-3). `*` is never honoured; `private` when auth is required, `public` when anonymous is allowed. |
 | **Security profiles** | Ship with `prudent` and `standard`; add your own via config |
-| **Auth modes** | Public: `anonymous_allowed` / `api_key_optional` / `api_key_required`; Admin: API key always required; optional HMAC pepper for stored hashes (`EGG_API_KEY_PEPPER`) |
-| **Rate limiting** | Per-subject limiter for public traffic (in-memory by default, Redis opt-in via `EGG_RATE_LIMIT_REDIS_URL`); dedicated per-IP limiter on `/admin/login` |
+| **Auth modes** | Public: `anonymous_allowed` / `api_key_optional` / `api_key_required`; Admin: API key always required; optional HMAC pepper for stored hashes (`SILENE_API_KEY_PEPPER`) |
+| **Rate limiting** | Per-subject limiter for public traffic (in-memory by default, Redis opt-in via `SILENE_RATE_LIMIT_REDIS_URL`); dedicated per-IP limiter on `/admin/login` |
 | **Security headers** | `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` + CSP on `/admin`, HSTS in production, CORS off by default; `/docs` hidden in production |
 | **Admin UI** | Jinja2 autoescape, CSRF double-submit on every POST, rotate + revoke + sign-out-everywhere flows |
 | **Admin API** | Config CRUD, validation, test-query + `/admin/v1/debug/translate` (DSL preview), paginated `/admin/v1/usage`, `/admin/v1/storage/stats` |
-| **Observability** | Prometheus `/metrics` (auth-gated in prod), structured JSON logs with `request_id` / `key_id` / `trace_id` / `span_id` / `latency_ms`; opt-in OpenTelemetry via `EGG_OTEL_ENDPOINT` |
-| **Storage** | SQLite state DB with hot-path indexes; versioned migrations (`egg-api migrate`); background retention purge |
+| **Observability** | Prometheus `/metrics` (auth-gated in prod), structured JSON logs with `request_id` / `key_id` / `trace_id` / `span_id` / `latency_ms`; opt-in OpenTelemetry via `SILENE_OTEL_ENDPOINT` |
+| **Storage** | SQLite state DB with hot-path indexes; versioned migrations (`silene migrate`); background retention purge |
 | **Backends** | Elasticsearch 7.17 and 8.15, OpenSearch 1.3 and 2.19 (the versions the CI matrix runs against; others are untested) via `backend.type`; `BackendAdapter` Protocol for adding new backends (see `docs/backends.md`). Solr is planned (`app/TODO.md`). |
 
 ---
@@ -198,10 +207,10 @@ The test suite runs fully offline with an in-memory fake adapter and `httpx.Mock
 ./scripts/setup.sh
 
 # 2. Initialize config + state DB + bootstrap admin key.
-egg-api init
+silene init
 
 # 3. Start the service with auto-reload.
-egg-api run --reload
+silene run --reload
 ```
 
 Open:
@@ -211,21 +220,21 @@ Open:
 - **Admin UI**: http://127.0.0.1:8000/admin/login
 - **OpenAPI**: http://127.0.0.1:8000/v1/openapi.json
 
-The first `egg-api init` on a fresh machine will either honour `EGG_BOOTSTRAP_ADMIN_KEY` or generate a random admin key and store it at `data/bootstrap_admin.key` with `0600` permissions. **Copy that key now** — it is needed to log into the admin UI and to authenticate admin API calls.
+The first `silene init` on a fresh machine will either honour `SILENE_BOOTSTRAP_ADMIN_KEY` or generate a random admin key and store it at `data/bootstrap_admin.key` with `0600` permissions. **Copy that key now** — it is needed to log into the admin UI and to authenticate admin API calls.
 
 ---
 
 ## Operator CLI
 
-`egg-api` is a small wrapper around uvicorn that exposes the usual operator workflows:
+`silene` is a small wrapper around uvicorn that exposes the usual operator workflows:
 
 | Command | Purpose |
 | --- | --- |
-| `egg-api init [--force]` | Create a baseline config + state DB + bootstrap admin key |
-| `egg-api run [--host H] [--port P] [--reload]` | Start the service (default `127.0.0.1:8000`) |
-| `egg-api check-config` | Validate the on-disk config (cross-field rules included) |
-| `egg-api check-backend` | Probe the configured backend for reachability |
-| `egg-api print-paths` | Show effective config / state-db / bootstrap-key paths |
+| `silene init [--force]` | Create a baseline config + state DB + bootstrap admin key |
+| `silene run [--host H] [--port P] [--reload]` | Start the service (default `127.0.0.1:8000`) |
+| `silene check-config` | Validate the on-disk config (cross-field rules included) |
+| `silene check-backend` | Probe the configured backend for reachability |
+| `silene print-paths` | Show effective config / state-db / bootstrap-key paths |
 
 Equivalent `make` targets (`make setup`, `make init`, `make dev` for the auto-reload loop, `make run` for a production-style local start, `make check-config`, `make check-backend`, `make print-paths`, `make test`) are provided for convenience.
 
@@ -233,7 +242,7 @@ Equivalent `make` targets (`make setup`, `make init`, `make dev` for the auto-re
 
 ## Configuration
 
-Config lives in a single YAML file (default: `config/egg.yaml`). A fully annotated example ships in `examples/config.yaml`.
+Config lives in a single YAML file (default: `config/silene.yaml`). A fully annotated example ships in `examples/config.yaml`.
 
 ### Top-level sections
 
@@ -326,21 +335,21 @@ The config is validated by Pydantic + custom `model_validator`s that check:
 - Every `allowed_include_fields` entry is either structural (`id`/`type`) or declared in `mapping`.
 - Any `required`/`recommended` mapping rule declares at least one of `source`, `sources`, `constant`, or `template`.
 
-Invalid configs fail `egg-api check-config` fast with a structured error.
+Invalid configs fail `silene check-config` fast with a structured error.
 
 ---
 
 ## Security model
 
-EGG-API was hardened against a full audit; the highlights that matter most in production:
+Silene was hardened against a full audit; the highlights that matter most in production:
 
-- **Bootstrap admin key** is never the legacy `admin-change-me`. If no key is provided via env or config, a random token is generated (dev only) and persisted at `data/bootstrap_admin.key` with `0600` perms. In production (`EGG_ENV=production`) the service refuses to start if no explicit key is available.
+- **Bootstrap admin key** is never the legacy `admin-change-me`. If no key is provided via env or config, a random token is generated (dev only) and persisted at `data/bootstrap_admin.key` with `0600` perms. In production (`SILENE_ENV=production`) the service refuses to start if no explicit key is available.
 - **Secrets never leak to YAML.** `ConfigManager.save()` strips `auth.bootstrap_admin_key` before writing; in-memory config keeps the secret.
 - **Usage log never stores the raw API key.** The audit middleware resolves `x-api-key` to the public `key_id` label; anonymous or invalid-key traffic falls back to the client host.
 - **Admin session cookie** defaults to `Secure=true` + `SameSite=strict`, with a configurable TTL (default 12 h) enforced at the DB level and purged on read.
 - **Brute-force guard on `/admin/login`** — a dedicated per-IP rate limiter runs **before** credential verification (default 10 attempts / 5 min).
 - **SSRF hardening** — the backend `httpx.Client` is created with `follow_redirects=False`.
-- **Security headers** — `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` + CSP on `/admin`, HSTS when `EGG_ENV=production`.
+- **Security headers** — `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` + CSP on `/admin`, HSTS when `SILENE_ENV=production`.
 - **CORS off by default** (`cors.mode: off`); enable via `allowlist` (explicit origins) or `wide_open` (`*`, credentials disabled).
 - **Admin UI is autoescaped Jinja2.** `templates.env.autoescape = True` is asserted explicitly, and no route builds HTML via string concatenation.
 - **Key labels are regex-validated** (`^[a-zA-Z0-9_.-]{1,64}$`) at creation and on status-action routes.
@@ -348,8 +357,8 @@ EGG-API was hardened against a full audit; the highlights that matter most in pr
 - **Read-only by default.** `imports.enabled: false` is the default: no import, scheduler tick or UI *Run now* can write to the backend until an operator turns it on. Every write goes through one guarded path (`container.ingest`).
 - **OAI-PMH is opt-in** (`oai.enabled: false`) and, once on, obeys the public auth mode and rate limit like `/v1/search`.
 - **Record ids cannot escape the index.** An id is always sent as one percent-encoded path segment of `/{index}/_doc/`, ids with control characters or over 512 characters are refused with `400`, and the public responses never name the backend, its version or its index.
-- **Backend credentials stay bound to their origin.** Changing `backend.url` to a new host drops stored credentials instead of sending them there. `password_env`/`token_env` may only name variables starting with `EGG_BACKEND_` (or listed in `EGG_SECRET_ENV_ALLOWLIST` at startup). Secrets typed in the wizard are written to `EGG_HOME/secrets/` with mode `0600` and referenced by `password_file`/`token_file`, never stored in the YAML.
-- **State files are private.** The SQLite DB (with its `-wal`/`-shm` journals) and key sidecars are created `0600` under `EGG_HOME`.
+- **Backend credentials stay bound to their origin.** Changing `backend.url` to a new host drops stored credentials instead of sending them there. `password_env`/`token_env` may only name variables starting with `SILENE_BACKEND_` (or listed in `SILENE_SECRET_ENV_ALLOWLIST` at startup). Secrets typed in the wizard are written to `SILENE_HOME/secrets/` with mode `0600` and referenced by `password_file`/`token_file`, never stored in the YAML.
+- **State files are private.** The SQLite DB (with its `-wal`/`-shm` journals) and key sidecars are created `0600` under `SILENE_HOME`.
 - **Logs carry no secrets.** URL userinfo (backend, Redis) and secret-looking fields are scrubbed from every log line; httpx/httpcore are kept at `WARNING`.
 - **One request id per request.** It is generated (or validated from `X-Request-ID`) once, returned in the `X-Request-ID` header, and is the same in error bodies, logs and the usage log. Unhandled errors return a JSON `500 internal_error` with that id and no stack trace.
 
@@ -363,16 +372,16 @@ EGG-API was hardened against a full audit; the highlights that matter most in pr
 
 | Metric | Type | Labels | Meaning |
 | --- | --- | --- | --- |
-| `egg_requests_total` | Counter | `endpoint`, `method`, `status` | Every HTTP response |
-| `egg_request_duration_seconds` | Histogram | `endpoint`, `method` | Request latency (buckets 5 ms → 10 s) |
-| `egg_backend_errors_total` | Counter | `error_code` | Incremented on every backend failure |
-| `egg_rate_limit_hits_total` | Counter | `scope` (`public`/`admin`) | Incremented on every `429` |
+| `silene_requests_total` | Counter | `endpoint`, `method`, `status` | Every HTTP response |
+| `silene_request_duration_seconds` | Histogram | `endpoint`, `method` | Request latency (buckets 5 ms → 10 s) |
+| `silene_backend_errors_total` | Counter | `error_code` | Incremented on every backend failure |
+| `silene_rate_limit_hits_total` | Counter | `scope` (`public`/`admin`) | Incremented on every `429` |
 
 ### Structured logs
 
 `structlog` is configured at import time to emit newline-delimited JSON to stderr. Every request produces one `"event": "request"` line with `request_id`, `method`, `path`, `status_code`, `latency_ms`, and the resolved `key_id` (never the secret). Stdlib loggers (`httpx`, `uvicorn`) share the same renderer.
 
-Control the level via `EGG_LOG_LEVEL=DEBUG|INFO|WARNING|ERROR` (default `INFO`).
+Control the level via `SILENE_LOG_LEVEL=DEBUG|INFO|WARNING|ERROR` (default `INFO`).
 
 ### Usage log
 
@@ -408,7 +417,7 @@ All responses are JSON. Errors follow SPECS §19:
 | `GET /v1/manifest/{id}` | 302 redirect to the record's IIIF manifest (museum profile) |
 | `GET /v1/oai` | OAI-PMH 2.0 provider (Sprint 27) |
 
-> **OAI-PMH provider (Sprint 27)** — EGG now re-exposes its own indexed
+> **OAI-PMH provider (Sprint 27)** — Silene now re-exposes its own indexed
 > content as an OAI-PMH endpoint so aggregators (Europeana, Gallica,
 > Isidore, BASE, OpenAIRE, CollEx) can harvest from it. **Off by
 > default**: set `oai.enabled: true`. It then follows the public auth mode
@@ -435,7 +444,7 @@ All responses are JSON. Errors follow SPECS §19:
 > **IIIF passthrough (Sprint 23)** — when the museum schema profile maps
 > `links.iiif_manifest` to a backend field, `GET /v1/manifest/{id}` returns
 > a `302` redirect to the upstream manifest URL the institution already
-> hosts. EGG-API never proxies, parses or re-serves the manifest itself,
+> hosts. Silene never proxies, parses or re-serves the manifest itself,
 > so it stays out of the IIIF hosting business while keeping the
 > `/v1/manifest/{id}` URI shape that IIIF clients expect. Returns `404`
 > when the record is missing or has no manifest URL.
@@ -510,7 +519,7 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
 
 - `/admin/login` — bootstrap form (rate-limited).
 - `/admin/setup-otp/{token}` — one-time magic-link login minted by
-  `egg-api start` (Sprint 16). Single-use, 5-minute TTL, hashed at
+  `silene start` (Sprint 16). Single-use, 5-minute TTL, hashed at
   rest. Use the CLI instead of hand-crafting URLs.
 - `/admin/ui` — dashboard (service + backend health, usage summary).
 - `/admin/ui/setup` — **setup wizard** (8 steps, SPECS §26): a guided
@@ -518,9 +527,9 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   first public key → live test → review & publish. Step 1 includes a
   *Detect a backend on this machine* button that probes loopback +
   common docker-compose hostnames in parallel so the operator rarely
-  has to type a URL. Extend the allowlist via `EGG_DISCOVERY_HOSTS`
+  has to type a URL. Extend the allowlist via `SILENE_DISCOVERY_HOSTS`
   when ES lives on a known internal hostname. Nothing reaches
-  `config/egg.yaml` until the operator clicks *Publish*; drafts are
+  `config/silene.yaml` until the operator clicks *Publish*; drafts are
   per-admin and survive disconnects. *Publish* first asks the index
   (`_field_caps`) whether every sort, facet, explicit search field,
   the tie-breaker and the OAI datestamp exist and can serve their use;
@@ -537,7 +546,7 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   produced by library, museum and archive software (Koha, PMB, AtoM,
   Axiell, MuseumPlus, TMS, Micromusée, Mobydoc, CollectionSpace,
   Orphée, Aleph, Symphony, Mnesys, Ligeo, ArchivesSpace, PLEADE, …).
-  EGG does **not** ship native connectors for those products — it
+  Silene does **not** ship native connectors for those products — it
   reads the OAI-PMH / MARC / LIDO / EAD / CSV exports they already
   expose. Nine importer kinds are available:
   - **OAI-PMH — Dublin Core** (S22): universal SIGB/OAI protocol.
@@ -556,7 +565,7 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     `pymarc` — the parser is stdlib-only.
   - **MARCXML — flat XML file** (S25): MARCXML without OAI.
   - **CSV — flat spreadsheet** (S25): save from Excel /
-    LibreOffice as UTF-8 CSV, name one column `id`, EGG ingests.
+    LibreOffice as UTF-8 CSV, name one column `id`, Silene ingests.
     Semicolon, tab and comma dialects are all sniffed; plural
     columns (`creators`, `subject`, …) accept the `|` separator;
     quoted cells may span several lines. Decoding is strict: a file
@@ -570,10 +579,10 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   Every source can carry an optional **Run schedule** (``hourly`` /
   ``every 6 hours`` / ``daily`` / ``weekly``; Sprint 27). A
   background polling thread picks due sources automatically — set
-  the cadence once and EGG keeps the catalogue fresh without the
+  the cadence once and Silene keeps the catalogue fresh without the
   operator touching the button. The loop only starts when
   ``imports.enabled`` is true and re-checks the flag every tick;
-  ``EGG_SCHEDULER=off`` additionally disables it per deployment; ``EGG_SCHEDULER_TICK_SECONDS`` tunes
+  ``SILENE_SCHEDULER=off`` additionally disables it per deployment; ``SILENE_SCHEDULER_TICK_SECONDS`` tunes
   how often it polls (default ``60``).
 - `/admin/ui/help` — glossary of the technical terms used across the
   console, written for non-technical operators.
@@ -588,12 +597,12 @@ The session cookie is `HttpOnly`; it is `Secure` + `SameSite=strict` by default 
 
 ## Runtime paths & environment
 
-Defaults (relative to `EGG_HOME`, which defaults to the process CWD):
+Defaults (relative to `SILENE_HOME`, which defaults to the process CWD):
 
 | Path | Default |
 | --- | --- |
-| Config file | `config/egg.yaml` |
-| State DB | `data/egg_state.sqlite3` |
+| Config file | `config/silene.yaml` |
+| State DB | `data/silene_state.sqlite3` |
 | Bootstrap admin key sidecar | `data/bootstrap_admin.key` |
 | Backend secret files | `secrets/backend_password`, `secrets/backend_token` |
 | OAI resumption-token key | `data/oai_token.key` (delete it to rotate the key and invalidate open harvests) |
@@ -602,25 +611,25 @@ Environment overrides:
 
 | Variable | Purpose |
 | --- | --- |
-| `EGG_HOME` | Base dir for default paths |
-| `EGG_CONFIG_PATH` | Absolute override for the config file |
-| `EGG_STATE_DB_PATH` | Absolute override for the SQLite state DB |
-| `EGG_BOOTSTRAP_KEY_PATH` | Absolute override for the sidecar key file |
-| `EGG_BOOTSTRAP_ADMIN_KEY` | Explicit bootstrap key (highest priority). Changing it and restarting replaces the stored `admin` key; an unchanged value never undoes a rotation or revocation made through the admin API |
-| `EGG_SECRET_ENV_ALLOWLIST` | Comma-separated extra variable names that `password_env`/`token_env` may reference (besides `EGG_BACKEND_*`) |
-| `EGG_SCHEDULER` | `off` disables the import scheduler even when `imports.enabled` is true |
-| `EGG_OAI_TOKEN_KEY` | Hex HMAC key for OAI-PMH resumption tokens; set the same value on every node of a multi-node deployment |
-| `EGG_ENV` | `development` (default) or `production` — toggles HSTS and stricter bootstrap rules |
-| `EGG_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
+| `SILENE_HOME` | Base dir for default paths |
+| `SILENE_CONFIG_PATH` | Absolute override for the config file |
+| `SILENE_STATE_DB_PATH` | Absolute override for the SQLite state DB |
+| `SILENE_BOOTSTRAP_KEY_PATH` | Absolute override for the sidecar key file |
+| `SILENE_BOOTSTRAP_ADMIN_KEY` | Explicit bootstrap key (highest priority). Changing it and restarting replaces the stored `admin` key; an unchanged value never undoes a rotation or revocation made through the admin API |
+| `SILENE_SECRET_ENV_ALLOWLIST` | Comma-separated extra variable names that `password_env`/`token_env` may reference (besides `SILENE_BACKEND_*`) |
+| `SILENE_SCHEDULER` | `off` disables the import scheduler even when `imports.enabled` is true |
+| `SILENE_OAI_TOKEN_KEY` | Hex HMAC key for OAI-PMH resumption tokens; set the same value on every node of a multi-node deployment |
+| `SILENE_ENV` | `development` (default) or `production` — toggles HSTS and stricter bootstrap rules |
+| `SILENE_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
 
-Run `egg-api print-paths` to inspect effective values.
+Run `silene print-paths` to inspect effective values.
 
 ### Constrained / offline environments
 
 ```bash
 python -m pip install --no-index --find-links /path/to/wheels -e .[dev]
-egg-api init
-egg-api run
+silene init
+silene run
 ```
 
 ---
@@ -631,16 +640,16 @@ egg-api run
 ./scripts/setup.sh         # create virtualenv + editable install
 make test                  # run the full test suite (pytest)
 pytest tests/security/     # run just the security regression suites
-EGG_IT_BACKEND_URL=http://localhost:9200 EGG_IT_BACKEND_TYPE=elasticsearch \
+SILENE_IT_BACKEND_URL=http://localhost:9200 SILENE_IT_BACKEND_TYPE=elasticsearch \
   pytest -m integration --no-cov tests/real_backend
                            # against a real, disposable cluster
 ```
 
-The `tests/real_backend` suite is skipped unless `EGG_IT_BACKEND_URL` is
-set (`EGG_IT_BACKEND_TYPE` is `elasticsearch` or `opensearch`). It creates
-and drops its own `egg-it-*` indices. CI runs it once per announced
+The `tests/real_backend` suite is skipped unless `SILENE_IT_BACKEND_URL` is
+set (`SILENE_IT_BACKEND_TYPE` is `elasticsearch` or `opensearch`). It creates
+and drops its own `silene-it-*` indices. CI runs it once per announced
 version — Elasticsearch 7.17.29 and 8.15.3, OpenSearch 1.3.20 and
-2.19.8 — and `EGG_IT_EXPECT_VERSION` fails the job if the container is
+2.19.8 — and `SILENE_IT_EXPECT_VERSION` fails the job if the container is
 not that version.
 
 `scripts/docker-e2e.sh` runs the whole Docker journey: build the image,
@@ -681,7 +690,7 @@ Any change to a public behavior ships with a regression test — see [CHANGELOG.
 ## Project layout
 
 ```
-EGG-API/
+Silene/
 ├── app/
 │   ├── adapters/elasticsearch/      # httpx-based adapter with retries + version gate
 │   ├── admin_api/                   # /admin/v1/* routes
@@ -696,7 +705,7 @@ EGG-API/
 │   ├── rate_limit/                  # InMemoryRateLimiter (named constants)
 │   ├── schemas/                     # Pydantic response models (Record, SearchResponse)
 │   ├── storage/                     # SQLiteStore (keys, sessions, quotas, usage)
-│   ├── cli.py                       # `egg-api` entry point
+│   ├── cli.py                       # `silene` entry point
 │   ├── dependencies.py              # DI container with threadsafe reload()
 │   ├── errors.py                    # AppError + JSON renderer
 │   ├── http_cache.py                # Cache-Control + ETag + 304 helper
@@ -711,7 +720,8 @@ EGG-API/
 ├── Makefile
 ├── pyproject.toml
 ├── README.md
-└── SPECS.md                         # full product specification (French)
+├── SPECS.md                         # product specification in force (French)
+└── docs/specs/silene-v1.md          # V1 product specification, proposal under review (French)
 ```
 
 ---

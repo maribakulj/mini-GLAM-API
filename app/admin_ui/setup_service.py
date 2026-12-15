@@ -3,7 +3,7 @@
 The wizard lives outside the declarative config: operators step through
 four screens (landing → backend → source → mapping) and the draft is
 persisted per-admin in ``setup_drafts``. Only the final step
-(:func:`promote_draft_to_config`, Sprint 15) writes to ``egg.yaml``.
+(:func:`promote_draft_to_config`, Sprint 15) writes to ``silene.yaml``.
 
 Keeping the service thin on purpose:
 
@@ -16,7 +16,6 @@ Keeping the service thin on purpose:
 from __future__ import annotations
 
 import concurrent.futures
-import os
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
@@ -28,12 +27,13 @@ from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.adapters.opensearch.adapter import OpenSearchAdapter
 from app.config.credential_binding import bind_backend_credentials
 from app.config.models import AppConfig, BackendAuthConfig
+from app.env import env_str
 from app.errors import AppError
 from app.logging import get_logger
 from app.schemas.query import NormalizedQuery
 from app.storage.sqlite_store import SQLiteStore
 
-logger = get_logger("egg.admin_ui.setup")
+logger = get_logger("silene.admin_ui.setup")
 
 
 # Valid wizard steps in order.  Kept as a tuple so index math ("what is
@@ -92,7 +92,7 @@ EXPOSURE_CATALOG: dict[str, tuple[str, ...]] = {
 }
 
 
-# Heuristic: EGG public field → ordered list of backend field-name hints.
+# Heuristic: Silene public field → ordered list of backend field-name hints.
 # First match wins. Used by :func:`propose_mapping` to pre-populate the
 # mapping screen so operators rarely have to edit manually.
 #
@@ -316,7 +316,7 @@ def _flatten_es_properties(properties: dict[str, Any], prefix: str = "") -> dict
     """Turn a nested ES ``properties`` block into ``{dotted_name: type}``.
 
     Nested objects are walked with dot-separated names; multi-fields
-    (the ``fields`` sub-tree) are ignored because EGG only targets the
+    (the ``fields`` sub-tree) are ignored because Silene only targets the
     primary analyzer chain.
     """
     out: dict[str, str] = {}
@@ -503,7 +503,7 @@ def propose_mapping(
 # Security posture:
 #   - The allowlist is restricted to loopback + conventional
 #     docker-compose hostnames; no arbitrary host/port scan. Operators
-#     can extend it via EGG_DISCOVERY_HOSTS (comma-separated
+#     can extend it via SILENE_DISCOVERY_HOSTS (comma-separated
 #     "host[:port]" entries).
 #   - Probes never send credentials. A protected backend therefore
 #     answers with 401, which we report as "found but needs auth" so
@@ -541,7 +541,7 @@ class DiscoveryCandidate:
 
 
 def _env_discovery_hosts() -> list[tuple[str, int]]:
-    raw = os.getenv("EGG_DISCOVERY_HOSTS", "").strip()
+    raw = env_str("DISCOVERY_HOSTS", "").strip()
     if not raw:
         return []
     out: list[tuple[str, int]] = []

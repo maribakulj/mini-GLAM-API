@@ -1,0 +1,228 @@
+# Plan de réalisation V1
+
+Ce plan découle de l'[audit de conformité](./audit/conformite-v1.md) et suit le §16 de la [spécification V1](./specs/silene-v1.md). La spec reste une **proposition** tant que le mainteneur ne l'a pas validée. Les lots L0-bis et L1 ne dépendent d'aucune décision ouverte et peuvent démarrer ; les autres attendent les décisions signalées.
+
+Règles communes à tous les lots (annexe A) :
+- une PR distincte par lot, ou par sous-lot quand le lot est gros ;
+- tout est vérifié : ruff, format, mypy, pytest, suite sur moteurs réels et docker-e2e quand le lot touche le backend ;
+- un rapport d'écarts à la fin de chaque lot ;
+- une revue indépendante ciblée ;
+- aucune fusion automatique, aucune donnée réelle publiée.
+
+Le projet n'ayant jamais été déployé, les ruptures de contrat ne coûtent rien : on privilégie la cohérence (AGENTS.md).
+
+## Vue d'ensemble
+
+| Lot | Contenu | Dépend de | Décisions | Taille |
+|---|---|---|---|---|
+| L0-bis | Corrections non ambiguës relevées par l'audit | — | — | S |
+| L1 | Politique de publication et frontière de visibilité | L0-bis | D-3, D-4 (pour le mode direct) | L |
+| L2 | Contrats connecteurs, registre, détection, niveaux A–D | L1 | D-7 | L |
+| L3 | Magasin détenu par Silene (FTS5), synchronisation, suppressions | L1, L2 | D-1, D-2 | XL |
+| L4 | Tranche verticale Omeka S de bout en bout | L1–L3 | D-5 (instance Omeka S) | L |
+| L5 | Koha, PMB, AtoM, CollectiveAccess, SRU | L2–L4 | D-5 | XL, bloqué sans instances |
+| L6 | Assistant FR/EN, exploitation, sauvegarde, dépublication | L4 (en partie dès L1) | — | L |
+| L7 | Distribution : installateurs, serveur, OCI, mise à jour | en parallèle dès L2 | D-6 | L, bloqué en partie sans budget |
+| L8 | Recette : panel, corpus, performance, sécurité indépendante | L0–L7 | D-5, panel | XL, bloqué sans ressources externes |
+
+## L0-bis — Corrections non ambiguës
+
+**Objectif :** fermer les écarts de sécurité et de correction que l'audit a trouvés sur le périmètre existant, avant d'y construire quoi que ce soit.
+
+- [ ] CSV : neutraliser les cellules commençant par `= + - @` (tabulation, retour chariot) dans `/v1/search?format=csv` (SEC-16)
+- [ ] `Cache-Control: no-store` sur `/admin/*` et l'UI admin (API-01)
+- [ ] La clé admin n'est plus acceptée comme clé partenaire sur l'API publique (SEC-07)
+- [ ] Les secrets backend saisis dans l'assistant ne sont plus stockés dans `setup_drafts` : ils sont écrits directement en fichier annexe 0600 et le brouillon n'en garde qu'une référence (SEC-09)
+- [ ] L'URL à usage unique n'est plus écrite dans `launcher.log` ni dans le journal d'accès ; `silene start` n'affiche plus la clé admin, seulement le chemin du fichier (INS-04)
+- [ ] `hmac.compare_digest` pour le jeton `/metrics` (SEC-08)
+- [ ] `detect()` exige une signature Elasticsearch ou OpenSearch (`version.number`, `tagline` ou `distribution`) ; l'adaptateur OpenSearch refuse un Elasticsearch, et inversement (PRD-02)
+- [ ] `Retry-After` sur tous les 503 publics (§11.5)
+- [ ] Liens : refuser userinfo et schémas autres que http(s) en mode `direct` comme en `url_passthrough` ; `/v1/manifest` ne redirige que vers une URL validée (§7.2, proxy IIIF)
+- [ ] `date_parser` conserve le texte source (`display`) et ne remplit les bornes que pour une date interprétable (`1850` → 1850-01-01 / 1850-12-31) (§7.2)
+- [ ] `defusedxml` dans les `requires` Briefcase, avec un test qui compare ces `requires` aux imports de `app.main` (INS-01)
+- [ ] Readiness : `readyz` anonyme, corps minimal, 503 si le backend est injoignable ou le cluster rouge ; sondes k8s et healthcheck Docker sur `readyz` (OPS-05)
+- [ ] Supprimer l'alerte `SileneRetentionStalled` (`vector(0)`), ou la brancher sur une vraie métrique
+- [ ] mypy strict (`disallow_untyped_defs = true`), comme le demande AGENTS.md
+- [ ] Documentation réalignée sur le code : métriques du README, versions de SECURITY.md, commentaire k8s, redaction des logs, `docs/first-launch.md` (le contournement SmartScreen/Gatekeeper présenté comme un pis-aller assumé, pas comme le parcours normal)
+
+**Critère d'acceptation :** chaque case a un test de non-régression qui échoue sans le correctif ; la CI complète est verte.
+
+## L1 — Politique de publication
+
+**Objectif :** une frontière de publication unique, appliquée **avant** toute requête au backend, sur toutes les surfaces. C'est le préalable de tout nouveau connecteur (§16).
+
+Contenu :
+- **Bloc `publication` dans la configuration (§8.2) :**
+  - `status` : `unpublished`, `private`, `partners` ou `public`, avec `unpublished` par défaut ;
+  - `revision` ;
+  - `scope`, le prédicat documentaire ;
+  - `visibility.strategy` et `unknown: deny` ;
+  - matrice champ × usage : affichage, recherche, filtre, facette, tri, suggestion.
+- **Ce que remplace ce bloc :**
+  - `auth.public_mode` ;
+  - les listes `allowed_facets`, `allowed_sorts`, `allowed_include_fields` et `query_fields`, qui deviennent des vues dérivées de la matrice ;
+  - `allow_raw_fields`, supprimé.
+- **Types forts.** `PublicationScope` et `AuthorizedQuery` ne sont produits que par le moteur de politique, et les adaptateurs n'acceptent que `AuthorizedQuery`. Le test live de l'assistant passe par le même chemin (INS-12).
+- **Surfaces couvertes :** search, records (404 si hors périmètre), facets, suggest (lu via le mapper), collections, schema, CSV, JSON-LD, OAI (jetons liés à la révision de publication), manifest.
+- **Un champ non publié ne peut servir ni de facette, ni de filtre, ni de tri, ni de recherche**, même si l'option le liste.
+- **Dépublication d'urgence (SEC-05) :** un état `suspended` qui coupe toutes les surfaces publiques en une action, depuis l'UI et l'API. L'OAI devient indisponible tant que la suppression n'est pas propagée.
+- **Clés de partenaires avec capacités :** recherche, moissonnage OAI, CSV ; quotas par clé (§1.3).
+- **Une seule validation pour l'UI et l'API admin :** `PUT /admin/v1/config` passe par le même service que la publication de l'assistant (§12.1).
+
+**Critères d'acceptation :**
+- **TST-07.** Matrice canari automatisée, une notice privée et un champ canari, sur chaque surface et chaque format, contre de vrais Elasticsearch et OpenSearch : 0 fuite. La matrice couvre aussi les totaux, les compteurs de facettes, les suggestions et le 404.
+- **TST-08.** Retrait de visibilité en cours de session : la notice disparaît de toutes les surfaces à la requête suivante, et les ETags changent.
+- **TST-21.** Un nouveau champ dans la source n'est jamais publié sans approbation.
+- Une installation vierge répond 503 `unpublished` sur l'API publique et ne contacte pas le backend (INS-05).
+
+**Décisions :**
+- **D-3**, la définition d'une collection. Recommandation : un alias ou un prédicat de champ, déclarés dans `scope`.
+- **D-4**, la preuve en mode direct. Recommandation : le prédicat `scope` compilé dans chaque requête suffit comme preuve technique. Un compte backend restreint est recommandé mais non vérifiable automatiquement.
+
+**Budget de complexité :** un module `app/publication/` (politique, compilation du périmètre, état), sans nouvelle dépendance.
+
+## L2 — Contrats connecteurs
+
+**Objectif :** des contrats typés qui permettent d'ajouter un moteur ou un logiciel sans toucher aux routes.
+
+Contenu :
+- **Interfaces séparées :**
+  - `ReadAdapter`, avec `SearchPage`, `Capabilities` et `RecordResult` typés ; plus aucune lecture de `hits.hits` hors des adaptateurs ;
+  - `HarvestAdapter`, avec session, fenêtre et checkpoint ;
+  - `OwnedIndexWriter`, avec `apply` et `activate`, absent des connecteurs directs.
+- **Taxonomie d'erreurs fermée (§3.3)**, incluant « sécurité indéterminée ».
+- **Registre versionné des profils (CON-01, CON-02, §6.1)**, sous forme de fichiers déclaratifs avec schéma ; pas de code téléchargé.
+- **Détection (§6.2)** :
+  - signatures par produit et par version ;
+  - classes `confirmé`, `probable`, `protocole reconnu`, `inconnu` ;
+  - preuves conservées ;
+  - budget de sondes de CON-03 : 16 requêtes, 4 en parallèle, 2 s par requête, 10 s au total ;
+  - HTTPS par défaut ;
+  - identifiants refusés en HTTP clair, sauf en loopback (CON-05).
+- **Niveaux A–D (§2.1)** affichés ; C et D bloquent la publication.
+- **Capacité absente (CON-06)** : le paramètre disparaît de `/v1/schema` et de l'OpenAPI de l'instance, et l'appel renvoie une erreur typée, jamais un 200 vide.
+- **Solr** en adaptateur direct, si D-7 le place ici.
+
+**Critères d'acceptation :**
+- les contrats sont testés sur chaque moteur réel ;
+- détection : 0 faux positif sur un corpus de réponses (ES, OS, Solr, OAI, SRU, pages HTML, JSON arbitraire) ;
+- aucun paramètre de capacité absente ne renvoie de 200.
+
+## L3 — Magasin détenu par Silene
+
+**Objectif :** le mode miroir de §10, et le moteur local qui rend le poste autonome.
+
+Contenu :
+- **SQLite FTS5 (SYN-01)** :
+  - générations ;
+  - activation atomique ;
+  - verrou d'instance ;
+  - migrations versionnées.
+- **Jobs (§10.2)** :
+  - états `queued` → `running` → `validating` → `ready` → `activated`, plus pause et annulation ;
+  - checkpoints durables ;
+  - un seul job d'écriture par source ;
+  - jobs interrompus détectés au redémarrage ;
+  - exécution asynchrone consultable (§12.1).
+- **Synchronisation** :
+  - clé `(source, id)` (SYN-03) ;
+  - incrémental OAI `from`/`until` avec recouvrement et Retry-After (SYN-04) ;
+  - suppressions et tombstones, `deletedRecord` respecté (SYN-05, SYN-06) ;
+  - compteurs lus / acceptés / exclus / invalides / supprimés ;
+  - quarantaine des notices invalides (MAP-04).
+- **Importeurs reciblés** vers le magasin selon D-2 ; plus aucune écriture dans l'index Elasticsearch ou OpenSearch lu.
+- **OAI sortant** : `deletedRecord=persistent` quand le magasin garde les tombstones.
+
+**Critères d'acceptation :**
+- TST-16 (synchronisation interrompue, reprise, doublons, tombstones) ;
+- performance du §15.1 mesurée sur le corpus de référence, avec un rapport ;
+- une génération à moitié écrite n'est jamais visible.
+
+**Décisions :**
+- **D-1.** Recommandation : FTS5 par défaut sur le poste local ; Elasticsearch et OpenSearch en mode direct pour les institutions qui en ont déjà un.
+- **D-2.** Recommandation : recibler les importeurs.
+
+## L4 — Tranche verticale Omeka S
+
+**Objectif :** prouver toute la chaîne sur un vrai logiciel avant d'élargir (annexe A).
+
+Contenu :
+- profil Omeka S (API REST publique), miroir par défaut ;
+- détection confirmée ;
+- auto-mapping avec échantillonnage de valeurs (MAP-01, §7.1) ;
+- aperçu avant/après sur de vraies notices ;
+- assistant simplifié ;
+- installation locale.
+
+**Critères d'acceptation :**
+- parcours réel bout en bout contre une instance Omeka S en conteneur, en CI, avec ressources privées : 0 fuite ;
+- un utilisateur non technique observé ;
+- pas de fausse réussite.
+
+**Décision :** D-5, la version d'Omeka S et un jeu de données de test publiable.
+
+## L5 — Profils restants
+
+Koha (OAI-PMH, SRU), PMB (entrepôt OAI), AtoM (OAI DC, EAD en option), CollectiveAccess (API Providence), SRU générique. Chaque profil est qualifié au niveau A sur une instance réelle, visibilité comprise.
+
+**Bloqué** sans instances ni versions (D-5).
+
+## L6 — Assistant et exploitation
+
+Contenu :
+- **Assistant** :
+  - FR/EN complet, sans vocabulaire technique en mode simple (§5.1) ;
+  - écrans 0 à 6 conformes à §5.2 ;
+  - messages types de §5.3 ;
+  - fiche d'assistance sans secret (INS-13).
+- **Sauvegarde et restauration (OPS-04)** :
+  - cohérentes (SQLite, configuration, secrets, magasin) ;
+  - testées en CI, restauration comprise.
+- **Tableau de bord §13.1** :
+  - sept zones ;
+  - aucun vert constant ;
+  - inconnu affiché comme inconnu.
+- **Configuration versionnée (OPS-01)** : révisions, pointeur atomique, rollback.
+- **Instantané par requête (OPS-02, DP-12).**
+- **Accessibilité :**
+  - tests navigateur (Playwright) ;
+  - vérifications automatiques WCAG 2.2 AA ;
+  - tests clavier.
+
+**Critères d'acceptation :** tests navigateur du parcours complet en FR et en EN ; sauvegarde suivie d'une restauration sur une installation vierge ; TST-22 (dépublication et désinstallation).
+
+## L7 — Distribution
+
+Contenu :
+- **Installateurs** :
+  - signés et notarisés (D-6) ;
+  - SBOM et provenance pour les installateurs ;
+  - exécution réelle sur des postes vierges Windows, macOS et Linux en CI.
+- **Mode serveur Linux** : service systemd et assistant réseau de §4.2 (FQDN, HTTPS, proxies, Host).
+- **Mise à jour assistée** : sauvegarde avant migration, rollback.
+- **Hors ligne** : installation testée (TST-23).
+- **Release** : le job de release relance les suites réelles et docker-e2e.
+
+**Bloqué en partie** tant que le budget de signature (D-6) n'est pas décidé ; la partie serveur et OCI peut avancer en parallèle dès L2.
+
+## L8 — Recette
+
+Contenu :
+- panel de 10 utilisateurs ou plus ;
+- corpus réel par profil, avec canaris et scénarios négatifs ;
+- performance et charge (§15.1) ;
+- audit de sécurité indépendant ;
+- documentation FR/EN ;
+- dossier de livraison du §18.
+
+**Bloqué** sans ressources externes (panel, instances, auditeur).
+
+## Ordre proposé
+
+1. **L0-bis** : immédiat.
+2. **L1** : sans attendre, avec les recommandations D-3 et D-4 sauf avis contraire.
+3. Décisions **D-1, D-2, D-5, D-6, D-7** pendant L1.
+4. **L2**, puis **L3** et **L4** en tranche verticale.
+5. **L7** (serveur et OCI) en parallèle dès L2.
+6. **L5** et **L6**.
+7. **L8**.

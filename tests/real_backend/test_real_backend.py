@@ -3,15 +3,15 @@
 Everything else in the suite runs against ``FakeAdapter`` or
 ``httpx.MockTransport``, which is how the original audit found request
 shapes that a real cluster rejects. These tests only run when
-``EGG_IT_BACKEND_URL`` points at a disposable cluster (security disabled).
+``SILENE_IT_BACKEND_URL`` points at a disposable cluster (security disabled).
 CI runs them once per supported backend version (the ``integration``
-matrix); ``EGG_IT_EXPECT_VERSION`` makes the run fail if the cluster is
+matrix); ``SILENE_IT_EXPECT_VERSION`` makes the run fail if the cluster is
 not the version the matrix announces:
 
-    EGG_IT_BACKEND_URL=http://localhost:9200 EGG_IT_BACKEND_TYPE=opensearch \
-    EGG_IT_EXPECT_VERSION=2.19 pytest -m integration --no-cov tests/real_backend
+    SILENE_IT_BACKEND_URL=http://localhost:9200 SILENE_IT_BACKEND_TYPE=opensearch \
+    SILENE_IT_EXPECT_VERSION=2.19 pytest -m integration --no-cov tests/real_backend
 
-``EGG_IT_ES_URL`` is accepted as an alias of ``EGG_IT_BACKEND_URL``. Each
+``SILENE_IT_ES_URL`` is accepted as an alias of ``SILENE_IT_BACKEND_URL``. Each
 run creates its own indices and deletes them afterwards.
 """
 
@@ -35,13 +35,17 @@ from app.mappers.schema_mapper import SchemaMapper
 from app.query_policy.engine import QueryPolicyEngine
 from tests._xsd import xsd_errors
 
-BACKEND_URL = (os.getenv("EGG_IT_BACKEND_URL") or os.getenv("EGG_IT_ES_URL") or "").rstrip("/")
-BACKEND_TYPE = os.getenv("EGG_IT_BACKEND_TYPE", "elasticsearch")
-EXPECTED_VERSION = os.getenv("EGG_IT_EXPECT_VERSION", "")
+BACKEND_URL = (os.getenv("SILENE_IT_BACKEND_URL") or os.getenv("SILENE_IT_ES_URL") or "").rstrip(
+    "/"
+)
+BACKEND_TYPE = os.getenv("SILENE_IT_BACKEND_TYPE", "elasticsearch")
+EXPECTED_VERSION = os.getenv("SILENE_IT_EXPECT_VERSION", "")
 
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.skipif(not BACKEND_URL, reason="EGG_IT_BACKEND_URL not set (needs a real backend)"),
+    pytest.mark.skipif(
+        not BACKEND_URL, reason="SILENE_IT_BACKEND_URL not set (needs a real backend)"
+    ),
 ]
 
 _OAI = "{http://www.openarchives.org/OAI/2.0/}"
@@ -98,7 +102,7 @@ def _docs() -> list[dict[str, Any]]:
 
 @pytest.fixture(scope="module")
 def es_index() -> Iterator[str]:
-    index = f"egg-it-{uuid.uuid4().hex[:10]}"
+    index = f"silene-it-{uuid.uuid4().hex[:10]}"
     with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
         es.put(f"/{index}", json=_MAPPING).raise_for_status()
         cfg = _config(index)
@@ -306,7 +310,7 @@ def test_oai_identify_reports_the_real_earliest_datestamp(live: TestClient) -> N
 def test_external_write_is_visible_to_a_revalidating_client(
     live: TestClient, es_index: str
 ) -> None:
-    """Phase 2, R2.11: an ES write made outside EGG defeats the old 304."""
+    """Phase 2, R2.11: an ES write made outside Silene defeats the old 304."""
     path = "/v1/records/rec-007"
     first = live.get(path)
     etag = first.headers["ETag"]
@@ -316,11 +320,11 @@ def test_external_write_is_visible_to_a_revalidating_client(
         try:
             es.post(
                 f"/{es_index}/_update/rec-007?refresh=true",
-                json={"doc": {"title": "Changed outside EGG"}},
+                json={"doc": {"title": "Changed outside Silene"}},
             ).raise_for_status()
             after = live.get(path, headers={"If-None-Match": etag})
             assert after.status_code == 200
-            assert after.json()["title"] == "Changed outside EGG"
+            assert after.json()["title"] == "Changed outside Silene"
             search = live.get("/v1/search", params={"q": "Changed"})
             assert [r["id"] for r in search.json()["results"]] == ["rec-007"]
         finally:

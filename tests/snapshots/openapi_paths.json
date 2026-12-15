@@ -1,6 +1,6 @@
 {
   "_doc": [
-    "Frozen list of paths EGG-API contractually commits to on the PUBLIC OpenAPI schema (``GET /v1/openapi.json``).",
+    "Frozen list of paths Silene contractually commits to on the PUBLIC OpenAPI schema (``GET /v1/openapi.json``).",
     "Admin surfaces live at ``/admin/v1/openapi.json`` (auth-gated) and are NOT part of this snapshot:",
     "the public schema intentionally strips them so anonymous callers cannot fingerprint the operator surface.",
     "Adding or removing an entry here is a DELIBERATE breaking change:",

@@ -183,7 +183,7 @@ def export_config() -> PlainTextResponse:
     cfg_dict = container.config_manager.config.model_dump(mode="python")
     redacted = container.config_manager.redact(cfg_dict, mask=False)
     body = yaml.safe_dump(redacted, sort_keys=False)
-    headers = {"content-disposition": "attachment; filename=egg-config.yaml"}
+    headers = {"content-disposition": "attachment; filename=silene-config.yaml"}
     return PlainTextResponse(
         content=body, media_type="application/yaml; charset=utf-8", headers=headers
     )

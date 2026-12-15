@@ -5,8 +5,8 @@ import tempfile
 
 # Pin env vars before any app modules load so the container doesn't
 # generate a sidecar file under the repo working tree.
-os.environ.setdefault("EGG_BOOTSTRAP_ADMIN_KEY", "test-admin-key-abcdefghijklmnop")
-os.environ.setdefault("EGG_HOME", tempfile.mkdtemp(prefix="egg-test-home-"))
+os.environ.setdefault("SILENE_BOOTSTRAP_ADMIN_KEY", "test-admin-key-abcdefghijklmnop")
+os.environ.setdefault("SILENE_HOME", tempfile.mkdtemp(prefix="silene-test-home-"))
 
 import pytest
 from fastapi.testclient import TestClient
@@ -26,12 +26,12 @@ from tests._fakes import FakeAdapter
 # the autouse fixture has a complete teardown contract — adding a new
 # env-var knob means adding it here too.
 _LEAKY_ENV_VARS = (
-    "EGG_OTEL_ENDPOINT",
+    "SILENE_OTEL_ENDPOINT",
     "OTEL_EXPORTER_OTLP_ENDPOINT",
-    "EGG_METRICS_TOKEN",
-    "EGG_RATE_LIMIT_REDIS_URL",
-    "EGG_API_KEY_PEPPER",
-    "EGG_CSRF_SIGNING_KEY",
+    "SILENE_METRICS_TOKEN",
+    "SILENE_RATE_LIMIT_REDIS_URL",
+    "SILENE_API_KEY_PEPPER",
+    "SILENE_CSRF_SIGNING_KEY",
 )
 
 
@@ -101,7 +101,7 @@ def admin_ui_session(client: TestClient, admin_headers: dict[str, str]) -> str:
         follow_redirects=False,
     )
     assert response.status_code == 303
-    session_token = client.cookies.get("egg_admin_session")
+    session_token = client.cookies.get("silene_admin_session")
     assert session_token, "login should set the session cookie"
     return _csrf_for_session(session_token)
 

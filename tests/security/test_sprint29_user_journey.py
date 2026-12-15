@@ -1,7 +1,7 @@
 """Sprint 29 user-journey tests.
 
 These are integration-level walks through the product from the point
-of view of a non-technical operator discovering EGG-API for the first
+of view of a non-technical operator discovering Silene for the first
 time. They prove that the full publication chain — landing page →
 admin login → imports dashboard → CSV ingest → public search →
 outbound OAI-PMH — works end-to-end with no manual plumbing. They

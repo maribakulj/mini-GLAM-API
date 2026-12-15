@@ -1,11 +1,11 @@
 [project]
-name = "egg-api"
+name = "silene-api"
 version = "2.0.0"
-description = "EGG-API: safe, normalized API facade for GLAM search backends"
+description = "Silene: safe, normalized API facade for GLAM search backends"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "EGG-API Contributors" }]
+authors = [{ name = "Silene Contributors" }]
 dependencies = [
   "fastapi>=0.115.0",
   "uvicorn>=0.30.0",
@@ -52,14 +52,14 @@ redis = [
 desktop = [
   # Cross-platform native-window wrapper around the admin UI. Only the
   # Briefcase bundle and operators who explicitly want the tray / window
-  # experience need this; the regular `egg-api run` / `egg-api start`
+  # experience need this; the regular `silene run` / `silene start`
   # flow stays pure FastAPI.
   "pywebview>=5.0"
 ]
 
 [project.scripts]
-egg-api = "app.cli:main"
-egg-api-desktop = "app.desktop:main"
+silene = "app.cli:main"
+silene-desktop = "app.desktop:main"
 
 [tool.pytest.ini_options]
 # Coverage gate. Sprints 22-30 shipped the importer chain (OAI-PMH,
@@ -75,7 +75,7 @@ testpaths = ["tests"]
 # is fragile under GitHub Actions / xdist.
 pythonpath = ["."]
 markers = [
-    "integration: needs a real backend (EGG_IT_BACKEND_URL); skipped otherwise",
+    "integration: needs a real backend (SILENE_IT_BACKEND_URL); skipped otherwise",
 ]
 
 [tool.coverage.run]
@@ -186,19 +186,19 @@ ignore_missing_imports = true
 # ---------------------------------------------------------------------------
 
 [tool.briefcase]
-project_name = "EGG-API"
-bundle = "org.eggapi"
+project_name = "Silene"
+bundle = "org.silene"
 version = "2.0.0"
-url = "https://github.com/maribakulj/egg-api"
+url = "https://github.com/maribakulj/mini-GLAM-API"
 license.file = "LICENSE"
-author = "EGG-API Contributors"
-author_email = "egg-api@example.org"
+author = "Silene Contributors"
+author_email = "silene@example.org"
 
-[tool.briefcase.app.egg-api]
-formal_name = "EGG-API"
+[tool.briefcase.app.silene]
+formal_name = "Silene"
 description = "A safe, guided façade for GLAM search backends."
 long_description = """
-EGG-API wraps a read-only façade around Elasticsearch or OpenSearch
+Silene wraps a read-only façade around Elasticsearch or OpenSearch
 and exposes a normalized public API plus a guided admin wizard.
 This desktop bundle runs the whole service on localhost inside a
 pywebview window; the admin UI opens automatically on launch.
@@ -217,10 +217,10 @@ requires = [
   "pywebview>=5.0"
 ]
 
-[tool.briefcase.app.egg-api.macOS]
+[tool.briefcase.app.silene.macOS]
 requires = ["std-nslog>=1.0.3"]
 
-[tool.briefcase.app.egg-api.linux]
+[tool.briefcase.app.silene.linux]
 requires = []
 system_requires = [
   "libgirepository1.0-dev",
@@ -230,24 +230,24 @@ system_requires = [
   "gir1.2-webkit2-4.1"
 ]
 
-[tool.briefcase.app.egg-api.linux.system.debian]
+[tool.briefcase.app.silene.linux.system.debian]
 system_runtime_requires = [
   "gir1.2-webkit2-4.1",
   "libwebkit2gtk-4.1-0"
 ]
 
-[tool.briefcase.app.egg-api.linux.appimage]
+[tool.briefcase.app.silene.linux.appimage]
 manylinux = "manylinux_2_28"
 system_requires = [
   "libwebkit2gtk-4.1-dev",
   "gir1.2-webkit2-4.1"
 ]
 
-[tool.briefcase.app.egg-api.windows]
+[tool.briefcase.app.silene.windows]
 # Windowed build: no attached cmd console flashes behind the
 # pywebview window at launch. app/desktop.py redirects stdout /
-# stderr to ``%APPDATA%\EGG-API\logs\launcher.log`` to replace the
-# lost terminal output. Set EGG_DESKTOP_CONSOLE=1 to reattach stdio
+# stderr to ``%APPDATA%\Silene\logs\launcher.log`` to replace the
+# lost terminal output. Set SILENE_DESKTOP_CONSOLE=1 to reattach stdio
 # for development.
 console_app = false
 requires = []

@@ -37,7 +37,7 @@ from app.schemas.query import NormalizedQuery
 if TYPE_CHECKING:  # pragma: no cover
     from app.config.models import BackendAuthConfig
 
-logger = get_logger("egg.adapter.es")
+logger = get_logger("silene.adapter.es")
 
 
 def encode_path_segment(value: str) -> str:
@@ -81,7 +81,7 @@ def _tracing_headers() -> dict[str, str]:
     """Build the outgoing header dict for a backend call.
 
     Elasticsearch honors ``X-Opaque-Id`` natively: it is echoed in slow logs
-    and task-management APIs, which lets operators correlate an EGG request
+    and task-management APIs, which lets operators correlate a Silene request
     with its downstream ES work.
     """
     rid = _current_request_id()

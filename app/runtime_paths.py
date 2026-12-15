@@ -7,9 +7,11 @@ import stat
 import sys
 from pathlib import Path
 
+from app.env import env, env_str
+
 DEFAULT_HOME_DIR = Path(".")
-DEFAULT_CONFIG_RELATIVE = Path("config/egg.yaml")
-DEFAULT_STATE_DB_RELATIVE = Path("data/egg_state.sqlite3")
+DEFAULT_CONFIG_RELATIVE = Path("config/silene.yaml")
+DEFAULT_STATE_DB_RELATIVE = Path("data/silene_state.sqlite3")
 DEFAULT_BOOTSTRAP_KEY_FILE = Path("data/bootstrap_admin.key")
 DEFAULT_CSRF_KEY_FILE = Path("data/csrf_signing.key")
 DEFAULT_OAI_TOKEN_KEY_FILE = Path("data/oai_token.key")
@@ -22,36 +24,35 @@ def desktop_home_dir() -> Path:
 
     Matches what operators expect from a packaged app:
 
-    - Windows: ``%APPDATA%\\EGG-API`` (with a safe fallback),
-    - macOS:   ``~/Library/Application Support/EGG-API``,
-    - Linux:   ``$XDG_DATA_HOME/egg-api`` or ``~/.local/share/egg-api``.
+    - Windows: ``%APPDATA%\\Silene`` (with a safe fallback),
+    - macOS:   ``~/Library/Application Support/Silene``,
+    - Linux:   ``$XDG_DATA_HOME/silene`` or ``~/.local/share/silene``.
 
-    The CLI flow keeps honouring the plain working directory so an
-    ``egg-api init`` in a checkout still writes to ``./config`` /
-    ``./data``. The Briefcase launcher sets ``EGG_HOME`` to this
+    The CLI flow keeps honouring the plain working directory so a
+    ``silene init`` in a checkout still writes to ``./config`` /
+    ``./data``. The Briefcase launcher sets ``SILENE_HOME`` to this
     value before importing the app, which means every other module
     goes through :func:`get_home_dir` and picks the override up.
     """
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "EGG-API"
+        return Path.home() / "Library" / "Application Support" / "Silene"
     if os.name == "nt":
         appdata = os.environ.get("APPDATA")
         if appdata:
-            return Path(appdata) / "EGG-API"
-        return Path.home() / "AppData" / "Roaming" / "EGG-API"
-    # Linux + other POSIX (BSD, etc.)
+            return Path(appdata) / "Silene"
+        return Path.home() / "AppData" / "Roaming" / "Silene"
+    # Linux + other POSIX (BSD, etc.): lowercase, XDG convention.
     xdg_data_home = os.environ.get("XDG_DATA_HOME")
-    if xdg_data_home:
-        return Path(xdg_data_home) / "egg-api"
-    return Path.home() / ".local" / "share" / "egg-api"
+    base = Path(xdg_data_home) if xdg_data_home else Path.home() / ".local" / "share"
+    return base / "silene"
 
 
 def get_home_dir() -> Path:
-    return Path(os.getenv("EGG_HOME", str(DEFAULT_HOME_DIR))).expanduser()
+    return Path(env_str("HOME", str(DEFAULT_HOME_DIR))).expanduser()
 
 
 def get_env() -> str:
-    return os.getenv("EGG_ENV", "development").strip().lower()
+    return env_str("ENV", "development").strip().lower()
 
 
 def is_production() -> bool:
@@ -59,22 +60,25 @@ def is_production() -> bool:
 
 
 def get_config_path() -> Path:
-    override = os.getenv("EGG_CONFIG_PATH")
+    override = env("CONFIG_PATH")
     if override:
         return Path(override).expanduser()
     return get_home_dir() / DEFAULT_CONFIG_RELATIVE
 
 
 def get_state_db_path(config_db_path: str | None = None) -> Path:
-    override = os.getenv("EGG_STATE_DB_PATH")
+    override = env("STATE_DB_PATH")
     if override:
         return Path(override).expanduser()
     if config_db_path:
-        # A relative ``storage.sqlite_path`` is anchored at EGG_HOME, not at
+        # A relative ``storage.sqlite_path`` is anchored at SILENE_HOME, not at
         # the process CWD (audit 2026-12, P3.12): the same config used to
         # open a different database depending on where the service started.
         path = Path(config_db_path).expanduser()
-        return path if path.is_absolute() else get_home_dir() / path
+        if path.is_absolute():
+            return path
+        if path != DEFAULT_STATE_DB_RELATIVE:
+            return get_home_dir() / path
     return get_home_dir() / DEFAULT_STATE_DB_RELATIVE
 
 
@@ -101,14 +105,14 @@ def write_private_file(path: Path, text: str) -> None:
 
 
 def get_bootstrap_key_path() -> Path:
-    override = os.getenv("EGG_BOOTSTRAP_KEY_PATH")
+    override = env("BOOTSTRAP_KEY_PATH")
     if override:
         return Path(override).expanduser()
     return get_home_dir() / DEFAULT_BOOTSTRAP_KEY_FILE
 
 
 def get_csrf_key_path() -> Path:
-    override = os.getenv("EGG_CSRF_KEY_PATH")
+    override = env("CSRF_KEY_PATH")
     if override:
         return Path(override).expanduser()
     return get_home_dir() / DEFAULT_CSRF_KEY_FILE
@@ -117,22 +121,22 @@ def get_csrf_key_path() -> Path:
 def resolve_csrf_signing_key() -> bytes:
     """Return the persistent CSRF signing key, creating it if absent.
 
-    The key lives in a 0600 sidecar under EGG_HOME so admin tokens
+    The key lives in a 0600 sidecar under SILENE_HOME so admin tokens
     survive process restarts — otherwise every deploy invalidates the
     CSRF tokens baked into every open admin tab, forcing a reload.
 
-    Operators can pin the value via ``EGG_CSRF_SIGNING_KEY`` (hex) or
-    relocate the sidecar via ``EGG_CSRF_KEY_PATH``. On a multi-node
+    Operators can pin the value via ``SILENE_CSRF_SIGNING_KEY`` (hex) or
+    relocate the sidecar via ``SILENE_CSRF_KEY_PATH``. On a multi-node
     deploy both nodes must share the same value; the env var is the
     right affordance there.
     """
-    env_value = os.getenv("EGG_CSRF_SIGNING_KEY", "").strip()
+    env_value = env_str("CSRF_SIGNING_KEY", "").strip()
     if env_value:
         try:
             return bytes.fromhex(env_value)
         except ValueError as exc:
             raise RuntimeError(
-                "EGG_CSRF_SIGNING_KEY is not valid hex (needs 64 hex chars for 32 bytes)."
+                "SILENE_CSRF_SIGNING_KEY is not valid hex (needs 64 hex chars for 32 bytes)."
             ) from exc
 
     sidecar = get_csrf_key_path()
@@ -158,17 +162,17 @@ _OAI_KEY_CACHE: dict[str, bytes] = {}
 def resolve_oai_token_key() -> bytes:
     """HMAC key for OAI-PMH resumption tokens (phase 2, R2.2, DP-7).
 
-    ``EGG_OAI_TOKEN_KEY`` (hex) pins it, which a multi-node deployment
-    needs; otherwise a 0600 sidecar under EGG_HOME is created once, so a
+    ``SILENE_OAI_TOKEN_KEY`` (hex) pins it, which a multi-node deployment
+    needs; otherwise a 0600 sidecar under SILENE_HOME is created once, so a
     restart does not invalidate tokens in flight. Deleting the sidecar
     rotates the key and invalidates every outstanding token.
     """
-    env_value = os.getenv("EGG_OAI_TOKEN_KEY", "").strip()
+    env_value = env_str("OAI_TOKEN_KEY", "").strip()
     if env_value:
         try:
             return bytes.fromhex(env_value)
         except ValueError as exc:
-            raise RuntimeError("EGG_OAI_TOKEN_KEY is not valid hex.") from exc
+            raise RuntimeError("SILENE_OAI_TOKEN_KEY is not valid hex.") from exc
     sidecar = get_home_dir() / DEFAULT_OAI_TOKEN_KEY_FILE
     cached = _OAI_KEY_CACHE.get(str(sidecar))
     if cached is not None and sidecar.exists():
@@ -204,11 +208,11 @@ def resolve_bootstrap_admin_key(config_value: str) -> tuple[str, bool]:
     In production, refuses to start if neither env nor config nor sidecar provides a key.
     Never accepts the legacy insecure default ``admin-change-me``.
     """
-    env_value = os.getenv("EGG_BOOTSTRAP_ADMIN_KEY", "").strip()
+    env_value = env_str("BOOTSTRAP_ADMIN_KEY", "").strip()
     if env_value:
         if env_value == LEGACY_INSECURE_BOOTSTRAP_KEY:
             raise RuntimeError(
-                "EGG_BOOTSTRAP_ADMIN_KEY is set to the insecure default 'admin-change-me'. "
+                "SILENE_BOOTSTRAP_ADMIN_KEY is set to the insecure default 'admin-change-me'. "
                 "Set it to a strong random value."
             )
         return env_value, False
@@ -225,7 +229,7 @@ def resolve_bootstrap_admin_key(config_value: str) -> tuple[str, bool]:
     if is_production():
         raise RuntimeError(
             "Refusing to start in production: no bootstrap admin key provided. "
-            f"Set EGG_BOOTSTRAP_ADMIN_KEY or write the key to {sidecar_path} (mode 0600). "
+            f"Set SILENE_BOOTSTRAP_ADMIN_KEY or write the key to {sidecar_path} (mode 0600). "
             "auth.bootstrap_admin_key in the YAML is not a durable source: it is "
             "removed whenever the configuration is saved from the admin API or UI."
         )
@@ -244,8 +248,12 @@ def get_bootstrap_admin_key(config_value: str) -> str:
 # Env vars operators commonly use to declare a worker count.  We read all
 # three because different process managers pick different conventions:
 # gunicorn's ``$WEB_CONCURRENCY``, uvicorn/systemd's ``$UVICORN_WORKERS``,
-# and ``$EGG_WORKERS`` as an explicit EGG-specific override.
-_WORKER_ENV_VARS: tuple[str, ...] = ("EGG_WORKERS", "WEB_CONCURRENCY", "UVICORN_WORKERS")
+# and ``$SILENE_WORKERS`` as an explicit override.
+_WORKER_ENV_VARS: tuple[str, ...] = (
+    "SILENE_WORKERS",
+    "WEB_CONCURRENCY",
+    "UVICORN_WORKERS",
+)
 
 
 def declared_worker_count() -> int:
@@ -273,19 +281,19 @@ def check_rate_limit_worker_safety() -> None:
     The in-memory limiter is per-process: with N workers an attacker
     effectively gets N times the published quota, making the rate limit
     advertised in the docs a lie.  Require an explicit
-    ``EGG_RATE_LIMIT_REDIS_URL`` in production, warn in development.
+    ``SILENE_RATE_LIMIT_REDIS_URL`` in production, warn in development.
     """
     workers = declared_worker_count()
     if workers <= 1:
         return
-    if os.getenv("EGG_RATE_LIMIT_REDIS_URL", "").strip():
+    if env_str("RATE_LIMIT_REDIS_URL", "").strip():
         return
     message = (
-        f"EGG-API was started with {workers} workers but no "
-        "EGG_RATE_LIMIT_REDIS_URL is configured. The in-memory rate limiter "
+        f"Silene was started with {workers} workers but no "
+        "SILENE_RATE_LIMIT_REDIS_URL is configured. The in-memory rate limiter "
         "is per-process, so every worker has its own counter — the effective "
         "public limit is silently multiplied by the worker count. "
-        "Either set EGG_RATE_LIMIT_REDIS_URL to a reachable Redis, or run "
+        "Either set SILENE_RATE_LIMIT_REDIS_URL to a reachable Redis, or run "
         "with a single worker."
     )
     if is_production():
@@ -293,4 +301,4 @@ def check_rate_limit_worker_safety() -> None:
     # Dev: loud warning on stderr, but don't block the CLI loop.
     import sys
 
-    sys.stderr.write(f"[EGG-API] WARNING: {message}\n")
+    sys.stderr.write(f"[Silene] WARNING: {message}\n")

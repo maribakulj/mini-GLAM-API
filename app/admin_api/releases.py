@@ -13,14 +13,13 @@ All we do here is:
 - best-effort poll GitHub's releases API for the latest tag;
 - never block the request on GitHub (5-second timeout + TTL cache).
 
-The poll honours ``EGG_RELEASES_REPO`` (defaults to
-``maribakulj/egg-api``) and can be disabled entirely with
-``EGG_DISABLE_RELEASE_CHECK=1`` for air-gapped deployments.
+The poll honours ``SILENE_RELEASES_REPO`` (defaults to
+``maribakulj/mini-GLAM-API``) and can be disabled entirely with
+``SILENE_DISABLE_RELEASE_CHECK=1`` for air-gapped deployments.
 """
 
 from __future__ import annotations
 
-import os
 import platform
 import threading
 import time
@@ -31,9 +30,10 @@ from fastapi import APIRouter, Depends
 
 from app import __version__
 from app.auth.dependencies import require_admin_key
+from app.env import env_str
 from app.logging import get_logger
 
-logger = get_logger("egg.releases")
+logger = get_logger("silene.releases")
 
 router = APIRouter(
     prefix="/admin/v1",
@@ -48,11 +48,11 @@ _cache: dict[str, Any] = {"expires_at": 0.0, "payload": None}
 
 
 def _default_repo() -> str:
-    return os.getenv("EGG_RELEASES_REPO", "maribakulj/egg-api").strip()
+    return env_str("RELEASES_REPO", "maribakulj/mini-GLAM-API").strip()
 
 
 def _check_disabled() -> bool:
-    return os.getenv("EGG_DISABLE_RELEASE_CHECK", "").strip().lower() in {"1", "true", "yes"}
+    return env_str("DISABLE_RELEASE_CHECK", "").strip().lower() in {"1", "true", "yes"}
 
 
 def _fetch_latest_from_github(

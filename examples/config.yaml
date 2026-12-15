@@ -13,16 +13,16 @@ backend:
   # Inline ``password`` / ``token`` are accepted in memory (e.g. via
   # PUT /admin/v1/config) but are stripped from the YAML on save — use
   # ``password_env`` / ``token_env`` to keep the secret off disk.
-  # Env names must start with EGG_BACKEND_ (or be listed at startup in
-  # EGG_SECRET_ENV_ALLOWLIST). Inline secrets entered in the admin UI are
-  # stored in EGG_HOME/secrets (0600) and referenced via *_file.
+  # Env names must start with SILENE_BACKEND_ (or be listed at startup in
+  # SILENE_SECRET_ENV_ALLOWLIST). Inline secrets entered in the admin UI are
+  # stored in SILENE_HOME/secrets (0600) and referenced via *_file.
   auth:
     mode: none
     # username: elastic
-    # password_env: EGG_BACKEND_PASSWORD
+    # password_env: SILENE_BACKEND_PASSWORD
 
 storage:
-  sqlite_path: data/egg_state.sqlite3
+  sqlite_path: data/silene_state.sqlite3
 
 # Sprint 23: shape of the public Record. Change to ``museum`` to expose
 # the museum sub-block (inventory number, artist, medium, dimensions,
@@ -54,7 +54,7 @@ profiles:
 auth:
   public_mode: anonymous_allowed  # anonymous_allowed | api_key_optional | api_key_required
   # bootstrap_admin_key: intentionally NOT set here — provide it via
-  # EGG_BOOTSTRAP_ADMIN_KEY or let the service generate a one-time
+  # SILENE_BOOTSTRAP_ADMIN_KEY or let the service generate a one-time
   # key on first start (see data/bootstrap_admin.key). The value is
   # stripped from the YAML on every save() to avoid secret leakage.
   admin_cookie_secure: true
@@ -62,13 +62,13 @@ auth:
   admin_session_ttl_hours: 12
 
 proxy:
-  # IP addresses of trusted reverse-proxy hops. Only set this if EGG-API
+  # IP addresses of trusted reverse-proxy hops. Only set this if Silene
   # sits behind nginx/Traefik/Caddy; otherwise an attacker could forge
   # X-Forwarded-For and bypass per-IP rate limits.
   trusted_proxies: []
   # Host names the app will answer to. Empty = accept any Host header
   # (fine for local dev). In production behind a shared proxy, pin this
-  # to the externally-advertised name(s), e.g. ["egg.example.org"].
+  # to the externally-advertised name(s), e.g. ["silene.example.org"].
   allowed_hosts: []
 
 cors:
@@ -93,7 +93,7 @@ oai:
   # repository_name: Example heritage collections   # default: collection.label
   # base_url: https://collections.example.org/v1/oai  # default: from the Host header
 
-# Backend writes (importers + scheduler). Off by default: EGG stays a
+# Backend writes (importers + scheduler). Off by default: Silene stays a
 # read-only facade until you opt in. While false, "Run now" (UI and
 # admin API) answers 409 imports_disabled and the scheduler never starts.
 imports:

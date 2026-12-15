@@ -9,7 +9,7 @@ réversible, et la tâche du plan qui l'applique est indiquée.
 ## DP-1 — Cohérence du moissonnage OAI : PIT ou pagination stateless ?
 
 Un moissonneur pagine pendant des minutes, voire des heures, pendant que
-l'index peut changer (imports EGG, indexeur externe, réindexation).
+l'index peut changer (imports Silene, indexeur externe, réindexation).
 
 | | **Point-in-time (PIT)** | **Stateless `search_after`** |
 |---|---|---|
@@ -57,14 +57,14 @@ affiché par la vérification de l'assistant.
 
 ## DP-3 — Contrat des ETags
 
-L'`index_epoch` ne voit pas les écritures faites hors d'EGG. Une
+L'`index_epoch` ne voit pas les écritures faites hors de Silene. Une
 revalidation (`If-None-Match`) pouvait renvoyer `304` indéfiniment sans
 consulter le backend, quel que soit `max-age`.
 
 | Option | Conséquence |
 |---|---|
 | **(a) ETag = empreinte de la représentation renvoyée** | Toujours exact. Chaque revalidation interroge le backend : le 304 économise la bande passante, pas la charge backend. |
-| (b) Epoch interne, option « index géré exclusivement par EGG » | 304 sans backend, mais faux dès qu'un autre processus écrit. C'est une promesse que l'opérateur doit tenir. |
+| (b) Epoch interne, option « index géré exclusivement par Silene » | 304 sans backend, mais faux dès qu'un autre processus écrit. C'est une promesse que l'opérateur doit tenir. |
 | (c) Pas d'ETag | Simple, mais perd aussi l'économie de bande passante. |
 
 **Retenu : (a) par défaut** (R2.11). L'option (b) n'est **pas**
@@ -96,7 +96,7 @@ La README annonçait « Elasticsearch 7+ » et « OpenSearch 1+ » sans test ré
 **Retenu** (R2.17) : n'annoncer que les versions passées en CI, soit
 Elasticsearch 7.17 (7.17.29) et 8.15 (8.15.3), OpenSearch 1.3 (1.3.20) et
 2.19 (2.19.8). Chaque job vérifie la distribution et la version du
-conteneur (`EGG_IT_EXPECT_VERSION`) avant de lancer la suite. Les autres
+conteneur (`SILENE_IT_EXPECT_VERSION`) avant de lancer la suite. Les autres
 versions (Elasticsearch 8.16+ et 9, OpenSearch 3) ne sont pas annoncées
 tant qu'elles ne sont pas dans la matrice ; `detect()` ne les refuse pas
 pour autant.
@@ -105,7 +105,7 @@ pour autant.
 
 ## DP-6 — Suppressions non signalées
 
-`deletedRecord=no` : EGG ne conserve pas d'historique, donc une notice
+`deletedRecord=no` : Silene ne conserve pas d'historique, donc une notice
 supprimée de l'index disparaît sans que le moissonneur le sache. Signaler
 les suppressions exigerait une table de tombstones, donc une
 fonctionnalité nouvelle. **Retenu : documenter la limite**, sans rien
@@ -117,7 +117,7 @@ périodiquement.
 ## DP-7 — Durée de vie et clé des resumptionTokens
 
 - **Retenu** : durée de vie de 24 h, publiée dans `expirationDate`.
-- La clé HMAC est persistée en 0600 sous `EGG_HOME`, si bien qu'un
+- La clé HMAC est persistée en 0600 sous `SILENE_HOME`, si bien qu'un
   redémarrage n'invalide pas les jetons. Supprimer le fichier fait tourner
   la clé et invalide tous les jetons en cours.
 - Le jeton embarque une empreinte du tri et de la config OAI : un
@@ -155,7 +155,7 @@ d'une seconde.
 
 | Option | Conséquence |
 |---|---|
-| **(a) Documenter** : l'indexeur horodate au moment où la notice devient visible (ou rafraîchit avant de dater), et les moissonneurs chevauchent leurs `from` (pratique OAI courante) | Rien à changer dans EGG ; la garantie dépend de l'indexeur, qui est hors d'EGG. |
+| **(a) Documenter** : l'indexeur horodate au moment où la notice devient visible (ou rafraîchit avant de dater), et les moissonneurs chevauchent leurs `from` (pratique OAI courante) | Rien à changer dans Silene ; la garantie dépend de l'indexeur, qui est hors de Silene. |
 | (b) Geler la borne haute à « maintenant − marge » (ex. 30 s) | Course fermée pour un refresh ≤ marge ; les notices les plus récentes n'apparaissent qu'au moissonnage suivant. Aucun effet si `refresh_interval: -1`. |
 | (c) Appeler `_refresh` avant chaque premier appel de liste | Écriture d'administration sur le backend depuis une requête publique anonyme : contraire à la règle lecture seule et ouvre un vecteur de charge. |
 
@@ -187,9 +187,9 @@ absent du mapping. Non appliqué : la détection d'alias ajoute un appel
 
 ## DP-11 — `/metrics` hors production (constat 15)
 
-Sans `EGG_METRICS_TOKEN` et hors `EGG_ENV=production`, `/metrics` est
+Sans `SILENE_METRICS_TOKEN` et hors `SILENE_ENV=production`, `/metrics` est
 ouvert à tous, pour le confort de développement. Or le
-`docker-compose.yml` livré fixe `EGG_ENV=development`. Une installation
+`docker-compose.yml` livré fixe `SILENE_ENV=development`. Une installation
 lancée telle quelle expose donc ses métriques : volumes par route et par
 statut, erreurs backend, aucun secret.
 

@@ -3,7 +3,7 @@
 The config models and the query-policy engine throw machine-readable
 codes (``invalid_parameter``, ``backend_unavailable``, …). Those are
 perfect for integrators but unreadable for a librarian running
-``egg-api check-config`` for the first time.  This module keeps a
+``silene check-config`` for the first time.  This module keeps a
 small dictionary of hints keyed by (code, field-or-topic) and falls
 back to a generic "contact your administrator" message when nothing
 matches.
@@ -23,7 +23,7 @@ from app.errors import AppError
 _HINTS: dict[tuple[str, str | None], tuple[str, str]] = {
     ("invalid_parameter", "field"): (
         "A value in your configuration was rejected.",
-        "Re-open the wizard or edit config/egg.yaml and fix the field named in the details.",
+        "Re-open the wizard or edit config/silene.yaml and fix the field named in the details.",
     ),
     ("invalid_parameter", "key_id"): (
         "The key label is not valid.",
@@ -34,11 +34,11 @@ _HINTS: dict[tuple[str, str | None], tuple[str, str]] = {
         "Check the parameter mentioned in details and try again.",
     ),
     ("backend_unavailable", None): (
-        "EGG-API could not reach the search backend.",
+        "Silene could not reach the search backend.",
         "Verify that Elasticsearch/OpenSearch is running and that the URL + credentials are correct (wizard step 1).",
     ),
     ("unsupported_backend_version", None): (
-        "The backend version is too old for EGG-API.",
+        "The backend version is too old for Silene.",
         "Elasticsearch 7 or later, or OpenSearch 1 or later, is required.",
     ),
     ("forbidden", None): (
@@ -59,11 +59,11 @@ _HINTS: dict[tuple[str, str | None], tuple[str, str]] = {
     ),
     ("configuration_error", None): (
         "The current configuration is incomplete or inconsistent.",
-        "Run `egg-api check-config` (CLI) or visit the setup wizard to review it.",
+        "Run `silene check-config` (CLI) or visit the setup wizard to review it.",
     ),
     ("invalid_api_key", None): (
         "The admin key you provided is not valid.",
-        "Copy the key printed by `egg-api start` (or stored in data/bootstrap_admin.key).",
+        "Copy the key printed by `silene start` (or stored in data/bootstrap_admin.key).",
     ),
 }
 
@@ -85,7 +85,7 @@ def translate_app_error(exc: AppError) -> dict[str, Any]:
         hint = _HINTS.get((exc.code, None))
     if hint is None:
         hint = (
-            "EGG-API reported an error.",
+            "Silene reported an error.",
             "See server logs for details, or contact your administrator.",
         )
     user_message, suggestion = hint
@@ -111,14 +111,14 @@ def translate_validation_error(exc: ValidationError) -> str:
         msg = str(err.get("msg", "invalid value"))
         lines.append(f"  - {loc}: {msg}")
     lines.append(
-        "Fix these in config/egg.yaml (or re-run the setup wizard at "
+        "Fix these in config/silene.yaml (or re-run the setup wizard at "
         "/admin/ui/setup) and try again."
     )
     return "\n".join(lines)
 
 
 def format_for_terminal(exc: Exception) -> str:
-    """Best-effort rendering of *any* error for ``egg-api`` commands."""
+    """Best-effort rendering of *any* error for ``silene`` commands."""
     if isinstance(exc, AppError):
         payload = translate_app_error(exc)
         return (

@@ -8,7 +8,7 @@ tests cover:
   ``httpx.MockTransport`` simulating every realistic backend reply
   (Elasticsearch root, OpenSearch root, HTTP 401, HTTP 500, a non-
   search server, a connection error);
-- ``EGG_DISCOVERY_HOSTS`` extends the default allowlist;
+- ``SILENE_DISCOVERY_HOSTS`` extends the default allowlist;
 - the admin UI routes ``POST /admin/ui/setup/discover`` and
   ``POST /admin/ui/setup/discover/use`` honour login + CSRF, render
   the candidate table and persist the chosen URL into the draft.
@@ -171,7 +171,7 @@ def test_discover_returns_all_probes_in_order() -> None:
 
 
 def test_env_discovery_hosts_extends_allowlist(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("EGG_DISCOVERY_HOSTS", "es-staging.internal:9200 , other")
+    monkeypatch.setenv("SILENE_DISCOVERY_HOSTS", "es-staging.internal:9200 , other")
     parsed = _env_discovery_hosts()
     assert ("es-staging.internal", 9200) in parsed
     # Bare hostname without port defaults to 9200.
@@ -179,7 +179,7 @@ def test_env_discovery_hosts_extends_allowlist(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_env_discovery_hosts_ignores_malformed(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("EGG_DISCOVERY_HOSTS", "only:abc,,")
+    monkeypatch.setenv("SILENE_DISCOVERY_HOSTS", "only:abc,,")
     # "only:abc" has a bad port -> dropped; empty entries -> dropped.
     assert _env_discovery_hosts() == []
 

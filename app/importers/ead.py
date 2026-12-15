@@ -43,7 +43,7 @@ from defusedxml.ElementTree import fromstring as _safe_fromstring
 
 from app.errors import AppError
 
-logger = logging.getLogger("egg.importers.ead")
+logger = logging.getLogger("silene.importers.ead")
 
 
 # Local-name matching helpers — EAD 2002 files have no namespace,

@@ -1,6 +1,6 @@
 """Backend adapter Protocol.
 
-Every backend (Elasticsearch, OpenSearch, future Solr…) plugs into EGG-API
+Every backend (Elasticsearch, OpenSearch, future Solr…) plugs into Silene
 through the :class:`BackendAdapter` shape. The Protocol is runtime-checkable
 so tests can assert conformance; static checkers see it as structural
 typing (no inheritance required). Keeping the contract here in

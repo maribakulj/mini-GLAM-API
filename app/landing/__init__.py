@@ -2,7 +2,7 @@
 
 The wizard, the admin console and the OAI endpoint all live behind
 internal URLs. Non-technical operators who open the base URL for the
-first time need a page that tells them *what EGG-API is*, *who it's
+first time need a page that tells them *what Silene is*, *who it's
 for* and *how to get started* — without assuming they know FastAPI,
 OpenSearch or OAI-PMH. This module ships that page.
 

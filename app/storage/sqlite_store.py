@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from app.env import env_str
 from app.storage.migrations import current_version as _schema_version, migrate
 
 # Hash variant tags stored in api_keys.hash_variant. Legacy rows remain on
@@ -126,7 +127,7 @@ class SQLiteStore:
         _ensure_private_db(self.db_path)
         self._local = threading.local()
         if pepper is None:
-            env = os.getenv("EGG_API_KEY_PEPPER", "").strip()
+            env = env_str("API_KEY_PEPPER", "").strip()
             pepper = env.encode() if env else None
         self._pepper: bytes | None = pepper or None
 
@@ -208,7 +209,7 @@ class SQLiteStore:
         finding 10):
 
         - changed since the last start: it replaces the stored admin key
-          and re-activates it, so rotating ``EGG_BOOTSTRAP_ADMIN_KEY``
+          and re-activates it, so rotating ``SILENE_BOOTSTRAP_ADMIN_KEY``
           really retires the old value;
         - unchanged: nothing happens, so a rotation or revocation made
           through the admin API survives restarts.

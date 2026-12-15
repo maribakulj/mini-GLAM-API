@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import os
 import re
 import time
 from pathlib import Path
@@ -24,6 +23,7 @@ from app.admin_api.releases import router as admin_releases_router
 from app.admin_api.routes import router as admin_router
 from app.admin_ui.routes import router as admin_ui_router
 from app.dependencies import container
+from app.env import env_str
 from app.errors import AppError, to_error_response
 from app.landing.routes import router as landing_router
 from app.logging import configure as configure_logging
@@ -40,7 +40,7 @@ from app.runtime_paths import check_rate_limit_worker_safety, is_production
 from app.tracing import configure_tracing
 
 configure_logging()
-logger = structlog.get_logger("egg.http")
+logger = structlog.get_logger("silene.http")
 
 # Multi-worker + in-memory rate limit is a silent security downgrade. Crash
 # on prod, warn in dev. Runs at import so uvicorn workers pick it up before
@@ -106,13 +106,13 @@ async def _lifespan(_: FastAPI):
     # Sprint 27: start the import scheduler so sources with a cadence
     # run without the operator clicking "Run now". The thread is a
     # daemon so shutdown is atomic even if the hosting process dies
-    # mid-tick, and ``EGG_SCHEDULER=off`` lets ops turn it off per
+    # mid-tick, and ``SILENE_SCHEDULER=off`` lets ops turn it off per
     # deployment (e.g. when running a read-only replica).
     # Audit 2026-12 (D1): backend writes are opt-in, so the scheduler only
     # starts when ``imports.enabled`` is true; ``run_pending`` re-checks
     # the flag every tick so a reload that turns imports off takes effect.
     scheduler = None
-    if container.imports_enabled() and os.getenv("EGG_SCHEDULER", "on").strip().lower() != "off":
+    if container.imports_enabled() and env_str("SCHEDULER", "on").strip().lower() != "off":
         from app.scheduler import Scheduler
 
         scheduler = Scheduler(
@@ -121,7 +121,7 @@ async def _lifespan(_: FastAPI):
             # path (imports.enabled is re-checked on every batch).
             bulk_index=container.ingest,
             is_enabled=container.imports_enabled,
-            tick_seconds=float(os.getenv("EGG_SCHEDULER_TICK_SECONDS", "60") or 60),
+            tick_seconds=float(env_str("SCHEDULER_TICK_SECONDS", "60") or 60),
         )
         scheduler.start()
     try:
@@ -140,7 +140,7 @@ async def _lifespan(_: FastAPI):
 # programmatic clients.
 _PROD = is_production()
 app = FastAPI(
-    title="EGG-API",
+    title="Silene",
     version=__version__,
     docs_url=None if _PROD else "/docs",
     redoc_url=None if _PROD else "/redoc",
@@ -156,7 +156,7 @@ app = FastAPI(
 app.state.container = container
 
 # Wire OpenTelemetry traces/spans if configured. No-op when neither
-# EGG_OTEL_ENDPOINT nor OTEL_EXPORTER_OTLP_ENDPOINT is set. Must run before
+# SILENE_OTEL_ENDPOINT nor OTEL_EXPORTER_OTLP_ENDPOINT is set. Must run before
 # the routers are attached so the instrumentation sees every endpoint.
 configure_tracing(app)
 
@@ -417,14 +417,13 @@ def metrics(request: Request) -> Response:
     """Expose Prometheus metrics in text exposition format.
 
     Protected: the caller must present either the admin API key (via
-    ``X-API-Key``) or a bearer token equal to ``EGG_METRICS_TOKEN``. In
-    development both checks are skipped when ``EGG_METRICS_TOKEN`` is unset
+    ``X-API-Key``) or a bearer token equal to ``SILENE_METRICS_TOKEN``. In
+    development both checks are skipped when ``SILENE_METRICS_TOKEN`` is unset
     and no admin key is provided, to preserve the local developer ergonomics.
     Set the env var in production to require authenticated scraping.
     """
-    import os
 
-    expected_token = os.getenv("EGG_METRICS_TOKEN", "").strip()
+    expected_token = env_str("METRICS_TOKEN", "").strip()
     auth_header = request.headers.get("authorization", "")
     bearer = ""
     if auth_header.lower().startswith("bearer "):
@@ -445,7 +444,7 @@ def metrics(request: Request) -> Response:
     if not expected_token and is_production() and not container.api_keys.validate_admin(x_api_key):
         raise AppError(
             "invalid_api_key",
-            "/metrics is not exposed without EGG_METRICS_TOKEN in production",
+            "/metrics is not exposed without SILENE_METRICS_TOKEN in production",
             status_code=401,
         )
 

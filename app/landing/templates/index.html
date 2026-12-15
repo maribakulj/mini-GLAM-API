@@ -109,7 +109,7 @@
         <li><strong>Fichier LIDO</strong> : exports XML ponctuels.</li>
         <li><strong>MARC binaire (.mrc, ISO 2709)</strong> + <strong>MARCXML fichier</strong> avec variantes MARC21 ou UNIMARC.</li>
         <li><strong>Fichier EAD</strong> : EAD 2002 et EAD3.</li>
-        <li><strong>Tableur CSV</strong> : enregistrez en CSV UTF-8 avec une colonne <code>id</code>, EGG ingère.</li>
+        <li><strong>Tableur CSV</strong> : enregistrez en CSV UTF-8 avec une colonne <code>id</code>, Silene ingère.</li>
       </ul>
       {% else %}
       <ul>
@@ -120,7 +120,7 @@
         <li><strong>LIDO flat file</strong>: one-shot XML dumps.</li>
         <li><strong>MARC binary (.mrc, ISO 2709)</strong> + <strong>MARCXML file</strong> with MARC21 or UNIMARC flavors.</li>
         <li><strong>EAD flat file</strong>: EAD 2002 and EAD3.</li>
-        <li><strong>CSV spreadsheet</strong>: save as UTF-8 CSV with an <code>id</code> column, EGG ingests.</li>
+        <li><strong>CSV spreadsheet</strong>: save as UTF-8 CSV with an <code>id</code> column, Silene ingests.</li>
       </ul>
       {% endif %}
       <p>{{ t("landing.importers.schedule") }}</p>
@@ -136,7 +136,7 @@
         <li>Pas un moteur d'indexation — il se place devant votre moteur de
           recherche (Elasticsearch, OpenSearch) et en expose une vue propre.</li>
         <li>Pas un SGC — votre SIGB / DAMS / CMS d'archives reste la source
-          de vérité ; EGG-API se contente de republier.</li>
+          de vérité ; Silene se contente de republier.</li>
       </ul>
       {% else %}
       <ul>
@@ -146,7 +146,7 @@
         <li>Not an indexing engine — it sits in front of your existing search
           backend (Elasticsearch, OpenSearch) and exposes a curated shape.</li>
         <li>Not a content management system — your SIGB/DAMS/archives CMS
-          stays the source of truth; EGG-API just republishes.</li>
+          stays the source of truth; Silene just republishes.</li>
       </ul>
       {% endif %}
     </div>

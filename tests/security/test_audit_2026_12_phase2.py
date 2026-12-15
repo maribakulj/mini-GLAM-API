@@ -321,7 +321,7 @@ def test_r2_2_rotating_the_key_invalidates_tokens(
 ) -> None:
     oai.oai_docs = _docs(2 * PAGE)
     token = _first_token(client)
-    monkeypatch.setenv("EGG_OAI_TOKEN_KEY", "ab" * 32)
+    monkeypatch.setenv("SILENE_OAI_TOKEN_KEY", "ab" * 32)
     assert _resume_error(client, token) == "badResumptionToken"
 
 
@@ -422,7 +422,7 @@ def test_r2_7_earliest_datestamp_is_the_real_minimum(
     client: TestClient, oai: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
     oai.oai_docs = [*_docs(3, day="2019-03-04"), {"id": "undated", "type": "object"}]
-    with caplog.at_level("WARNING", logger="egg.oai_provider"):
+    with caplog.at_level("WARNING", logger="silene.oai_provider"):
         response = client.get("/v1/oai", params={"verb": "Identify"})
     earliest = ET.fromstring(response.text).find(f".//{_OAI}earliestDatestamp").text
     assert earliest == "2019-03-04T00:00:00Z"
@@ -438,7 +438,7 @@ def test_r2_8_oai_requires_identity_when_enabled() -> None:
     mapping = {**AppConfig().model_dump()["mapping"], "timestamps.updated_at": {"source": "m"}}
     with pytest.raises(ValidationError, match=r"repository_identifier and oai\.admin_email"):
         AppConfig.model_validate({"oai": {"enabled": True}, "mapping": mapping})
-    for bad in ({"repository_identifier": "egg-api"}, {"admin_email": "admin@localhost"}):
+    for bad in ({"repository_identifier": "silene"}, {"admin_email": "admin@localhost"}):
         with pytest.raises(ValidationError):
             AppConfig.model_validate({"oai": bad})
 
@@ -483,7 +483,7 @@ def test_r2_8_local_identifiers_are_encoded_and_round_trip(
 
 
 # ---------------------------------------------------------------------------
-# R2.11 — ETag safe for indices written outside EGG
+# R2.11 — ETag safe for indices written outside Silene
 # ---------------------------------------------------------------------------
 
 
@@ -537,7 +537,7 @@ def test_r2_11_external_write_is_visible_through_if_none_match(
     unchanged = client.get(path, headers={**headers, "If-None-Match": etag})
     assert unchanged.status_code == 304
     assert index.calls == calls + 1
-    # Another process updates the index; EGG knows nothing about it.
+    # Another process updates the index; Silene knows nothing about it.
     index.title = "After"
     changed = client.get(path, headers={**headers, "If-None-Match": etag})
     assert changed.status_code == 200
@@ -561,7 +561,7 @@ def test_r2_11_representations_have_distinct_etags(client: TestClient) -> None:
 def _basic_auth_config(password: str) -> AppConfig:
     cfg = AppConfig()
     cfg.backend.auth.mode = "basic"
-    cfg.backend.auth.username = "egg"
+    cfg.backend.auth.username = "silene"
     cfg.backend.auth.password = password
     return cfg
 
@@ -582,8 +582,8 @@ def test_r2_12_yaml_failure_after_staging_secrets_changes_nothing(
     from app.config import file_transaction
     from app.config.manager import ConfigManager
 
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
-    manager = ConfigManager(tmp_path / "config" / "egg.yaml", require_existing=False)
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
+    manager = ConfigManager(tmp_path / "config" / "silene.yaml", require_existing=False)
     manager.save(_basic_auth_config("old-password"))
     before = _snapshot(tmp_path)
     assert before["secrets/backend_password"] == b"old-password"
@@ -593,7 +593,7 @@ def test_r2_12_yaml_failure_after_staging_secrets_changes_nothing(
     def failing_replace(src: Any, dst: Any) -> None:
         # The new secret is already staged (and even swapped in) when the
         # YAML replacement fails: everything must be rolled back.
-        if str(dst).endswith("egg.yaml") and str(src).endswith(".tmp"):
+        if str(dst).endswith("silene.yaml") and str(src).endswith(".tmp"):
             raise OSError(28, "No space left on device")
         real_replace(src, dst)
 
@@ -604,7 +604,7 @@ def test_r2_12_yaml_failure_after_staging_secrets_changes_nothing(
 
     assert _snapshot(tmp_path) == before  # same files, same contents, no temp left
     assert manager.config.backend.auth.password == "old-password"
-    reloaded = ConfigManager(tmp_path / "config" / "egg.yaml")
+    reloaded = ConfigManager(tmp_path / "config" / "silene.yaml")
     assert reloaded.config.backend.auth.resolve_password() == "old-password"
 
 
@@ -614,8 +614,8 @@ def test_r2_12_secret_failure_leaves_the_yaml_untouched(
     from app.config import file_transaction
     from app.config.manager import ConfigManager
 
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
-    manager = ConfigManager(tmp_path / "config" / "egg.yaml", require_existing=False)
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
+    manager = ConfigManager(tmp_path / "config" / "silene.yaml", require_existing=False)
     manager.save(_basic_auth_config("old-password"))
     before = _snapshot(tmp_path)
 
@@ -637,10 +637,10 @@ def test_r2_12_saved_files_are_private(tmp_path: Any, monkeypatch: pytest.Monkey
 
     from app.config.manager import ConfigManager
 
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
-    manager = ConfigManager(tmp_path / "config" / "egg.yaml", require_existing=False)
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
+    manager = ConfigManager(tmp_path / "config" / "silene.yaml", require_existing=False)
     manager.save(_basic_auth_config("pw"))
-    for path in (tmp_path / "config" / "egg.yaml", tmp_path / "secrets" / "backend_password"):
+    for path in (tmp_path / "config" / "silene.yaml", tmp_path / "secrets" / "backend_password"):
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
@@ -654,8 +654,8 @@ def test_r2_13_switching_auth_mode_removes_the_old_secret(
 ) -> None:
     from app.config.manager import ConfigManager
 
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
-    manager = ConfigManager(tmp_path / "config" / "egg.yaml", require_existing=False)
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
+    manager = ConfigManager(tmp_path / "config" / "silene.yaml", require_existing=False)
     manager.save(_basic_auth_config("old-password"))
     password_file = tmp_path / "secrets" / "backend_password"
     assert password_file.exists()
@@ -676,11 +676,11 @@ def test_r2_13_operator_secret_files_are_never_deleted(
 ) -> None:
     from app.config.manager import ConfigManager
 
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
     (tmp_path / "secrets").mkdir()
     own = tmp_path / "secrets" / "vault_password"
     own.write_text("operator-managed")
-    manager = ConfigManager(tmp_path / "config" / "egg.yaml", require_existing=False)
+    manager = ConfigManager(tmp_path / "config" / "silene.yaml", require_existing=False)
     manager.save(AppConfig())
     assert own.read_text() == "operator-managed"
 
@@ -698,7 +698,7 @@ def test_r2_13_migration_scrubs_legacy_draft_secrets(tmp_path: Any) -> None:
     with sqlite3.connect(db) as conn:
         conn.execute("DELETE FROM schema_version WHERE version = 12")
         now = datetime.now(timezone.utc)
-        legacy = {"first_key": {"key_id": "partner", "key": "egg_live_SECRET"}, "step": "keys"}
+        legacy = {"first_key": {"key_id": "partner", "key": "silene_live_SECRET"}, "step": "keys"}
         conn.execute(
             "INSERT INTO setup_drafts (key_id, payload, step, updated_at) VALUES (?, ?, ?, ?)",
             ("fresh", json.dumps(legacy), "keys", now.isoformat()),
@@ -713,7 +713,7 @@ def test_r2_13_migration_scrubs_legacy_draft_secrets(tmp_path: Any) -> None:
         rows = dict(conn.execute("SELECT key_id, payload FROM setup_drafts").fetchall())
         versions = {v for (v,) in conn.execute("SELECT version FROM schema_version")}
     assert set(rows) == {"fresh"}
-    assert "egg_live_SECRET" not in rows["fresh"]
+    assert "silene_live_SECRET" not in rows["fresh"]
     assert json.loads(rows["fresh"])["first_key"] == {"key_id": "partner"}
     assert max(m.version for m in MIGRATIONS) in versions
 
@@ -769,7 +769,7 @@ def test_r2_14_in_flight_request_survives_a_reload(
     from app.adapters.factory import build_adapter
     from app.schemas.query import NormalizedQuery
 
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     backend = _SlowBackend(delay=0.6)
@@ -1246,7 +1246,7 @@ class _CaptureAuth(BaseHTTPRequestHandler):
 def test_review_1_wizard_never_sends_server_secrets_to_a_typed_origin(
     client: TestClient, admin_ui_session: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EGG_BACKEND_PASSWORD", "live-backend-secret")
+    monkeypatch.setenv("SILENE_BACKEND_PASSWORD", "live-backend-secret")
     _CaptureAuth.seen = []
     server = HTTPServer(("127.0.0.1", 0), _CaptureAuth)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -1261,7 +1261,7 @@ def test_review_1_wizard_never_sends_server_secrets_to_a_typed_origin(
     try:
         client.post("/admin/ui/setup/start", data={"csrf_token": admin_ui_session})
         resp = client.post(
-            "/admin/ui/setup/backend", data={**form, "auth_password_env": "EGG_BACKEND_PASSWORD"}
+            "/admin/ui/setup/backend", data={**form, "auth_password_env": "SILENE_BACKEND_PASSWORD"}
         )
         assert "different host" in resp.text
         assert _CaptureAuth.seen == []
@@ -1558,13 +1558,13 @@ def test_review_10_production_error_does_not_recommend_the_yaml_key(
 ) -> None:
     from app.runtime_paths import resolve_bootstrap_admin_key
 
-    monkeypatch.delenv("EGG_BOOTSTRAP_ADMIN_KEY", raising=False)
-    monkeypatch.setenv("EGG_ENV", "production")
-    monkeypatch.setenv("EGG_HOME", str(tmp_path))
+    monkeypatch.delenv("SILENE_BOOTSTRAP_ADMIN_KEY", raising=False)
+    monkeypatch.setenv("SILENE_ENV", "production")
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path))
     with pytest.raises(RuntimeError) as excinfo:
         resolve_bootstrap_admin_key("")
     message = str(excinfo.value)
-    assert "EGG_BOOTSTRAP_ADMIN_KEY" in message and "not a durable source" in message
+    assert "SILENE_BOOTSTRAP_ADMIN_KEY" in message and "not a durable source" in message
 
 
 # ---------------------------------------------------------------------------

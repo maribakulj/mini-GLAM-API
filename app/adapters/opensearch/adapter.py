@@ -2,7 +2,7 @@
 
 OpenSearch forked from Elasticsearch 7.10; its ``/_search``, ``/_doc/{id}``,
 ``/_mapping`` and ``/_cluster/health`` REST surfaces are drop-in compatible
-with the subset EGG uses. This adapter therefore reuses
+with the subset Silene uses. This adapter therefore reuses
 :class:`~app.adapters.elasticsearch.adapter.ElasticsearchAdapter` wholesale
 and only differs in:
 

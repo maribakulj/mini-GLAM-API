@@ -1,18 +1,18 @@
-# EGG-API Operator Runbook
+# Silene Operator Runbook
 
 Triage order for common incidents. Every section assumes Prometheus + the
 provided alerts (`ops/prometheus/alerts.yml`) and at least structured-log
-access to the process (`EGG_LOG_LEVEL=INFO` at minimum).
+access to the process (`SILENE_LOG_LEVEL=INFO` at minimum).
 
 ## Quick reference
 
 | Signal                               | Likely section                      |
 | ------------------------------------ | ----------------------------------- |
-| `EGGApiDown` firing                  | [§process-down](#process-down)      |
-| `EGGBackendUnavailable` firing       | [§es-outage](#es-outage)            |
-| `EGGApiHighErrorRate` firing         | [§high-5xx](#high-5xx)              |
-| `EGGApiP99Slow` firing               | [§slow-backend](#slow-backend)      |
-| `EGGRateLimitBurst` firing           | [§rate-limit-burst](#rate-limit-burst) |
+| `SileneDown` firing                  | [§process-down](#process-down)      |
+| `SileneBackendUnavailable` firing       | [§es-outage](#es-outage)            |
+| `SileneHighErrorRate` firing         | [§high-5xx](#high-5xx)              |
+| `SileneP99Slow` firing               | [§slow-backend](#slow-backend)      |
+| `SileneRateLimitBurst` firing           | [§rate-limit-burst](#rate-limit-burst) |
 | "my admin UI shows CSRF check failed" | [§csrf-mismatch](#csrf-mismatch)   |
 | Lost the bootstrap admin key         | [§key-recovery](#key-recovery)      |
 | Retention looks stuck                | [§purge](#purge)                    |
@@ -25,35 +25,35 @@ Prometheus cannot scrape `/metrics` for ≥ 2 min.
 
 1. Check liveness from a trusted host:
    ```bash
-   curl -fsS https://egg.example.org/v1/livez
+   curl -fsS https://silene.example.org/v1/livez
    ```
    200 + `{"status":"ok"}` means the process is up; the problem is between
    Prometheus and the pod (service / ingress / network policy).
 2. If liveness fails:
    ```bash
-   kubectl logs deploy/egg-api --tail=200
-   egg-api check-config
-   egg-api check-backend
+   kubectl logs deploy/silene --tail=200
+   silene check-config
+   silene check-backend
    ```
 3. If the process is crash-looping at startup, the most common causes are:
-   - `EGG_ENV=production` without `EGG_BOOTSTRAP_ADMIN_KEY` → refuses to start.
+   - `SILENE_ENV=production` without `SILENE_BOOTSTRAP_ADMIN_KEY` → refuses to start.
    - `config.yaml` failed validation → Pydantic error in the logs.
-   - SQLite migration failing → run `egg-api migrate` out-of-process with
-     the same `EGG_STATE_DB_PATH` and inspect the JSON output.
+   - SQLite migration failing → run `silene migrate` out-of-process with
+     the same `SILENE_STATE_DB_PATH` and inspect the JSON output.
 
 ## es-outage
 
-`egg_backend_errors_total{error_code="backend_unavailable"}` rising.
+`silene_backend_errors_total{error_code="backend_unavailable"}` rising.
 
 1. Check ES directly:
    ```bash
-   curl -fsS "$EGG_BACKEND_URL/_cluster/health"
+   curl -fsS "$SILENE_BACKEND_URL/_cluster/health"
    ```
-2. If ES is green/yellow, the issue is EGG→ES networking (firewall, DNS).
-3. If ES is unreachable, restore it first: EGG retries honor
+2. If ES is green/yellow, the issue is Silene→ES networking (firewall, DNS).
+3. If ES is unreachable, restore it first: Silene retries honor
    `backend.retry_deadline_seconds` (default 30 s) and surface a typed 503
    to clients in the meantime.
-4. Once ES is back, latency should return in one retry cycle. No EGG
+4. Once ES is back, latency should return in one retry cycle. No Silene
    restart needed.
 
 ## high-5xx
@@ -62,7 +62,7 @@ Prometheus cannot scrape `/metrics` for ≥ 2 min.
 
 1. Group by route/status in logs:
    ```jq
-   kubectl logs deploy/egg-api --since=10m | \
+   kubectl logs deploy/silene --since=10m | \
      jq -r 'select(.status_code >= 500) | [.route, .status_code, .error_code] | @tsv' \
      | sort | uniq -c | sort -rn | head
    ```
@@ -80,17 +80,17 @@ p99 on `/v1/search` > 1 s.
    ```jq
    jq 'select(.latency_ms > 1000) | {route, latency_ms, trace_id, request_id}'
    ```
-2. If OTel is wired (`EGG_OTEL_ENDPOINT`), pivot on the `trace_id` in your
+2. If OTel is wired (`SILENE_OTEL_ENDPOINT`), pivot on the `trace_id` in your
    tracing UI — the ES call is a child span, so you see the real backend
-   time split from EGG overhead.
-3. Without tracing: ES slow logs honor `X-Opaque-Id` (= EGG `request_id`),
+   time split from Silene overhead.
+3. Without tracing: ES slow logs honor `X-Opaque-Id` (= Silene `request_id`),
    grep your ES cluster for the request_id to confirm.
 4. Common root causes: large `page_size`, deep pagination near `max_depth`,
    broad facet requests over unindexed fields.
 
 ## rate-limit-burst
 
-`egg_rate_limit_hits_total` above 5 req/s.
+`silene_rate_limit_hits_total` above 5 req/s.
 
 1. Identify the subject:
    ```sql
@@ -105,7 +105,7 @@ p99 on `/v1/search` > 1 s.
 3. If abusive: suspend the key from the admin UI (Keys → Suspend) or the
    CLI (`ApiKeyManager.suspend_by_key_id`).
 4. For IP-scoped bursts (no API key), widen the reverse-proxy ban list or
-   add an L4 ACL — EGG has no IP banlist of its own yet.
+   add an L4 ACL — Silene has no IP banlist of its own yet.
 
 ## csrf-mismatch
 
@@ -117,7 +117,7 @@ p99 on `/v1/search` > 1 s.
    switch back to `strict` or ensure the admin UI is only accessed
    same-origin.
 3. If it persists after a hard reload, inspect the cookie jar: a stale
-   `egg_admin_session` for a deleted session will fail silently. Sign out
+   `silene_admin_session` for a deleted session will fail silently. Sign out
    and back in.
 
 ## key-recovery
@@ -127,17 +127,17 @@ The operator lost the bootstrap admin key.
 1. The raw key is held only in memory (and in the sidecar file if
    auto-generated). Check the sidecar:
    ```bash
-   egg-api print-paths
-   cat "$(egg-api print-paths | jq -r .home_dir)/data/bootstrap_admin.key"
+   silene print-paths
+   cat "$(silene print-paths | jq -r .home_dir)/data/bootstrap_admin.key"
    ```
 2. If the sidecar is gone and no env-var pin exists, the only recovery
-   path is to restart with a fresh `EGG_BOOTSTRAP_ADMIN_KEY`; the new
+   path is to restart with a fresh `SILENE_BOOTSTRAP_ADMIN_KEY`; the new
    value is `INSERT OR IGNORE` so it creates a new row. The old admin
    row persists but is unreachable — revoke it via SQL:
    ```sql
    UPDATE api_keys SET status = 'revoked' WHERE key_id = 'admin_legacy';
    ```
-3. After recovery, pin the key via `EGG_BOOTSTRAP_ADMIN_KEY` in your
+3. After recovery, pin the key via `SILENE_BOOTSTRAP_ADMIN_KEY` in your
    secret manager so the sidecar is no longer authoritative.
 
 ## purge

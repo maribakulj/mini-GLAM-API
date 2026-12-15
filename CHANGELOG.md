@@ -1,11 +1,25 @@
 # Changelog
 
-All notable changes to EGG-API are documented in this file.
+All notable changes to Silene (named EGG-API until December 2026) are
+documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Renamed: EGG-API becomes Silene
+
+The project, its CLI (`silene`, `silene-desktop`), Docker image
+(`ghcr.io/<owner>/silene`, home `/var/lib/silene`), Python distribution
+(`silene-api`), environment variables (`SILENE_*`), files
+(`config/silene.yaml`, `data/silene_state.sqlite3`), metrics
+(`silene_*`), alerts, cookies, loggers and JSON-LD prefix are now named
+Silene. EGG-API was never deployed, so no compatibility layer is kept:
+the old names are simply gone.
+
+`docs/specs/silene-v1.md` adds the V1 product specification as a
+proposal under review; `SPECS.md` stays the specification in force.
 
 ### Audit 2026-12 remediation
 

@@ -108,7 +108,7 @@ def create_key(payload: CreateKeyRequest) -> KeyCreateResponse:
     """Create a new API key.
 
     The returned ``key`` value is the only time the raw secret is
-    disclosed; callers are expected to store it themselves.  EGG-API
+    disclosed; callers are expected to store it themselves.  Silene
     keeps only a hash.
     """
     svc = _service()

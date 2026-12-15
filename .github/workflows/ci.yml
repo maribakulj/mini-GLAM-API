@@ -156,9 +156,9 @@ jobs:
 
       - name: Run integration tests
         env:
-          EGG_IT_BACKEND_URL: http://localhost:9200
-          EGG_IT_BACKEND_TYPE: ${{ matrix.type }}
-          EGG_IT_EXPECT_VERSION: ${{ matrix.version }}
+          SILENE_IT_BACKEND_URL: http://localhost:9200
+          SILENE_IT_BACKEND_TYPE: ${{ matrix.type }}
+          SILENE_IT_EXPECT_VERSION: ${{ matrix.version }}
         run: pytest -m integration --no-cov tests/real_backend
 
   docker-e2e:

@@ -44,7 +44,7 @@ def _stamp(i: int) -> str:
 
 @pytest.fixture(scope="module")
 def volume_index() -> Iterator[str]:
-    index = f"egg-it-volume-{uuid.uuid4().hex[:10]}"
+    index = f"silene-it-volume-{uuid.uuid4().hex[:10]}"
     with httpx.Client(base_url=BACKEND_URL, timeout=120) as es:
         es.put(f"/{index}", json=_MAPPING).raise_for_status()
         for start in range(0, N, 5_000):

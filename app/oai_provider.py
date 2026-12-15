@@ -1,10 +1,10 @@
-"""OAI-PMH 2.0 provider — EGG-API as an OAI source (Sprint 27).
+"""OAI-PMH 2.0 provider — Silene as an OAI source (Sprint 27).
 
-Sprint 22 taught EGG to *consume* OAI-PMH. Sprint 27 closes the loop:
-EGG now re-exposes its own indexed content as an OAI-PMH endpoint so
+Sprint 22 taught Silene to *consume* OAI-PMH. Sprint 27 closes the loop:
+Silene now re-exposes its own indexed content as an OAI-PMH endpoint so
 aggregators (Europeana, Gallica, Isidore, BASE, OpenAIRE) can harvest
 the institution's collection through a protocol they already speak.
-This turns every EGG install into a credible OAI node — a legal
+This turns every Silene install into a credible OAI node — a legal
 requirement for some French regional programmes and a common ask
 from CollEx and DARIAH partners.
 
@@ -15,7 +15,7 @@ only supported metadataPrefix:
 * ``Identify`` — repository metadata (name, baseURL, admin email,
   earliest datestamp, deleted record policy).
 * ``ListMetadataFormats`` — single entry for ``oai_dc``.
-* ``ListSets`` — empty by design (EGG does not partition by set yet;
+* ``ListSets`` — empty by design (Silene does not partition by set yet;
   returning ``noSetHierarchy`` keeps us compliant rather than lying).
 * ``ListIdentifiers`` — headers only.
 * ``ListRecords`` — headers + Dublin Core payload.
@@ -53,7 +53,7 @@ from app.adapters.elasticsearch.adapter import _dotted_get
 from app.dependencies import container
 from app.errors import AppError
 
-logger = logging.getLogger("egg.oai_provider")
+logger = logging.getLogger("silene.oai_provider")
 
 
 DEFAULT_PAGE_SIZE = 100
@@ -410,7 +410,7 @@ def _repository_identity() -> tuple[str, str]:
     """
     cfg = container.config_manager.config
     name = cfg.oai.repository_name or cfg.collection.label
-    return cfg.oai.repository_identifier or "egg-api.invalid", name
+    return cfg.oai.repository_identifier or "silene.invalid", name
 
 
 def _harvest_fields() -> tuple[str, str]:

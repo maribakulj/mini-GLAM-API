@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from app.logging import get_logger
 from app.logging.request_context import get_request_id
 
-_logger = get_logger("egg.errors")
+_logger = get_logger("silene.errors")
 
 
 class AppError(Exception):

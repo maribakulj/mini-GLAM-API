@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.env import env_str
+
 # Structural public fields that are synthesized by the mapper regardless of
 # the declared mapping block; they always count as "mapped".
 _STRUCTURAL_FIELDS = {"id", "type"}
@@ -39,7 +41,7 @@ SchemaProfile = Literal["library", "museum", "archive", "custom"]
 # Reject typos and stale fields everywhere in the config tree.  Silently
 # dropping an unknown key (Pydantic's default) turned renames into latent
 # bugs: operators kept editing a field the model no longer read.  "forbid"
-# fails config-load fast and makes the mistake visible at ``egg-api
+# fails config-load fast and makes the mistake visible at ``silene
 # check-config`` time.
 _StrictModel: ConfigDict = ConfigDict(extra="forbid")
 
@@ -59,10 +61,10 @@ class SecurityProfile(BaseModel):
 
 # Audit 2026-12 (D-3): ``password_env`` / ``token_env`` may only name
 # variables meant for backend credentials — otherwise an admin could make
-# the service send any process secret (cloud keys, EGG's own signing key)
-# to the backend as its password. Allowed: ``EGG_BACKEND_*`` plus names
-# listed at startup in ``EGG_SECRET_ENV_ALLOWLIST`` (comma-separated).
-SECRET_ENV_PREFIX = "EGG_BACKEND_"  # noqa: S105 - name prefix
+# the service send any process secret (cloud keys, Silene's own signing key)
+# to the backend as its password. Allowed: ``SILENE_BACKEND_*`` plus names
+# listed at startup in ``SILENE_SECRET_ENV_ALLOWLIST`` (comma-separated).
+SECRET_ENV_PREFIX = "SILENE_BACKEND_"  # noqa: S105 - name prefix
 _ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,127}$")
 
 
@@ -71,11 +73,11 @@ def _check_secret_env_name(name: str | None) -> str | None:
         return None
     if not _ENV_NAME_RE.match(name):
         raise ValueError(f"invalid environment variable name {name!r}")
-    extra = {n.strip() for n in os.getenv("EGG_SECRET_ENV_ALLOWLIST", "").split(",") if n.strip()}
+    extra = {n.strip() for n in env_str("SECRET_ENV_ALLOWLIST", "").split(",") if n.strip()}
     if not name.startswith(SECRET_ENV_PREFIX) and name not in extra:
         raise ValueError(
             f"{name!r} is not allowed as a backend secret variable: use a name starting "
-            f"with {SECRET_ENV_PREFIX} or list it in EGG_SECRET_ENV_ALLOWLIST"
+            f"with {SECRET_ENV_PREFIX} or list it in SILENE_SECRET_ENV_ALLOWLIST"
         )
     return name
 
@@ -120,7 +122,7 @@ class BackendAuthConfig(BaseModel):
     )
     # Audit 2026-12 (D-5): inline secrets are never written to the YAML,
     # so ``ConfigManager.save`` stores them in a 0600 file under
-    # ``EGG_HOME/secrets`` and references it here. Bare file names only:
+    # ``SILENE_HOME/secrets`` and references it here. Bare file names only:
     # an admin cannot point the backend credentials at an arbitrary file.
     password_file: str | None = Field(default=None, pattern=_SECRET_FILE_PATTERN)
     token_file: str | None = Field(default=None, pattern=_SECRET_FILE_PATTERN)
@@ -255,7 +257,7 @@ class AuthConfig(BaseModel):
     # request for ``admin_session_idle_timeout_minutes``. 0 disables
     # the check (legacy behaviour). Sprint 18 default: 15 minutes.
     admin_session_idle_timeout_minutes: int = 15
-    # Max sequential 401s a public-API caller may trigger before EGG
+    # Max sequential 401s a public-API caller may trigger before Silene
     # starts refusing *every* subsequent request from the same IP
     # with 429 for ``public_401_lockout_window_seconds``. Set to 0
     # to disable the lockout entirely.
@@ -299,7 +301,7 @@ class CorsConfig(BaseModel):
 class StorageConfig(BaseModel):
     model_config = _StrictModel
 
-    sqlite_path: str = "data/egg_state.sqlite3"
+    sqlite_path: str = "data/silene_state.sqlite3"
     # Retention knobs for the background purge task. Set to 0 to disable.
     usage_events_retention_days: int = 30
     purge_interval_seconds: int = 3600
@@ -520,7 +522,7 @@ class CollectionConfig(BaseModel):
 class ImportsConfig(BaseModel):
     """Backend writes (harvest imports + scheduler).
 
-    Off by default (audit 2026-12, D1): EGG-API is a read-only facade
+    Off by default (audit 2026-12, D1): Silene is a read-only facade
     unless the operator explicitly opts in. While disabled every write
     path — admin API ``run``, admin UI ``Run now`` and the background
     scheduler — refuses with ``imports_disabled`` and nothing reaches
@@ -543,9 +545,9 @@ class AppConfig(BaseModel):
     schema_profile: SchemaProfile = "library"
     # Sprint 30: deployment-wide default language for the admin UI and
     # public landing page. Individual visitors can still override via
-    # the ``?lang=`` query, ``egg_lang`` cookie or ``Accept-Language``
+    # the ``?lang=`` query, ``silene_lang`` cookie or ``Accept-Language``
     # header; this field only kicks in when none of those express a
-    # preference. ``None`` → fall back to ``EGG_DEFAULT_LANG`` env →
+    # preference. ``None`` → fall back to ``SILENE_DEFAULT_LANG`` env →
     # English (the historical behaviour).
     default_language: Literal["en", "fr"] | None = None
     security_profile: str = "prudent"

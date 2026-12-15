@@ -1,6 +1,6 @@
-# Contributing to EGG-API
+# Contributing to Silene
 
-Thanks for taking the time to help. EGG-API is a small project with a
+Thanks for taking the time to help. Silene is a small project with a
 sharp scope (a safe public façade for GLAM backends), so a few ground
 rules make contributions merge smoothly.
 

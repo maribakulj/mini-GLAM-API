@@ -1,13 +1,13 @@
 """Redis-backed rate limiter (opt-in).
 
-Enabled when ``EGG_RATE_LIMIT_REDIS_URL`` is set; otherwise the
+Enabled when ``SILENE_RATE_LIMIT_REDIS_URL`` is set; otherwise the
 in-memory fallback keeps working. The Redis driver is a **soft**
 dependency — importing this module succeeds even without the ``redis``
 package installed, but :func:`build_rate_limiter` falls through to the
 in-memory limiter and emits a warning.
 
 Strategy: fixed-window counter keyed by
-``egg:rl:{scope}:{subject}:{window_start}`` with ``INCR`` + ``EXPIRE``.
+``silene:rl:{scope}:{subject}:{window_start}`` with ``INCR`` + ``EXPIRE``.
 Sliding windows are nicer in theory; ``INCR`` is cheaper on the wire and
 fine enough for the single-worker+multi-worker crossover this limiter
 targets (the tail imprecision is bounded by ``window_seconds``). A
@@ -17,15 +17,15 @@ Lua-script upgrade to a true sliding window is a later sprint.
 from __future__ import annotations
 
 import logging
-import os
 import time
 from typing import Any
 
+from app.env import env_str
 from app.logging import redact_url
 from app.metrics import rate_limit_redis_errors
 from app.rate_limit.limiter import InMemoryRateLimiter
 
-logger = logging.getLogger("egg.rate_limit.redis")
+logger = logging.getLogger("silene.rate_limit.redis")
 
 
 class RedisRateLimiter:
@@ -53,7 +53,7 @@ class RedisRateLimiter:
     def allow(self, subject: str) -> bool:
         now = int(time.time())
         window_start = now - (now % self.window_seconds)
-        key = f"egg:rl:{self._scope}:{subject}:{window_start}"
+        key = f"silene:rl:{self._scope}:{subject}:{window_start}"
         try:
             # Pipeline the INCR + EXPIRE so a failure in EXPIRE doesn't
             # leak a counter that never expires.
@@ -79,15 +79,15 @@ def build_rate_limiter(
     window_seconds: int,
     scope: str = "public",
 ) -> RedisRateLimiter | InMemoryRateLimiter:
-    """Return a limiter, preferring Redis when ``EGG_RATE_LIMIT_REDIS_URL`` is set."""
-    url = os.getenv("EGG_RATE_LIMIT_REDIS_URL", "").strip()
+    """Return a limiter, preferring Redis when ``SILENE_RATE_LIMIT_REDIS_URL`` is set."""
+    url = env_str("RATE_LIMIT_REDIS_URL", "").strip()
     if not url:
         return InMemoryRateLimiter(max_requests=max_requests, window_seconds=window_seconds)
     try:
         import redis
     except ImportError:
         logger.warning(
-            "EGG_RATE_LIMIT_REDIS_URL set but 'redis' package is not installed; "
+            "SILENE_RATE_LIMIT_REDIS_URL set but 'redis' package is not installed; "
             "install with `pip install -e '.[redis]'`. Falling back to in-memory limiter."
         )
         return InMemoryRateLimiter(max_requests=max_requests, window_seconds=window_seconds)
@@ -98,7 +98,7 @@ def build_rate_limiter(
         client.ping()
     except Exception:
         logger.warning(
-            "EGG_RATE_LIMIT_REDIS_URL=%s rejected our ping; falling back to in-memory limiter.",
+            "SILENE_RATE_LIMIT_REDIS_URL=%s rejected our ping; falling back to in-memory limiter.",
             redact_url(url),
         )
         return InMemoryRateLimiter(max_requests=max_requests, window_seconds=window_seconds)

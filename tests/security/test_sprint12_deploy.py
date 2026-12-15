@@ -61,8 +61,8 @@ def test_backend_auth_none_returns_empty() -> None:
 
 
 def test_backend_auth_resolves_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("EGG_BACKEND_TEST_TOKEN", "from-env")
-    cfg = BackendAuthConfig(mode="bearer", token_env="EGG_BACKEND_TEST_TOKEN")
+    monkeypatch.setenv("SILENE_BACKEND_TEST_TOKEN", "from-env")
+    cfg = BackendAuthConfig(mode="bearer", token_env="SILENE_BACKEND_TEST_TOKEN")
     assert cfg.resolve_token() == "from-env"
     headers, _ = _build_auth_headers_and_basic(cfg)
     assert headers == {"Authorization": "Bearer from-env"}
@@ -90,7 +90,7 @@ def test_adapter_surfaces_auth_headers(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_config_manager_strips_inline_backend_secrets_on_save(tmp_path) -> None:
-    path = tmp_path / "egg.yaml"
+    path = tmp_path / "silene.yaml"
     cfg = AppConfig(
         backend={  # type: ignore[arg-type]
             "type": "elasticsearch",
@@ -113,7 +113,7 @@ def test_config_manager_strips_inline_backend_secrets_on_save(tmp_path) -> None:
 
 def test_trusted_host_middleware_rejects_bad_host() -> None:
     app = FastAPI()
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["egg.example.org"])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["silene.example.org"])
 
     @app.get("/ping")
     def _ping() -> dict[str, str]:
@@ -121,7 +121,7 @@ def test_trusted_host_middleware_rejects_bad_host() -> None:
 
     client = TestClient(app)
     # Good host: served.
-    ok = client.get("/ping", headers={"host": "egg.example.org"})
+    ok = client.get("/ping", headers={"host": "silene.example.org"})
     assert ok.status_code == 200
     # Bad host: rejected before the handler runs.
     bad = client.get("/ping", headers={"host": "evil.example.com"})
@@ -132,8 +132,8 @@ def test_proxy_allowed_hosts_exposed_on_config() -> None:
     cfg = AppConfig()
     # Default empty list; operator opts in.
     assert cfg.proxy.allowed_hosts == []
-    cfg2 = AppConfig(proxy={"allowed_hosts": ["egg.example.org"]})  # type: ignore[arg-type]
-    assert cfg2.proxy.allowed_hosts == ["egg.example.org"]
+    cfg2 = AppConfig(proxy={"allowed_hosts": ["silene.example.org"]})  # type: ignore[arg-type]
+    assert cfg2.proxy.allowed_hosts == ["silene.example.org"]
 
 
 # ---------------------------------------------------------------------------
@@ -157,27 +157,27 @@ def test_unknown_backend_key_is_rejected() -> None:
 
 
 def test_declared_worker_count_reads_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("EGG_WORKERS", "WEB_CONCURRENCY", "UVICORN_WORKERS"):
+    for name in ("SILENE_WORKERS", "WEB_CONCURRENCY", "UVICORN_WORKERS"):
         monkeypatch.delenv(name, raising=False)
     assert declared_worker_count() == 1
-    monkeypatch.setenv("EGG_WORKERS", "4")
+    monkeypatch.setenv("SILENE_WORKERS", "4")
     assert declared_worker_count() == 4
 
 
 def test_multi_worker_without_redis_raises_in_prod(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("EGG_WORKERS", "2")
-    monkeypatch.delenv("EGG_RATE_LIMIT_REDIS_URL", raising=False)
-    monkeypatch.setenv("EGG_ENV", "production")
-    with pytest.raises(RuntimeError, match="EGG_RATE_LIMIT_REDIS_URL"):
+    monkeypatch.setenv("SILENE_WORKERS", "2")
+    monkeypatch.delenv("SILENE_RATE_LIMIT_REDIS_URL", raising=False)
+    monkeypatch.setenv("SILENE_ENV", "production")
+    with pytest.raises(RuntimeError, match="SILENE_RATE_LIMIT_REDIS_URL"):
         check_rate_limit_worker_safety()
 
 
 def test_multi_worker_with_redis_is_fine(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("EGG_WORKERS", "2")
-    monkeypatch.setenv("EGG_RATE_LIMIT_REDIS_URL", "redis://localhost:6379/0")
-    monkeypatch.setenv("EGG_ENV", "production")
+    monkeypatch.setenv("SILENE_WORKERS", "2")
+    monkeypatch.setenv("SILENE_RATE_LIMIT_REDIS_URL", "redis://localhost:6379/0")
+    monkeypatch.setenv("SILENE_ENV", "production")
     # Must not raise.
     check_rate_limit_worker_safety()
 
@@ -185,20 +185,20 @@ def test_multi_worker_with_redis_is_fine(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_multi_worker_without_redis_warns_in_dev(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("EGG_WORKERS", "2")
-    monkeypatch.delenv("EGG_RATE_LIMIT_REDIS_URL", raising=False)
-    monkeypatch.setenv("EGG_ENV", "development")
+    monkeypatch.setenv("SILENE_WORKERS", "2")
+    monkeypatch.delenv("SILENE_RATE_LIMIT_REDIS_URL", raising=False)
+    monkeypatch.setenv("SILENE_ENV", "development")
     check_rate_limit_worker_safety()  # must not raise
     captured = capsys.readouterr()
-    assert "EGG_RATE_LIMIT_REDIS_URL" in captured.err
+    assert "SILENE_RATE_LIMIT_REDIS_URL" in captured.err
 
 
 def test_single_worker_is_always_fine(monkeypatch: pytest.MonkeyPatch) -> None:
     # Clean slate: no worker env var, no redis url → safe.
-    for name in ("EGG_WORKERS", "WEB_CONCURRENCY", "UVICORN_WORKERS"):
+    for name in ("SILENE_WORKERS", "WEB_CONCURRENCY", "UVICORN_WORKERS"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("EGG_RATE_LIMIT_REDIS_URL", raising=False)
-    monkeypatch.setenv("EGG_ENV", "production")
+    monkeypatch.delenv("SILENE_RATE_LIMIT_REDIS_URL", raising=False)
+    monkeypatch.setenv("SILENE_ENV", "production")
     check_rate_limit_worker_safety()
 
 
@@ -208,9 +208,9 @@ def test_single_worker_is_always_fine(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_default_app_boot_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("EGG_WORKERS", "WEB_CONCURRENCY", "UVICORN_WORKERS"):
+    for name in ("SILENE_WORKERS", "WEB_CONCURRENCY", "UVICORN_WORKERS"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("EGG_RATE_LIMIT_REDIS_URL", raising=False)
-    assert os.getenv("EGG_WORKERS") is None
+    monkeypatch.delenv("SILENE_RATE_LIMIT_REDIS_URL", raising=False)
+    assert os.getenv("SILENE_WORKERS") is None
     # Just exercising the guard: no raise, no warning.
     check_rate_limit_worker_safety()

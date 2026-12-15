@@ -8,7 +8,7 @@ Implements ``Cache-Control`` and **weak** ``ETag`` validation with
 The ETag is a digest of the representation actually sent (phase 2,
 R2.11, decision DP-3): the route always queries the backend and renders
 the body first, then compares. A revalidation therefore always reflects
-the current index, including writes made outside EGG (another indexer, a
+the current index, including writes made outside Silene (another indexer, a
 reindex); the ``304`` only saves bandwidth, never a backend call. The
 earlier scheme derived the tag from the request shape plus an internal
 write counter, so a client revalidating with ``If-None-Match`` could get

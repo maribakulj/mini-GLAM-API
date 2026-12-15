@@ -145,8 +145,8 @@ def test_g3_csrf_signing_key_is_loaded_from_sidecar(monkeypatch, tmp_path) -> No
     from app.runtime_paths import resolve_csrf_signing_key
 
     sidecar = tmp_path / "csrf.key"
-    monkeypatch.setenv("EGG_CSRF_KEY_PATH", str(sidecar))
-    monkeypatch.delenv("EGG_CSRF_SIGNING_KEY", raising=False)
+    monkeypatch.setenv("SILENE_CSRF_KEY_PATH", str(sidecar))
+    monkeypatch.delenv("SILENE_CSRF_SIGNING_KEY", raising=False)
 
     first = resolve_csrf_signing_key()
     assert sidecar.exists()
@@ -158,9 +158,9 @@ def test_g3_csrf_signing_key_is_loaded_from_sidecar(monkeypatch, tmp_path) -> No
 def test_g3_csrf_env_override_short_circuits_sidecar(monkeypatch, tmp_path) -> None:
     from app.runtime_paths import resolve_csrf_signing_key
 
-    monkeypatch.setenv("EGG_CSRF_KEY_PATH", str(tmp_path / "csrf.key"))
+    monkeypatch.setenv("SILENE_CSRF_KEY_PATH", str(tmp_path / "csrf.key"))
     key_hex = "a" * 64
-    monkeypatch.setenv("EGG_CSRF_SIGNING_KEY", key_hex)
+    monkeypatch.setenv("SILENE_CSRF_SIGNING_KEY", key_hex)
     assert resolve_csrf_signing_key() == bytes.fromhex(key_hex)
 
 
@@ -244,7 +244,7 @@ def test_d3_rate_limit_redis_errors_metric_registered() -> None:
 
     assert rate_limit_redis_errors is not None
     dumped = {m.name for m in registry.collect()}
-    assert "egg_rate_limit_redis_errors" in dumped
+    assert "silene_rate_limit_redis_errors" in dumped
 
 
 def test_d4_usage_persist_errors_metric_registered() -> None:
@@ -252,7 +252,7 @@ def test_d4_usage_persist_errors_metric_registered() -> None:
 
     assert usage_persist_errors is not None
     dumped = {m.name for m in registry.collect()}
-    assert "egg_usage_persist_errors" in dumped
+    assert "silene_usage_persist_errors" in dumped
 
 
 # ---------------------------------------------------------------------------
@@ -262,8 +262,8 @@ def test_d4_usage_persist_errors_metric_registered() -> None:
 
 def test_container_accepts_attribute_setters(monkeypatch, tmp_path) -> None:
     # Bypass the bootstrap-key resolver by pinning the env var.
-    monkeypatch.setenv("EGG_BOOTSTRAP_ADMIN_KEY", "smoke-test-abcdefghijklmnop")
-    monkeypatch.setenv("EGG_STATE_DB_PATH", str(tmp_path / "smoke.sqlite3"))
+    monkeypatch.setenv("SILENE_BOOTSTRAP_ADMIN_KEY", "smoke-test-abcdefghijklmnop")
+    monkeypatch.setenv("SILENE_STATE_DB_PATH", str(tmp_path / "smoke.sqlite3"))
 
     c = Container()
     # The property setters used by conftest.reset_container must still work.

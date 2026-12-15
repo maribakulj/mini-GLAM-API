@@ -84,7 +84,7 @@ def test_s2_1_csrf_token_rendered_in_forms(client, admin_ui_session) -> None:
     assert page.status_code == 200
     assert 'name="csrf_token"' in page.text
     # Token must match what the session derives.
-    session_token = client.cookies.get("egg_admin_session")
+    session_token = client.cookies.get("silene_admin_session")
     expected = _csrf_for_session(session_token)
     assert expected in page.text
 

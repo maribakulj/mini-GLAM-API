@@ -38,7 +38,7 @@ from app.importers import run_import, run_status
 if TYPE_CHECKING:
     from app.storage.sqlite_store import ImportSource, SQLiteStore
 
-logger = logging.getLogger("egg.scheduler")
+logger = logging.getLogger("silene.scheduler")
 
 
 # Human-friendly cadence string → timedelta. The admin UI only lets
@@ -97,7 +97,7 @@ class Scheduler:
         self._stop_event.clear()
         self._thread = threading.Thread(
             target=self._loop,
-            name="egg-import-scheduler",
+            name="silene-import-scheduler",
             daemon=True,
         )
         self._thread.start()

@@ -31,8 +31,8 @@ PREVIOUS_REF="${PREVIOUS_REF:-}"
 API_PORT="${API_PORT:-8000}"
 API="http://127.0.0.1:${API_PORT}"
 ADMIN_KEY="e2e-admin-key-0123456789abcdefghij"
-INDEX="egg-e2e-records"
-RUN_ID="egg-e2e-$$"
+INDEX="silene-e2e-records"
+RUN_ID="silene-e2e-$$"
 VOLUME="${RUN_ID}-home"
 WORK="$(mktemp -d)"
 STARTED_ES=""
@@ -83,9 +83,9 @@ build() {  # context dir, tag
 
 start_api() {  # name, image
   docker run -d --name "$1" --network host \
-    -v "$VOLUME:/var/lib/egg" \
-    -e EGG_BOOTSTRAP_ADMIN_KEY="$ADMIN_KEY" \
-    -e EGG_ENV=development \
+    -v "$VOLUME:/var/lib/silene" \
+    -e SILENE_BOOTSTRAP_ADMIN_KEY="$ADMIN_KEY" \
+    -e SILENE_ENV=development \
     "$2" uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" >/dev/null
   wait_for "$API/v1/livez" 60
 }
@@ -144,16 +144,23 @@ PUBLIC_KEY=""
 if [ -n "$PREVIOUS_REF" ]; then
   log "previous version ($PREVIOUS_REF)"
   git -C "$ROOT" worktree add --detach "$WORK/previous" "$PREVIOUS_REF" >/dev/null 2>&1
-  build "$WORK/previous" egg-api:e2e-previous
-  start_api "${RUN_ID}-prev" egg-api:e2e-previous
+fi
+if [ -n "$PREVIOUS_REF" ] && [ ! -f "$WORK/previous/app/env.py" ]; then
+  # A ref from before the rename to Silene: it had no installation to
+  # carry over (EGG-API was never deployed), so there is nothing to migrate.
+  log "skipped: $PREVIOUS_REF predates the Silene rename"
+  PREVIOUS_REF=""
+elif [ -n "$PREVIOUS_REF" ]; then
+  build "$WORK/previous" silene:e2e-previous
+  start_api "${RUN_ID}-prev" silene:e2e-previous
   PUBLIC_KEY="$(admin POST /admin/v1/keys '{"key_id": "partner"}' | json 'd["key"]')"
   docker rm -f "${RUN_ID}-prev" >/dev/null
 fi
 
 # --- 3. current version on the same volume ------------------------------
 log "build and start current version"
-build "$ROOT" egg-api:e2e
-start_api "${RUN_ID}-api" egg-api:e2e
+build "$ROOT" silene:e2e
+start_api "${RUN_ID}-api" silene:e2e
 
 # --- 4. configure, publish, search --------------------------------------
 log "configure and publish"
@@ -196,7 +203,12 @@ wait_for "$API/v1/livez" 60
 check_public
 
 SCHEMA="$(docker exec "${RUN_ID}-api" python -c "
-import sqlite3; c = sqlite3.connect('/var/lib/egg/data/egg_state.sqlite3')
+import sqlite3
+from app.config.manager import ConfigManager
+from app.runtime_paths import get_state_db_path
+path = get_state_db_path(ConfigManager().load().storage.sqlite_path)
+print(path, file=__import__('sys').stderr)
+c = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
 print(c.execute('SELECT MAX(version) FROM schema_version').fetchone()[0])")"
 EXPECTED="$(docker exec "${RUN_ID}-api" python -c "
 from app.storage.migrations import MIGRATIONS; print(max(m.version for m in MIGRATIONS))")"

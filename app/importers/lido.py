@@ -7,7 +7,7 @@ Europeana. The schema is rooted at ``http://www.lido-schema.org``.
 
 Two import shapes are supported in this sprint:
 
-* **LIDO over OAI-PMH** — the operator points EGG at an OAI-PMH endpoint
+* **LIDO over OAI-PMH** — the operator points Silene at an OAI-PMH endpoint
   that advertises ``metadataPrefix=lido``. We reuse the OAI-PMH
   envelope + resumption-token plumbing from :mod:`app.importers.oaipmh`
   and plug this module's per-record mapper into the iterator.
@@ -46,7 +46,7 @@ from defusedxml.ElementTree import fromstring as _safe_fromstring
 
 from app.errors import AppError
 
-logger = logging.getLogger("egg.importers.lido")
+logger = logging.getLogger("silene.importers.lido")
 
 
 _NS = {
@@ -302,7 +302,7 @@ def ingest_file(
     ``path`` must be an absolute filesystem path the server can read
     (we do not accept multipart uploads in this sprint to keep the
     memory / storage story simple on the desktop build — the operator
-    drops the file into an accessible folder and points EGG at it).
+    drops the file into an accessible folder and points Silene at it).
     """
 
     target = Path(path)

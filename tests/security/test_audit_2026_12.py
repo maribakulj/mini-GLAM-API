@@ -24,7 +24,7 @@ from app.dependencies import container
 @pytest.fixture(autouse=True)
 def _private_config_file(tmp_path, monkeypatch):
     """Keep Container.reload() writes out of the worker-shared config file."""
-    monkeypatch.setattr(container.config_manager, "path", tmp_path / "egg.yaml")
+    monkeypatch.setattr(container.config_manager, "path", tmp_path / "silene.yaml")
 
 
 def create_key(
@@ -80,13 +80,13 @@ def test_c1_public_key_cannot_open_admin_ui_session(client, admin_headers):
     secret = create_key(client, admin_headers, "partner")
     response = client.post("/admin/login", data={"api_key": secret}, follow_redirects=False)
     assert response.status_code != 303
-    assert not client.cookies.get("egg_admin_session")
+    assert not client.cookies.get("silene_admin_session")
 
 
 def test_c1_public_key_cannot_read_readyz_or_metrics(client, admin_headers, monkeypatch):
     pub = {"x-api-key": create_key(client, admin_headers, "partner")}
     assert client.get("/v1/readyz", headers=pub).status_code == 403
-    monkeypatch.setenv("EGG_METRICS_TOKEN", "scrape-token")
+    monkeypatch.setenv("SILENE_METRICS_TOKEN", "scrape-token")
     assert client.get("/metrics", headers=pub).status_code == 401
     assert client.get("/metrics", headers=admin_headers).status_code == 200
 
@@ -210,7 +210,7 @@ def test_c2_oai_getrecord_cannot_reach_another_index(client):
         params={
             "verb": "GetRecord",
             "metadataPrefix": "oai_dc",
-            "identifier": "oai:egg-api.invalid:../../hr_private/_doc/1",
+            "identifier": "oai:silene.invalid:../../hr_private/_doc/1",
         },
     )
     assert "idDoesNotExist" in response.text
@@ -276,7 +276,7 @@ def test_d1_shipped_example_configs_validate():
         yaml.safe_load((root / "examples" / "config.yaml").read_text()),
         yaml.safe_load((root / "examples" / "config.docker.yaml").read_text()),
     ]
-    for manifest in yaml.safe_load_all((root / "deploy" / "k8s" / "egg-api.yaml").read_text()):
+    for manifest in yaml.safe_load_all((root / "deploy" / "k8s" / "silene.yaml").read_text()):
         if manifest and manifest.get("kind") == "ConfigMap":
             for value in manifest.get("data", {}).values():
                 docs.append(yaml.safe_load(value))
@@ -326,7 +326,7 @@ def test_c4_api_rejects_new_origin_with_carried_over_credentials(client, admin_h
 
 
 def test_c4_env_reference_cannot_be_redirected(client, admin_headers):
-    _with_basic_auth(password=None, password_env="EGG_BACKEND_PASSWORD")
+    _with_basic_auth(password=None, password_env="SILENE_BACKEND_PASSWORD")
     payload = _config_payload(url="https://attacker.example")
     response = client.put("/admin/v1/config", json=payload, headers=admin_headers)
     assert response.status_code == 400
@@ -386,7 +386,7 @@ for _ in range(3):
     assert c.get("/v1/search?q=x", headers={"x-api-key": "bad",
                  "x-forwarded-for": "6.6.6.6"}).status_code == 401
 attacker = c.get("/v1/search?q=x", headers={"x-api-key": "bad", "x-forwarded-for": "6.6.6.6"})
-innocent = c.get("/v1/search?q=x", headers={"x-api-key": os.environ["EGG_BOOTSTRAP_ADMIN_KEY"],
+innocent = c.get("/v1/search?q=x", headers={"x-api-key": os.environ["SILENE_BOOTSTRAP_ADMIN_KEY"],
                  "x-forwarded-for": "1.2.3.4"})
 print(attacker.status_code, innocent.status_code)
 """
@@ -398,17 +398,17 @@ def test_p21_lockout_uses_forwarded_client_ip(tmp_path):
     import sys
     from pathlib import Path
 
-    config = tmp_path / "egg.yaml"
+    config = tmp_path / "silene.yaml"
     config.write_text(
         "proxy:\n  trusted_proxies: ['testclient']\n"
         "auth:\n  public_mode: api_key_required\n  public_401_lockout_threshold: 3\n"
     )
     env = {
         **os.environ,
-        "EGG_HOME": str(tmp_path / "home"),
-        "EGG_CONFIG_PATH": str(config),
-        "EGG_BOOTSTRAP_ADMIN_KEY": "proxy-test-admin-key-0123456789",
-        "EGG_SCHEDULER": "off",
+        "SILENE_HOME": str(tmp_path / "home"),
+        "SILENE_CONFIG_PATH": str(config),
+        "SILENE_BOOTSTRAP_ADMIN_KEY": "proxy-test-admin-key-0123456789",
+        "SILENE_SCHEDULER": "off",
         "REPO_ROOT": str(Path(__file__).resolve().parents[2]),
     }
     result = subprocess.run(
@@ -663,10 +663,12 @@ def test_p25_wizard_without_backend_answer_keeps_live_credentials():
     from app.config.models import AppConfig, BackendAuthConfig
 
     live = AppConfig()
-    live.backend.auth = BackendAuthConfig(mode="basic", username="u", password_env="EGG_BACKEND_PW")
+    live.backend.auth = BackendAuthConfig(
+        mode="basic", username="u", password_env="SILENE_BACKEND_PW"
+    )
     published = draft_to_config(SetupDraft(), preserve=live)
     assert published.backend.auth.mode == "basic"
-    assert published.backend.auth.password_env == "EGG_BACKEND_PW"
+    assert published.backend.auth.password_env == "SILENE_BACKEND_PW"
 
 
 # ---------------------------------------------------------------------------
@@ -845,7 +847,7 @@ def test_p28_lifespan_does_not_start_scheduler_when_disabled(
 
     started: list[bool] = []
     monkeypatch.setattr(scheduler_mod.Scheduler, "start", lambda self: started.append(True))
-    monkeypatch.setenv("EGG_SCHEDULER", "on")
+    monkeypatch.setenv("SILENE_SCHEDULER", "on")
     with TestClient(fastapi_app):
         pass
     assert started == []
@@ -1149,7 +1151,7 @@ def test_p36_logging_pipeline_redacts_and_silences_httpx() -> None:
         pytest.skip("root logging handler replaced by the test harness")
     formatter = formatters[0]
     record = logging.LogRecord(
-        "egg.test", logging.WARNING, __file__, 1, "backend %s down", ("http://u:pw@es",), None
+        "silene.test", logging.WARNING, __file__, 1, "backend %s down", ("http://u:pw@es",), None
     )
     rendered = formatter.format(record)
     assert "pw" not in rendered
@@ -1596,17 +1598,17 @@ def test_p311_bulk_never_sends_documents_without_id() -> None:
 
 
 # ---------------------------------------------------------------------------
-# P3.12 — state files under EGG_HOME, private from creation
+# P3.12 — state files under SILENE_HOME, private from creation
 # ---------------------------------------------------------------------------
 
 
-def test_p312_relative_sqlite_path_is_anchored_at_egg_home(
+def test_p312_relative_sqlite_path_is_anchored_at_silene_home(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.runtime_paths import get_state_db_path
 
-    monkeypatch.delenv("EGG_STATE_DB_PATH", raising=False)
-    monkeypatch.setenv("EGG_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("SILENE_STATE_DB_PATH", raising=False)
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path / "home"))
     monkeypatch.chdir(tmp_path)
     assert get_state_db_path("data/x.sqlite3") == tmp_path / "home" / "data" / "x.sqlite3"
     assert get_state_db_path(str(tmp_path / "abs.sqlite3")) == tmp_path / "abs.sqlite3"
@@ -1620,12 +1622,12 @@ def test_p312_state_db_and_journals_are_0600(tmp_path: Any) -> None:
 
     old_umask = os.umask(0o022)
     try:
-        store = SQLiteStore(tmp_path / "state" / "egg.sqlite3")
+        store = SQLiteStore(tmp_path / "state" / "silene.sqlite3")
         store.initialize()
         store.save_setup_draft("admin", {"a": 1}, "backend")
     finally:
         os.umask(old_umask)
-    files = [p for p in (tmp_path / "state").iterdir() if p.name.startswith("egg.sqlite3")]
+    files = [p for p in (tmp_path / "state").iterdir() if p.name.startswith("silene.sqlite3")]
     assert any(p.name.endswith("-wal") for p in files)
     for p in files:
         assert stat.S_IMODE(p.stat().st_mode) == 0o600, p.name
@@ -1645,8 +1647,8 @@ def test_p312_key_sidecars_are_created_0600(tmp_path: Any, monkeypatch: pytest.M
         return real_open(path, flags, mode, *a, **k)
 
     monkeypatch.setattr(runtime_paths.os, "open", spy_open)
-    monkeypatch.delenv("EGG_CSRF_SIGNING_KEY", raising=False)
-    monkeypatch.setenv("EGG_CSRF_KEY_PATH", str(tmp_path / "csrf.key"))
+    monkeypatch.delenv("SILENE_CSRF_SIGNING_KEY", raising=False)
+    monkeypatch.setenv("SILENE_CSRF_KEY_PATH", str(tmp_path / "csrf.key"))
     runtime_paths.resolve_csrf_signing_key()
     runtime_paths._write_sidecar_key(tmp_path / "boot.key", "secret")
     assert seen_modes == [0o600, 0o600]
@@ -1720,8 +1722,8 @@ def test_d5_inline_secret_survives_restart(
     from app.config.manager import ConfigManager
     from app.config.models import AppConfig, BackendAuthConfig
 
-    monkeypatch.setenv("EGG_HOME", str(tmp_path / "home"))
-    path = tmp_path / "egg.yaml"
+    monkeypatch.setenv("SILENE_HOME", str(tmp_path / "home"))
+    path = tmp_path / "silene.yaml"
     manager = ConfigManager(path)
     cfg = AppConfig()
     if mode == "basic":
@@ -1757,7 +1759,7 @@ def test_d5_secret_file_must_be_a_bare_name(name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["AWS_SECRET_ACCESS_KEY", "EGG_CSRF_SIGNING_KEY", "PATH", "egg_backend_x", "A-B"]
+    "name", ["AWS_SECRET_ACCESS_KEY", "SILENE_CSRF_SIGNING_KEY", "PATH", "silene_backend_x", "A-B"]
 )
 def test_d3_arbitrary_env_names_are_refused(name: str) -> None:
     from pydantic import ValidationError
@@ -1773,8 +1775,8 @@ def test_d3_arbitrary_env_names_are_refused(name: str) -> None:
 def test_d3_prefix_and_startup_allowlist_are_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.config.models import BackendAuthConfig
 
-    assert BackendAuthConfig(mode="bearer", token_env="EGG_BACKEND_TOKEN").token_env
-    monkeypatch.setenv("EGG_SECRET_ENV_ALLOWLIST", "ES_PASSWORD, OTHER")
+    assert BackendAuthConfig(mode="bearer", token_env="SILENE_BACKEND_TOKEN").token_env
+    monkeypatch.setenv("SILENE_SECRET_ENV_ALLOWLIST", "ES_PASSWORD, OTHER")
     cfg = BackendAuthConfig(mode="basic", username="u", password_env="ES_PASSWORD")
     assert cfg.password_env == "ES_PASSWORD"
 
