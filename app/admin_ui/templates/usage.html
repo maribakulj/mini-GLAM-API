@@ -1,19 +1,27 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>Recent activity</h2>
+<h2>{{ t('usage.title') }}</h2>
+<p class="help">{{ t('usage.lead') }}</p>
 <table>
-  <thead><tr><th>Timestamp</th><th>Endpoint</th><th>Method</th><th>Status</th><th>Subject</th><th>Error</th><th>Latency (ms)</th></tr></thead>
+  <thead><tr>
+    <th scope="col">{{ t('usage.col.date') }}</th><th scope="col">{{ t('usage.col.endpoint') }}</th>
+    <th scope="col">{{ t('usage.col.method') }}</th><th scope="col">{{ t('usage.col.status') }}</th>
+    <th scope="col">{{ t('usage.col.subject') }}</th><th scope="col">{{ t('usage.col.error') }}</th>
+    <th scope="col">{{ t('usage.col.latency') }}</th>
+  </tr></thead>
   <tbody>
     {% for e in events %}
     <tr>
-      <td>{{ e.timestamp }}</td>
-      <td>{{ e.endpoint }}</td>
+      <td>{{ fmt_date(e.timestamp) }}</td>
+      <td><code>{{ e.endpoint }}</code></td>
       <td>{{ e.method }}</td>
       <td>{{ e.status_code }}</td>
       <td>{{ e.api_key_id or e.subject }}</td>
-      <td>{{ e.error_code or '-' }}</td>
-      <td>{{ e.latency_ms }}</td>
+      <td>{% if e.error_code %}<code>{{ e.error_code }}</code>{% else %}—{% endif %}</td>
+      <td>{{ fmt_number(e.latency_ms) }}</td>
     </tr>
+    {% else %}
+    <tr><td colspan="7">{{ t('usage.empty') }}</td></tr>
     {% endfor %}
   </tbody>
 </table>

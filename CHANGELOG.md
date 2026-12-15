@@ -23,7 +23,7 @@ proposal under review; `SPECS.md` stays the specification in force.
 
 ### V1 conformity, lot L6: assistant and operations
 
-Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decisions I-9, I-31 to I-34.
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decisions I-9, I-31 to I-36.
 
 - **README no longer reads as Elasticsearch-only.** The introduction
   names the sources Silene reads today (Omeka S, OAI-PMH, files,
@@ -279,6 +279,56 @@ Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decisions I-9, I-31 to I-34.
     keyboard runs cover the dashboard published from Omeka S, at level C
     before and after the acknowledgement, and suspended by Silene
     without a backup, in both languages.
+- **Languages, error catalogue and expert mode (L6-e).** Spec V1
+  §5.1, §14; decisions I-35, I-36. Tests:
+  `tests/security/test_v1_l6e_i18n.py`,
+  `tests/browser/test_l6e_languages.py`, the browser suite.
+  - *Every page through `t()`.* The console's pages and templates, the
+    landing page and `/about` included, take every visible text from the
+    catalogue: `app/admin_ui/messages/` (`console.py`, `expert.py`,
+    `errors.py`) and `app/landing/messages.py` join the dashboard's
+    surface in `app/i18n.py`. The English fallbacks of the templates
+    (`if t else ...`) and the obsolete texts (imports written to the
+    backend, `selfcheck --json`, JSON and YAML in the simple pages) are
+    gone. `translator()` returns a `Translator` that knows its language.
+  - *Errors by code (I-35).* `errors.<code>` (or
+    `errors.<code>.<subject>`) holds an FR and EN text for every
+    `AppError` code raised in `app/` and every job code (`job_failed`,
+    `interrupted`, `upload_interrupted`, `cancelled`): 102 codes.
+    `app/user_errors.py` becomes the (code, subject) table to a
+    catalogue key; `ui_error()` gives the page the translated text, and
+    in expert mode the code and the API's English message beside it. A
+    code missing from the catalogue gives a generic translated text
+    naming the code and an `error_code_not_in_catalogue` log line, never
+    the bare English message. The API (public, admin, OAI, CLI) keeps
+    its English messages and codes; `silene` commands print the
+    catalogue text, the message and the code.
+    `translate_app_error()` returns `key` in place of `suggestion`.
+  - *Expert mode (I-36).* `app/admin_ui/modes.py` sorts the pages: the
+    simple mode (dashboard, setup, network, keys, maintenance, help)
+    and the expert mode (the generic wizard, now *expert
+    configuration*, configuration, history, mapping, imports, usage,
+    expert glossary at `/admin/ui/help/expert`). The navigation groups
+    the expert links under a label; every expert page carries a banner.
+  - *Language without surprise.* Choosing a language on the setup page
+    previews it for this browser (cookie only); *Make it the default*
+    (`confirm=default`) saves it in the active configuration, through
+    `apply_config`. Dates and numbers follow the language
+    (`app/l10n.py`: `15 déc. 2026, 14:05 UTC`, `12 345`, `1,5 Mio`).
+  - *Guards.* Static tests: no visible template text outside `t()`
+    (text and visible attributes, through the Jinja lexer); EN/FR key
+    parity, same placeholders, no orphan or missing key; French
+    typography; an FR and EN entry for every error code found by an AST
+    scan of `app/`, and none stale; none of index, keyword, DSL,
+    environment variable, JSON, YAML in the simple-mode texts nor in
+    the simple pages rendered in both languages. In the browser, every
+    page in French shows no phrase of the English catalogue nor an
+    English-only word, and every page in English no phrase of the French
+    catalogue. The keyboard test follows the new navigation order.
+  - *Harness.* The browser, the server and the contexts of
+    `tests/browser` live for one module, not the session: Playwright's
+    sync loop stayed current in the xdist worker and broke the asyncio
+    tests that ran after it in the default suite.
 
 ### V1 conformity, lot L7: distribution
 

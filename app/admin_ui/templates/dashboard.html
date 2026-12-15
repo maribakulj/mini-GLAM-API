@@ -4,7 +4,7 @@
 <h2>{{ t('dashboard.title') }}</h2>
 <p class="help">{{ t('dashboard.lead') }} {{ t('dashboard.generated').format(date=show_date(board.generated_at, t)) }}</p>
 {% if notice %}<p class="success" role="status">{{ notice }}</p>{% endif %}
-{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% include "_notices.html" %}
 
 <h3 id="dashboard-summary">{{ t('dashboard.summary') }}</h3>
 <ul class="zone-summary" aria-labelledby="dashboard-summary">

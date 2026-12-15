@@ -273,7 +273,7 @@ def test_imports_ui_add_rejects_unknown_schedule(client: TestClient, admin_ui_se
         },
     )
     assert resp.status_code == 400
-    assert "Unknown schedule cadence" in resp.text
+    assert "Unknown pace." in resp.text
 
 
 # ---------------------------------------------------------------------------

@@ -32,6 +32,7 @@ SIGNED_IN_PAGES = (
     "/admin/ui/imports",
     "/admin/ui/usage",
     "/admin/ui/help",
+    "/admin/ui/help/expert",
     "/admin/ui/setup",
     "/admin/ui/setup/backend",
     "/admin/ui/setup/source",

@@ -118,13 +118,23 @@ def test_wizard_landing_shows_language_picker(client: TestClient, admin_ui_sessi
 def test_wizard_language_post_persists_config_and_sets_cookie(
     client: TestClient, admin_ui_session: str
 ) -> None:
+    # Choosing a language first previews it: cookie only, config untouched.
     resp = client.post(
         "/admin/ui/setup/language",
         data={"csrf_token": admin_ui_session, "lang": "fr"},
         follow_redirects=False,
     )
+    assert resp.status_code == 200
+    assert resp.cookies.get(LANG_COOKIE) == "fr"
+    assert container.config_manager.config.default_language is None
+    # Confirming makes it the default of the active configuration.
+    resp = client.post(
+        "/admin/ui/setup/language",
+        data={"csrf_token": admin_ui_session, "lang": "fr", "confirm": "default"},
+        follow_redirects=False,
+    )
     assert resp.status_code == 303
-    assert resp.headers["location"] == "/admin/ui/setup"
+    assert resp.headers["location"] == "/admin/ui/setup?done=language"
     assert resp.cookies.get(LANG_COOKIE) == "fr"
     assert container.config_manager.config.default_language == "fr"
 

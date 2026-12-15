@@ -50,7 +50,7 @@ def test_config_update_valid_flow(client, admin_ui_session) -> None:
         },
     )
     assert response.status_code == 200
-    assert "Configuration saved successfully" in response.text
+    assert "Configuration saved." in response.text
 
 
 def test_config_update_invalid_rejected(client, admin_ui_session) -> None:
@@ -71,7 +71,7 @@ def test_config_update_invalid_rejected(client, admin_ui_session) -> None:
         },
     )
     assert response.status_code == 400
-    assert "Unable to save configuration" in response.text
+    assert "The configuration could not be saved." in response.text
 
 
 def test_api_key_create_and_suspend_flow(client, admin_ui_session) -> None:
@@ -80,7 +80,7 @@ def test_api_key_create_and_suspend_flow(client, admin_ui_session) -> None:
         data={"key_id": "ui-test-key", "csrf_token": admin_ui_session},
     )
     assert created.status_code == 200
-    assert "Copy it now" in created.text
+    assert "Copy its secret now" in created.text
 
     action = client.post(
         "/admin/ui/keys/ui-test-key/status",

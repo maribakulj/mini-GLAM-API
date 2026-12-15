@@ -32,6 +32,7 @@ from app.errors import AppError
 from app.i18n import EN, resolve_lang, translator
 from app.logging import get_logger
 from app.network.links import public_origin
+from app.user_errors import error_text
 
 logger = get_logger("silene.admin_ui.omeka")
 
@@ -98,7 +99,8 @@ def plain_message(request: Request, exc: AppError) -> str:
     for key in (f"omeka.error.{exc.code}.{field}", f"omeka.error.{exc.code}"):
         if key in EN:
             return t(key)
-    return exc.message
+    # Never the English message in this simple-mode assistant (I-35).
+    return error_text(exc.code, t, exc.details)
 
 
 def _status(exc: AppError) -> int:

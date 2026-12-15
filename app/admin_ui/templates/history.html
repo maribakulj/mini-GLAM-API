@@ -3,8 +3,7 @@
 <h2>{{ t('history.title') }}</h2>
 <p class="help">{{ t('history.lead') }}</p>
 
-{% if message %}<p class="success" role="status">{{ message }}</p>{% endif %}
-{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% include "_notices.html" %}
 
 {% if confirm %}
 <div class="panel" id="history-confirm">
@@ -73,7 +72,7 @@
       {% for r in state.revisions %}
       <tr id="revision-{{ r.revision }}">
         <td>{{ r.revision }}{% if r.revision == state.active %} <strong>({{ t('history.active') }})</strong>{% endif %}</td>
-        <td>{{ r.created_at }}</td>
+        <td>{{ fmt_date(r.created_at) }}</td>
         <td>{{ t('history.origin.' ~ r.origin) }}{% if r.rollback_of %} ({{ r.rollback_of }}){% endif %}</td>
         <td>{{ r.publication_status or '-' }}{% if r.publication_revision %} · {{ r.publication_revision }}{% endif %}</td>
         <td>{{ r.key_id or '-' }}</td>

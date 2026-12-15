@@ -42,7 +42,7 @@ def test_s2_1_config_update_without_csrf_rejected(client, admin_ui_session) -> N
     # the token here: the middleware must refuse the POST.
     response = client.post("/admin/ui/config", data={"backend_url": "http://x:9200"})
     assert response.status_code == 403
-    assert "CSRF check failed" in response.text
+    assert "This form has expired." in response.text
 
 
 def test_s2_1_keys_create_without_csrf_rejected(client, admin_ui_session) -> None:
@@ -68,7 +68,7 @@ def test_s2_1_valid_csrf_accepted(client, admin_ui_session) -> None:
         data={"key_id": "good-key", "csrf_token": admin_ui_session},
     )
     assert response.status_code == 200
-    assert "Copy it now" in response.text
+    assert "Copy its secret now" in response.text
 
 
 def test_s2_1_wrong_csrf_rejected(client, admin_ui_session) -> None:
@@ -122,7 +122,7 @@ def test_s2_3_config_error_message_is_generic(client, admin_ui_session) -> None:
     assert response.status_code == 400
     body = response.text
     # Generic user-facing copy only.
-    assert "Unable to save configuration" in body
+    assert "The configuration could not be saved." in body
     # Pydantic internals must not leak.
     assert "ValidationError" not in body
     assert "pydantic" not in body.lower()
@@ -184,7 +184,7 @@ def test_s2_6_rotate_returns_new_secret_and_invalidates_sessions(
     assert response.status_code == 200
     # The old secret must no longer validate; we can't inspect the new one
     # from here, but the message / new_key panel must be rendered.
-    assert "rotated" in response.text.lower()
+    assert "renewed" in response.text.lower()
     assert container.api_keys.validate(old_secret) is False
 
 
@@ -296,4 +296,4 @@ def test_keys_page_renders(client, admin_ui_session) -> None:
 def test_login_rejects_bad_credentials(client) -> None:
     response = client.post("/admin/login", data={"api_key": "wrong"}, follow_redirects=False)
     assert response.status_code == 401
-    assert "Invalid" in response.text
+    assert "This administration key is not valid." in response.text

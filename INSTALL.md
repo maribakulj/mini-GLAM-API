@@ -302,9 +302,10 @@ answers from that copy: the Omeka S site is only read, never changed.
    `silene run`.
 3. **Admin login.** Open `http://127.0.0.1:8000/admin/login` and paste
    the admin key if the one-time link has expired.
-4. **The Omeka S assistant.** *Setup wizard* → *Use the Omeka S
+4. **The Omeka S assistant.** *Setup* → *Use the Omeka S
    assistant* (`/admin/ui/setup/omeka`), in English or French (language
-   switch in the header):
+   switch in the header; on the *Setup* page, choosing a language
+   previews it, and *Make it the default* saves it in the configuration):
    1. *Address*: the address of the site as a browser shows it
       (`https://collections.example.org`, a public site under `/s/<site>`,
       or the API address ending in `/api`). Silene checks it with a few
@@ -336,7 +337,7 @@ answers from that copy: the Omeka S site is only read, never changed.
    The assistant refuses to replace a publication already served from
    a search engine (`409 publication_in_service`) and to take over a
    configuration that declares other sources (`409 other_sources_declared`):
-   use the expert wizard and the *Data imports* and *Mapping* pages
+   use the expert configuration and the *Data imports* and *Mapping* pages
    there. Coming back with the same address resumes where you were.
    While publication is suspended (emergency stop, or a copy too old),
    the assistant may change the information to show and copy the site
@@ -378,12 +379,13 @@ OpenSearch, and publishes once its mapping and visibility are validated;
 another version is level C (publication refused without an expert
 acknowledgement).
 
-In the setup wizard (`/admin/ui/setup`), pick *Apache Solr (9.x or 10.x)*
+In the expert configuration (*Setup* → *Start the expert configuration*,
+`/admin/ui/setup/backend`), pick *Apache Solr (9.x or 10.x)*
 and enter the server address **without** `/solr` (`http://localhost:8983`;
 an address ending in `/solr` is refused with the corrected one), then
-*Test connection*: Silene reads `/solr/admin/info/system` once and shows
+*Test the connection*: Silene reads `/solr/admin/info/system` once and shows
 the version. At the next step, enter the core or collection, or leave it
-empty and *Scan the backend* to list them. *Detect a backend on this
+empty and *Scan the engine* to list them. *Detect an engine on this
 machine* also tries `localhost:8983`. Or write it in a YAML file and
 import it as a new configuration revision (`silene config import
 <file>`, service stopped):
@@ -1064,7 +1066,7 @@ the indices' `index.version.created` and grades it B with the version
 unverified (wizard: "not readable"). `monitor` is optional on
 Elasticsearch, where it opens the whole cluster state; on OpenSearch,
 grant the single action `cluster:monitor/main` so the version is checked
-against the supported range. The wizard's *Test connection* refuses
+against the supported range. The expert configuration's *Test the connection* refuses
 credentials over plain `http://` to a remote host before sending them.
 
 ### Multi-worker deployments

@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import os
 import traceback
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal, TypedDict
 from urllib.parse import parse_qs
@@ -32,6 +33,7 @@ from app.admin_ui.auth import (
     get_ui_key_id,
     verify_csrf,
 )
+from app.admin_ui.modes import EXPERT_NAV, SIMPLE_NAV, is_expert, nav_current
 from app.admin_ui.setup_service import (
     ENGINE_TYPES,
     FIELD_USES,
@@ -58,10 +60,12 @@ from app.config.models import AppConfig, check_backend_url
 from app.connectors.detection import SOLR_SYSTEM_INFO_PATH, root_evidence
 from app.dependencies import container
 from app.errors import AppError
+from app.i18n import Translator
+from app.l10n import format_date, format_number, format_size
 from app.logging import get_logger
 from app.publication import service as publication_service
 from app.publication.models import VisibilityConfig
-from app.user_errors import safe_error_text
+from app.user_errors import UiError, error_text, safe_error_text, ui_error
 
 logger = get_logger("silene.admin_ui")
 
@@ -191,12 +195,49 @@ def _render(
     # Make the CSRF token available to every template so any form can include
     # it without each route explicitly passing it through the context.
     context.setdefault("csrf_token", get_csrf_for_request(request))
-    # Sprint 30: plumb the locale + translator into every template so
-    # nav labels, form headers and help text can flip between EN and FR.
-    lang = resolve_lang(request)
-    context.setdefault("lang", lang)
+    # The locale, its translator and its formats (lot L6-e): every text,
+    # date and number of a page follows the operator's language.
+    lang = context.setdefault("lang", resolve_lang(request))
     context.setdefault("t", translator(lang))
+    context.setdefault("fmt_date", partial(format_date, lang=lang, unknown="—"))
+    context.setdefault("fmt_number", partial(format_number, lang=lang))
+    context.setdefault("fmt_size", partial(format_size, lang=lang))
+    # The simple and the expert mode (spec V1 §5.1): the navigation shows
+    # them apart, and an expert page says it is one.
+    context.setdefault("expert", is_expert(request.url.path))
+    context.setdefault("simple_nav", SIMPLE_NAV)
+    context.setdefault("expert_nav", EXPERT_NAV)
+    context.setdefault("nav_current", nav_current)
     return templates.TemplateResponse(request, template, context, status_code=status_code)
+
+
+def _t(request: Request) -> Translator:
+    from app.i18n import resolve_lang, translator
+
+    return translator(resolve_lang(request))
+
+
+def _error(request: Request, exc: AppError) -> UiError:
+    """``exc`` as the page shows it: the catalogue's text, its English in expert mode (I-35).
+
+    The English detail carries the issues of an apply-path refusal.
+    """
+    expert = is_expert(request.url.path)
+    shown = ui_error(exc, _t(request), expert=expert)
+    return UiError(shown.text, shown.code, _error_text(exc)) if expert else shown
+
+
+def _reason(request: Request, key: str, exc: AppError) -> UiError:
+    """``key`` with the catalogue's text of ``exc`` as its ``{reason}``."""
+    shown = _error(request, exc)
+    return UiError(_t(request)(key).format(reason=shown.text), shown.code, shown.detail)
+
+
+def _text_error(request: Request, key: str, detail: str | None = None, **fields: object) -> UiError:
+    """A refusal of the console itself (no AppError): ``key``, ``detail`` in expert mode."""
+    text = _t(request)(key).format(**fields) if fields else _t(request)(key)
+    shown = detail if detail and is_expert(request.url.path) else None
+    return UiError(text, None, shown)
 
 
 async def _enforce_csrf(request: Request) -> HTMLResponse | None:
@@ -216,10 +257,7 @@ async def _enforce_csrf(request: Request) -> HTMLResponse | None:
             "error.html",
             request,
             status_code=403,
-            error=(
-                "CSRF check failed. Reload the page and retry. If the problem "
-                "persists, sign in again."
-            ),
+            error=_t(request)("errors.csrf"),
         )
     # Stash the already-parsed body so downstream handlers can reuse it
     # instead of consuming the request stream twice.
@@ -268,11 +306,7 @@ def setup_otp_exchange(token: str, request: Request) -> Response:
         return _render(
             "login.html",
             request,
-            error=(
-                "This one-time link has expired or was already used. "
-                "Sign in with the bootstrap admin key (`silene start` "
-                "says where it is stored), or mint a new link."
-            ),
+            error=_t(request)("errors.login.link_expired"),
             status_code=401,
         )
     session = create_ui_session_for_key_id(key_id)
@@ -293,7 +327,7 @@ async def login_submit(request: Request) -> Response:
         limited = _render(
             "login.html",
             request,
-            error="Too many attempts. Please try again later.",
+            error=_t(request)("errors.login.too_many"),
             status_code=429,
         )
         window = container.config_manager.config.rate_limit.admin_login_window_seconds
@@ -307,7 +341,7 @@ async def login_submit(request: Request) -> Response:
         return _render(
             "login.html",
             request,
-            error="Invalid admin API key.",
+            error=_t(request)("errors.login.invalid"),
             status_code=401,
         )
 
@@ -375,7 +409,9 @@ async def release_check_toggle(request: Request) -> Response:
             AppConfig.model_validate(candidate.model_dump(mode="python")), base=live
         )
     except AppError as exc:
-        return _render("error.html", request, status_code=exc.status_code, message=_error_text(exc))
+        return _render(
+            "error.html", request, status_code=exc.status_code, error=_error(request, exc)
+        )
     releases._invalidate_cache()
     logger.info("release_check_toggled", enabled=enabled, key_id=get_ui_key_id(request))
     return RedirectResponse("/admin/ui", status_code=303)
@@ -394,7 +430,9 @@ async def support_level_check(request: Request) -> Response:
         # Several bounded backend calls: off the event loop.
         assessment = await run_in_threadpool(publication_service.reassess)
     except AppError as exc:
-        return _render("error.html", request, status_code=exc.status_code, message=_error_text(exc))
+        return _render(
+            "error.html", request, status_code=exc.status_code, error=_error(request, exc)
+        )
     logger.info("support_level_checked", level=assessment.level, key_id=get_ui_key_id(request))
     return RedirectResponse("/admin/ui", status_code=303)
 
@@ -417,7 +455,9 @@ async def publication_action(request: Request, action: str) -> Response:
             publication_service.resume()
     except AppError as exc:
         logger.warning("publication_action_refused", action=action, code=exc.code)
-        return _render("error.html", request, status_code=exc.status_code, message=_error_text(exc))
+        return _render(
+            "error.html", request, status_code=exc.status_code, error=_error(request, exc)
+        )
     logger.warning("publication_status_changed", action=action, key_id=get_ui_key_id(request))
     return RedirectResponse("/admin/ui", status_code=303)
 
@@ -443,7 +483,7 @@ def _render_config(
     request: Request,
     *,
     message: str | None = None,
-    error: str | None = None,
+    error: str | UiError | None = None,
     status_code: int = 200,
 ) -> HTMLResponse:
     cfg = container.config_manager.config
@@ -508,20 +548,18 @@ async def config_update(request: Request) -> Response:
             raise ValueError(err or "Invalid configuration")
 
         publication_service.apply_config(AppConfig.model_validate(cfg.model_dump(mode="python")))
-        return _render_config(request, message="Configuration saved successfully.")
+        return _render_config(request, message=_t(request)("config.saved"))
     except AppError as exc:
         # Explicit, operator-facing policy errors (e.g. C4 credential
         # binding, capability check) are safe to show verbatim.
-        return _render_config(request, error=_error_text(exc), status_code=exc.status_code)
+        return _render_config(request, error=_error(request, exc), status_code=exc.status_code)
     except Exception as exc:
         # Detail goes to the structured log; the form stays generic so we
         # don't leak internal state (Pydantic traces, paths, DB errors) to
         # whatever browser happens to load the page.
         _log_failure("admin_config_update_failed", exc)
         return _render_config(
-            request,
-            error="Unable to save configuration. Check the server logs for details.",
-            status_code=400,
+            request, error=_text_error(request, "config.error.unsaved"), status_code=400
         )
 
 
@@ -561,7 +599,7 @@ def _render_keys(
     request: Request,
     *,
     message: str | None = None,
-    error: str | None = None,
+    error: str | UiError | None = None,
     new_key: object | None = None,
     status_code: int = 200,
 ) -> HTMLResponse:
@@ -593,19 +631,13 @@ async def create_key(request: Request) -> Response:
         capabilities, quota = _parse_key_access(parsed)
         created = _key_service().create(key_id_input, capabilities=capabilities, quota=quota)
     except AppError as exc:
-        return _render_keys(request, error=exc.message, status_code=exc.status_code)
+        return _render_keys(request, error=_error(request, exc), status_code=exc.status_code)
     except Exception:
         logger.exception("admin_create_key_failed", key_id=key_id_input)
         return _render_keys(
-            request,
-            error="Unable to create API key. Check the server logs for details.",
-            status_code=400,
+            request, error=_text_error(request, "keys.error.create"), status_code=400
         )
-    return _render_keys(
-        request,
-        message="API key created. Copy it now; it will not be shown again.",
-        new_key=created,
-    )
+    return _render_keys(request, message=_t(request)("keys.created"), new_key=created)
 
 
 def _parse_key_access(parsed: dict[str, list[str]]) -> tuple[tuple[str, ...], int | None]:
@@ -631,8 +663,8 @@ async def key_access_action(request: Request, key_id: str) -> Response:
         capabilities, quota = _parse_key_access(parse_qs(raw, keep_blank_values=True))
         _key_service().set_access(key_id, capabilities=capabilities, quota=quota)
     except AppError as exc:
-        return _render_keys(request, error=exc.message, status_code=exc.status_code)
-    return _render_keys(request, message=f"Access of key '{key_id}' updated.")
+        return _render_keys(request, error=_error(request, exc), status_code=exc.status_code)
+    return _render_keys(request, message=_t(request)("keys.access_updated").format(key=key_id))
 
 
 @router.post("/ui/keys/{key_id}/rotate", response_class=HTMLResponse)
@@ -653,14 +685,11 @@ async def rotate_key(request: Request, key_id: str) -> Response:
     try:
         rotated = _key_service().rotate(key_id)
     except AppError as exc:
-        return _render_keys(request, error=exc.message, status_code=exc.status_code)
+        return _render_keys(request, error=_error(request, exc), status_code=exc.status_code)
 
     response = _render_keys(
         request,
-        message=(
-            f"Key '{key_id}' rotated. Copy the new secret now — it will not be "
-            "shown again. Active sessions for this key have been revoked."
-        ),
+        message=_t(request)("keys.rotated").format(key=key_id),
         # Template reads .key_id / .key; the dataclass exposes both.
         new_key=rotated,
     )
@@ -718,14 +747,15 @@ class _RunRow(TypedDict):
     status: str
     records_ingested: int
     records_failed: int
-    error_message: str | None
+    # The job's error code, said by the catalogue (decision I-35).
+    error: UiError | None
 
 
 def _render_imports(
     request: Request,
     *,
     message: str | None = None,
-    error: str | None = None,
+    error: str | UiError | None = None,
     status_code: int = 200,
 ) -> HTMLResponse:
     sources = container.store.list_import_sources()
@@ -733,6 +763,7 @@ def _render_imports(
     # can eyeball overall health without clicking into each source.
     # Synchronisations are jobs (decision I-4): show the latest ones.
     label_by_job_source = {f"source-{src.id}": src.label for src in sources}
+    t = _t(request)
     recent_runs: list[_RunRow] = []
     for job in container.jobs.repository.recent(limit=20):
         source_label = label_by_job_source.get(job.source_id, job.source_id)
@@ -744,7 +775,9 @@ def _render_imports(
                 "status": job.state,
                 "records_ingested": job.counters.get("accepted", 0),
                 "records_failed": job.counters.get("invalid", 0),
-                "error_message": job.error_code,
+                "error": UiError(error_text(job.error_code, t), job.error_code)
+                if job.error_code
+                else None,
             }
         )
     return _render(
@@ -808,21 +841,23 @@ async def imports_add(request: Request) -> Response:
     if not label or ((kind.startswith("oaipmh") or kind == "omeka_s") and not url):
         # A file source needs no path: its file is uploaded (I-15).
         return _render_imports(
-            request,
-            error="A label is required, and the address of an OAI-PMH or Omeka S source.",
-            status_code=400,
+            request, error=_text_error(request, "imports.error.label"), status_code=400
         )
     if kind not in _ALLOWED_KINDS:
-        return _render_imports(request, error="Unknown importer kind.", status_code=400)
+        return _render_imports(
+            request, error=_text_error(request, "imports.error.kind"), status_code=400
+        )
     if kind == "omeka_s":
         from app.sync.omeka import installation_url
 
         try:
             url = installation_url(url)
         except AppError as exc:
-            return _render_imports(request, error=exc.message, status_code=400)
+            return _render_imports(request, error=_error(request, exc), status_code=400)
     if schema_profile not in _ALLOWED_PROFILES:
-        return _render_imports(request, error="Unknown schema profile.", status_code=400)
+        return _render_imports(
+            request, error=_text_error(request, "imports.error.profile"), status_code=400
+        )
     # Per-kind handling of ``metadata_prefix``. For OAI-PMH kinds it
     # carries the OAI metadataPrefix; for MARC flat files it carries
     # the flavor (marc21 / unimarc); for LIDO / CSV flat files the
@@ -835,22 +870,30 @@ async def imports_add(request: Request) -> Response:
         # interpret the MARCXML tags; the OAI prefix is pinned to
         # "marcxml" by the dispatcher itself.
         if flavor_hint not in _MARC_FLAVORS:
-            return _render_imports(request, error="Unknown MARC flavor.", status_code=400)
+            return _render_imports(
+                request, error=_text_error(request, "imports.error.flavor"), status_code=400
+            )
         metadata_prefix = flavor_hint
     elif kind in {"marc_file", "marcxml_file"}:
         if flavor_hint not in _MARC_FLAVORS:
-            return _render_imports(request, error="Unknown MARC flavor.", status_code=400)
+            return _render_imports(
+                request, error=_text_error(request, "imports.error.flavor"), status_code=400
+            )
         metadata_prefix = flavor_hint
     elif kind == "oaipmh_ead":
         metadata_prefix = "ead"
     elif kind in {"lido_file", "csv_file", "ead_file", "dc_xml_file", "omeka_s"}:
         metadata_prefix = ""
     elif metadata_prefix not in _ALLOWED_PREFIXES:
-        return _render_imports(request, error="Unsupported metadata prefix.", status_code=400)
+        return _render_imports(
+            request, error=_text_error(request, "imports.error.prefix"), status_code=400
+        )
 
     schedule = (data.get("schedule") or "").strip() or None
     if schedule is not None and schedule not in _ALLOWED_SCHEDULES:
-        return _render_imports(request, error="Unknown schedule cadence.", status_code=400)
+        return _render_imports(
+            request, error=_text_error(request, "imports.error.schedule"), status_code=400
+        )
     next_run_at: str | None = None
     if schedule is not None:
         from app.scheduler import compute_next_run_at
@@ -867,7 +910,7 @@ async def imports_add(request: Request) -> Response:
         schedule=schedule,
         next_run_at=next_run_at,
     )
-    return _render_imports(request, message=f"Added source: {label}")
+    return _render_imports(request, message=_t(request)("imports.added").format(label=label))
 
 
 @router.post("/ui/imports/{source_id}/run", response_class=HTMLResponse)
@@ -883,17 +926,16 @@ async def imports_run(request: Request, source_id: int) -> Response:
 
     src = container.store.get_import_source(source_id)
     if src is None:
-        return _render_imports(request, error="Import source not found.", status_code=404)
+        return _render_imports(
+            request, error=_text_error(request, "imports.error.not_found"), status_code=404
+        )
     try:
         job = await run_in_threadpool(submit_source, src)
     except AppError as exc:
-        return _render_imports(request, error=exc.message, status_code=exc.status_code)
+        return _render_imports(request, error=_error(request, exc), status_code=exc.status_code)
     return _render_imports(
         request,
-        message=(
-            f"Synchronisation queued as job {job.id} ({job.params.get('mode')}). "
-            "It writes to Silene's own store, never to your backend."
-        ),
+        message=_t(request)("imports.queued").format(job=job.id, mode=job.params.get("mode")),
         status_code=202,
     )
 
@@ -912,9 +954,11 @@ async def imports_delete(request: Request, source_id: int) -> Response:
         await run_in_threadpool(delete_import_source, source_id)
     except AppError as exc:
         if exc.status_code == 404:
-            return _render_imports(request, error="Unknown source.", status_code=404)
-        return _render_imports(request, error=exc.message, status_code=exc.status_code)
-    return _render_imports(request, message="Source removed.")
+            return _render_imports(
+                request, error=_text_error(request, "imports.error.not_found"), status_code=404
+            )
+        return _render_imports(request, error=_error(request, exc), status_code=exc.status_code)
+    return _render_imports(request, message=_t(request)("imports.removed"))
 
 
 # ---------------------------------------------------------------------------
@@ -936,7 +980,7 @@ def _render_wizard(
     draft: SetupDraft,
     current_step: str,
     message: str | None = None,
-    error: str | None = None,
+    error: str | UiError | None = None,
     status_code: int = 200,
     **extra: object,
 ) -> HTMLResponse:
@@ -954,24 +998,13 @@ def _render_wizard(
 
 @router.get("/ui/setup", response_class=HTMLResponse)
 def setup_landing(request: Request) -> Response:
-    """Wizard landing page: propose to start or resume a draft."""
+    """The setup home page: language, the Omeka S assistant, the expert configuration."""
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
-    key_id = _login
-    _, step = _setup_service().load(key_id)
-    row = container.store.load_setup_draft(key_id)
-    cfg = container.config_manager.config
-    from app.maintenance.credentials import missing_credentials
-
-    return _render(
-        "setup/landing.html",
-        request,
-        credentials_missing=missing_credentials(cfg),
-        draft_exists=row is not None,
-        current_step=step,
-        has_active_config=bool(cfg.backend.url),
-        cfg=cfg,
+    done = request.query_params.get("done") == "language"
+    return _render_setup_landing(
+        request, message=_t(request)("setup.language.default_saved") if done else None
     )
 
 
@@ -989,45 +1022,39 @@ async def setup_start(request: Request) -> Response:
     return RedirectResponse("/admin/ui/setup/backend", status_code=303)
 
 
-@router.post("/ui/setup/language", response_class=HTMLResponse)
-async def setup_language(request: Request) -> Response:
-    """Pick the deployment-wide UI language from the wizard landing screen.
+def _render_setup_landing(
+    request: Request,
+    *,
+    language_preview: dict[str, str | None] | None = None,
+    message: str | None = None,
+    error: str | UiError | None = None,
+    status_code: int = 200,
+    **context: Any,
+) -> HTMLResponse:
+    key_id = get_ui_key_id(request) or ""
+    _, step = _setup_service().load(key_id)
+    cfg = container.config_manager.config
+    from app.maintenance.credentials import missing_credentials
 
-    Sprint 30: sets ``AppConfig.default_language`` (every visitor
-    without their own preference will see this language) and writes an
-    ``silene_lang`` cookie so the operator who made the pick carries it
-    through the rest of the wizard without re-selecting on every page.
-    """
+    return _render(
+        "setup/landing.html",
+        request,
+        status_code=status_code,
+        credentials_missing=missing_credentials(cfg),
+        draft_exists=container.store.load_setup_draft(key_id) is not None,
+        current_step=step,
+        has_active_config=bool(cfg.backend.url),
+        cfg=cfg,
+        language_preview=language_preview,
+        message=message,
+        error=error,
+        **context,
+    )
 
-    guard = _require_login(request)
-    if guard is not None:
-        return guard
-    csrf_error = await _enforce_csrf(request)
-    if csrf_error is not None:
-        return csrf_error
 
-    from app.i18n import LANG_COOKIE, SUPPORTED_LANGS
+def _set_lang_cookie(response: Response, lang: str) -> None:
+    from app.i18n import LANG_COOKIE
 
-    data = await _form(request)
-    lang = (data.get("lang") or "").strip().lower()
-    if lang not in SUPPORTED_LANGS:
-        cfg = container.config_manager.config
-        row = container.store.load_setup_draft(get_ui_key_id(request) or "")
-        return _render(
-            "setup/landing.html",
-            request,
-            status_code=400,
-            draft_exists=row is not None,
-            current_step=None,
-            has_active_config=bool(cfg.backend.url),
-            cfg=cfg,
-            error="Unsupported language selection.",
-        )
-    cfg = container.config_manager.config.model_copy(deep=True)
-    cfg.default_language = lang  # type: ignore[assignment]
-    publication_service.apply_config(AppConfig.model_validate(cfg.model_dump(mode="python")))
-
-    response = RedirectResponse("/admin/ui/setup", status_code=303)
     response.set_cookie(
         LANG_COOKIE,
         lang,
@@ -1037,6 +1064,55 @@ async def setup_language(request: Request) -> Response:
         # HTTPS-only once the public address is https (spec V1 §4.2).
         secure=container.config.network.public_scheme == "https",
     )
+
+
+@router.post("/ui/setup/language", response_class=HTMLResponse)
+async def setup_language(request: Request) -> Response:
+    """Pick the language of the console from the setup home page (lot L6-e).
+
+    The choice applies to the operator at once (the ``silene_lang``
+    cookie) and changes nothing else: the page then shows what making it
+    the deployment-wide default (``AppConfig.default_language``) would
+    change. Only a second, explicit post (``confirm=default``) writes
+    that default, through ``apply_config``, as a new revision.
+    """
+
+    guard = _require_login(request)
+    if guard is not None:
+        return guard
+    csrf_error = await _enforce_csrf(request)
+    if csrf_error is not None:
+        return csrf_error
+
+    from app.i18n import SUPPORTED_LANGS
+
+    data = await _form(request)
+    lang = (data.get("lang") or "").strip().lower()
+    if lang not in SUPPORTED_LANGS:
+        return _render_setup_landing(
+            request,
+            error=_text_error(request, "setup.language.unsupported"),
+            status_code=400,
+        )
+    current = container.config_manager.config.default_language
+    if data.get("confirm") == "default":
+        cfg = container.config_manager.config.model_copy(deep=True)
+        cfg.default_language = lang  # type: ignore[assignment]
+        try:
+            publication_service.apply_config(
+                AppConfig.model_validate(cfg.model_dump(mode="python"))
+            )
+        except AppError as exc:
+            return _render_setup_landing(
+                request, error=_error(request, exc), status_code=exc.status_code
+            )
+        logger.info("default_language_changed", lang=lang, key_id=get_ui_key_id(request))
+        response: Response = RedirectResponse("/admin/ui/setup?done=language", status_code=303)
+        _set_lang_cookie(response, lang)
+        return response
+    preview = None if current == lang else {"current": current, "target": lang}
+    response = _render_setup_landing(request, language_preview=preview, lang=lang)
+    _set_lang_cookie(response, lang)
     return response
 
 
@@ -1133,10 +1209,11 @@ async def setup_discover(request: Request) -> Response:
     draft, _ = _setup_service().load(key_id)
     candidates = discover_backend_candidates()
     ok_count = sum(1 for c in candidates if c.status == "ok")
+    t = _t(request)
     message = (
-        f"Found {ok_count} reachable backend(s)."
+        t("expert.backend.found").format(count=ok_count)
         if ok_count
-        else "No backend answered. Type the URL manually below."
+        else t("expert.backend.found_none")
     )
     return _render_wizard(
         request,
@@ -1200,7 +1277,7 @@ async def setup_backend_submit(request: Request) -> Response:
             "setup/backend.html",
             draft=previous,
             current_step="backend",
-            error=exc.message,
+            error=_error(request, exc),
             status_code=exc.status_code,
         )
 
@@ -1219,7 +1296,7 @@ async def setup_backend_submit(request: Request) -> Response:
                 "setup/backend.html",
                 draft=draft,
                 current_step="backend",
-                error=f"Could not reach the backend: {exc.message}",
+                error=_reason(request, "expert.backend.error.unreachable", exc),
                 status_code=400,
             )
         except Exception as exc:
@@ -1230,10 +1307,7 @@ async def setup_backend_submit(request: Request) -> Response:
                 "setup/backend.html",
                 draft=draft,
                 current_step="backend",
-                error=(
-                    "Unexpected error while contacting the backend. "
-                    "Check the URL, credentials, and server logs."
-                ),
+                error=_text_error(request, "expert.backend.error.unexpected"),
                 status_code=400,
             )
         if "evidence" in probe:
@@ -1256,13 +1330,13 @@ async def setup_backend_submit(request: Request) -> Response:
             "setup/backend.html",
             draft=draft,
             current_step="backend",
-            message="Connection successful.",
+            message=_t(request)("expert.backend.ok"),
             probe_result={
                 "version": draft.detected_version
-                or (
-                    "(not readable: the account has no cluster monitor privilege)"
+                or _t(request)(
+                    "expert.backend.version.unreadable"
                     if "evidence" in probe
-                    else "(unknown)"
+                    else "expert.backend.version.unknown"
                 )
             },
         )
@@ -1274,7 +1348,7 @@ async def setup_backend_submit(request: Request) -> Response:
             "setup/backend.html",
             draft=draft,
             current_step="backend",
-            error="Backend URL is required.",
+            error=_text_error(request, "expert.backend.error.url_required"),
             status_code=400,
         )
     svc.save(key_id, draft, "source")
@@ -1344,7 +1418,7 @@ async def setup_source_submit(request: Request) -> Response:
                 "setup/source.html",
                 draft=draft,
                 current_step="source",
-                error=f"Could not scan the backend: {exc.message}",
+                error=_reason(request, "expert.source.error.scan", exc),
                 status_code=exc.status_code,
             )
         except Exception as exc:
@@ -1355,7 +1429,7 @@ async def setup_source_submit(request: Request) -> Response:
                 "setup/source.html",
                 draft=draft,
                 current_step="source",
-                error="Unexpected error while scanning the backend.",
+                error=_text_error(request, "expert.source.error.unexpected"),
                 status_code=400,
             )
         if "cores" in payload:
@@ -1367,9 +1441,8 @@ async def setup_source_submit(request: Request) -> Response:
                 "setup/source.html",
                 draft=draft,
                 current_step="source",
-                message=(
-                    f"Found {len(payload['cores'])} Solr core(s) or collection(s): "
-                    "pick one, then scan again to read its fields."
+                message=_t(request)("expert.source.found_cores").format(
+                    count=len(payload["cores"])
                 ),
             )
         indices, fields = extract_index_choices(payload if isinstance(payload, dict) else {})
@@ -1383,7 +1456,9 @@ async def setup_source_submit(request: Request) -> Response:
             "setup/source.html",
             draft=draft,
             current_step="source",
-            message=f"Found {len(indices)} index(es) and {len(fields)} field(s).",
+            message=_t(request)("expert.source.found").format(
+                indices=len(indices), fields=len(fields)
+            ),
         )
 
     # action == "next"
@@ -1393,7 +1468,7 @@ async def setup_source_submit(request: Request) -> Response:
             "setup/source.html",
             draft=draft,
             current_step="source",
-            error="Please enter or pick an index before continuing.",
+            error=_text_error(request, "expert.source.error.required"),
             status_code=400,
         )
     try:
@@ -1404,7 +1479,7 @@ async def setup_source_submit(request: Request) -> Response:
             "setup/source.html",
             draft=draft,
             current_step="source",
-            error=str(exc),
+            error=_text_error(request, "expert.source.error.invalid", str(exc)),
             status_code=400,
         )
     # Pre-fill a mapping proposal once we land on step 3 — only when the
@@ -1541,7 +1616,7 @@ async def setup_mapping_submit(request: Request) -> Response:
             "setup/mapping.html",
             draft=draft,
             current_step="mapping",
-            error="The 'id' and 'type' fields are required — pick a backend field for each.",
+            error=_text_error(request, "expert.mapping.error.required"),
             status_code=400,
         )
 
@@ -1595,21 +1670,18 @@ async def setup_security_submit(request: Request) -> Response:
     draft.security_profile = profile or draft.security_profile
     draft.publication_status = status or draft.publication_status
     draft.visibility = visibility
-    error: str | None = None
+    error: UiError | None = None
     if profile not in _ALLOWED_SECURITY_PROFILES or status not in PUBLICATION_MODES:
-        error = "Pick one security profile and one publication mode before continuing."
+        error = _text_error(request, "expert.security.error.choose")
     elif strategy not in VISIBILITY_STRATEGIES:
         # Refusal by default (SEC-01): no way to tell public records from
         # internal ones means nothing can be published.
-        error = (
-            "Say how Silene can tell public records from internal ones. "
-            "Without it, publication is blocked."
-        )
+        error = _text_error(request, "expert.security.error.visibility")
     else:
         try:
             VisibilityConfig.model_validate({**visibility, "unknown": "deny"})
         except ValidationError as exc:
-            error = safe_error_text(exc)
+            error = _text_error(request, "expert.security.error.invalid", safe_error_text(exc))
     if error is not None:
         return _render_wizard(
             request,
@@ -1700,7 +1772,7 @@ async def setup_exposure_submit(request: Request) -> Response:
             current_step="exposure",
             uses=FIELD_USES,
             matrix=draft.field_matrix,
-            error=f"This choice cannot be published: {safe_error_text(exc)}",
+            error=_text_error(request, "expert.exposure.error", safe_error_text(exc)),
             status_code=400,
         )
 
@@ -1757,7 +1829,7 @@ async def setup_keys_submit(request: Request) -> Response:
                 "setup/keys.html",
                 draft=draft,
                 current_step="keys",
-                error=exc.message,
+                error=_error(request, exc),
                 status_code=exc.status_code,
             )
         # Store the label + created_at + prefix so the published screen
@@ -1774,7 +1846,7 @@ async def setup_keys_submit(request: Request) -> Response:
             "setup/keys.html",
             draft=draft,
             current_step="keys",
-            message="Key created. Copy the secret now — it will not be shown again.",
+            message=_t(request)("keys.created"),
             issued_secret=created.key,
         )
 
@@ -1834,7 +1906,7 @@ async def setup_test_submit(request: Request) -> Response:
                 "setup/test.html",
                 draft=draft,
                 current_step="test",
-                error=f"Test failed: {exc.message}",
+                error=_reason(request, "expert.test.error.failed", exc),
                 status_code=exc.status_code,
             )
         except Exception as exc:
@@ -1844,10 +1916,7 @@ async def setup_test_submit(request: Request) -> Response:
                 "setup/test.html",
                 draft=draft,
                 current_step="test",
-                error=(
-                    "Unexpected error while running the test. Re-check the "
-                    "backend URL and credentials on step 1."
-                ),
+                error=_text_error(request, "expert.test.error.unexpected"),
                 status_code=400,
             )
         draft.test_result = result
@@ -1857,7 +1926,7 @@ async def setup_test_submit(request: Request) -> Response:
             "setup/test.html",
             draft=draft,
             current_step="test",
-            message="Test completed.",
+            message=_t(request)("expert.test.done"),
         )
 
     svc.save(key_id, draft, "done")
@@ -1902,7 +1971,7 @@ async def setup_publish(request: Request) -> Response:
             "setup/done.html",
             draft=draft,
             current_step="done",
-            error=f"Could not assemble a valid configuration: {safe_error_text(exc)}",
+            error=_text_error(request, "expert.done.error.build", safe_error_text(exc)),
             status_code=400,
         )
 
@@ -1920,12 +1989,11 @@ async def setup_publish(request: Request) -> Response:
             draft=draft,
             current_step="done",
             error=(
-                "The index cannot serve this configuration. Fix the mapping, "
-                "field uses or the index, then publish again."
+                _text_error(request, "expert.done.error.capability")
                 if issues
-                else f"Could not verify the backend before publishing: {exc.message}"
+                else _reason(request, "expert.done.error.verify", exc)
                 if exc.status_code >= 500
-                else f"Could not publish: {exc.message}"
+                else _reason(request, "expert.done.error.publish", exc)
             ),
             capability_issues=issues or None,
             status_code=exc.status_code if exc.status_code < 500 else 502,
@@ -1937,9 +2005,7 @@ async def setup_publish(request: Request) -> Response:
             "setup/done.html",
             draft=draft,
             current_step="done",
-            error=(
-                f"Configuration saved but the service failed to swap to it: {safe_error_text(exc)}"
-            ),
+            error=_text_error(request, "expert.done.error.swap", safe_error_text(exc)),
             status_code=500,
         )
 
@@ -1960,8 +2026,17 @@ async def setup_publish(request: Request) -> Response:
 
 @router.get("/ui/help", response_class=HTMLResponse)
 def help_glossary(request: Request) -> Response:
-    """Plain-language glossary for the terms the wizard uses."""
+    """Plain-language glossary of the console (simple mode)."""
     guard = _require_login(request)
     if guard is not None:
         return guard
     return _render("help.html", request)
+
+
+@router.get("/ui/help/expert", response_class=HTMLResponse)
+def help_expert_glossary(request: Request) -> Response:
+    """The technical words of the expert configuration (expert mode)."""
+    guard = _require_login(request)
+    if guard is not None:
+        return guard
+    return _render("help_expert.html", request)

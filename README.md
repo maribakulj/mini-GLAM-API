@@ -55,7 +55,12 @@ render in English or French depending on a `?lang=fr` / `?lang=en`
 query parameter, a `silene_lang` cookie, or the browser's
 `Accept-Language` header. A `SILENE_DEFAULT_LANG=fr` environment
 variable lets a francophone deployment (Koha / PMB / AtoM / Mnesys /
-Ligeo) boot directly in French.
+Ligeo) boot directly in French. Since lot L6-e the whole admin console
+is in both languages too: every page goes through one catalogue (EN and
+FR, the same keys, checked by a static test), dates and numbers follow
+the language (`15 Dec 2026, 14:05 UTC` / `15 déc. 2026, 14:05 UTC`,
+`12,345` / `12 345`), and the API keeps its English messages and stable
+codes (decision I-35).
 
 ### Current delivery
 
@@ -404,10 +409,10 @@ outside (8.x, 9.10, 10.0, 11) it is C, and an account refused on
 - **Wizard.** Step 1 offers *Apache Solr (9.x or 10.x)*; the address is
   the server without `/solr` (`http://localhost:8983`): one ending in
   `/solr` is refused with the corrected address, and an API key is
-  refused (basic or bearer). *Test connection* reads the system
+  refused (basic or bearer). *Test the connection* reads the system
   information once and records the registry evidence; step 2 asks for the
-  core or collection and, left empty, *Scan the backend* lists the cores
-  (one is picked for you). *Detect a backend* probes `localhost:8983` at
+  core or collection and, left empty, *Scan the engine* lists the cores
+  (one is picked for you). *Detect an engine* probes `localhost:8983` at
   `/solr/admin/info/system`, within the same budget as detection.
 - **Checks before publication.** Sorts and facets need docValues, or an
   indexed, uninvertible field that is not tokenized text (without an
@@ -892,6 +897,21 @@ curl -s -X PATCH -H "x-api-key: $ADMIN_KEY" -H 'content-type: application/json' 
 
 ## Admin web UI
 
+The console has two modes (lot L6-e, decisions I-35, I-36). The
+**simple mode** — dashboard, setup, network, API keys, maintenance,
+help — speaks without technical vocabulary (no index, keyword, DSL,
+environment variable, JSON or YAML, checked by a static test). The
+**expert mode** — expert configuration (the generic 8-step wizard for
+Elasticsearch, OpenSearch and Solr), configuration, history, mapping,
+imports, usage, expert glossary — is grouped apart in the navigation
+under an *Expert* label, and each of its pages carries an *Expert mode*
+banner. An error is shown by its code, from the `errors.<code>` (or
+`errors.<code>.<subject>`) entry of the catalogue, in the operator's
+language; a code missing from the catalogue gives a generic translated
+text naming the code and a log line (`error_code_not_in_catalogue`),
+never the bare English message. In expert mode the code and the API's
+English message are shown beside the translated text.
+
 Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforced):
 
 - `/admin/login` — bootstrap form (rate-limited).
@@ -930,11 +950,15 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   `POST /admin/v1/backups/upload`. The dashboard, the wizard and this
   page name the source **credentials to re-enter** after a restore (a
   backup never holds a secret).
-- `/admin/ui/setup` — **setup wizard** (8 steps, SPECS §26): a guided
+- `/admin/ui/setup` — **setup**: the interface language (choosing one
+  previews it for this browser only; *Make it the default* then saves it
+  in the active configuration), the Omeka S assistant and the way to the
+  expert configuration.
+- `/admin/ui/setup/backend` — **expert configuration** (8 steps, SPECS §26): a guided
   flow covering backend → source → mapping → access (publication
   status and visibility) → fields (one row per field, one checkbox per
   approved use) → first public key → live test → review & publish. Step 1 includes a
-  *Detect a backend on this machine* button that probes loopback only
+  *Detect an engine on this machine* button that probes loopback only
   (decision I-3): ports 9200 and 9201, and Solr's 8983 at
   `/solr/admin/info/system`; list docker-compose or internal hostnames in
   `SILENE_DISCOVERY_HOSTS` to probe them too (a `host:8983` entry is
@@ -1092,9 +1116,10 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   Every source can carry an optional **Run schedule** (``hourly`` /
   ``every 6 hours`` / ``daily`` / ``weekly``; Sprint 27): a due source
   is queued as a synchronisation job.
-- `/admin/ui/help` — glossary of the technical terms used across the
-  console, written for non-technical operators.
-- `/admin/ui/config` — editable configuration form.
+- `/admin/ui/help` — glossary of the words of the simple mode, written
+  for non-technical operators; `/admin/ui/help/expert` — the glossary of
+  the expert mode (engine, index, mapping, facet, profiles...).
+- `/admin/ui/config` — editable configuration form (expert mode).
 - `/admin/ui/network` — **network assistant** (lot L7-b, spec V1 §4.2):
   declare the public address, the reverse proxy and extra host names;
   copy the Caddy, nginx or Apache configuration generated for that name;
@@ -1183,7 +1208,11 @@ included (against a stand-in Omeka S): a `serious` or `critical`
 violation fails, the others go to the report written under
 `SILENE_AXE_REPORT_DIR` when it is set. The keyboard tests check the
 skip link on the first Tab, the tab order of the navigation and of every
-page, a visible focus outline and the absence of a keyboard trap.
+page, a visible focus outline and the absence of a keyboard trap. The
+language tests (L6-e) check that every page in French shows no phrase of
+the English catalogue nor an English-only word, and that every page in
+English shows no phrase of the French catalogue (text and visible
+attributes, outside elements marked with another `lang`).
 Without Playwright or a Chromium it can launch, the suite is skipped;
 `SILENE_TEST_BROWSER=required` (the CI `browser` job, a release gate)
 turns that into a failure.

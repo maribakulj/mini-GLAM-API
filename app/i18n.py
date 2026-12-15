@@ -26,7 +26,6 @@ a typo.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 
 from starlette.requests import Request
 
@@ -67,7 +66,6 @@ EN: dict[str, str] = {
     "landing.status.online": "online",
     "landing.status.reachable": "reachable",
     "landing.status.unreachable": "unreachable",
-    "landing.status.unknown": "unknown",
     # Landing — cards
     "landing.card.public_api.heading": "Public API",
     "landing.card.oai.heading": "OAI-PMH provider",
@@ -106,13 +104,14 @@ EN: dict[str, str] = {
         "institutions. After a full product review it grew into a complete "
         "publication layer that ingests the file and protocol formats every "
         "SIGB, DAMS and archive CMS actually exports, republishes through a "
-        "clean JSON API and an OAI-PMH endpoint, and lets non-technical "
+        "clean public API and an OAI-PMH provider, and lets non-technical "
         "operators drive the whole flow from a browser."
     ),
     "about.principles.heading": "Design principles",
     "about.principles.zero_it": (
         "Zero IT required. Every install decision is a form field in the "
-        "admin wizard. No YAML editing, no container orchestration, no cron."
+        "admin wizard. No configuration file to edit, no container "
+        "orchestration, no cron."
     ),
     "about.principles.boring_deps": (
         "Dependencies stay boring. FastAPI + Pydantic + httpx + stdlib XML / "
@@ -121,13 +120,13 @@ EN: dict[str, str] = {
     ),
     "about.principles.standards": (
         "Standards out of the box. OAI-PMH in and out, IIIF manifest "
-        "passthrough, Dublin Core / LIDO / MARC / EAD mappers, JSON-LD "
+        "passthrough, Dublin Core / LIDO / MARC / EAD mappers, Linked Data "
         "search responses. Aggregators can harvest you the day you install."
     ),
     "about.principles.no_lock_in": (
         "No scare tactics, no vendor lock-in. No Apple Developer fee, no "
         "Authenticode cert, no SaaS control plane. You own the binary, the "
-        "config, the database and the index."
+        "configuration, the database and the data."
     ),
     "about.fits.heading": "How it fits together",
     "about.links.heading": "Links",
@@ -157,9 +156,9 @@ EN: dict[str, str] = {
     "imports.page.title": "Data imports",
     "imports.page.help": (
         "Connect your library, museum or archive catalogue to Silene "
-        "through an OAI-PMH endpoint or a flat file. The importer "
-        "harvests the records into the active search backend; your "
-        "public API then serves them."
+        "through an OAI-PMH endpoint or a file. The importer copies the "
+        "records into Silene's own store, never into your source; the "
+        "public API serves them once the configuration reads that copy."
     ),
     "imports.add.heading": "Add an import source",
     "imports.add.label": "Label",
@@ -477,7 +476,30 @@ EN: dict[str, str] = {
         "or add this host name to the other host names (a published Docker port does "
         "not count as this server)."
     ),
-    "network.error.network": "This declaration is refused:",
+    "network.error.network": "This declaration is refused by the configuration.",
+    "network.error.reason.tls": (
+        "The public address is https, but Silene does not terminate TLS: declare the "
+        "reverse proxy that does."
+    ),
+    "network.error.reason.cookie": (
+        "The public address is https: the console's session cookie must then be marked secure."
+    ),
+    "network.error.reason.path": (
+        "The public address must not carry a path: Silene is published at the root of its address."
+    ),
+    "network.error.reason.host": "The host name of the public address is not valid.",
+    "network.error.reason.address": (
+        "The public address must be an http(s) address such as "
+        "https://collections.example.org, without credentials, query or fragment."
+    ),
+    "network.error.reason.proxies": (
+        "An address of the reverse proxy is not an IP address or a network (such as "
+        "127.0.0.1 or 10.0.0.0/8); * stands alone."
+    ),
+    "network.error.reason.hosts": (
+        "An extra host name must be a name such as collections.example.org or "
+        "*.example.org, without scheme or port."
+    ),
     "network.error.upstream": "The listening address must be host:port, e.g. 127.0.0.1:8000.",
     "network.check.title": "Checks",
     "network.check.lead": (
@@ -751,7 +773,6 @@ FR: dict[str, str] = {
     "landing.status.online": "en ligne",
     "landing.status.reachable": "joignable",
     "landing.status.unreachable": "injoignable",
-    "landing.status.unknown": "inconnu",
     "landing.card.public_api.heading": "API publique",
     "landing.card.oai.heading": "Fournisseur OAI-PMH",
     "landing.card.oai.body": (
@@ -789,14 +810,15 @@ FR: dict[str, str] = {
         "pour les institutions patrimoniales. Après une revue produit "
         "complète, il est devenu une couche de publication complète qui "
         "ingère les formats de fichiers et protocoles que tout SIGB, DAMS "
-        "ou CMS d'archives exporte réellement, les republie via une API "
-        "JSON propre et un endpoint OAI-PMH, et laisse des opérateurs non "
+        "ou CMS d'archives exporte réellement, les republie par une API "
+        "publique propre et un fournisseur OAI-PMH, et laisse des opérateurs non "
         "techniques piloter l'ensemble depuis un navigateur."
     ),
     "about.principles.heading": "Principes de conception",
     "about.principles.zero_it": (
         "Aucune compétence informatique requise. Chaque choix d'installation "
-        "est un champ de formulaire dans l'assistant. Pas de YAML à éditer, "
+        "est un champ de formulaire dans l'assistant. Pas de fichier de "
+        "configuration à éditer, "
         "pas d'orchestration de conteneurs, pas de cron à écrire."
     ),
     "about.principles.boring_deps": (
@@ -808,13 +830,13 @@ FR: dict[str, str] = {
     "about.principles.standards": (
         "Les standards par défaut. OAI-PMH en entrée et en sortie, "
         "redirection IIIF, mappeurs Dublin Core / LIDO / MARC / EAD, "
-        "réponses JSON-LD. Les agrégateurs peuvent vous moissonner dès "
+        "réponses en données liées. Les agrégateurs peuvent vous moissonner dès "
         "l'installation."
     ),
     "about.principles.no_lock_in": (
         "Ni pièges, ni enfermement propriétaire. Pas de frais Apple "
         "Developer, pas de certificat Authenticode, pas de plan de contrôle "
-        "SaaS. Vous possédez le binaire, la config, la base et l'index."
+        "SaaS. Vous possédez le binaire, la configuration, la base et les données."
     ),
     "about.fits.heading": "Comment ça s'articule",
     "about.links.heading": "Liens",
@@ -842,9 +864,10 @@ FR: dict[str, str] = {
     "imports.page.title": "Imports de données",
     "imports.page.help": (
         "Connectez le catalogue de votre bibliothèque, musée ou service "
-        "d'archives à Silene via un endpoint OAI-PMH ou un fichier plat. "
-        "L'importeur moissonne les enregistrements vers le moteur de "
-        "recherche actif ; votre API publique les sert ensuite."
+        "d'archives à Silene par un point d'accès OAI-PMH ou un fichier. "
+        "L'importeur copie les notices dans la base propre à Silene, "
+        "jamais dans votre source ; l'API publique les sert dès que la "
+        "configuration lit cette copie."
     ),
     "imports.add.heading": "Ajouter une source d'import",
     "imports.add.label": "Libellé",
@@ -1179,7 +1202,32 @@ FR: dict[str, str] = {
         "ou ajoutez ce nom aux autres noms d'hôte (un port Docker publié ne compte pas "
         "comme ce serveur)."
     ),
-    "network.error.network": "Cette déclaration est refusée :",
+    "network.error.network": "Cette déclaration est refusée par la configuration.",
+    "network.error.reason.tls": (
+        "L'adresse publique est en https, mais Silene ne termine pas TLS : déclarez le "
+        "proxy inverse qui s'en charge."
+    ),
+    "network.error.reason.cookie": (
+        "L'adresse publique est en https : le cookie de session de la console doit alors "
+        "être marqué sécurisé."
+    ),
+    "network.error.reason.path": (
+        "L'adresse publique ne doit pas comporter de chemin : Silene est publié à la racine "
+        "de son adresse."
+    ),
+    "network.error.reason.host": "Le nom d'hôte de l'adresse publique n'est pas valide.",
+    "network.error.reason.address": (
+        "L'adresse publique doit être une adresse http(s) comme "
+        "https://collections.example.org, sans identifiants, requête ni fragment."
+    ),
+    "network.error.reason.proxies": (
+        "Une adresse du proxy inverse n'est ni une adresse IP ni un réseau (comme 127.0.0.1 "
+        "ou 10.0.0.0/8) ; * s'emploie seul."
+    ),
+    "network.error.reason.hosts": (
+        "Un nom d'hôte supplémentaire doit être un nom comme collections.example.org ou "
+        "*.example.org, sans protocole ni port."
+    ),
     "network.error.upstream": "L'adresse d'écoute doit être hôte:port, par exemple 127.0.0.1:8000.",
     "network.check.title": "Vérifications",
     "network.check.lead": (
@@ -1462,11 +1510,18 @@ def _merge(catalogue: dict[str, str], extra: dict[str, str]) -> None:
 
 
 def _load_surfaces() -> None:
-    """Catalogues kept beside their surface: the dashboard (lot L6-d)."""
-    from app.dashboard import messages as dashboard
+    """Catalogues kept beside their surface (lots L6-d, L6-e).
 
-    _merge(EN, dashboard.EN)
-    _merge(FR, dashboard.FR)
+    The dashboard; the error catalogue (``errors.<code>``, decision I-35);
+    the console's pages; the expert configuration; the public home page.
+    """
+    from app.admin_ui.messages import console, errors, expert
+    from app.dashboard import messages as dashboard
+    from app.landing import messages as landing
+
+    for surface in (dashboard, errors, console, expert, landing):
+        _merge(EN, surface.EN)
+        _merge(FR, surface.FR)
 
 
 _load_surfaces()
@@ -1534,23 +1589,27 @@ def resolve_lang(request: Request | None) -> str:
     return coerced or DEFAULT_LANG
 
 
-def translator(lang: str) -> Callable[[str], str]:
-    """Return a callable ``t(key)`` bound to ``lang``.
+class Translator:
+    """``t(key)`` bound to one language; ``t.lang`` says which.
 
     Missing keys fall back to the English catalogue, then to the raw
-    key — a typo never 500s the page.
+    key: a typo never 500s the page.
     """
 
-    catalogue = _CATALOGUES.get(lang, EN)
-    fallback = EN
+    def __init__(self, lang: str) -> None:
+        self.lang = lang if lang in _CATALOGUES else DEFAULT_LANG
+        self._catalogue = _CATALOGUES[self.lang]
 
-    def _t(key: str) -> str:
-        if key in catalogue:
-            return catalogue[key]
-        if key in fallback:
-            logger.debug("i18n_missing_key", extra={"lang": lang, "key": key})
-            return fallback[key]
-        logger.warning("i18n_unknown_key", extra={"lang": lang, "key": key})
+    def __call__(self, key: str) -> str:
+        if key in self._catalogue:
+            return self._catalogue[key]
+        if key in EN:
+            logger.debug("i18n_missing_key", extra={"lang": self.lang, "key": key})
+            return EN[key]
+        logger.warning("i18n_unknown_key", extra={"lang": self.lang, "key": key})
         return key
 
-    return _t
+
+def translator(lang: str) -> Translator:
+    """Return a callable ``t(key)`` bound to ``lang`` (English when unknown)."""
+    return Translator(lang)

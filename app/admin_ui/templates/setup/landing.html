@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>Setup wizard</h2>
+<h2>{{ t('setup.title') }}</h2>
 {% if credentials_missing %}
 <div class="panel" id="setup-credentials">
   <h3>{{ t('credentials.missing.title') }}</h3>
@@ -8,34 +8,40 @@
   <p><a href="/admin/ui/setup/backend">{{ t('credentials.missing.action') }}</a></p>
 </div>
 {% endif %}
-<p class="help">
-  Walk through three guided steps to connect a backend, pick a source,
-  and propose a field mapping. Nothing is saved to the active config
-  until you reach the last screen.
-</p>
+<p class="help">{{ t('setup.lead') }}</p>
+{% include "_notices.html" %}
 
 <div class="panel" id="language-pick">
-  <h3>Interface language / Langue de l'interface</h3>
-  <p class="help">
-    Pick the default language for the admin console and the public
-    landing page. Every visitor can still override via the switcher in
-    the header. / Choisissez la langue par défaut de la console et de
-    la page d'accueil publique. Chaque visiteur pourra quand même
-    basculer via le sélecteur en haut à droite.
-  </p>
+  <h3>{{ t('setup.language.title') }}</h3>
+  <p class="help">{{ t('setup.language.lead') }}</p>
   <form class="inline-form" method="post" action="/admin/ui/setup/language">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-    {% set current_lang = cfg.default_language or 'en' %}
-    <label>
-      <input type="radio" name="lang" value="en"
-             {% if current_lang == 'en' %}checked{% endif %} /> English
-    </label>
-    <label>
-      <input type="radio" name="lang" value="fr"
-             {% if current_lang == 'fr' %}checked{% endif %} /> Français
-    </label>
-    <button type="submit">Save / Enregistrer</button>
+    <fieldset>
+      <legend>{{ t('setup.language.legend') }}</legend>
+      <label lang="en"><input type="radio" name="lang" value="en" {% if lang == 'en' %}checked{% endif %} /> {{ t('lang.en') }}</label>
+      <label lang="fr"><input type="radio" name="lang" value="fr" {% if lang == 'fr' %}checked{% endif %} /> {{ t('lang.fr') }}</label>
+    </fieldset>
+    <button type="submit">{{ t('setup.language.submit') }}</button>
   </form>
+  {% if language_preview %}
+  <div class="panel" id="language-preview">
+    <h4>{{ t('setup.language.preview.title') }}</h4>
+    <p>{{ t('setup.language.preview.lead') }}</p>
+    <dl>
+      <dt>{{ t('setup.language.preview.now') }}</dt>
+      <dd>{{ t('lang.' ~ language_preview.current) if language_preview.current else t('config.default_language.auto') }}</dd>
+      <dt>{{ t('setup.language.preview.after') }}</dt>
+      <dd>{{ t('lang.' ~ language_preview.target) }}</dd>
+    </dl>
+    <form class="inline-form" method="post" action="/admin/ui/setup/language">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="lang" value="{{ language_preview.target }}" />
+      <input type="hidden" name="confirm" value="default" />
+      <button type="submit">{{ t('setup.language.preview.submit') }}</button>
+      <a class="button secondary" href="/admin/ui/setup">{{ t('setup.language.preview.keep') }}</a>
+    </form>
+  </div>
+  {% endif %}
 </div>
 
 <div class="panel" id="omeka-path">
@@ -44,33 +50,24 @@
   <p><a href="/admin/ui/setup/omeka">{{ t('omeka.landing.link') }}</a></p>
 </div>
 
-{% if has_active_config %}
-<div class="panel">
-  <h3>An active configuration already exists</h3>
-  <p>The wizard will prepare a new configuration in a draft. The current
-  service keeps running on the existing config until you publish the
-  new one.</p>
-  <ul>
-    <li>Active backend: <code class="muted">{{ cfg.backend.url or '(empty)' }}</code></li>
-    <li>Active source: <code class="muted">{{ cfg.backend.index or '(empty)' }}</code></li>
-  </ul>
-</div>
-{% endif %}
-
-{% if draft_exists %}
-<div class="panel">
-  <h3>Resume your previous draft</h3>
-  <p class="help">You started a wizard session earlier. You can continue where you left off, or start over.</p>
+<div class="panel" id="expert-path">
+  <h3>{{ t('setup.expert.title') }} <span class="badge">{{ t('admin.nav.expert') }}</span></h3>
+  <p class="help">{{ t('setup.expert.lead') }}</p>
+  {% if has_active_config %}
+  <p>{{ t('setup.expert.active') }}</p>
+  {% endif %}
+  {% if draft_exists %}
+  <p class="help">{{ t('setup.expert.resume_lead') }}</p>
   <form class="inline-form" method="post" action="/admin/ui/setup/reset">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-    <a class="button" href="/admin/ui/setup/{{ current_step }}">Resume at step: {{ current_step }}</a>
-    <button type="submit" class="secondary">Discard draft and start over</button>
+    <a class="button" href="/admin/ui/setup/{{ current_step }}">{{ t('setup.expert.resume').format(step=t('expert.step.' ~ current_step)) }}</a>
+    <button type="submit" class="secondary">{{ t('setup.expert.discard') }}</button>
   </form>
+  {% else %}
+  <form class="inline-form" method="post" action="/admin/ui/setup/start">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <button type="submit">{{ t('setup.expert.start') }}</button>
+  </form>
+  {% endif %}
 </div>
-{% else %}
-<form class="inline-form" method="post" action="/admin/ui/setup/start">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-  <button type="submit">Start the wizard</button>
-</form>
-{% endif %}
 {% endblock %}

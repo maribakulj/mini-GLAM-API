@@ -3,8 +3,7 @@
 <h2>{{ t('maintenance.title') }}</h2>
 <p class="help">{{ t('maintenance.lead') }}</p>
 
-{% if message %}<p class="success" role="status">{{ message }}</p>{% endif %}
-{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% include "_notices.html" %}
 
 {% if restarting %}
 <div class="panel" id="maintenance-restarting">
@@ -53,7 +52,7 @@
   {% set restore = state.restore %}
   {% if restore.failed %}
   <div id="maintenance-restore-failed">
-    <p class="error" role="alert">{{ t('maintenance.failed.lead').format(name=restore.failed.archive, date=restore.failed.failed_at) }}</p>
+    <p class="error" role="alert">{{ t('maintenance.failed.lead').format(name=restore.failed.archive, date=fmt_date(restore.failed.failed_at)) }}</p>
     <p><code class="muted">{{ restore.failed.error }}</code></p>
     {% if not restore.pending %}
     <form class="inline-form" method="post" action="/admin/ui/maintenance/restore/cancel">
@@ -65,7 +64,7 @@
   {% endif %}
   {% if restore.pending %}
   <div id="maintenance-restore-pending">
-    <p class="warning" role="status">{{ t('maintenance.restore.pending').format(name=restore.pending.archive, date=restore.pending.prepared_at) }}</p>
+    <p class="warning" role="status">{{ t('maintenance.restore.pending').format(name=restore.pending.archive, date=fmt_date(restore.pending.prepared_at)) }}</p>
     {% if restore.pending.pre_restore_backup %}<p class="help">{{ t('maintenance.restore.undo').format(name=restore.pending.pre_restore_backup) }}</p>{% endif %}
     <form class="inline-form" method="post" action="/admin/ui/maintenance/restore/cancel">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
@@ -89,7 +88,7 @@
   <p>{{ t('maintenance.restore.none') }}</p>
   {% endif %}
   {% if restore.last %}
-  <p class="help">{{ t('maintenance.restore.last').format(name=restore.last.archive, date=restore.last.restored_at, status=restore.last.publication or '-') }}</p>
+  <p class="help">{{ t('maintenance.restore.last').format(name=restore.last.archive, date=fmt_date(restore.last.restored_at), status=restore.last.publication or '-') }}</p>
   {% endif %}
 </div>
 
@@ -129,8 +128,8 @@
       <tr>
         <td><code>{{ b.name }}</code>{% if not b.readable %} <strong>({{ t('maintenance.unreadable') }})</strong>{% endif %}</td>
         <td>{{ t('maintenance.kind.' ~ b.kind) }}{% if b.pre_restore %} ({{ t('maintenance.kind.pre_restore') }}){% endif %}</td>
-        <td>{{ b.created_at or '-' }}</td>
-        <td>{{ (b.size_bytes / 1048576) | round(1) }} MiB</td>
+        <td>{{ fmt_date(b.created_at) }}</td>
+        <td>{{ fmt_size(b.size_bytes) }}</td>
         <td>
           <a href="/admin/ui/maintenance/backups/{{ b.name }}/download" aria-label="{{ t('maintenance.download.label').format(name=b.name) }}">{{ t('maintenance.download') }}</a>
           <form class="inline-form" method="post" action="/admin/ui/maintenance/backups/{{ b.name }}/verify">

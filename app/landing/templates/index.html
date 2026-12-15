@@ -70,109 +70,38 @@
     <div class="section">
       <h2>{{ t("landing.profiles.heading") }}</h2>
       <div class="profiles">
-        {% if lang == "fr" %}
-          <div class="profile"><strong>Library</strong> — schéma Dublin Core épuré
-            (<code>id, type, title, description, creators</code>). Convient à Koha,
-            PMB, Orphée, Aleph et à tout catalogue OAI-PMH.</div>
-          <div class="profile"><strong>Museum</strong> — ajoute un bloc
-            <code>museum</code> (numéro d'inventaire, artiste, médium, dimensions,
-            date d'acquisition, localisation courante) et active la redirection
-            IIIF. Convient à Axiell, TMS, Micromusée, Mobydoc.</div>
-          <div class="profile"><strong>Archive</strong> — ajoute un bloc
-            <code>archive</code> (identifiant de l'unité, niveau, métrage,
-            institution, portée &amp; contenu, conditions d'accès, identifiant
-            parent). Convient à AtoM, Mnesys, Ligeo, ArchivesSpace, PLEADE.</div>
-        {% else %}
-          <div class="profile"><strong>Library</strong> — lean Dublin Core shape
-            (<code>id, type, title, description, creators</code>). Fits Koha,
-            PMB, Orphée, Aleph and every OAI-PMH catalogue.</div>
-          <div class="profile"><strong>Museum</strong> — adds a
-            <code>museum</code> sub-block (inventory number, artist, medium,
-            dimensions, acquisition date, current location) and enables an
-            IIIF manifest passthrough. Fits Axiell, TMS, Micromusée, Mobydoc.</div>
-          <div class="profile"><strong>Archive</strong> — adds an
-            <code>archive</code> sub-block (unit id, unit level, extent,
-            repository, scope &amp; content, access conditions, parent id).
-            Fits AtoM, Mnesys, Ligeo, ArchivesSpace, PLEADE.</div>
-        {% endif %}
+        {% for profile in ["library", "museum", "archive"] %}
+          <div class="profile"><strong>{{ t("landing.profile." ~ profile ~ ".name") }}</strong> — {{ t("landing.profile." ~ profile ~ ".body") }}</div>
+        {% endfor %}
       </div>
     </div>
 
     <div class="section">
       <h2>{{ t("landing.importers.heading") }}</h2>
-      {% if lang == "fr" %}
       <ul>
-        <li><strong>OAI-PMH — Dublin Core</strong> : voie universelle SIGB/OAI.</li>
-        <li><strong>OAI-PMH — LIDO</strong> : musées via leur DAMS.</li>
-        <li><strong>OAI-PMH — MARCXML</strong> : bibliothèques exposant MARC via OAI.</li>
-        <li><strong>OAI-PMH — EAD</strong> : instruments de recherche archivistiques via OAI.</li>
-        <li><strong>Fichier LIDO</strong> : exports XML ponctuels.</li>
-        <li><strong>MARC binaire (.mrc, ISO 2709)</strong> + <strong>MARCXML fichier</strong> avec variantes MARC21 ou UNIMARC.</li>
-        <li><strong>Fichier EAD</strong> : EAD 2002 et EAD3.</li>
-        <li><strong>Tableur CSV</strong> : enregistrez en CSV UTF-8 avec une colonne <code>id</code>, Silene ingère.</li>
+        {% for importer in ["oai_dc", "oai_lido", "oai_marcxml", "oai_ead", "lido_file", "marc_file", "ead_file", "csv_file"] %}
+        <li><strong>{{ t("landing.importer." ~ importer ~ ".name") }}</strong>{{ t("landing.importer." ~ importer ~ ".body") }}</li>
+        {% endfor %}
       </ul>
-      {% else %}
-      <ul>
-        <li><strong>OAI-PMH — Dublin Core</strong>: universal SIGB/OAI path.</li>
-        <li><strong>OAI-PMH — LIDO</strong>: museums via their DAMS.</li>
-        <li><strong>OAI-PMH — MARCXML</strong>: libraries exposing MARC over OAI.</li>
-        <li><strong>OAI-PMH — EAD</strong>: archive finding aids over OAI.</li>
-        <li><strong>LIDO flat file</strong>: one-shot XML dumps.</li>
-        <li><strong>MARC binary (.mrc, ISO 2709)</strong> + <strong>MARCXML file</strong> with MARC21 or UNIMARC flavors.</li>
-        <li><strong>EAD flat file</strong>: EAD 2002 and EAD3.</li>
-        <li><strong>CSV spreadsheet</strong>: save as UTF-8 CSV with an <code>id</code> column, Silene ingests.</li>
-      </ul>
-      {% endif %}
       <p>{{ t("landing.importers.schedule") }}</p>
     </div>
 
     <div class="section">
       <h2>{{ t("landing.not.heading") }}</h2>
-      {% if lang == "fr" %}
       <ul>
-        <li>Pas un site grand public ni une interface de découverte — c'est
-          l'API JSON sous le front-end que vous utilisez déjà (ou que votre
-          prestataire construira par-dessus).</li>
-        <li>Pas un moteur d'indexation — il se place devant votre moteur de
-          recherche (Elasticsearch, OpenSearch) et en expose une vue propre.</li>
-        <li>Pas un SGC — votre SIGB / DAMS / CMS d'archives reste la source
-          de vérité ; Silene se contente de republier.</li>
+        {% for item in ["website", "engine", "cms"] %}
+        <li>{{ t("landing.not." ~ item) }}</li>
+        {% endfor %}
       </ul>
-      {% else %}
-      <ul>
-        <li>Not an end-user website or a discovery front-end — it is the JSON
-          API underneath whichever front-end you already use (or the one a
-          prestataire builds on top).</li>
-        <li>Not an indexing engine — it sits in front of your existing search
-          backend (Elasticsearch, OpenSearch) and exposes a curated shape.</li>
-        <li>Not a content management system — your SIGB/DAMS/archives CMS
-          stays the source of truth; Silene just republishes.</li>
-      </ul>
-      {% endif %}
     </div>
 
     <div class="section">
       <h2>{{ t("landing.next.heading") }}</h2>
-      {% if lang == "fr" %}
       <ul>
-        <li><a href="/admin/ui/setup">Lancez l'assistant</a> — détecte votre
-          backend, propose un mapping, vous aide à publier une première config.</li>
-        <li><a href="/admin/ui/imports">Connectez une source d'import</a> —
-          catalogue OAI-PMH, export MARC, export LIDO, instrument de recherche
-          EAD ou CSV.</li>
-        {% if oai_enabled %}<li><a href="/v1/oai?verb=Identify">Publiez votre endpoint OAI</a> auprès
-          des agrégateurs pour qu'ils puissent vous moissonner directement.</li>{% endif %}
+        <li><a href="/admin/ui/setup">{{ t("landing.next.setup.link") }}</a> {{ t("landing.next.setup.body") }}</li>
+        <li><a href="/admin/ui/imports">{{ t("landing.next.imports.link") }}</a> {{ t("landing.next.imports.body") }}</li>
+        {% if oai_enabled %}<li><a href="/v1/oai?verb=Identify">{{ t("landing.next.oai.link") }}</a> {{ t("landing.next.oai.body") }}</li>{% endif %}
       </ul>
-      {% else %}
-      <ul>
-        <li><a href="/admin/ui/setup">Run the setup wizard</a> — detects your
-          backend, proposes a mapping, helps you publish a first config.</li>
-        <li><a href="/admin/ui/imports">Connect an import source</a> — OAI-PMH
-          catalogue, MARC dump, LIDO DAMS export, EAD finding aid, or CSV.</li>
-        {% if oai_enabled %}<li><a href="/v1/oai?verb=Identify">Advertise your OAI endpoint</a> to
-          aggregators so they can harvest you directly.</li>{% endif %}
-      </ul>
-      {% endif %}
     </div>
   </div>
 

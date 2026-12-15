@@ -23,17 +23,22 @@ pytestmark = pytest.mark.browser
 
 PAGES = (*SIGNED_IN_PAGES, "/admin/login")
 NAVIGATION = (
+    # Simple mode first ...
     "/admin/ui",
     "/admin/ui/setup",
+    "/admin/ui/network",
+    "/admin/ui/keys",
+    "/admin/ui/maintenance",
+    "/admin/ui/help",
+    # ... then the labelled expert group (L6-e) ...
+    "/admin/ui/setup/backend",
     "/admin/ui/config",
     "/admin/ui/config/history",
-    "/admin/ui/maintenance",
-    "/admin/ui/network",
     "/admin/ui/mapping",
-    "/admin/ui/keys",
     "/admin/ui/imports",
     "/admin/ui/usage",
-    "/admin/ui/help",
+    "/admin/ui/help/expert",
+    # ... then the session.
     "/admin/logout",
     "/admin/logout-everywhere",
 )

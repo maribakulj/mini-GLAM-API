@@ -1,15 +1,14 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>Configuration</h2>
-<p>Edit core settings and save safely.</p>
-{% if message %}<p class="success">{{ message }}</p>{% endif %}
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<h2>{{ t('config.title') }}</h2>
+<p>{{ t('config.lead') }}</p>
+{% include "_notices.html" %}
 <form method="post" action="/admin/ui/config" class="stack">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-  <label>Backend URL <input name="backend_url" value="{{ cfg.backend.url }}" required /></label>
-  <label>Source index <input name="backend_index" value="{{ cfg.backend.index }}" required /></label>
+  <label>{{ t('config.backend_url') }} <input name="backend_url" value="{{ cfg.backend.url }}" required /></label>
+  <label>{{ t('config.backend_index') }} <input name="backend_index" value="{{ cfg.backend.index }}" required /></label>
 
-  <label>Security profile
+  <label>{{ t('config.security_profile') }}
     <select name="security_profile">
       {% for name in cfg.profiles.keys() %}
       <option value="{{ name }}" {% if name == cfg.security_profile %}selected{% endif %}>{{ name }}</option>
@@ -17,28 +16,26 @@
     </select>
   </label>
 
-  <p>Publication: <strong>{{ cfg.publication.status }}</strong> (revision {{ cfg.publication.revision }}).
-    The publication status and the field matrix are set by the setup wizard;
-    suspension is on the dashboard.</p>
+  <p>{{ t('config.publication').format(status=t('dashboard.status.' ~ cfg.publication.status), revision=fmt_number(cfg.publication.revision)) }}</p>
 
-  <label>State DB path <input name="sqlite_path" value="{{ cfg.storage.sqlite_path }}" required /></label>
+  <label>{{ t('config.sqlite_path') }} <input name="sqlite_path" value="{{ cfg.storage.sqlite_path }}" required /></label>
 
-  <label>Default interface language
+  <label>{{ t('config.default_language') }}
     <select name="default_language">
-      <option value="" {% if not cfg.default_language %}selected{% endif %}>Auto (browser / env default)</option>
-      <option value="en" {% if cfg.default_language == 'en' %}selected{% endif %}>English</option>
-      <option value="fr" {% if cfg.default_language == 'fr' %}selected{% endif %}>Français</option>
+      <option value="" {% if not cfg.default_language %}selected{% endif %}>{{ t('config.default_language.auto') }}</option>
+      <option value="en" {% if cfg.default_language == 'en' %}selected{% endif %} lang="en">{{ t('lang.en') }}</option>
+      <option value="fr" {% if cfg.default_language == 'fr' %}selected{% endif %} lang="fr">{{ t('lang.fr') }}</option>
     </select>
   </label>
-  <label>Allow empty query
+  <label>{{ t('config.allow_empty_query') }}
     <select name="allow_empty_query">
-      <option value="false" {% if not profile.allow_empty_query %}selected{% endif %}>No</option>
-      <option value="true" {% if profile.allow_empty_query %}selected{% endif %}>Yes</option>
+      <option value="false" {% if not profile.allow_empty_query %}selected{% endif %}>{{ t('config.no') }}</option>
+      <option value="true" {% if profile.allow_empty_query %}selected{% endif %}>{{ t('config.yes') }}</option>
     </select>
   </label>
-  <label>Page size default <input name="page_size_default" type="number" min="1" value="{{ profile.page_size_default }}" required /></label>
-  <label>Page size max <input name="page_size_max" type="number" min="1" value="{{ profile.page_size_max }}" required /></label>
-  <label>Max depth <input name="max_depth" type="number" min="1" value="{{ profile.max_depth }}" required /></label>
-  <button type="submit">Save configuration</button>
+  <label>{{ t('config.page_size_default') }} <input name="page_size_default" type="number" min="1" value="{{ profile.page_size_default }}" required /></label>
+  <label>{{ t('config.page_size_max') }} <input name="page_size_max" type="number" min="1" value="{{ profile.page_size_max }}" required /></label>
+  <label>{{ t('config.max_depth') }} <input name="max_depth" type="number" min="1" value="{{ profile.max_depth }}" required /></label>
+  <button type="submit">{{ t('config.submit') }}</button>
 </form>
 {% endblock %}

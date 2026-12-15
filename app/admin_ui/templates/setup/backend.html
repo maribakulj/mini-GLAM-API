@@ -1,44 +1,43 @@
 {% extends "setup/_layout.html" %}
 {% block wizard %}
 <div class="panel">
-  <h3>Step 1 — Connect to your search backend</h3>
-  <p class="help">
-    Silene does not host your data. Point it at the search engine you
-    already run (Elasticsearch, OpenSearch or Apache Solr). Silene reads
-    from it in read-only mode.
-  </p>
+  <h3>{{ t('expert.backend.title') }}</h3>
+  <p class="help">{{ t('expert.backend.lead') }}</p>
 
   <form method="post" action="/admin/ui/setup/discover" class="inline-form spaced">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-    <button type="submit">Detect a backend on this machine</button>
-    <small>Tries this machine on the usual ports (9200 for Elasticsearch and OpenSearch, 8983 for Solr), and the hosts listed in SILENE_DISCOVERY_HOSTS. No credentials are sent.</small>
+    <button type="submit">{{ t('expert.backend.discover') }}</button>
+    <small>{{ t('expert.backend.discover_help') }}</small>
   </form>
 
   {% if discovery_candidates %}
   <div class="panel">
-    <h4>Discovery results</h4>
+    <h4>{{ t('expert.backend.results') }}</h4>
     <table>
-      <thead><tr><th>URL</th><th>Detected</th><th>Status</th><th>Action</th></tr></thead>
+      <thead><tr>
+        <th scope="col">{{ t('expert.backend.col.url') }}</th><th scope="col">{{ t('expert.backend.col.detected') }}</th>
+        <th scope="col">{{ t('expert.backend.col.status') }}</th><th scope="col">{{ t('expert.backend.col.action') }}</th>
+      </tr></thead>
       <tbody>
       {% for candidate in discovery_candidates %}
         <tr>
           <td><code class="muted">{{ candidate.url }}</code></td>
           <td>
-            {% if candidate.backend_type %}{{ candidate.backend_type }}{% if candidate.version %} {{ candidate.version }}{% endif %}{% else %}—{% endif %}
+            {% if candidate.backend_type %}{{ t('expert.engine.' ~ candidate.backend_type) }}{% if candidate.version %} {{ candidate.version }}{% endif %}{% else %}—{% endif %}
           </td>
           <td>
-            {% if candidate.status == 'ok' %}<span class="success badge">reachable</span>
-            {% elif candidate.status == 'needs_auth' %}<span class="secret-box badge">needs auth</span>
-            {% elif candidate.status == 'unsupported_version' %}<span class="error badge">{{ candidate.message or 'not supported' }}</span>
-            {% else %}<small>{{ candidate.message or 'not reachable' }}</small>{% endif %}
+            {% if candidate.status == 'ok' %}<span class="success badge">{{ t('expert.backend.reachable') }}</span>
+            {% elif candidate.status == 'needs_auth' %}<span class="secret-box badge">{{ t('expert.backend.needs_auth') }}</span>
+            {% elif candidate.status == 'unsupported_version' %}<span class="error badge">{{ t('expert.backend.unsupported') }}</span>{% if candidate.message %} <small lang="en">{{ candidate.message }}</small>{% endif %}
+            {% else %}<small>{{ t('expert.backend.unreachable') }}</small>{% endif %}
           </td>
           <td>
             {% if candidate.status in ('ok', 'needs_auth') %}
             <form method="post" action="/admin/ui/setup/discover/use" class="inline-form">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
               <input type="hidden" name="url" value="{{ candidate.url }}" />
-              <input type="hidden" name="backend_type" value="{{ candidate.backend_type or candidate.guess or 'elasticsearch' }}" />
-              <button type="submit">Use this URL</button>
+              <input type="hidden" name="backend_type" value="{{ (candidate.backend_type or candidate.guess)|default('elasticsearch', true) }}" />
+              <button type="submit">{{ t('expert.backend.use') }}</button>
             </form>
             {% endif %}
           </td>
@@ -52,69 +51,68 @@
   <form class="stack" method="post" action="/admin/ui/setup/backend">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
     <label>
-      Engine
+      {{ t('expert.backend.engine') }}
       <select name="backend_type">
-        <option value="elasticsearch" {% if draft.backend.type == 'elasticsearch' %}selected{% endif %}>Elasticsearch (7.x or later)</option>
-        <option value="opensearch" {% if draft.backend.type == 'opensearch' %}selected{% endif %}>OpenSearch (1.x or later)</option>
-        <option value="solr" {% if draft.backend.type == 'solr' %}selected{% endif %}>Apache Solr (9.x or 10.x)</option>
+        {% for engine in ['elasticsearch', 'opensearch', 'solr'] %}
+        <option value="{{ engine }}" {% if draft.backend.type == engine %}selected{% endif %}>{{ t('expert.engine.' ~ engine ~ '.versions') }}</option>
+        {% endfor %}
       </select>
-      <p class="help">Pick the software your index runs on. If unsure, ask whoever set up the server.</p>
+      <p class="help">{{ t('expert.backend.engine_help') }}</p>
     </label>
 
     <label>
-      Backend URL
+      {{ t('expert.backend.url') }}
       <input name="backend_url" value="{{ draft.backend.url }}" placeholder="https://elasticsearch.internal:9200" required />
-      <p class="help">The full URL including scheme and port. Credentials must NOT be part of the URL — use the auth section below.</p>
-      <p class="help">For Solr, the server address without /solr, such as <code>http://localhost:8983</code>: Silene adds <code>/solr</code> itself. The core or collection is chosen at the next step.</p>
+      <p class="help">{{ t('expert.backend.url_help') }}</p>
+      <p class="help">{{ t('expert.backend.url_solr') }}</p>
     </label>
 
     <fieldset>
-      <legend>Authentication</legend>
+      <legend>{{ t('expert.backend.auth') }}</legend>
       <label>
-        Mode
+        {{ t('expert.backend.auth_mode') }}
         <select name="auth_mode">
           {% set mode = draft.backend.auth.mode or 'none' %}
-          <option value="none" {% if mode == 'none' %}selected{% endif %}>None (open backend)</option>
-          <option value="basic" {% if mode == 'basic' %}selected{% endif %}>Basic (username + password)</option>
-          <option value="bearer" {% if mode == 'bearer' %}selected{% endif %}>Bearer token</option>
-          <option value="api_key" {% if mode == 'api_key' %}selected{% endif %}>ES native API key (base64, not for Solr)</option>
+          {% for m in ['none', 'basic', 'bearer', 'api_key'] %}
+          <option value="{{ m }}" {% if mode == m %}selected{% endif %}>{{ t('expert.backend.auth.' ~ m) }}</option>
+          {% endfor %}
         </select>
-        <p class="help">Elasticsearch 8+ has security enabled by default; pick "Basic" with the user/password your admin gave you.</p>
+        <p class="help">{{ t('expert.backend.auth_help') }}</p>
       </label>
       <label>
-        Username <small>(basic only)</small>
+        {{ t('expert.backend.username') }} <small>{{ t('expert.backend.username_scope') }}</small>
         <input name="auth_username" value="{{ draft.backend.auth.username or '' }}" />
       </label>
       <label>
-        Password env var <small>(basic — recommended, value never persisted)</small>
+        {{ t('expert.backend.password_env') }} <small>{{ t('expert.backend.password_env_scope') }}</small>
         <input name="auth_password_env" value="{{ draft.backend.auth.password_env or '' }}" placeholder="SILENE_BACKEND_PASSWORD" />
       </label>
       <label>
-        Password (inline) <small>(not recommended — stripped from YAML on save)</small>
+        {{ t('expert.backend.password') }} <small>{{ t('expert.backend.password_scope') }}</small>
         <input type="password" name="auth_password" value="" />
-        <p class="help">Leave blank if you set the env var above. An existing inline value is kept across steps even if this field is empty.</p>
+        <p class="help">{{ t('expert.backend.password_help') }}</p>
       </label>
       <label>
-        Token env var <small>(bearer / api_key — recommended)</small>
+        {{ t('expert.backend.token_env') }} <small>{{ t('expert.backend.token_env_scope') }}</small>
         <input name="auth_token_env" value="{{ draft.backend.auth.token_env or '' }}" placeholder="SILENE_BACKEND_TOKEN" />
       </label>
       <label>
-        Token (inline) <small>(stripped from YAML on save)</small>
+        {{ t('expert.backend.token') }} <small>{{ t('expert.backend.token_scope') }}</small>
         <input type="password" name="auth_token" value="" />
       </label>
     </fieldset>
 
     <div class="actions">
-      <button type="submit" name="action" value="test">Test connection</button>
-      <button type="submit" name="action" value="next">Save &amp; next</button>
+      <button type="submit" name="action" value="test">{{ t('expert.backend.test') }}</button>
+      <button type="submit" name="action" value="next">{{ t('expert.save_next') }}</button>
     </div>
   </form>
 </div>
 
 {% if probe_result %}
 <div class="panel">
-  <h3>Probe result</h3>
-  <p>Version detected: <code class="muted">{{ probe_result.version }}</code></p>
+  <h3>{{ t('expert.backend.probe') }}</h3>
+  <p>{{ t('expert.backend.version') }} <code class="muted">{{ probe_result.version }}</code></p>
 </div>
 {% endif %}
 {% endblock %}

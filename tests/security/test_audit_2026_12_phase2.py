@@ -1193,7 +1193,7 @@ def test_r2_16_unreachable_backend_blocks_publication(
     _ready_to_publish(["relevance"])
     resp = client.post("/admin/ui/setup/publish", data={"csrf_token": admin_ui_session})
     assert resp.status_code == 502
-    assert "Could not verify the backend" in resp.text
+    assert "The engine could not be checked before publishing" in resp.text
     assert container.config_manager.config is before
 
 

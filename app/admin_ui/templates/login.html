@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% block content %}
 <section>
-  <h2>Admin sign in</h2>
-  <p>Use your admin API key to access the web console.</p>
-  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <h2>{{ t('login.title') }}</h2>
+  <p>{{ t('login.lead') }}</p>
+  {% include "_notices.html" %}
   <form method="post" action="/admin/login">
-    <label for="api_key">Admin API key</label>
+    <label for="api_key">{{ t('login.key') }}</label>
     <input id="api_key" name="api_key" type="password" required />
-    <button type="submit">Sign in</button>
+    <button type="submit">{{ t('login.submit') }}</button>
   </form>
 </section>
 {% endblock %}

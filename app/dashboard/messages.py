@@ -428,7 +428,7 @@ EN: dict[str, str] = {
         "SQLite, FTS5 and the data folder passed the self-check."
     ),
     "dashboard.msg.maintenance.diagnostic.failed": (
-        "The self-check failed ({problem}): run silene selfcheck --json for the details."
+        "The self-check failed ({problem}): run silene selfcheck for the details."
     ),
     # Actions
     "dashboard.action.setup": "Open the setup",
@@ -912,7 +912,7 @@ FR: dict[str, str] = {
         "SQLite, FTS5 et le dossier de données ont passé l'autodiagnostic."
     ),
     "dashboard.msg.maintenance.diagnostic.failed": (
-        "L'autodiagnostic a échoué ({problem}) : lancez silene selfcheck --json pour le détail."
+        "L'autodiagnostic a échoué ({problem}) : lancez silene selfcheck pour le détail."
     ),
     "dashboard.action.setup": "Ouvrir l'assistant",
     "dashboard.action.check_source": "Vérifier la source",

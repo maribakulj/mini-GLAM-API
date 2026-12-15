@@ -1,61 +1,65 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>API keys</h2>
-{% if message %}<p class="success">{{ message }}</p>{% endif %}
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<h2>{{ t('keys.title') }}</h2>
+<p class="help">{{ t('keys.lead') }}</p>
+{% include "_notices.html" %}
 
 <form method="post" action="/admin/ui/keys/create" class="inline-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-  <label>Key label <input name="key_id" required /></label>
+  <label>{{ t('keys.label') }} <input name="key_id" required /></label>
   <fieldset>
-    <legend>This key may</legend>
-    <label><input type="checkbox" name="capability" value="search" checked /> search and read records</label>
-    <label><input type="checkbox" name="capability" value="csv" /> export CSV</label>
-    <label><input type="checkbox" name="capability" value="oai" /> harvest with OAI-PMH</label>
-    <label><input type="checkbox" name="capability" value="preview" /> preview a private publication</label>
+    <legend>{{ t('keys.may') }}</legend>
+    {% for cap in ['search', 'csv', 'oai', 'preview'] %}
+    <label><input type="checkbox" name="capability" value="{{ cap }}"{% if cap == 'search' %} checked{% endif %} /> {{ t('keys.cap.' ~ cap) }}</label>
+    {% endfor %}
   </fieldset>
-  <label>Requests per rate-limit window <input name="quota" type="number" min="1" placeholder="default" /></label>
-  <button type="submit">Create API key</button>
+  <label>{{ t('keys.quota.label') }} <input name="quota" type="number" min="1" placeholder="{{ t('keys.quota.default') }}" /></label>
+  <button type="submit">{{ t('keys.create') }}</button>
 </form>
 
 {% if new_key %}
 <div class="secret-box">
-  <p><strong>New key created:</strong> {{ new_key.key_id }}</p>
-  <p><strong>Secret (copy now):</strong> <code>{{ new_key.key }}</code></p>
+  <p><strong>{{ t('keys.new.created') }}</strong> {{ new_key.key_id }}</p>
+  <p><strong>{{ t('keys.new.secret') }}</strong> <code>{{ new_key.key }}</code></p>
 </div>
 {% endif %}
 
 <table>
-  <thead><tr><th>Key label</th><th>Role</th><th>May</th><th>Quota</th><th>Status</th><th>Created</th><th>Last used</th><th>Actions</th></tr></thead>
+  <thead><tr>
+    <th scope="col">{{ t('keys.col.label') }}</th><th scope="col">{{ t('keys.col.role') }}</th>
+    <th scope="col">{{ t('keys.col.may') }}</th><th scope="col">{{ t('keys.col.quota') }}</th>
+    <th scope="col">{{ t('keys.col.status') }}</th><th scope="col">{{ t('keys.col.created') }}</th>
+    <th scope="col">{{ t('keys.col.last_used') }}</th><th scope="col">{{ t('keys.col.actions') }}</th>
+  </tr></thead>
   <tbody>
     {% for key in keys %}
     <tr>
       <td>{{ key.key_id }}</td>
-      <td>{{ key.role }}</td>
-      <td>{{ key.capabilities | join(', ') or '-' }}</td>
-      <td>{{ key.quota or 'default' }}</td>
-      <td>{{ key.status }}</td>
-      <td>{{ key.created_at }}</td>
-      <td>{{ key.last_used_at or '-' }}</td>
+      <td>{{ t('keys.role.' ~ key.role) }}</td>
+      <td>{% for cap in key.capabilities %}{{ t('keys.cap.' ~ cap) }}{% if not loop.last %}; {% endif %}{% else %}—{% endfor %}</td>
+      <td>{% if key.quota %}{{ fmt_number(key.quota) }}{% else %}{{ t('keys.quota.default') }}{% endif %}</td>
+      <td>{{ t('keys.status.' ~ key.status) }}</td>
+      <td>{{ fmt_date(key.created_at) }}</td>
+      <td>{{ fmt_date(key.last_used_at) }}</td>
       <td>
         <form class="inline-form" method="post" action="/admin/ui/keys/{{ key.key_id }}/status">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-          <button name="action" value="activate" type="submit">Activate</button>
-          <button name="action" value="suspend" type="submit">Suspend</button>
-          <button name="action" value="revoke" type="submit">Revoke</button>
+          <button name="action" value="activate" type="submit">{{ t('keys.action.activate') }}</button>
+          <button name="action" value="suspend" type="submit">{{ t('keys.action.suspend') }}</button>
+          <button name="action" value="revoke" type="submit">{{ t('keys.action.revoke') }}</button>
         </form>
         <form class="inline-form" method="post" action="/admin/ui/keys/{{ key.key_id }}/rotate">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-          <button type="submit" title="Generate a new secret and revoke the old one">Rotate</button>
+          <button type="submit" title="{{ t('keys.action.rotate.title') }}">{{ t('keys.action.rotate') }}</button>
         </form>
         {% if key.role != 'admin' %}
         <form class="inline-form" method="post" action="/admin/ui/keys/{{ key.key_id }}/access">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           {% for cap in ['search', 'csv', 'oai', 'preview'] %}
-          <label><input type="checkbox" name="capability" value="{{ cap }}"{% if cap in key.capabilities %} checked{% endif %} /> {{ cap }}</label>
+          <label><input type="checkbox" name="capability" value="{{ cap }}"{% if cap in key.capabilities %} checked{% endif %} /> {{ t('keys.cap.' ~ cap) }}</label>
           {% endfor %}
-          <label>Quota <input name="quota" type="number" min="1" value="{{ key.quota or '' }}" placeholder="default" /></label>
-          <button type="submit">Save access</button>
+          <label>{{ t('keys.col.quota') }} <input name="quota" type="number" min="1" value="{{ key.quota or '' }}" placeholder="{{ t('keys.quota.default') }}" /></label>
+          <button type="submit">{{ t('keys.action.save_access') }}</button>
         </form>
         {% endif %}
       </td>

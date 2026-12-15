@@ -1,21 +1,25 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>Mapping and exposure</h2>
-<h3>Mapped public fields</h3>
+<h2>{{ t('mapping.title') }}</h2>
+<p class="help">{{ t('mapping.lead') }}</p>
+<h3>{{ t('mapping.fields') }}</h3>
 <table>
-  <thead><tr><th>Public field</th><th>Mode</th><th>Source</th><th>Criticality</th></tr></thead>
+  <thead><tr>
+    <th scope="col">{{ t('mapping.col.field') }}</th><th scope="col">{{ t('mapping.col.mode') }}</th>
+    <th scope="col">{{ t('mapping.col.source') }}</th><th scope="col">{{ t('mapping.col.criticality') }}</th>
+  </tr></thead>
   <tbody>
     {% for field, rule in mapping.items() %}
-    <tr><td>{{ field }}</td><td>{{ rule.mode }}</td><td>{{ rule.source or '-' }}</td><td>{{ rule.criticality }}</td></tr>
+    <tr><td>{{ field }}</td><td><code>{{ rule.mode }}</code></td><td>{{ rule.source or '—' }}</td><td>{{ t('mapping.criticality.' ~ rule.criticality) }}</td></tr>
     {% endfor %}
   </tbody>
 </table>
-<h3>Allowed filters</h3>
-<p>{{ allowed_filters|join(', ') }}</p>
-<h3>Allowed facets</h3>
-<p>{{ allowed_facets|join(', ') }}</p>
-<h3>Allowed sorts</h3>
-<p>{{ allowed_sorts|join(', ') }}</p>
-<h3>Allowed include fields</h3>
-<p>{{ allowed_include_fields|join(', ') }}</p>
+<h3>{{ t('mapping.filters') }}</h3>
+<p>{{ allowed_filters|join(', ') or '—' }}</p>
+<h3>{{ t('mapping.facets') }}</h3>
+<p>{{ allowed_facets|join(', ') or '—' }}</p>
+<h3>{{ t('mapping.sorts') }}</h3>
+<p>{{ allowed_sorts|join(', ') or '—' }}</p>
+<h3>{{ t('mapping.include') }}</h3>
+<p>{{ allowed_include_fields|join(', ') or '—' }}</p>
 {% endblock %}

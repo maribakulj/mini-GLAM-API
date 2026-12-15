@@ -19,11 +19,12 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from app.admin_ui.routes import _enforce_csrf, _form, _render, _require_login_key_id
+from app.admin_ui.routes import _enforce_csrf, _error, _form, _render, _require_login_key_id
 from app.errors import AppError
 from app.i18n import EN, resolve_lang, translator
 from app.logging import get_logger
 from app.publication import history
+from app.user_errors import UiError
 
 logger = get_logger("silene.admin_ui.history")
 
@@ -34,16 +35,17 @@ def _t(request: Request) -> Callable[[str], str]:
     return translator(resolve_lang(request))
 
 
-def _message(request: Request, exc: AppError) -> str:
+def _message(request: Request, exc: AppError) -> str | UiError:
+    """The page's own text for ``exc``, else the error catalogue's (decision I-35)."""
     key = f"history.error.{exc.code}"
-    return _t(request)(key) if key in EN else exc.message
+    return _t(request)(key) if key in EN else _error(request, exc)
 
 
 def _page(
     request: Request,
     *,
     message: str | None = None,
-    error: str | None = None,
+    error: str | UiError | None = None,
     confirm: dict[str, Any] | None = None,
     status_code: int = 200,
 ) -> HTMLResponse:

@@ -19,12 +19,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from app.admin_ui.auth import get_ui_key_id
-from app.admin_ui.routes import _enforce_csrf, _form, _render, _require_login
+from app.admin_ui.routes import _enforce_csrf, _error, _form, _render, _require_login
 from app.dashboard import service
 from app.dashboard.text import say, show_date, when
 from app.errors import AppError
 from app.i18n import resolve_lang, translator
 from app.logging import get_logger
+from app.user_errors import UiError
 
 logger = get_logger("silene.admin_ui.dashboard")
 
@@ -34,7 +35,11 @@ _NOTICES = {"level_c": "dashboard.level_c.done", "level_c_withdrawn": "dashboard
 
 
 def _page(
-    request: Request, *, notice: str | None = None, error: str | None = None, status_code: int = 200
+    request: Request,
+    *,
+    notice: str | None = None,
+    error: str | UiError | None = None,
+    status_code: int = 200,
 ) -> HTMLResponse:
     board = service.current()
     return _render(
@@ -63,7 +68,9 @@ def dashboard(request: Request) -> Response:
 
 async def _refused(request: Request, exc: AppError) -> HTMLResponse:
     logger.warning("level_c_acknowledgement_refused", code=exc.code)
-    return await run_in_threadpool(_page, request, error=exc.message, status_code=exc.status_code)
+    return await run_in_threadpool(
+        _page, request, error=_error(request, exc), status_code=exc.status_code
+    )
 
 
 @router.post("/support-level/acknowledge", response_class=HTMLResponse)

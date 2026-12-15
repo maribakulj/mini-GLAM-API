@@ -45,7 +45,7 @@ def test_landing_shows_start_button_when_no_draft(
 ) -> None:
     resp = client.get("/admin/ui/setup")
     assert resp.status_code == 200
-    assert "Start the wizard" in resp.text
+    assert "Start the expert configuration" in resp.text
 
 
 def test_start_creates_draft_and_redirects_to_backend(
@@ -116,7 +116,7 @@ def test_backend_submit_rejects_empty_url(client: TestClient, admin_ui_session: 
         },
     )
     assert resp.status_code == 400
-    assert "Backend URL is required" in resp.text
+    assert "The engine URL is required." in resp.text
 
 
 def test_backend_test_action_probes_fake_adapter_and_records_version(

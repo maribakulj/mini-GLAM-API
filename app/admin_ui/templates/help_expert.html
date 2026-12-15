@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ t('help.expert.title') }}</h2>
+<p class="help">{{ t('help.expert.lead') }}</p>
+
+<div class="panel">
+  <dl>
+    {% for term in ['backend', 'index', 'mapping', 'facet', 'security_profile', 'public_mode', 'rate_limit', 'draft', 'yaml', 'env_var'] %}
+    <dt><strong>{{ t('help.expert.term.' ~ term) }}</strong></dt>
+    <dd>{{ t('help.expert.def.' ~ term) }}</dd>
+    {% endfor %}
+  </dl>
+</div>
+
+<p><a href="/admin/ui/help">{{ t('help.expert.back') }}</a></p>
+{% endblock %}

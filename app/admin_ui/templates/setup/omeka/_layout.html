@@ -12,7 +12,7 @@
   {% endfor %}
 </ol>
 
-{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% include "_notices.html" %}
 
 {% block step %}{% endblock %}
 {% endblock %}

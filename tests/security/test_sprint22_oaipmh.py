@@ -317,7 +317,7 @@ def test_imports_ui_add_and_delete(client: TestClient, admin_ui_session: str) ->
         },
     )
     assert resp.status_code == 200
-    assert "Added source: UI source" in resp.text
+    assert "Source added: UI source" in resp.text
     sources = container.store.list_import_sources()
     created = next(s for s in sources if s.label == "UI source")
 

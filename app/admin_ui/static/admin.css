@@ -10,6 +10,15 @@ nav > a { text-decoration: none; }
 nav > a:hover, nav > a[aria-current] { text-decoration: underline; }
 nav > a[aria-current="page"] { font-weight: bold; }
 .lang-switch { margin-left: auto; }
+/* Expert mode (lot L6-e): its links are grouped under a label, set
+   apart from the simple ones, and its pages carry a banner. */
+.nav-expert { display: inline-flex; gap: 1rem; align-items: center; flex-wrap: wrap; border-left: 2px solid #767676; padding-left: 1rem; }
+.nav-expert > a { text-decoration: none; }
+.nav-expert > a:hover, .nav-expert > a[aria-current] { text-decoration: underline; }
+.nav-expert > a[aria-current="page"] { font-weight: bold; }
+.nav-expert-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: #555; }
+.expert-banner { background: #fff8dd; border: 1px solid #e6cc6e; padding: 0.6rem; margin: 0 0 1rem; }
+.error-detail { font-size: 0.85rem; color: #444; margin: 0.4rem 0 0; }
 
 /* --- Accessibility (lot L6-a) --------------------------------------------- */
 /* Keyboard focus is always visible, whatever the element (WCAG 2.4.7). */

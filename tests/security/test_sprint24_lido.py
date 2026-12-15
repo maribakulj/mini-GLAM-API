@@ -572,4 +572,4 @@ def test_imports_ui_add_rejects_unknown_kind(client: TestClient, admin_ui_sessio
         },
     )
     assert resp.status_code == 400
-    assert "Unknown importer kind" in resp.text
+    assert "Unknown kind of import." in resp.text

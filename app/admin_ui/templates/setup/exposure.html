@@ -1,20 +1,14 @@
 {% extends "setup/_layout.html" %}
 {% block wizard %}
 <div class="panel">
-  <h3>Step 5 — Fields and uses</h3>
-  <p class="help">
-    Tick, for each mapped field, what the public API may do with it:
-    show it, search in it, filter, count (facet), sort or suggest.
-    A field with nothing ticked never leaves Silene, and is never used
-    to find, count or order records. A field that appears later in the
-    source is not published until you approve it here.
-  </p>
+  <h3>{{ t('expert.exposure.title') }}</h3>
+  <p class="help">{{ t('expert.exposure.lead') }}</p>
 
   <form class="stack" method="post" action="/admin/ui/setup/exposure">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
     <table>
       <thead>
-        <tr><th scope="col">Field</th>{% for use in uses %}<th scope="col">{{ use }}</th>{% endfor %}</tr>
+        <tr><th scope="col">{{ t('expert.exposure.field') }}</th>{% for use in uses %}<th scope="col">{{ t('expert.use.' ~ use) }}</th>{% endfor %}</tr>
       </thead>
       <tbody>
         {% for name, approved in matrix.items() %}
@@ -23,7 +17,7 @@
           {% for use in uses %}
           <td>
             <input type="checkbox" name="use" value="{{ name }}:{{ use }}"
-              aria-label="{{ name }}: {{ use }}"
+              aria-label="{{ t('expert.exposure.cell').format(field=name, use=t('expert.use.' ~ use)) }}"
               {% if approved.get(use) %}checked{% endif %} />
           </td>
           {% endfor %}
@@ -31,11 +25,11 @@
         {% endfor %}
       </tbody>
     </table>
-    <p class="help">Only one field can feed suggestions. Search, filter, facet and sort need a field mapped straight from one source field.</p>
+    <p class="help">{{ t('expert.exposure.help') }}</p>
 
     <div class="actions">
-      <button type="submit" name="action" value="next">Save &amp; next</button>
-      <a class="button secondary" href="/admin/ui/setup/security">Back</a>
+      <button type="submit" name="action" value="next">{{ t('expert.save_next') }}</button>
+      <a class="button secondary" href="/admin/ui/setup/security">{{ t('expert.back') }}</a>
     </div>
   </form>
 </div>

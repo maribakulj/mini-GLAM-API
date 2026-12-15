@@ -498,8 +498,8 @@ def test_help_requires_login(client: TestClient) -> None:
 def test_help_renders_for_admin(client: TestClient, admin_ui_session: str) -> None:
     resp = client.get("/admin/ui/help")
     assert resp.status_code == 200
-    assert "Glossary" in resp.text
-    assert "Backend" in resp.text
+    assert "glossary" in resp.text
+    assert "Source" in resp.text
 
 
 # ---------------------------------------------------------------------------

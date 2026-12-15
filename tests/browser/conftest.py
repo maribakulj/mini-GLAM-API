@@ -23,6 +23,12 @@ from tests.browser._harness import new_context, seed_backup, seed_wizard_draft
 
 REQUIRED_ENV = "SILENE_TEST_BROWSER"
 
+# Playwright's sync API keeps its event loop current in the thread while
+# it is started: an asyncio test run after it in the same process (an
+# xdist worker of the default suite) fails with "cannot be called from a
+# running event loop". The browser, the server and the contexts therefore
+# live for one module, never for the whole session.
+
 
 def _unavailable(reason: str) -> None:
     if os.environ.get(REQUIRED_ENV) == "required":
@@ -30,7 +36,7 @@ def _unavailable(reason: str) -> None:
     pytest.skip(reason)
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def chromium() -> Iterator[Any]:
     """A headless Chromium, or a skip saying why there is none."""
     try:
@@ -50,7 +56,7 @@ def chromium() -> Iterator[Any]:
         manager.stop()
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def server(tmp_path_factory: pytest.TempPathFactory, chromium: Any) -> Iterator[str]:
     """``http://127.0.0.1:<port>`` of a fresh install served by uvicorn."""
     home = tmp_path_factory.mktemp("browser-home")
@@ -60,7 +66,7 @@ def server(tmp_path_factory: pytest.TempPathFactory, chromium: Any) -> Iterator[
         yield f"http://127.0.0.1:{port}"
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def contexts(chromium: Any, server: str) -> Iterator[Callable[[str, bool], Any]]:
     """``contexts(lang, signed_in)``: one browser context per pair, reused."""
     made: dict[tuple[str, bool], Any] = {}

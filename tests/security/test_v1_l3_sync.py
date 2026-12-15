@@ -753,7 +753,7 @@ def test_the_admin_ui_run_button_queues_a_job(
     src = container.store.add_import_source(label="o", kind="oaipmh", url=OAI_URL)
     resp = client.post(f"/admin/ui/imports/{src.id}/run", data={"csrf_token": admin_ui_session})
     assert resp.status_code == 202
-    assert "queued as job" in resp.text
+    assert "queued as task" in resp.text
     assert [j.source_id for j in container.jobs.repository.recent()] == [f"source-{src.id}"]
 
 

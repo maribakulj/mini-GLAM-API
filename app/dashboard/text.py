@@ -2,31 +2,27 @@
 
 ``dashboard.msg.<message>`` is a sentence with ``{name}`` fields taken
 from the indicator's value. A value that was not measured is said as
-unknown, never left out; dates are shown in UTC, to the minute.
+unknown, never left out; dates are shown in UTC, to the minute, as the
+language writes them.
 """
 
 from __future__ import annotations
 
 import string
 from collections.abc import Callable
-from datetime import datetime, timezone
 from typing import Any
 
 from app.dashboard.models import Indicator
+from app.l10n import format_date, format_number
 
 Translate = Callable[[str], str]
 
 
 def show_date(moment: str | None, t: Translate) -> str:
+    """``moment`` in UTC, as the language of ``t`` writes dates (lot L6-e)."""
     if not moment:
         return t("dashboard.unknown")
-    try:
-        parsed = datetime.fromisoformat(moment.replace("Z", "+00:00"))
-    except ValueError:
-        return moment
-    if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(timezone.utc)
-    return parsed.strftime("%Y-%m-%d %H:%M") + " UTC"
+    return format_date(moment, getattr(t, "lang", "en"))
 
 
 def _show(key: str, value: Any, t: Translate) -> str:
@@ -41,6 +37,9 @@ def _show(key: str, value: Any, t: Translate) -> str:
         return "; ".join(shown) if shown else t("dashboard.none")
     if isinstance(value, str) and (key.endswith("_at") or key in {"last_success", "deadline"}):
         return show_date(value, t)
+    if isinstance(value, int | float):
+        lang = getattr(t, "lang", "en")
+        return format_number(value, lang, digits=1 if isinstance(value, float) else 0)
     return str(value)
 
 
