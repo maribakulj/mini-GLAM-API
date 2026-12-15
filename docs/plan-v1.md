@@ -424,6 +424,8 @@ Revue indépendante (Opus, plage `fe0cd9c..cab7ce1`) : aucune faille d'échappem
 
 Écarts assumés : pas de recherche par phrase sur Solr (guillemets échappés) ; Solr ne refuse pas un tri multivalué, Silene le bloque ; les `invariants` d'un gestionnaire `/select` qui forceraient `defType`, `qf` ou `expandMacros` l'emporteraient sur Silene (documenté dans INSTALL, non détecté) ; une erreur `maxClauseCount` est réessayée une fois par la couche HTTP avant d'être classée.
 
+PR [#42](https://github.com/maribakulj/mini-GLAM-API/pull/42) vers `main` : CI GitHub verte sur ses 15 jobs (dont Solr 9.11 et 10.1 en conteneur et la qualification Omeka S) ; non fusionnée.
+
 ## L5 — Profils restants
 
 Koha (OAI-PMH, SRU), PMB (entrepôt OAI), AtoM (OAI DC, EAD en option), CollectiveAccess (API Providence), SRU générique. Chaque profil est qualifié au niveau A sur une instance réelle, visibilité comprise.
