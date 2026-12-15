@@ -257,6 +257,17 @@ else
   build "$ROOT" silene:e2e
   CURRENT=silene:e2e
 fi
+# I-27: the image carries the license it declares.
+license_text="$(docker run --rm --network none "$CURRENT" cat /usr/share/doc/silene/LICENSE)" \
+  || fail "no /usr/share/doc/silene/LICENSE in $CURRENT"
+case "$license_text" in
+  *"Apache License"*"Version 2.0"*) ;;
+  *) fail "/usr/share/doc/silene/LICENSE in $CURRENT is not the Apache License 2.0" ;;
+esac
+[ "$(docker run --rm --network none "$CURRENT" python -c "
+import importlib.metadata as m; print(m.metadata('silene-api')['License-Expression'])")" = Apache-2.0 ] \
+  || fail "the installed package does not declare License-Expression: Apache-2.0"
+log "license: Apache-2.0 (LICENSE in the image, package metadata)"
 EXPECTED="$(in_volume "$CURRENT" "
 from app.storage.migrations import MIGRATIONS; print(max(m.version for m in MIGRATIONS))")"
 BEFORE_SCHEMA="$(in_volume "$CURRENT" "$STATE_SCHEMA_PY")"

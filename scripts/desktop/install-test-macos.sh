@@ -9,9 +9,15 @@
 # 2. with a PATH where no Python resolves: `Silene --selfcheck`
 #    (`silene selfcheck` run by the bundle's own interpreter), then a
 #    headless launch (SILENE_DESKTOP_HEADLESS=1, no window, no dialog);
-# 3. probe.sh: the assistant answers on loopback;
-# 4. stops the app (SIGTERM, graceful) and uninstalls (bundle removed,
-#    receipt forgotten); the user data stay, as with every uninstall.
+# 3. probe.sh --desktop: the assistant answers on loopback, and the
+#    sign-in's session cookie is HttpOnly, SameSite=Strict, not Secure
+#    (decision I-28);
+# 4. stops the app (SIGTERM, graceful);
+# 5. `Silene --webview-check`: the real window (WKWebView) follows the
+#    one-time link to the setup wizard's form (I-28); a window that cannot
+#    open fails the test;
+# 6. uninstalls (bundle removed, receipt forgotten); the user data stay,
+#    as with every uninstall.
 #
 # Logs (installer, launcher.log, app output) go to $INSTALL_TEST_LOGS.
 # Written for the bash 3.2 of macOS.
@@ -102,7 +108,7 @@ grep -q '"fts5": true' "$data/logs/launcher.log" || fail "FTS5 missing in the bu
 echo "== Headless launch on 127.0.0.1:$port"
 "${no_python[@]}" SILENE_DESKTOP_HEADLESS=1 "$binary" --port "$port" > "$logs/app.out" 2>&1 &
 app_pid=$!
-"$here/probe.sh" "http://127.0.0.1:$port" "$data/data/bootstrap_admin.key" 180 "$app_pid"
+"$here/probe.sh" --desktop "http://127.0.0.1:$port" "$data/data/bootstrap_admin.key" 180 "$app_pid"
 
 echo "== Stop (SIGTERM)"
 kill -TERM "$app_pid"
@@ -119,6 +125,20 @@ case "$status" in
 esac
 grep -q 'Application shutdown complete' "$data/logs/launcher.log" ||
   fail "no graceful shutdown in launcher.log"
+
+echo "== Webview round trip (--webview-check, WKWebView)"
+status=0
+run_bounded 300 "${no_python[@]}" "$binary" --webview-check --port "$port" \
+  > "$logs/webview-check.out" 2>&1 || status=$?
+cat "$logs/webview-check.out"
+# One JSON line, on stdout and in launcher.log; it never holds the link.
+report=$(sed -n 's/.*desktop_webview_check //p' "$data/logs/launcher.log" | tail -n 1)
+echo "webview check: ${report:-no report}"
+[ "$status" = 0 ] || fail "Silene --webview-check exited with $status: ${report:-no report}"
+printf '%s\n' "$report" | grep -q '"ok": true' || fail "webview check not ok: $report"
+if grep -Eq 'setup-otp/[A-Za-z0-9_-]{16}' "$logs/webview-check.out" "$data/logs/launcher.log"; then
+  fail "the one-time link reached a log"
+fi
 
 echo "== Uninstall"
 sudo rm -rf "$app"

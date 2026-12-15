@@ -156,16 +156,20 @@ def test_show_native_dialog_uses_osascript_on_darwin(
 
     executed: list[list[str]] = []
 
-    class _FakeCompleted:
-        returncode = 0
+    class _FakeDialog:
+        def wait(self, timeout=None):  # type: ignore[no-untyped-def]
+            return 0
 
-    def _fake_run(cmd, *args, **kwargs):  # type: ignore[no-untyped-def]
+    def _fake_popen(cmd, *args, **kwargs):  # type: ignore[no-untyped-def]
         executed.append(list(cmd))
-        return _FakeCompleted()
+        return _FakeDialog()
 
+    import subprocess as real_subprocess
     import types
 
-    fake_subprocess = types.SimpleNamespace(run=_fake_run)
+    fake_subprocess = types.SimpleNamespace(
+        Popen=_fake_popen, TimeoutExpired=real_subprocess.TimeoutExpired
+    )
     monkeypatch.setitem(sys.modules, "subprocess", fake_subprocess)  # type: ignore[arg-type]
     assert desktop.show_native_dialog("Hi", "There") is True
     assert executed and executed[0][0] == "osascript"

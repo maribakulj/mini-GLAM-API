@@ -313,7 +313,7 @@ def test_macos_install_test_covers_install_selfcheck_launch_and_uninstall() -> N
         '"$binary" --selfcheck',
         '"fts5": true',
         "SILENE_DESKTOP_HEADLESS=1",
-        'probe.sh" "http://127.0.0.1:$port"',
+        'probe.sh" --desktop "http://127.0.0.1:$port"',
         "kill -TERM",
         "Application shutdown complete",
         "uninstall removed the user data",
@@ -632,16 +632,24 @@ def test_server_is_app_main_with_lifespan_and_no_proxy_headers(
     assert kwargs.get("lifespan", "auto") != "off"  # the I-19 marker runs there
 
 
+def _started(server: Any) -> Any:
+    server.start()
+    return server
+
+
 def test_a_window_never_opens_on_a_server_that_did_not_start(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A refused lifespan (e.g. I-19 suspension failed) ends the thread."""
 
-    def refused(host: str, port: int) -> None:
-        raise SystemExit(3)  # what uvicorn does when the lifespan fails
+    class Refused(desktop.BackgroundServer):
+        def start(self) -> None:
+            # What uvicorn.Server.run does when the lifespan fails: returns
+            # without serving.
+            self.thread = threading.Thread(target=lambda: None)
+            self.thread.start()
 
-    monkeypatch.setattr(desktop, "_run_server", refused)
-    monkeypatch.setattr(threading, "excepthook", lambda *_: None)
+    monkeypatch.setattr(desktop, "_start_server", lambda h, p: _started(Refused(h, p)))
     webview = type(sys)("webview")
     webview.create_window = lambda *a, **k: pytest.fail("window opened")  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "webview", webview)
@@ -714,8 +722,11 @@ def test_headless_bundle_entry_serves_the_assistant_and_honours_a_restore(
         with httpx.Client(base_url=base, timeout=5) as client:
             signed_in = client.post("/admin/login", data={"api_key": key})
             assert signed_in.status_code == 303
-            # The session cookie is Secure: browsers (and curl) send it to
-            # loopback over http, httpx does not; send it by hand.
+            # The launcher's loopback server leaves Secure out (I-28), in
+            # --headless too; HttpOnly and SameSite=Strict stay.
+            set_cookie = signed_in.headers["set-cookie"].lower()
+            assert "httponly" in set_cookie and "samesite=strict" in set_cookie
+            assert "secure" not in set_cookie.replace("samesite", "")
             session = "; ".join(f"{k}={v}" for k, v in signed_in.cookies.items())
             client.cookies.clear()
             wizard = client.get("/admin/ui/setup", headers={"Cookie": session})

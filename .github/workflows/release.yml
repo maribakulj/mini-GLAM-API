@@ -41,6 +41,7 @@ on:
       # The desktop installers are release gates (I-24).
       - ".github/workflows/desktop-package.yml"
       - "app/desktop.py"
+      - "app/auth/session_cookie.py"
       - "packaging/desktop/**"
       - "scripts/desktop/**"
   # Always a dry run (I-20): the tag push is the only way to publish, and a
@@ -384,6 +385,26 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install build==1.6.1
           python -m build
+
+      # I-27: the wheel declares the license LICENSE grants (PEP 639) and
+      # carries the file.
+      - name: License metadata (Apache-2.0)
+        run: |
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          [ "${#wheels[@]}" = 1 ] || { echo "::error::expected one wheel, got ${#wheels[@]}"; exit 1; }
+          metadata=$(unzip -p "${wheels[0]}" '*.dist-info/METADATA')
+          grep '^License' <<<"$metadata"
+          grep -qx 'License-Expression: Apache-2.0' <<<"$metadata" \
+            || { echo "::error::the wheel does not declare License-Expression: Apache-2.0"; exit 1; }
+          grep -qx 'License-File: LICENSE' <<<"$metadata" \
+            || { echo "::error::the wheel does not declare License-File: LICENSE"; exit 1; }
+          if grep -q '^License: ' <<<"$metadata"; then
+            echo "::error::the wheel still carries a free-text License field"; exit 1
+          fi
+          license=$(unzip -p "${wheels[0]}" '*.dist-info/licenses/LICENSE')
+          grep -q 'Apache License' <<<"$license" \
+            || { echo "::error::the wheel does not carry LICENSE"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:

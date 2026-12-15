@@ -5,7 +5,8 @@ desktop launcher's tray menu, later) a cheap way to tell the operator
 whether their installed version is current.
 
 We don't bundle a signed auto-updater — Briefcase ships its own on
-macOS/Windows and Linux AppImage users run their own updater chain.
+macOS/Windows; on Linux, the server archive upgrades through
+``install.sh`` (or a new extraction, in user mode).
 All we do here is:
 
 - report the running version (``app.__version__``) and the running

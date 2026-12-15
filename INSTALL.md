@@ -71,17 +71,22 @@ its checkpoint, except an upload, whose file is removed: upload it again.
 | `silene-<v>-preview-windows-x64.msi` | Windows 10/11 x64 | GitHub runner `windows-2025` |
 | `silene-<v>-preview-macos-arm64.pkg` | macOS 11+ on Apple silicon | GitHub runner `macos-15` (arm64) |
 
-There is no Linux desktop package: Briefcase 0.4.8's AppImage does not
-build this app, and on Linux the server archive and the OCI image cover
-the same need (`pip install ".[desktop]"` then `silene-desktop` still
-works from a checkout).
+There is no Linux desktop package (decision I-26): a Linux workstation
+uses the server archive in user mode, without root and without
+installing anything ([Linux workstation](#linux-workstation-the-server-archive-in-user-mode)).
+`pip install ".[desktop]"` then `silene-desktop` still works from a
+checkout; without WebKitGTK or a display, run it with `--headless`.
 
 Each installer embeds its own Python runtime: nothing else is needed.
 Every release run builds them (`release.yml`, job `desktop`, a release
 gate, decision I-24) and, on the same clean runner, installs the package,
 runs `silene selfcheck` from the installed app with no Python on the
 `PATH`, launches it headless, signs in to the setup assistant on
-loopback, stops it and uninstalls it (`scripts/desktop/`). Pull requests
+loopback (the session cookie must be `HttpOnly`, `SameSite=Strict` and
+not `Secure`, see below), stops it, then runs `--webview-check`: the real
+window (WebView2, WKWebView) follows the one-time link and must show the
+setup wizard's form; a window that cannot open fails the gate, it is
+never skipped. Then it uninstalls the app (`scripts/desktop/`). Pull requests
 touching the desktop app run the same test (`desktop-package.yml`). The
 `desktop` job reads no secret and signs nothing; once the signing
 services exist, the jobs `sign-windows` (SignPath) and `sign-macos`
@@ -140,6 +145,16 @@ Options of the installed executable (`Silene.exe`,
 | `--selfcheck` | `silene selfcheck --json` (SQLite, FTS5, paths, instance lock) with the bundle's interpreter; exit 1 on failure |
 | `--headless`, or `SILENE_DESKTOP_HEADLESS=1` | serve on `127.0.0.1` without window, dialog or one-time link; sign in at `/admin/login` with the admin key (`data/bootstrap_admin.key`) |
 | `--port N` | this loopback port (refused if busy) instead of the first free one from 8765 |
+| `--webview-check` | open the real window on the one-time link, check through the web view that the setup wizard's form shows, print one JSON line (never the link: also in `launcher.log`), stop; exit 0, or 1 when the wizard did not show or no window could open. The installers' CI gate (decision I-28); refused with `--headless` |
+
+Exit codes of the launcher:
+
+| Code | Meaning |
+|---|---|
+| `0` | stopped normally (window closed, `--selfcheck` or `--webview-check` passed) |
+| `1` | start refused: a migration failed (backup restored) or was refused, the server did not start, or `--selfcheck` / `--webview-check` failed |
+| `2` | the `--port` asked for is busy |
+| `3` | windowed launch with neither a window nor a dialog: the server stopped, port and instance lock are free; the reason is on the terminal's stderr and in `launcher.log`, with `--headless` as the way to serve without a window (decision I-29) |
 
 The launcher writes its output to a log file under `SILENE_HOME`, because
 the Windows build is windowed (no attached console); `--selfcheck`
@@ -155,11 +170,77 @@ terminal when running the launcher from a shell.
 If the embedded `pywebview` window fails to open (missing WebView2 on
 Windows 10 < 1803, missing WebKitGTK on a minimal Linux) the launcher
 falls back to a native message box with the URL to paste into any
-browser; the server itself is unaffected. If the server itself does not
-start, no window opens: a message box points to `launcher.log`.
+browser; once the box is shown (on macOS, as soon as `osascript` runs:
+a box nobody clicked within 10 s stays on screen and still counts), the
+server keeps serving. When no message box can be shown either (no
+display, no tkinter), nothing serves invisibly: the launcher stops the
+server, writes on the terminal's stderr that nothing is served, names
+`silene-desktop --headless` and where the admin key is (never the
+one-time link, which expires by itself after 5 minutes), and exits with
+code 3 (decision I-29). If the server itself does not start, no window
+opens: a message box points to `launcher.log`.
+
+**Session cookie on the desktop (decision I-28).** The admin session
+cookie is `Secure` everywhere (SEC-14), except on the desktop launcher's
+own loopback server: there it is sent without `Secure`, still `HttpOnly`
+and `SameSite=Strict`. On `http://127.0.0.1` the traffic never leaves
+the machine, and some WebKit versions (WKWebView, Safari) drop a
+`Secure` cookie there, which would send the window back to the sign-in
+page. The exception holds only when all of these do: the process was
+started by the launcher (an in-memory flag, which no `SILENE_*` variable
+and no configuration key can set), it listens on a loopback address
+(the launcher refuses any other), the request comes from the machine
+itself with a loopback `Host` and no relay header (I-17), no
+`network.public_base_url` is declared, and `auth.admin_cookie_samesite`
+is `strict` or `lax`. `silene run`, `silene start`, the server archive
+and the image are not concerned.
 
 Signing: the steps exist in `release.yml` and stay inactive without the
 certificates (decisions D-6, I-25, [docs/signing.md](./docs/signing.md)).
+
+## Linux workstation: the server archive in user mode
+
+There is no Linux desktop package (decision I-26). To evaluate Silene on
+a Linux workstation, use the [server archive](#linux-server-archive-and-systemd-service)
+without installing it: no root, no Python on the machine, nothing
+written outside your home directory. Tested in CI on Ubuntu 22.04 and
+24.04, Debian 12 and Rocky Linux 9, x86_64 and aarch64, by an ordinary
+account in a container (`scripts/server-archive/test-user-mode.sh`, in
+the `server-archive` workflow, a release gate).
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing     # next to the downloaded archive
+tar -xzf silene-server-<version>-linux-<arch>.tar.gz -C ~
+~/silene-server-<version>-linux-<arch>/bin/silene selfcheck --json   # "fts5": true
+~/silene-server-<version>-linux-<arch>/bin/silene start
+```
+
+`bin/silene start` creates the configuration and the admin key, opens
+your browser on a one-time link to the setup wizard (`--no-browser` to
+skip it; the link is printed only on a terminal) and serves on
+`http://127.0.0.1:8000` (`--port N` for another port). It says where
+the admin key is: sign in at `/admin/login` with it if the link has
+expired. Stop it with **Ctrl+C**.
+
+**Data.** Without `/etc/silene/silene.env` (no service installed),
+`bin/silene` keeps the data in `$XDG_DATA_HOME/silene`, by default
+`~/.local/share/silene` (configuration, state, admin key in
+`data/bootstrap_admin.key`, logs, backups), the same directory as
+`silene-desktop` on Linux; `SILENE_HOME` chooses another one. The
+extracted archive is never written to: a newer version is a new
+extraction that finds the same data (a pending schema migration runs
+behind a backup at start, decision I-12).
+
+**Remove.** Stop it, then delete the two directories:
+
+```bash
+rm -rf ~/silene-server-<version>-linux-<arch> ~/.local/share/silene
+```
+
+This path has no window and no one-click start: it is a command in a
+terminal (the gap with the specification is recorded in I-26). For a
+service that starts with the machine, install the archive as root
+(*Linux server* below).
 
 ## Admin access
 

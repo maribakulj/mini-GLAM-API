@@ -10,9 +10,15 @@ Install test of the Windows x64 MSI preview on a clean runner
 2. with a PATH where no Python resolves: `Silene.exe --selfcheck`
    (`silene selfcheck` run by the bundle's own interpreter), then a
    headless launch (SILENE_DESKTOP_HEADLESS=1: no window, no dialog);
-3. the assistant answers on loopback (same probe as probe.sh, curl.exe);
-4. stops the app and uninstalls (msiexec /x); the user data in
-   %APPDATA%\Silene stay, as with every uninstall.
+3. the assistant answers on loopback (same probe as probe.sh --desktop,
+   curl.exe): the sign-in's session cookie is HttpOnly, SameSite=Strict
+   and not Secure (decision I-28);
+4. stops the app;
+5. `Silene.exe --webview-check`: the real window (WebView2) follows the
+   one-time link to the setup wizard's form (I-28); a window that cannot
+   open fails the test;
+6. uninstalls (msiexec /x); the user data in %APPDATA%\Silene stay, as
+   with every uninstall.
 
 Logs (msiexec, launcher.log) go to $env:INSTALL_TEST_LOGS.
 #>
@@ -137,12 +143,22 @@ try {
     $form = Join-Path $work 'key'
     [IO.File]::WriteAllText($form, (Get-Content $keyFile -Raw).Trim())
     $jar = Join-Path $work 'jar'
+    $headers = Join-Path $work 'headers'
     try {
-        $status = Get-Status @('-c', $jar, '-b', $jar, '--data-urlencode', "api_key@$form", "$base/admin/login")
+        $status = Get-Status @('-D', $headers, '-c', $jar, '-b', $jar, '--data-urlencode', "api_key@$form", "$base/admin/login")
     } finally {
         Remove-Item -Force $form
     }
     if ($status -ne '303') { Fail "signing in with the admin key answered $status, not 303" }
+    # The attributes only: the cookie's value is a credential, never printed.
+    $cookies = @(Get-Content $headers | Where-Object { $_ -match '^set-cookie:\s*silene_admin_session=' })
+    if ($cookies.Count -ne 1) { Fail 'the sign-in did not set exactly one session cookie' }
+    $attributes = @(($cookies[0] -split ';' | Select-Object -Skip 1) | ForEach-Object { $_.Trim().ToLowerInvariant() })
+    if ($attributes -notcontains 'httponly') { Fail 'the session cookie is not HttpOnly' }
+    if ($attributes -notcontains 'samesite=strict') { Fail 'the session cookie is not SameSite=Strict' }
+    if ($attributes -contains 'secure') { Fail 'the desktop session cookie is Secure on loopback (I-28)' }
+    Remove-Item -Force $headers
+    Write-Output 'probe: session cookie HttpOnly, SameSite=Strict, not Secure (desktop, loopback)'
     $status = Get-Status @('-b', $jar, "$base/admin/ui/setup")
     $body = Get-Content (Join-Path $work 'body') -Raw
     if ($status -ne '200' -or $body -notmatch 'action="/admin/ui/setup/start"') {
@@ -157,6 +173,20 @@ try {
     Stop-Process -Id $app.Id -Force
     if (-not $app.WaitForExit(60000)) { Fail 'the app did not stop within 60 s' }
     $app = $null
+
+    Write-Output '== Webview round trip (--webview-check, WebView2)'
+    Remove-Item Env:SILENE_DESKTOP_HEADLESS
+    $code = Invoke-Bounded -File $exe -Arguments @('--webview-check', '--port', "$Port") -Seconds 300
+    # One JSON line, in launcher.log (the windowed build has no console);
+    # it never holds the link.
+    $report = Select-String -Path $launcherLog -Pattern 'desktop_webview_check (\{.*\})$' |
+        Select-Object -Last 1 | ForEach-Object { $_.Matches[0].Groups[1].Value }
+    Write-Output "webview check: $report"
+    if ($code -ne 0) { Fail "Silene.exe --webview-check exited with $code`: $report" }
+    if (-not $report -or ($report | ConvertFrom-Json).ok -ne $true) { Fail "webview check not ok: $report" }
+    if (Select-String -Path $launcherLog -Pattern 'setup-otp/[A-Za-z0-9_-]{16}' -Quiet) {
+        Fail 'the one-time link reached launcher.log'
+    }
 
     Write-Output '== Uninstall (msiexec /x)'
     $code = Invoke-Bounded -File 'msiexec.exe' -Seconds 600 -Arguments @(

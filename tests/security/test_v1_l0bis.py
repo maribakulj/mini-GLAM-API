@@ -414,19 +414,34 @@ def test_silene_start_does_not_print_the_admin_key(
     assert "Admin key" in printed
 
 
+class _IdleServer:
+    """The windowed launcher's server, stubbed: already stopped."""
+
+    def is_alive(self) -> bool:
+        return False
+
+    def join(self) -> None:
+        return None
+
+    def stop(self, timeout: float = 0) -> bool:
+        return True
+
+
 def test_desktop_launcher_keeps_the_one_time_link_out_of_launcher_log(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from app import desktop
 
     monkeypatch.setattr(desktop, "prepare_state_and_mint_otp", lambda: ("k", "OTP-SECRET-XYZ"))
-    monkeypatch.setattr(desktop, "_run_server", lambda host, port: None)
+    monkeypatch.setattr(desktop, "_start_server", lambda host, port: _IdleServer())
     monkeypatch.setattr(desktop, "_wait_for_server", lambda *a, **k: True)
 
     # ``None`` in sys.modules makes ``import webview`` raise ImportError.
     monkeypatch.setitem(__import__("sys").modules, "webview", None)
     dialogs: list[str] = []
-    monkeypatch.setattr(desktop, "show_native_dialog", lambda _t, body: dialogs.append(body))
+    monkeypatch.setattr(
+        desktop, "show_native_dialog", lambda _t, body: dialogs.append(body) or True
+    )
     assert desktop.launch(host="127.0.0.1", port=54321) == 0
     # capsys is not a TTY, exactly like launcher.log: the link is not printed...
     captured = capsys.readouterr()
@@ -579,7 +594,7 @@ def test_review_desktop_launcher_without_stdout(
     from app import desktop
 
     monkeypatch.setattr(desktop, "prepare_state_and_mint_otp", lambda: ("k", "OTP"))
-    monkeypatch.setattr(desktop, "_run_server", lambda host, port: None)
+    monkeypatch.setattr(desktop, "_start_server", lambda host, port: _IdleServer())
     monkeypatch.setattr(desktop, "_wait_for_server", lambda *a, **k: True)
     monkeypatch.setattr(desktop, "show_native_dialog", lambda *_a: True)
     monkeypatch.setitem(sys.modules, "webview", None)

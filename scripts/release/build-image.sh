@@ -120,7 +120,7 @@ docker buildx build --builder "$builder" --platform "$platform" \
   --label "org.opencontainers.image.source=$source_url" \
   --label "org.opencontainers.image.revision=$revision" \
   --label "org.opencontainers.image.version=$label" \
-  --label "org.opencontainers.image.licenses=MIT" \
+  --label "org.opencontainers.image.licenses=Apache-2.0" \
   --output "type=oci,dest=$out/$name.tar.part,rewrite-timestamp=true" \
   -f "$dockerfile" "${extra[@]}" "$ROOT"
 mv "$out/$name.tar.part" "$out/$name.tar"

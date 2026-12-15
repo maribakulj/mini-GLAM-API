@@ -3,7 +3,9 @@ name: Server archive
 # Linux server archive (lot L7-a, decision D-6, TST-23): build
 # silene-server-<v>-linux-<arch>.tar.gz for x86_64 and aarch64, install it
 # offline in containers of the declared systems, and under a real systemd
-# on the runner (install, upgrade, rollback, uninstall). Nothing is
+# on the runner (install, upgrade, rollback, uninstall). The same
+# containers run it in user mode, the Linux workstation path (decision
+# I-26): extracted by an ordinary account, no root, no Python. Nothing is
 # published here: the archives are workflow artifacts, which release.yml
 # (lot L7-c) calls this workflow for, then sums, signs and releases.
 
@@ -11,6 +13,7 @@ on:
   pull_request:
     paths:
       - "scripts/server-archive/**"
+      - "scripts/desktop/probe.sh"
       - "app/**"
       - "pyproject.toml"
       - "requirements.txt"
@@ -74,7 +77,7 @@ jobs:
           retention-days: 7
 
   containers:
-    name: Offline install (${{ matrix.image }}, ${{ matrix.arch }})
+    name: Offline install and user mode (${{ matrix.image }}, ${{ matrix.arch }})
     needs: build
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     strategy:
@@ -101,6 +104,21 @@ jobs:
             -v "$PWD/dist/server-archive:/dist:ro" \
             -v "$PWD/scripts/server-archive:/t:ro" \
             "$IMAGE" bash /t/test-install.sh "/dist/silene-server-${version}-linux-${ARCH}.tar.gz"
+
+      # Linux workstation (I-26): a fresh container, an ordinary account,
+      # no install.sh. The network only lets root install curl for probe.sh
+      # when the image has none; Silene itself downloads nothing.
+      - name: Workstation, user mode (I-26)
+        env:
+          IMAGE: ${{ matrix.image }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)
+          docker run --rm \
+            -v "$PWD/dist/server-archive:/dist:ro" \
+            -v "$PWD/scripts/server-archive:/t:ro" \
+            -v "$PWD/scripts/desktop:/d:ro" \
+            "$IMAGE" bash /t/test-user-mode.sh "/dist/silene-server-${version}-linux-${ARCH}.tar.gz"
 
   systemd:
     name: systemd install, upgrade, rollback (${{ matrix.arch }})

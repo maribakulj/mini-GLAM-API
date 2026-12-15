@@ -77,10 +77,27 @@ sudo /opt/silene/current/uninstall.sh            # keeps /var/lib/silene and /et
 sudo /opt/silene/current/uninstall.sh --purge    # deletes them, and the silene account
 ```
 
+## Workstation: user mode, no installation
+
+To evaluate Silene on a Linux workstation, run the archive as yourself,
+without `install.sh` and without root:
+
+```sh
+tar -xzf silene-server-<version>-linux-<arch>.tar.gz -C ~
+~/silene-server-<version>-linux-<arch>/bin/silene start    # Ctrl+C to stop
+```
+
+`silene start` opens your browser on the setup wizard and serves on
+`http://127.0.0.1:8000`. Without `/etc/silene/silene.env`, the data go to
+`$XDG_DATA_HOME/silene` (by default `~/.local/share/silene`), never into
+this directory; the admin key is `data/bootstrap_admin.key` there. To
+remove everything, delete this directory and that one.
+
 ## Contents
 
 - `bin/silene`: the launcher; it runs the bundled Python only.
 - `python/`: the runtime and the installed packages.
 - `BUILDINFO`: version, architecture, runtime release and checksum, commit.
 - `MANIFEST.sha256`: the checksum of every file; `install.sh` checks it.
+- `LICENSE`: the Apache License 2.0, under which Silene is distributed.
 - `share/requirements.frozen.txt`: the exact package versions.

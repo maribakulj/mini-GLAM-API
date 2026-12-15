@@ -23,7 +23,7 @@ proposal under review; `SPECS.md` stays the specification in force.
 
 ### V1 conformity, lot L7: distribution
 
-Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13, I-19, I-20 to I-25, I-30.
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13, I-19, I-20 to I-30.
 
 - **Linux server archive (L7-a).** Decision D-6, I-12, INS-10, TST-23.
   Tests: `tests/security/test_v1_l7a_server_archive.py`, the
@@ -415,6 +415,73 @@ Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13, I-19, I
     variables); INSTALL, *Verifying a release* (approval, draft, signed
     installers), *Release dry run* (dispatch before tagging) and the new
     *Re-running a release*; README; plan, *Écarts L7-e*.
+
+- **Linux workstation, licence, desktop cookie and display (L7-e, part
+  2).** Decisions I-26, I-27, I-28, I-29. Tests:
+  `tests/security/test_v1_l7e_desktop.py` and
+  `tests/security/test_v1_l7e_workstation_license.py` (new);
+  `test_v1_l7d_desktop.py`, `test_v1_l0bis.py`,
+  `test_sprint21_windows_polish.py` and `test_v1_l7a_server_archive.py`
+  adjusted to the stoppable server and the new script.
+  - *Linux workstation (I-26).* No Linux desktop package: the
+    workstation path is the server archive in user mode. The
+    `server-archive` workflow (a release gate) runs the new
+    `scripts/server-archive/test-user-mode.sh` in the same containers as
+    the offline install (Ubuntu 22.04 and 24.04, Debian 12, Rocky Linux
+    9; x86_64 and aarch64): an ordinary account extracts the archive in
+    its home, `bin/silene selfcheck --json` with no Python on the `PATH`
+    reports `"fts5": true`, `bin/silene start --no-browser --port 8765`
+    serves and `scripts/desktop/probe.sh` signs in with the key file
+    `start` names, Ctrl+C stops it, and nothing under `/etc`, `/opt` or
+    `/var/lib` nor in the extracted archive has changed. The test found
+    one gap, fixed: without `/etc/silene/silene.env`, `bin/silene` used
+    the current directory as `SILENE_HOME` (the lock file and the data
+    landed in the extracted archive); it now uses
+    `${XDG_DATA_HOME:-~/.local/share}/silene`, like `silene-desktop` on
+    Linux. INSTALL, *Linux workstation*; first-launch (Linux); README
+    (artifact table); the site's Linux card.
+  - *Apache-2.0 everywhere (I-27).* `LICENSE` grants the rights;
+    `[project]` now declares `license = "Apache-2.0"` and
+    `license-files = ["LICENSE"]` (PEP 639, `setuptools>=77` in
+    `[build-system]`; the lockfiles are unchanged), the image label
+    `org.opencontainers.image.licenses` says `Apache-2.0`, the image
+    carries `/usr/share/doc/silene/LICENSE` (checked by `docker-e2e.sh`
+    with the installed package's `License-Expression`), the server
+    archive carries `LICENSE` at its root, and the `wheel` job of
+    `release.yml` checks `License-Expression: Apache-2.0`,
+    `License-File: LICENSE` and the file in the wheel. CONTRIBUTING,
+    the site and the README *License* section name the Apache License
+    2.0. The dated audit is not rewritten.
+  - *Desktop session cookie (I-28).* `app/auth/session_cookie.py`
+    decides the `Secure` attribute of the admin session cookie
+    wherever it is set or cleared (sign-in, one-time link, sign-out,
+    rotation): it is left out only when the process is the desktop
+    launcher's (an in-memory flag on the container that `app.desktop`
+    alone sets, before uvicorn starts, never read from a variable or the
+    configuration), the server listens on and was reached on a loopback
+    address, the request passes I-17's loopback exception (loopback
+    `Host` and raw peer, no relay header), no `network.public_base_url`
+    is declared and `SameSite` is `strict` or `lax`. `launch` refuses a
+    host that is not a loopback literal (`0.0.0.0`, `localhost`…).
+    `probe.sh --desktop` (macOS) and the Windows install test check the
+    sign-in's `Set-Cookie` (`HttpOnly`, `SameSite=Strict`, no `Secure`);
+    without `--desktop`, `probe.sh` requires `Secure`. New launcher
+    option `--webview-check`: the real window on the one-time link,
+    checked by `evaluate_js` (page path, the wizard's form), one JSON
+    line that never holds the link, exit 0 or 1; it runs in the install
+    tests of the `desktop` gate and `desktop-package.yml`
+    (`macos-15`, `windows-2025`), and a window that cannot open fails
+    it.
+  - *No window, no dialog (I-29).* The windowed launcher's uvicorn now
+    runs as a `uvicorn.Server` it can stop. When neither the window nor
+    a dialog can be shown, it logs `desktop_no_display`, writes on
+    `sys.__stderr__` that nothing is served, with
+    `silene-desktop --headless` and where the admin key is (never the
+    link), stops the server, frees the instance lock and exits with
+    `3` (`EXIT_NO_DISPLAY`). macOS: the `osascript` dialog counts as
+    shown once started, and stays on screen past 10 s; Windows: a
+    `MessageBoxW` that returns 0 is a failure. Exit codes 1, 2 and 3 in
+    INSTALL and first-launch.
 
 ### V1 conformity, lot L2-S: Solr
 

@@ -27,6 +27,21 @@ Lot L7-d (unsigned preview installers, decisions D-6, I-12, I-19, I-24):
   without a window, a dialog or a one-time link: the installers' CI test
   runs the installed app this way, with no Python on the ``PATH``.
 
+Lot L7-e (decisions I-28, I-29):
+
+- the launcher serves on a loopback literal only (``launch`` refuses any
+  other host) and marks its process in memory before uvicorn starts: on
+  that server alone, a local request's admin session cookie goes without
+  ``Secure`` (:mod:`app.auth.session_cookie`), which WebKit may drop on
+  ``http://127.0.0.1``;
+- ``--webview-check`` opens the real window on the one-time link, checks
+  by ``evaluate_js`` that the setup wizard's form is there, prints one
+  JSON line that never holds the link, and exits 0 or 1 (a CI gate);
+- a windowed launch that can show neither a window nor a dialog stops
+  its server (port and lock freed), says why on the original stderr
+  (``--headless`` and where the admin key is, never the link), and exits
+  with :data:`EXIT_NO_DISPLAY`.
+
 No ``import webview`` at module scope: lets ``app.desktop`` be
 imported during tests on hosts that don't have pywebview installed.
 """
@@ -35,6 +50,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import json
 import logging
 import os
 import socket
@@ -43,9 +59,11 @@ import threading
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import uvicorn
 
+from app.auth.session_cookie import is_loopback_literal
 from app.config.manager import ConfigManager
 from app.config.models import AppConfig
 from app.env import env, env_flag, var_name
@@ -71,6 +89,21 @@ SERVER_START_TIMEOUT = 60.0
 
 EXIT_START_REFUSED = 1  # migration failed or refused, server did not start
 EXIT_PORT_BUSY = 2
+EXIT_NO_DISPLAY = 3  # windowed launch: neither a window nor a dialog (I-29)
+
+# How long --webview-check waits for the wizard in the window, and how
+# long the launcher waits for its server to stop.
+WEBVIEW_CHECK_TIMEOUT = 120.0
+SERVER_STOP_TIMEOUT = 30.0
+# Read in the window by --webview-check: the page's path and whether the
+# setup wizard's form is there (never the URL, which may hold the link).
+WEBVIEW_CHECK_SCRIPT = (
+    "JSON.stringify({path: window.location.pathname, ready: document.readyState, "
+    "form: document.querySelector('form[action=\"/admin/ui/setup/start\"]') !== null})"
+)
+WIZARD_PATH = "/admin/ui/setup"
+LOGIN_PATH = "/admin/login"
+OTP_PATH_PREFIX = "/admin/setup-otp/"
 
 
 def ensure_desktop_home() -> Path:
@@ -226,11 +259,12 @@ def prepare_state_and_mint_otp(*, ttl_seconds: int = 300) -> tuple[str, str]:
 
 
 def _run_server(host: str, port: int) -> None:
-    """uvicorn on ``app.main:app``: no reload, loopback only, lifespan on.
+    """``--headless``: uvicorn on ``app.main:app`` in this (main) thread.
 
-    The lifespan applies a pending restore marker (I-19) before the
-    first request. ``proxy_headers=False`` as in ``silene run``: only
-    ``network.trusted_proxies`` decides whose ``X-Forwarded-*`` counts.
+    No reload, loopback only, lifespan on: the lifespan applies a pending
+    restore marker (I-19) before the first request. ``proxy_headers=False``
+    as in ``silene run``: only ``network.trusted_proxies`` decides whose
+    ``X-Forwarded-*`` counts. Stopped by SIGINT/SIGTERM.
     """
     uvicorn.run(
         "app.main:app",
@@ -242,8 +276,52 @@ def _run_server(host: str, port: int) -> None:
     )
 
 
+class BackgroundServer:
+    """The windowed launcher's uvicorn, in a daemon thread it can stop (I-29).
+
+    ``uvicorn.Server`` in a thread installs no signal handler; the
+    launcher stops it by ``should_exit``, which runs the lifespan's
+    shutdown and closes the listening socket.
+    """
+
+    def __init__(self, host: str, port: int) -> None:
+        # The same server as _run_server's, in a thread.
+        config = uvicorn.Config(
+            "app.main:app",
+            host=host,
+            port=port,
+            reload=False,
+            proxy_headers=False,
+            log_level="info",
+        )
+        self.server = uvicorn.Server(config)
+        self.thread = threading.Thread(target=self.server.run, daemon=True, name="silene-uvicorn")
+
+    def start(self) -> None:
+        self.thread.start()
+
+    def is_alive(self) -> bool:
+        return self.thread.is_alive()
+
+    def join(self) -> None:
+        """Serve until the process ends (a dialog gave the address)."""
+        self.thread.join()
+
+    def stop(self, timeout: float = SERVER_STOP_TIMEOUT) -> bool:
+        """Stop serving; ``True`` once the thread is gone (port closed)."""
+        self.server.should_exit = True
+        self.thread.join(timeout)
+        return not self.thread.is_alive()
+
+
+def _start_server(host: str, port: int) -> BackgroundServer:
+    server = BackgroundServer(host, port)
+    server.start()
+    return server
+
+
 def _wait_for_server(
-    host: str, port: int, server: threading.Thread, timeout: float = SERVER_START_TIMEOUT
+    host: str, port: int, server: BackgroundServer, timeout: float = SERVER_START_TIMEOUT
 ) -> bool:
     """Poll ``(host, port)`` until it accepts a connection.
 
@@ -265,6 +343,15 @@ def _wait_for_server(
     return False
 
 
+def _stop_server(server: BackgroundServer) -> None:
+    """Stop the server, then free the instance lock it may hold (I-29)."""
+    if not server.stop():
+        logger.error("desktop_server_stop_timeout seconds=%s", SERVER_STOP_TIMEOUT)
+    from app.dependencies import container
+
+    container.release_store()
+
+
 def show_native_dialog(title: str, body: str) -> bool:
     """Best-effort native message box with ``title`` + ``body``.
 
@@ -272,7 +359,8 @@ def show_native_dialog(title: str, body: str) -> bool:
     bundled WinAPI).  macOS: uses ``osascript`` to display a dialog.
     Linux/other: falls back to ``tkinter.messagebox`` when available.
     Returns ``True`` when something visible was shown, ``False``
-    otherwise — callers can decide whether to also write to the log.
+    otherwise: a windowed launch with neither a window nor a dialog
+    stops (I-29).
     """
     # Keep imports platform-specific so an unavailable backend never
     # breaks the launcher on the other OSes.
@@ -280,25 +368,35 @@ def show_native_dialog(title: str, body: str) -> bool:
         try:
             import ctypes
 
-            ctypes.windll.user32.MessageBoxW(0, body, title, 0x00000040)  # MB_ICONINFORMATION
-            return True
+            # 0 is MessageBoxW's failure; any button is a dialog shown.
+            shown = ctypes.windll.user32.MessageBoxW(
+                0, body, title, 0x00000040
+            )  # MB_ICONINFORMATION
         except Exception:
             logger.exception("native_dialog_failed_windows")
             return False
+        if not shown:
+            logger.error("native_dialog_failed_windows MessageBoxW returned 0")
+            return False
+        return True
     if sys.platform == "darwin":
-        try:
-            import shlex
-            import subprocess
+        import shlex
+        import subprocess
 
-            script = (
-                f"display dialog {shlex.quote(body)} with title {shlex.quote(title)} "
-                'buttons {"OK"} default button "OK"'
-            )
-            subprocess.run(["osascript", "-e", script], check=False, timeout=10)  # noqa: S603, S607
-            return True
+        script = (
+            f"display dialog {shlex.quote(body)} with title {shlex.quote(title)} "
+            'buttons {"OK"} default button "OK"'
+        )
+        try:
+            dialog = subprocess.Popen(["osascript", "-e", script])  # noqa: S603, S607
         except Exception:
             logger.exception("native_dialog_failed_macos")
             return False
+        # Shown once osascript started (I-29): a user who has not clicked
+        # within 10 s is no failure, and the dialog stays on screen.
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            dialog.wait(timeout=10)
+        return True
     # Linux / others — best effort via tkinter. Many Briefcase Linux
     # bundles ship tkinter already (std library). If it's missing,
     # the caller still has the log file + stdout fallback.
@@ -334,14 +432,192 @@ def _serve_headless(host: str, port: int) -> int:
     return 0
 
 
-def launch(*, host: str = LOOPBACK, port: int | None = None, headless: bool = False) -> int:
+def require_loopback_host(host: str) -> None:
+    """The launcher serves on a loopback literal only (decision I-28)."""
+    if not is_loopback_literal(host):
+        raise ValueError(
+            f"The desktop launcher serves on a loopback address only, not {host!r}: "
+            "use `silene run` to serve on another address."
+        )
+
+
+def mark_desktop_process(host: str) -> None:
+    """Record, in memory, that this process is the launcher's (I-28).
+
+    Before uvicorn starts, after the host was checked. On this loopback
+    server alone, a local request's session cookie goes without
+    ``Secure``; nothing in the environment or the configuration can set
+    this.
+    """
+    from app.dependencies import container
+
+    container.mark_desktop_launcher(host)
+    logger.info(
+        "desktop_session_cookie_loopback host=%s: the admin session cookie leaves "
+        "Secure out for local requests to this loopback server (decision I-28)",
+        host,
+    )
+
+
+def _key_source() -> str:
+    with contextlib.suppress(Exception):
+        config = ConfigManager(get_config_path(), require_existing=True).config
+        return describe_bootstrap_key_source(config.auth.bootstrap_admin_key)
+    return describe_bootstrap_key_source("")
+
+
+def _no_display(server: BackgroundServer, home: Path) -> int:
+    """Neither a window nor a dialog: stop, say why, exit 3 (decision I-29).
+
+    Nothing serves invisibly: the server stops (port and instance lock
+    freed). The reason goes to the original stderr, which a terminal
+    shows even though ``launcher.log`` took ``sys.stderr``, and to the
+    log; it never holds the one-time link, which expires by itself.
+    """
+    message = (
+        "Silene could not open a window or show a dialog: it stopped, nothing is served.\n"
+        "To serve without a window, run:  silene-desktop --headless\n"
+        "(the installed app takes the same option); it prints the address, where you "
+        f"sign in with the admin key from {_key_source()}.\n"
+        f"Log: {home / 'logs' / 'launcher.log'}"
+    )
+    logger.error("desktop_no_display %s", message.replace("\n", " "))
+    _stop_server(server)
+    stream = sys.__stderr__
+    if stream is not None:
+        with contextlib.suppress(Exception):
+            print(message, file=stream, flush=True)
+    return EXIT_NO_DISPLAY
+
+
+def _show_window(server: BackgroundServer, home: Path, magic_url: str) -> int:
+    """The window on the one-time link; a dialog when it cannot open."""
+    try:
+        import webview
+    except ImportError:
+        logger.warning("pywebview_unavailable; falling back to native dialog")
+        # Surface the URL through whatever the OS can show natively;
+        # keep the server running so the operator can paste into a
+        # browser once the dialog is dismissed.
+        shown = show_native_dialog(
+            "Silene",
+            (
+                "Silene is running but the embedded window is unavailable.\n\n"
+                f"Open this URL in your browser to finish setup:\n{magic_url}"
+            ),
+        )
+    else:
+        try:
+            webview.create_window("Silene", magic_url, width=1100, height=820)
+            webview.start()  # blocking — returns when the user closes the window
+            return 0
+        except Exception:
+            # WebView2 runtime missing on Windows 10 <2004, WebKitGTK
+            # missing on headless Linux, etc.
+            logger.exception("pywebview_start_failed; falling back to native dialog")
+            shown = show_native_dialog(
+                "Silene — embedded window failed to open",
+                (
+                    "Silene is running but the embedded window failed to start "
+                    "(usually a missing WebView2 runtime on Windows 10, or "
+                    "missing WebKitGTK on Linux).\n\n"
+                    f"Open this URL in your browser to finish setup:\n{magic_url}"
+                ),
+            )
+    if not shown:
+        return _no_display(server, home)
+    # A dialog gave the address: keep serving until the process is stopped.
+    with contextlib.suppress(KeyboardInterrupt):
+        server.join()
+    return 0
+
+
+def _redact(text: str, otp: str) -> str:
+    """No one-time link in anything --webview-check reports."""
+    if text.startswith(OTP_PATH_PREFIX):
+        return OTP_PATH_PREFIX + "<redacted>"
+    return text.replace(otp, "<redacted>") if otp else text
+
+
+def _drive_webview_check(window: Any, report: dict[str, Any], otp: str) -> None:
+    """In pywebview's worker thread: wait for the wizard, then close."""
+    deadline = time.monotonic() + WEBVIEW_CHECK_TIMEOUT
+    try:
+        while time.monotonic() < deadline:
+            try:
+                state = json.loads(window.evaluate_js(WEBVIEW_CHECK_SCRIPT))
+            except Exception as exc:
+                report["reason"] = f"evaluate_js failed: {type(exc).__name__}"
+                time.sleep(0.5)
+                continue
+            report["path"] = _redact(str(state.get("path", "")), otp)
+            report["form"] = bool(state.get("form"))
+            if report["path"] == WIZARD_PATH and report["form"]:
+                report.update(ok=True, reason=None)
+                return
+            if report["path"] == LOGIN_PATH and state.get("ready") == "complete":
+                # The one-time link's session did not hold: the cookie was
+                # refused, the window fell back to the sign-in page.
+                report["reason"] = "the window landed on the sign-in page"
+                return
+            time.sleep(0.5)
+        report["reason"] = f"no setup wizard within {WEBVIEW_CHECK_TIMEOUT:.0f} s"
+    finally:
+        with contextlib.suppress(Exception):
+            window.destroy()
+
+
+def _webview_check(server: BackgroundServer, magic_url: str, otp: str) -> int:
+    """``--webview-check``: the one-time link in the real window (I-28).
+
+    Prints one JSON line (to the original stdout, and to the log) that
+    never holds the link; 0 when the wizard's form showed, 1 otherwise,
+    including when no window can open: never a silent skip.
+    """
+    report: dict[str, Any] = {
+        "check": "webview",
+        "ok": False,
+        "path": None,
+        "form": False,
+        "reason": None,
+    }
+    try:
+        import webview
+    except ImportError:
+        report["reason"] = "pywebview is not available"
+    else:
+        try:
+            report["platform"] = sys.platform
+            window = webview.create_window("Silene", magic_url, width=1100, height=820)
+            webview.start(_drive_webview_check, (window, report, otp))
+        except Exception as exc:
+            report.update(ok=False, reason=f"the window did not open: {type(exc).__name__}")
+    _stop_server(server)
+    line = _redact(json.dumps(report, sort_keys=True), otp)
+    logger.info("desktop_webview_check %s", line)
+    stream = sys.__stdout__
+    if stream is not None:
+        with contextlib.suppress(Exception):
+            print(line, file=stream, flush=True)
+    return 0 if report["ok"] else 1
+
+
+def launch(
+    *,
+    host: str = LOOPBACK,
+    port: int | None = None,
+    headless: bool = False,
+    webview_check: bool = False,
+) -> int:
     """Top-level entry point used by the Briefcase bundle.
 
     Returns the process exit code. Keeping it importable (rather than
     inlining everything in ``main``) makes it testable. Raises
     :class:`AppError` when the data cannot be migrated (I-12): nothing
-    is served then.
+    is served then; :class:`ValueError` for a host that is not a loopback
+    literal (I-28).
     """
+    require_loopback_host(host)
     home = ensure_desktop_home()
     if port is not None and not port_is_free(port, host):
         message = f"Port {port} on {host} is already in use: choose another --port."
@@ -354,10 +630,12 @@ def launch(*, host: str = LOOPBACK, port: int | None = None, headless: bool = Fa
 
     if headless:
         prepare_state()
+        mark_desktop_process(host)
         logger.info("desktop_headless host=%s port=%s", host, selected_port)
         return _serve_headless(host, selected_port)
 
     _, otp = prepare_state_and_mint_otp()
+    mark_desktop_process(host)
     magic_url = f"http://{host}:{selected_port}/admin/setup-otp/{otp}"
 
     # The one-time link is an admin credential until used: it goes to the
@@ -367,7 +645,7 @@ def launch(*, host: str = LOOPBACK, port: int | None = None, headless: bool = Fa
     print("------------------------")
     print(f"Home directory: {home}")
     # A windowed build may have no stdout at all.
-    if sys.stdout is not None and sys.stdout.isatty():
+    if not webview_check and sys.stdout is not None and sys.stdout.isatty():
         print("Open this URL if the window does not appear:")
         print(f"  {magic_url}")
     else:
@@ -377,63 +655,26 @@ def launch(*, host: str = LOOPBACK, port: int | None = None, headless: bool = Fa
             f"from {describe_bootstrap_key_source('')}"
         )
 
-    server_thread = threading.Thread(
-        target=_run_server, args=(host, selected_port), daemon=True, name="silene-uvicorn"
-    )
-    server_thread.start()
-    if not _wait_for_server(host, selected_port, server_thread):
+    server = _start_server(host, selected_port)
+    if not _wait_for_server(host, selected_port, server):
         # Never a window on a dead address: the lifespan refused the
         # start (e.g. a restore marker it could not apply, I-19) or the
         # server never answered.
         logger.error("desktop_server_not_started host=%s port=%s", host, selected_port)
-        show_native_dialog(
-            "Silene cannot start",
-            (
-                "The Silene server did not start; nothing is being served.\n"
-                f"The reason is in the log: {home}/logs/launcher.log"
-            ),
-        )
+        _stop_server(server)
+        if not webview_check:
+            show_native_dialog(
+                "Silene cannot start",
+                (
+                    "The Silene server did not start; nothing is being served.\n"
+                    f"The reason is in the log: {home}/logs/launcher.log"
+                ),
+            )
         return EXIT_START_REFUSED
 
-    try:
-        import webview
-    except ImportError:
-        logger.warning("pywebview_unavailable; falling back to native dialog")
-        # Surface the URL through whatever the OS can show natively;
-        # keep the server running so the operator can paste into a
-        # browser if the dialog is dismissed.
-        show_native_dialog(
-            "Silene",
-            (
-                "Silene is running but the embedded window is unavailable.\n\n"
-                f"Open this URL in your browser to finish setup:\n{magic_url}"
-            ),
-        )
-        with contextlib.suppress(KeyboardInterrupt):
-            server_thread.join()
-        return 0
-
-    try:
-        webview.create_window("Silene", magic_url, width=1100, height=820)
-        webview.start()  # blocking — returns when the user closes the window
-    except Exception:
-        # WebView2 runtime missing on Windows 10 <2004, WebKitGTK
-        # missing on headless Linux, etc. Keep the server up and
-        # show the URL in a native dialog so the operator always
-        # has a way forward.
-        logger.exception("pywebview_start_failed; falling back to native dialog")
-        show_native_dialog(
-            "Silene — embedded window failed to open",
-            (
-                "Silene is running but the embedded window failed to start "
-                "(usually a missing WebView2 runtime on Windows 10, or "
-                "missing WebKitGTK on Linux).\n\n"
-                f"Open this URL in your browser to finish setup:\n{magic_url}"
-            ),
-        )
-        with contextlib.suppress(KeyboardInterrupt):
-            server_thread.join()
-    return 0
+    if webview_check:
+        return _webview_check(server, magic_url, otp)
+    return _show_window(server, home, magic_url)
 
 
 def run_selfcheck() -> int:
@@ -469,6 +710,12 @@ def build_parser() -> argparse.ArgumentParser:
         f"(also {var_name('DESKTOP_HEADLESS')}=1)",
     )
     parser.add_argument(
+        "--webview-check",
+        action="store_true",
+        help="Open the real window on the one-time link, check that the setup wizard shows "
+        "(evaluate_js), print one JSON line without the link, then exit (1 on failure)",
+    )
+    parser.add_argument(
         "--port", type=_port, default=None, help="Loopback port (default: first free from 8765)"
     )
     return parser
@@ -498,8 +745,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.selfcheck:
         return run_selfcheck()
     headless = headless_requested(args)
+    if args.webview_check and headless:
+        message = (
+            f"--webview-check opens the window: not with --headless or "
+            f"{var_name('DESKTOP_HEADLESS')}=1."
+        )
+        logger.error("desktop_options_refused %s", message)
+        print(message, file=sys.stderr)
+        return EXIT_START_REFUSED
     try:
-        return launch(port=args.port, headless=headless)
+        return launch(port=args.port, headless=headless, webview_check=args.webview_check)
     except KeyboardInterrupt:
         return 0
     except AppError as exc:
@@ -507,7 +762,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         # nothing is served, and the operator is told why.
         logger.error("desktop_start_refused code=%s message=%s", exc.code, exc.message)
         print(f"Silene cannot start: {exc.message}\n(code: {exc.code})", file=sys.stderr)
-        if not headless:
+        if not headless and not args.webview_check:
             show_native_dialog("Silene cannot start", f"{exc.message}\n\n(code: {exc.code})")
         return EXIT_START_REFUSED
     except Exception:  # pragma: no cover - defensive top-level catch

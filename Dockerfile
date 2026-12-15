@@ -6,7 +6,8 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
 
 WORKDIR /build
 
-COPY pyproject.toml README.md ./
+# LICENSE: pyproject.toml declares it (license-files, decision I-27).
+COPY pyproject.toml README.md LICENSE ./
 COPY app ./app
 
 RUN python -m pip install --upgrade pip build \
@@ -28,6 +29,8 @@ RUN groupadd --system --gid 1000 silene \
  && chown -R silene:silene /var/lib/silene
 
 COPY --from=builder /wheels /tmp/wheels
+# Apache-2.0 §4(a): a copy of the license with the image (decision I-27).
+COPY LICENSE /usr/share/doc/silene/LICENSE
 COPY requirements.txt /tmp/requirements.txt
 # Install the hash-locked runtime dependencies first, then the project
 # wheel without resolving anything else: the image is reproducible and

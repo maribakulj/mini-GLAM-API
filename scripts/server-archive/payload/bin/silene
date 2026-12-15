@@ -9,7 +9,9 @@
 # When SILENE_HOME is not set, the service settings of
 # /etc/silene/silene.env apply, so that
 #   sudo -u silene /opt/silene/current/bin/silene <command>
-# works on the service's data. Running as root on a home owned by
+# works on the service's data. Without them (an archive a user extracted
+# to evaluate Silene on a workstation), the data go to
+# ${XDG_DATA_HOME:-~/.local/share}/silene. Running as root on a home owned by
 # another user is refused: files created as root there would lock the
 # service out.
 set -eu
@@ -22,6 +24,18 @@ if [ -z "${SILENE_HOME:-}" ] && [ -r /etc/silene/silene.env ]; then
   # shellcheck disable=SC1091
   . /etc/silene/silene.env
   set +a
+fi
+
+# Workstation (user mode, decision I-26): the archive extracted by a user,
+# no service settings. The data go to the user's data directory, as the
+# desktop launcher's on Linux, never to the current directory nor into
+# the extracted archive. With no HOME (env -i), nothing is assumed.
+if [ -z "${SILENE_HOME:-}" ] && [ -n "${HOME:-}" ]; then
+  case "${XDG_DATA_HOME:-}" in
+    /*) SILENE_HOME=$XDG_DATA_HOME/silene ;;
+    *) SILENE_HOME=$HOME/.local/share/silene ;;
+  esac
+  export SILENE_HOME
 fi
 
 # `silene update apply` (install.sh, L7-b) runs as root on purpose: it

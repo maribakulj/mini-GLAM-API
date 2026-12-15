@@ -4,7 +4,10 @@ version = "2.0.0"
 description = "Silene: safe, normalized API facade for GLAM search backends"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+# PEP 639: the SPDX identifier of the LICENSE file every artifact ships
+# (decision I-27); setuptools 77 or later writes License-Expression.
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{ name = "Silene Contributors" }]
 dependencies = [
   "fastapi>=0.115.0",
@@ -110,7 +113,7 @@ app = [
 ]
 
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 # ---------------------------------------------------------------------------

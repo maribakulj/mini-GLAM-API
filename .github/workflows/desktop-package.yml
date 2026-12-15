@@ -15,6 +15,7 @@ on:
     paths:
       - ".github/workflows/desktop-package.yml"
       - "app/desktop.py"
+      - "app/auth/session_cookie.py"
       - "app/runtime_paths.py"
       - "app/update/**"
       - "app/store/environment.py"

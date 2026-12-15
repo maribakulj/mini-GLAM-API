@@ -10,7 +10,8 @@
 #   - the dependencies of requirements.txt, installed with
 #     --require-hashes and binary wheels only, then the project wheel;
 #   - the launcher, the systemd unit, install.sh, uninstall.sh, README.md
-#     (payload/), BUILDINFO and MANIFEST.sha256.
+#     (payload/), LICENSE (Apache-2.0, decision I-27), BUILDINFO and
+#     MANIFEST.sha256.
 # pip is removed afterwards: nothing is installed on the target.
 #
 # The build is native: it runs the bundled Python, so --arch must match
@@ -164,6 +165,8 @@ PYTHONHASHSEED=0 "$py" -s -B -m compileall -f -q -j 0 --invalidation-mode checke
 
 log "payload"
 cp -a "$HERE/payload/." "$stage/"
+# Apache-2.0 §4(a): a copy of the license with every redistribution (I-27).
+cp "$ROOT/LICENSE" "$stage/LICENSE"
 chmod 0755 "$stage/install.sh" "$stage/uninstall.sh" "$stage/bin/silene"
 chmod -R go-w "$stage"
 cat >"$stage/BUILDINFO" <<EOF

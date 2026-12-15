@@ -75,7 +75,10 @@ roadmap in early sprints are now in the codebase:
    each pull request touching the desktop app (``desktop-package.yml``),
    installs them on a clean runner, runs ``silene selfcheck`` with no
    Python on the ``PATH``, launches them headless and reaches the setup
-   assistant before uninstalling. No Linux desktop package. Signing
+   assistant, then opens the real window on the one-time link
+   (``--webview-check``, decision I-28) before uninstalling. No Linux
+   desktop package: a Linux workstation uses the server archive in user
+   mode (decision I-26). Signing
    (SignPath for Windows, Developer ID for macOS) happens in dedicated
    jobs after a maintainer's approval, inactive until the accounts exist
    ([docs/signing.md](./docs/signing.md)).
@@ -92,7 +95,11 @@ roadmap in early sprints are now in the codebase:
    for Ubuntu 22.04 and 24.04, Debian 12 and Rocky Linux 9; built and
    tested by the ``server-archive`` workflow, released with its SBOM and
    a keyless signature by ``release.yml``. See [INSTALL.md](./INSTALL.md),
-   *Linux server*.
+   *Linux server*. The same archive is the **Linux workstation** path
+   (decision I-26): extracted by an ordinary user, ``bin/silene start``
+   serves on loopback with the data in ``~/.local/share/silene``, without
+   root, Python or any write outside the home directory, tested on the
+   same four systems ([INSTALL.md](./INSTALL.md), *Linux workstation*).
 5. **Release chain** (lots L7-c, L7-e) — on a pushed ``v<version>`` tag,
    the only publishing path, ``release.yml`` reruns lint, tests, the
    real-backend suites and docker-e2e on the image it built, tests the
@@ -107,6 +114,18 @@ roadmap in early sprints are now in the codebase:
    dry runs (nothing pushed, signed or published); ``make release-dry-run``
    does the same locally. No release has been published yet: see
    [INSTALL.md](./INSTALL.md), *Verifying a release*.
+
+Release artifacts (one set per version: the files are listed in
+``SHA256SUMS``, the image is signed by digest; each ships the Apache-2.0
+``LICENSE``, decision I-27):
+
+| Artifact | For | Declared, tested in CI on |
+| --- | --- | --- |
+| ``ghcr.io/maribakulj/silene:<version>`` (OCI image) | servers, Docker, Kubernetes | ``linux/amd64``, ``linux/arm64`` |
+| ``silene-server-<version>-linux-<arch>.tar.gz`` | Linux server (``install.sh``, systemd) and **Linux workstation** (user mode, ``bin/silene start``) | Ubuntu 22.04 and 24.04, Debian 12, Rocky Linux 9; x86_64, aarch64 |
+| ``silene_api-<version>-py3-none-any.whl``, sdist | ``pip install`` | Python 3.10 to 3.13 |
+| ``silene-<version>-preview-windows-x64.msi`` | Windows workstation, unsigned preview | ``windows-2025`` |
+| ``silene-<version>-preview-macos-arm64.pkg`` | macOS workstation, unsigned preview | ``macos-15`` (Apple silicon) |
 
 **Maturity honesty.** Silene is past prototype but not yet packaged as
 a shrink-wrapped appliance: the Python / Docker install path is
@@ -591,7 +610,7 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 - **Bootstrap admin key** is never the legacy `admin-change-me`. If no key is provided via env or config, a random token is generated (dev only) and persisted at `data/bootstrap_admin.key` with `0600` perms. In production (`SILENE_ENV=production`) the service refuses to start if no explicit key is available.
 - **Secrets never leak to YAML.** `ConfigManager.save()` strips `auth.bootstrap_admin_key` before writing; in-memory config keeps the secret.
 - **Usage log never stores the raw API key.** The audit middleware resolves `x-api-key` to the public `key_id` label; anonymous or invalid-key traffic falls back to the client host.
-- **Admin session cookie** defaults to `Secure=true` + `SameSite=strict`, with a configurable TTL (default 12 h) enforced at the DB level and purged on read.
+- **Admin session cookie** defaults to `Secure=true` + `SameSite=strict` (SEC-14), with a configurable TTL (default 12 h) enforced at the DB level and purged on read. One exception (decision I-28): on the desktop launcher's own loopback server, a request from the machine itself (loopback `Host` and peer, no relay header), with no public address declared and `SameSite` `strict` or `lax`, gets the cookie without `Secure` (still `HttpOnly`), because WebKit may drop a `Secure` cookie on `http://127.0.0.1`. Only the launcher's in-memory flag enables it, never a variable or a configuration key; `silene run`, `silene start`, the server archive and the image always send `Secure`.
 - **Brute-force guard on `/admin/login`** — a dedicated per-IP rate limiter runs **before** credential verification (default 10 attempts / 5 min).
 - **SSRF hardening** — the backend `httpx.Client` is created with `follow_redirects=False`.
 - **Security headers** — `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` + CSP on `/admin`, HSTS (`max-age=31536000`) when `network.public_base_url` is https and the request arrived over https (decision I-18).
@@ -1246,4 +1265,12 @@ Follow-ups for these are tracked in [CHANGELOG.md](./CHANGELOG.md) and the SPECS
 
 ## License
 
-See [`LICENSE`](./LICENSE).
+Silene is licensed under the **Apache License 2.0** (SPDX `Apache-2.0`):
+see [`LICENSE`](./LICENSE), the text that grants the rights. Every
+artifact declares that same licence and ships the file: the wheel
+(`License-Expression: Apache-2.0`, `License-File: LICENSE`), the server
+archive (`LICENSE` at its root), the OCI image
+(`org.opencontainers.image.licenses=Apache-2.0`,
+`/usr/share/doc/silene/LICENSE`) and the desktop installers (decision
+I-27). Contributions come under the same licence
+([CONTRIBUTING.md](./CONTRIBUTING.md)).

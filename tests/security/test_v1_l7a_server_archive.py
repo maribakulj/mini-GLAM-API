@@ -28,6 +28,7 @@ SCRIPTS = [
     ARCHIVE / "build.sh",
     ARCHIVE / "test-install.sh",
     ARCHIVE / "test-systemd.sh",
+    ARCHIVE / "test-user-mode.sh",
     PAYLOAD / "install.sh",
     PAYLOAD / "uninstall.sh",
     PAYLOAD / "bin" / "silene",
