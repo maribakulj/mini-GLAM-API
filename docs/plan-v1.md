@@ -159,7 +159,7 @@ Sous-lots (boucle autonome) :
 - [x] **L2-d** niveaux A–D affichés ; C et D bloquent la publication. — 16a7d2e
 - [x] **L2-e** CON-06 : capacité absente retirée de `/v1/schema` et de l'OpenAPI, appel en erreur typée. — 3508d75
 - [x] **L2-f** DP-10 : avertissement d'alias multi-index à la vérification de publication. — 7d7a3ce
-- [ ] **L2-g** DP-12 : `RequestContext` figé par requête, `publication_epoch` et revalidation finale (`503 publication_changed`).
+- [x] **L2-g** DP-12 : `RequestContext` figé par requête, `publication_epoch` et revalidation finale (`503 publication_changed`). — 012cd5b
 - Solr passe en **L2-S**, après L4 (D-7).
 
 ## L3 — Magasin détenu par Silene
