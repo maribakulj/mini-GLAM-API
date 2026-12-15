@@ -25,5 +25,7 @@ sync_and_deletions: >-
   Incremental harvest from the last datestamp; deletions only when the
   repository declares deletedRecord.
 qualification:
-  status: none
-  note: Mirror harvester arrives with Silene's own store (lot L3); the parsers exist and are tested.
+  status: experimental
+  note: >-
+    Harvested into Silene's own store, full or incremental (decisions D-2, I-5,
+    I-15); certified once a real repository runs in the CI.

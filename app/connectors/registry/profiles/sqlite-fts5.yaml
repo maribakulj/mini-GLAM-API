@@ -16,7 +16,11 @@ source_configuration: None; created and owned by Silene (decision D-1).
 authentication: None.
 formats: [Silene records]
 limits: Bounded search, filters, facets and pagination.
-sync_and_deletions: Tombstones for records that were once published (decision I-7).
+sync_and_deletions: >-
+  Tombstones for records that were once published (decision I-7); OAI-PMH
+  with deletedRecord=persistent, sets = the published collections.
 qualification:
-  status: none
-  note: Arrives with lot L3 (decision D-1).
+  status: experimental
+  note: >-
+    Served with backend.type mirror (decisions D-1, I-15). Certified once the
+    250 000-record performance run is part of the nightly CI (decision I-14).
