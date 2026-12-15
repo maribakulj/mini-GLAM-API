@@ -470,6 +470,13 @@ Contenu :
 
 **Bloqué en partie** tant que le budget de signature (D-6) n'est pas décidé ; la partie serveur et OCI peut avancer en parallèle dès L2.
 
+Sous-lots (D-6 retenu (b), I-12) :
+- [ ] **L7-a** Archive serveur Linux autonome `silene-server-<v>-linux-<x86_64|aarch64>.tar.gz` (runtime `python-build-standalone`, environnement figé, unité systemd, `install.sh` qui crée l'utilisateur `silene`, `/opt/silene`, `/var/lib/silene` et ne change rien sans confirmation) ; installation hors ligne (TST-23) ; tests en CI en conteneur sur Ubuntu 22.04 et 24.04, Debian 12, Rocky 9, et systemd réel sur le runner Ubuntu.
+- [ ] **L7-b** Mode serveur : assistant réseau de §4.2 (FQDN, HTTPS, proxies, `Host`) ; mise à jour assistée (I-12) avec sauvegarde avant migration et retour arrière testé.
+- [ ] **L7-c** Release : image OCI `linux/amd64` et `linux/arm64`, `SHA256SUMS`, SBOM CycloneDX, attestation de provenance, signature cosign sans clé de l'image et des archives ; le job de release relance les suites réelles et docker-e2e ; étapes de signature Windows et macOS présentes, actives seulement avec leurs secrets (`docs/signing.md`) ; rien n'est publié depuis la boucle.
+- [ ] **L7-d** Préversions non signées : MSI Windows x64 et `.pkg` macOS arm64 construits et testés en CI (installation sur runner vierge, lancement, `silene selfcheck` sans Python dans le `PATH`, assistant joignable), présentés comme préversions d'évaluation technique.
+- **BLOQUÉ (humain)** : certificats Windows (SignPath ou Trusted Signing) et macOS (Developer ID, notarisation) ; pousser les tags de release.
+
 ## L8 — Recette
 
 Contenu :
