@@ -25,6 +25,13 @@ proposal under review; `SPECS.md` stays the specification in force.
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decisions I-7, I-9, I-31 to I-38.
 
+- **Windows: every file Silene writes is opened in binary mode.** On
+  Windows a descriptor from `os.open` is in text mode unless `O_BINARY`
+  is asked, so LF became CRLF: the desktop app refused to start
+  (`config_store_invalid`, revision 1 no longer matching its digest), and
+  backups, restores and uploads went through the same path. Every
+  `os.open` in `app/` now passes the flag, and
+  `tests/security/test_windows_binary_open.py` fails on one that does not.
 - **README no longer reads as Elasticsearch-only.** The introduction
   names the sources Silene reads today (Omeka S, OAI-PMH, files,
   Elasticsearch, OpenSearch, Solr); the "I don't have anything yet"
