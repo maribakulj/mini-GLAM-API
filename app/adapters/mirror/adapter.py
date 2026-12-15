@@ -1,0 +1,234 @@
+"""Public reads on the mirror store (decision D-1, SEC-12).
+
+The store holds the public projection already mapped and filtered, so a
+document read here *is* the published Record. Every query:
+
+* joins ``active_generation``: a generation half written is never read;
+* applies the publication scope as exact-value clauses on ``doc_values``
+  (an unknown field matches nothing: fail closed);
+* matches text through :func:`~app.store.writer.fts_query` (words only,
+  quoted, ANDed), ranks with ``bm25(fts, 3.0, 1.0)`` and breaks ties on
+  ``(source_id, source_record_id)``;
+* binds every value as a parameter; the only SQL built from the request
+  is column names taken from a closed list.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from typing import Any
+
+from app.connectors.contracts import Capabilities, Document, FacetCounts, SearchPage
+from app.errors import AppError
+from app.publication.scope import AuthorizedQuery, AuthorizedSuggestion, PublicationScope
+from app.store.mirror import MirrorStore
+from app.store.writer import COLLECTION_FIELD, fts_query, normalize
+
+MAX_BUCKETS = 100
+_ACTIVE = (
+    "documents d JOIN active_generation a ON a.gen_id = d.gen_id AND a.source_id = d.source_id"
+)
+
+
+class _Where:
+    """A WHERE clause and its bound parameters, built clause by clause."""
+
+    def __init__(self) -> None:
+        self.parts: list[str] = []
+        self.params: list[Any] = []
+
+    def values(self, field: str, values: list[Any] | tuple[Any, ...]) -> None:
+        norms = [normalize(_text(v)) for v in values]
+        if not norms:
+            self.parts.append("0")
+            return
+        marks = ",".join("?" * len(norms))
+        self.parts.append(
+            "EXISTS (SELECT 1 FROM doc_values v WHERE v.rowid = d.rowid "  # noqa: S608 - only ?
+            f"AND v.field = ? AND v.value_norm IN ({marks}))"
+        )
+        self.params.extend([field, *norms])
+
+    def sql(self) -> str:
+        return " AND ".join(self.parts) if self.parts else "1"
+
+
+def _text(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def _scope(where: _Where, scope: PublicationScope) -> None:
+    for clause in scope.required:
+        where.values(clause.field, clause.values)
+    if scope.unrestricted_collection:
+        return
+    groups: list[str] = []
+    for group in scope.any_of:
+        inner = _Where()
+        for clause in group:
+            inner.values(clause.field, clause.values)
+        groups.append(f"({inner.sql()})")
+        where.params.extend(inner.params)
+    where.parts.append("(" + " OR ".join(groups) + ")")
+
+
+class MirrorAdapter:
+    """:class:`~app.connectors.contracts.ReadAdapter` over the mirror store."""
+
+    def __init__(self, store: MirrorStore, *, max_buckets_per_facet: int = MAX_BUCKETS) -> None:
+        self.store = store
+        self.max_buckets_per_facet = max(1, int(max_buckets_per_facet))
+
+    @property
+    def _db(self) -> sqlite3.Connection:
+        return self.store.reader()
+
+    # -- filters -----------------------------------------------------------
+
+    def _where(self, authorized: AuthorizedQuery) -> tuple[_Where, str | None]:
+        query = authorized.query
+        where = _Where()
+        _scope(where, authorized.scope)
+        match = fts_query(query.q) if query.q else None
+        if query.q and match is None:
+            where.parts.append("0")  # punctuation only: nothing matches
+        if match is not None:
+            where.parts.append("d.rowid IN (SELECT rowid FROM fts WHERE fts MATCH ?)")
+            where.params.append(match)
+        for name, values in sorted(query.filters.items()):
+            where.values(name, values)
+        for flag, value in (("has_digital", query.has_digital), ("has_iiif", query.has_iiif)):
+            if value is not None:
+                where.values(flag, [value])
+        # Interval overlap on the record's own [start, end] (as engines do).
+        if query.date_to:
+            where.parts.append("d.date_start IS NOT NULL AND d.date_start <= ?")
+            where.params.append(query.date_to)
+        if query.date_from:
+            where.parts.append("d.date_end IS NOT NULL AND d.date_end >= ?")
+            where.params.append(query.date_from)
+        return where, match
+
+    @staticmethod
+    def _order(sort: str | None, match: str | None) -> tuple[str, list[Any]]:
+        tiebreak = "d.source_id, d.source_record_id"
+        if sort and sort != "relevance":
+            name, _, direction = sort.rpartition("_")
+            if direction not in {"asc", "desc"} or not name:
+                raise AppError("forbidden", "Sort is not allowed", {"sort": sort})
+            order = "ASC" if direction == "asc" else "DESC"
+            # Fixed columns for the normalized keys; any other approved sort
+            # reads its smallest normalized value. NULLs always last.
+            if name == "title":
+                return f"d.sort_title IS NULL, d.sort_title {order}, {tiebreak}", []
+            if name == "date":
+                column = "d.date_start" if order == "ASC" else "COALESCE(d.date_end, d.date_start)"
+                return f"{column} IS NULL, {column} {order}, {tiebreak}", []
+            key = (
+                "(SELECT MIN(v.value_norm) FROM doc_values v "
+                "WHERE v.rowid = d.rowid AND v.field = ?)"
+            )
+            return f"{key} IS NULL, {key} {order}, {tiebreak}", [name, name]
+        if match is not None:
+            return (
+                "(SELECT bm25(fts, 3.0, 1.0) FROM fts "  # noqa: S608 - constant columns
+                "WHERE fts MATCH ? AND fts.rowid = d.rowid), " + tiebreak,
+                [match],
+            )
+        return tiebreak, []
+
+    # -- reads -------------------------------------------------------------
+
+    def search(self, query: AuthorizedQuery) -> SearchPage:
+        where, match = self._where(query)
+        q = query.query
+        order, order_params = self._order(q.sort, match)
+        offset = (q.page - 1) * q.page_size
+        db = self._db
+        total = int(
+            db.execute(
+                f"SELECT COUNT(*) FROM {_ACTIVE} WHERE {where.sql()}",  # noqa: S608
+                where.params,
+            ).fetchone()[0]
+        )
+        rows = db.execute(
+            f"SELECT d.record_json FROM {_ACTIVE} WHERE {where.sql()} "  # noqa: S608
+            f"ORDER BY {order} LIMIT ? OFFSET ?",
+            [*where.params, *order_params, q.page_size, offset],
+        ).fetchall()
+        documents = tuple(json.loads(r[0]) for r in rows)
+        facets = self._facets(where, q.facets) if q.facets else {}
+        return SearchPage(documents=documents, total=total, total_exact=True, facets=facets)
+
+    def _facets(self, where: _Where, names: list[str]) -> FacetCounts:
+        out: FacetCounts = {}
+        for name in names:
+            rows = self._db.execute(
+                f"SELECT v.value, COUNT(DISTINCT v.rowid) AS n FROM doc_values v "  # noqa: S608
+                f"WHERE v.field = ? AND v.rowid IN (SELECT d.rowid FROM {_ACTIVE} "
+                f"WHERE {where.sql()}) GROUP BY v.value ORDER BY n DESC, v.value LIMIT ?",
+                [name, *where.params, self.max_buckets_per_facet],
+            ).fetchall()
+            out[name] = {str(r[0]): int(r[1]) for r in rows}
+        return out
+
+    def get_facets(self, query: AuthorizedQuery) -> FacetCounts:
+        where, _ = self._where(query)
+        return self._facets(where, query.query.facets)
+
+    def get_record(self, record_id: str, scope: PublicationScope) -> Document | None:
+        """Out of scope and missing are the same ``None`` (SEC-03)."""
+        where = _Where()
+        where.parts.append("d.public_id = ?")
+        where.params.append(record_id)
+        _scope(where, scope)
+        rows = self._db.execute(
+            f"SELECT d.record_json FROM {_ACTIVE} WHERE {where.sql()} LIMIT 2",  # noqa: S608
+            where.params,
+        ).fetchall()
+        if len(rows) > 1:
+            # Two sources publishing one id: refuse rather than pick one.
+            raise AppError(
+                "bad_gateway", "Several published records share this id", status_code=502
+            )
+        return json.loads(rows[0][0]) if rows else None
+
+    def suggest(self, suggestion: AuthorizedSuggestion) -> list[Document]:
+        """Values of the suggestion field starting with the prefix, by frequency.
+
+        One minimal document ``{field: value}`` per distinct value (L2-a).
+        """
+        prefix = normalize(suggestion.prefix)
+        if not prefix:
+            return []
+        field = suggestion.backend_field
+        where = _Where()
+        _scope(where, suggestion.scope)
+        rows = self._db.execute(
+            "SELECT v.value, COUNT(DISTINCT v.rowid) AS n FROM doc_values v "  # noqa: S608
+            "WHERE v.field = ? AND v.value_norm >= ? AND v.value_norm < ? "
+            f"AND v.rowid IN (SELECT d.rowid FROM {_ACTIVE} WHERE {where.sql()}) "
+            "GROUP BY v.value ORDER BY n DESC, v.value LIMIT ?",
+            [field, prefix, prefix + "\U0010ffff", *where.params, int(suggestion.limit)],
+        ).fetchall()
+        return [{field: str(r[0])} for r in rows]
+
+    def capabilities(self) -> Capabilities:
+        return Capabilities(
+            text_search=True,
+            lookup=True,
+            filters=True,
+            facets=True,
+            sorts=True,
+            suggest=True,
+            date_range=True,
+            enumeration=True,
+            exact_totals=True,
+            deletions=True,
+            max_depth=None,
+            visibility="public_surface",
+            evidence=("product=silene-mirror", f"collection_field={COLLECTION_FIELD}"),
+        )

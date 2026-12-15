@@ -25,7 +25,7 @@ proposal under review; `SPECS.md` stays the specification in force.
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L3; decisions D-1, D-2, DP-9,
 I-4 to I-8 and I-14 in [docs/decisions-v1.md](./docs/decisions-v1.md).
-Tests: `tests/security/test_v1_l3_store.py`.
+Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.py`.
 
 - **Mirror store (L3-a, decision D-1).** `app/store/`: one SQLite file,
   `SILENE_HOME/data/mirror.sqlite3` (`SILENE_MIRROR_DB_PATH` to move
@@ -39,6 +39,19 @@ Tests: `tests/security/test_v1_l3_store.py`.
   `silene.lock`), and a home on a network share (NFS, SMB, sshfs, AFP,
   Windows remote drive) is refused. New command `silene selfcheck
   --json`.
+- **Mirror adapter and writer (L3-b).** `MirrorWriter` (the store's
+  `OwnedIndexWriter`) receives the public projection only, indexes the
+  fields the publication approves, and writes a page, its deletions and
+  its checkpoint in one transaction dated with its start time (DP-9).
+  Invalid records and a `public_id` held by another record go to
+  quarantine (identifier, code, field path; never the content; 10 000
+  per generation), never overwrite. A tombstone is written only for an
+  identifier an activated generation served (I-7), on deletion in place
+  or when a full replacement no longer holds it. `MirrorAdapter` reads
+  the active generation only: the scope as exact-value clauses (an
+  unknown field matches nothing), text as quoted words ANDed with no
+  FTS5 operator (at most 32), `bm25` ranking with a stable tie-breaker,
+  exact totals and facets, prefix suggestions by frequency.
 
 ### V1 conformity, lot L2: connector contracts
 

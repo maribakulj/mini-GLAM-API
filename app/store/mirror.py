@@ -73,6 +73,8 @@ class MirrorStore:
         self._readers: list[sqlite3.Connection] = []
         self._readers_lock = threading.Lock()
         self.closed = False
+        # Start of the write transaction in progress (DP-9 watermark).
+        self.transaction_time: str | None = None
 
     # -- connections -------------------------------------------------------
 
@@ -98,12 +100,24 @@ class MirrorStore:
             raise AppError("store_unavailable", "The mirror store is closed", status_code=503)
         with self._write_lock:
             self._writer.execute("BEGIN IMMEDIATE")
+            self.transaction_time = now_iso()
             try:
                 yield self._writer
             except BaseException:
                 self._writer.execute("ROLLBACK")
                 raise
+            finally:
+                self.transaction_time = None
             self._writer.execute("COMMIT")
+
+    def low_watermark(self) -> str | None:
+        """Start time of the write transaction in progress, if any (DP-9).
+
+        Records written by a transaction are dated with its start time
+        (:attr:`transaction_time`); an OAI list frozen below the watermark
+        therefore only sees committed records.
+        """
+        return self.transaction_time
 
     def reader(self) -> sqlite3.Connection:
         """This thread's read-only connection (``mode=ro``, ``query_only``)."""
@@ -239,7 +253,24 @@ class MirrorStore:
             )
             conn.execute(
                 "UPDATE generations SET state = 'active', activated_at = ? WHERE gen_id = ?",
-                (now_iso(), gen_id),
+                (self.transaction_time, gen_id),
+            )
+            # Served before, absent now: deleted (I-7). Only identifiers an
+            # activated generation served can leave a tombstone; an earlier
+            # tombstone keeps its date.
+            conn.execute(
+                "INSERT INTO tombstones (source_id, source_record_id, public_id, deleted_at) "
+                "SELECT s.source_id, s.source_record_id, s.public_id, ? FROM served_ids s "
+                "WHERE s.source_id = ? AND NOT EXISTS (SELECT 1 FROM documents d "
+                "WHERE d.gen_id = ? AND d.source_id = s.source_id "
+                "AND d.source_record_id = s.source_record_id) "
+                "ON CONFLICT (source_id, source_record_id) DO NOTHING",
+                (self.transaction_time, source_id, gen_id),
+            )
+            conn.execute(
+                "DELETE FROM tombstones WHERE source_id = ? AND source_record_id IN "
+                "(SELECT source_record_id FROM documents WHERE gen_id = ?)",
+                (source_id, gen_id),
             )
             conn.execute(
                 "INSERT OR REPLACE INTO served_ids (source_id, source_record_id, public_id) "
