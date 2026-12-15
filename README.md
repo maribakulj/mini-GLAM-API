@@ -1335,6 +1335,13 @@ The generic SRU client (lot L5-a) has recorded answers of a real Zebra
 that the `SRU (Zebra 2.2.7)` job of the qualification workflow runs
 against a live server, in SRU 1.1 and 1.2
 ([scripts/qualification/README.md](./scripts/qualification/README.md)).
+For Koha (lot L5-b), the `Koha 25.11.11 (marc21)` and `(unimarc)` jobs
+start Koha 25.11.11 with koha-testing-docker, load the synthetic dataset
+(suppressed, deleted and hidden records, hidden items, non-public notes)
+and check that every canary is in Koha's database
+(`tests/qualification/koha`, skipped without
+`SILENE_QUAL_KOHA_OAI_URL`); their recorded answers are in
+`tests/fixtures/koha-25.11.11/`. The Koha profile itself is lot L5-d.
 Without Playwright or a Chromium it can launch, the suite is skipped;
 `SILENE_TEST_BROWSER=required` (the CI `browser` job, a release gate)
 turns that into a failure.

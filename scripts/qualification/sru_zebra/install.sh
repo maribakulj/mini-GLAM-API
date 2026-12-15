@@ -4,8 +4,10 @@
 # Usage: scripts/qualification/sru_zebra/install.sh
 #
 # Needs Zebra 2.2.7 and YAZ 5.34 (Ubuntu 24.04: apt packages
-# idzebra-2.0-utils, libidzebra-2.0-mod-dom and yaz at the versions the
-# workflow pins). No Docker, no download.
+# idzebra-2.0-utils, idzebra-2.0-common, libidzebra-2.0-mod-dom and yaz at
+# the versions the workflow pins; idzebra-2.0-common, only recommended by
+# the utils, holds the attribute sets conf/zebra.cfg reads). No Docker, no
+# download.
 #
 # What it does, from scratch each time:
 #   1. copies conf/ into the instance directory;
@@ -49,10 +51,16 @@ esac
 
 for tool in zebraidx zebrasrv curl; do
     if ! command -v "$tool" >/dev/null 2>&1; then
-        log "$tool is missing (apt: idzebra-2.0-utils libidzebra-2.0-mod-dom yaz)"
+        log "$tool is missing (apt: idzebra-2.0-utils idzebra-2.0-common libidzebra-2.0-mod-dom yaz)"
         exit 2
     fi
 done
+# Without the attribute sets (bib1.att, default.idx...), zebrasrv answers
+# the explain but every searchRetrieve with info:http/404.
+if [ ! -f /usr/share/idzebra-2.0/tab/bib1.att ]; then
+    log "/usr/share/idzebra-2.0/tab/bib1.att is missing (apt: idzebra-2.0-common)"
+    exit 2
+fi
 found_zebra="$(zebraidx -V 2>&1 | head -n 1)"
 if [ "$found_zebra" != "Zebra $ZEBRA_VERSION" ]; then
     log "expected Zebra $ZEBRA_VERSION, found: $found_zebra"

@@ -100,8 +100,44 @@ I-40, I-49.
     `autre`, no canary on any surface or in the store, withdrawal with
     and without the identifier index, no trace when never served, the
     1.1 index check, schema mismatch, refused listing, unknown database.
-    The workflow job pins its actions by commit.
+    The workflow job pins its actions by commit. It installs
+    `idzebra-2.0-common` too, which apt only recommends: without its
+    attribute sets every `searchRetrieve` answered `info:http/404`, and
+    `install.sh` now stops when they are missing.
   - *Deferred.* SRU direct mode, `scan` and SRU 2.0 (`app/TODO.md`).
+- **Koha 25.11.11 harness and projection (L5-b).** Spec V1 §6.3, TST-03,
+  TST-14; decisions D-5, I-46, I-48, I-49. Tests:
+  `tests/security/test_v1_l5b_koha_projection.py`,
+  `tests/qualification/koha` (the `Koha 25.11.11 (marc21)` and
+  `Koha 25.11.11 (unimarc)` jobs of `qualification.yml`). Nothing in
+  `app/` changes: the Koha profile is lot L5-d.
+  - *Harness* (`scripts/qualification/koha/`). koha-testing-docker at a
+    pinned commit runs Koha at tag `v25.11.11-1` (commit checked) with
+    koha-misc4dev pinned too, one instance per MARC flavour; the three
+    images by digest, three pull attempts (Docker Hub, `mirror.gcr.io`,
+    Docker Hub), `docker login` only with a `DOCKERHUB_TOKEN` secret. A
+    pull rate limit or a purged digest ends the job as not run (exit 75,
+    76, a `not_run` report), not as a failure. Zebra's public SRU server
+    is on, for L5-e.
+  - *Projection* (`project.py`). The dataset, fingerprint unchanged,
+    becomes MARCXML for MARC21 and UNIMARC (id in 035$a), loaded with
+    `bulkmarcimport.pl`: 15 private records suppressed (942$n,
+    `OpacSuppression`), 5 deleted (`OAI-PMH:DeletedRecord` persistent),
+    private media as items hidden by an `OpacHiddenItems` rule, the
+    internal note in the item's non-public note (952$x, 995$z), private
+    values in a subfield hidden at the OPAC (541$a, 317$a), a patron
+    with a canary in its note, collections as OAI sets through 977$a,
+    one set holding only deleted records. Preferences, framework rows
+    and sets are set by SQL; `OAI-PMH:ConfFile` serves `marc21` with
+    items. Every canary but the private collection's two has a place in
+    Koha's database, listed in `projection.json`.
+  - *Preflight and fixtures.* `tests/qualification/koha` checks each
+    canary in the database, the preferences, suppressions, deletions,
+    items and sets, then OAI-PMH `Identify`, the OPAC's asset suffix
+    (`_25.1111000`) and SRU `explain`; its report says
+    `qualified: false`. `record_fixtures.py` records OAI-PMH, OPAC and
+    SRU answers that name only dataset records (KTD's sample records
+    are refused), committed in `tests/fixtures/koha-25.11.11/`.
 
 ### V1 conformity, lot L6: assistant and operations
 

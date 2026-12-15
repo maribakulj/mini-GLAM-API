@@ -106,6 +106,7 @@ answer): the harness checks the deletion with a keyed `GET` (`404`).
 
 ```sh
 sudo apt-get install idzebra-2.0-utils=2.2.7-1.1build1 \
+    idzebra-2.0-common=2.2.7-1.1build1 \
     libidzebra-2.0-mod-dom=2.2.7-1.1build1 yaz=5.34.0-1build4   # Ubuntu 24.04
 export SILENE_QUAL_WORKDIR=/tmp/silene-qualification   # never inside the repository
 export SILENE_QUAL_DATASET=/tmp/silene-synthetic-v1.json
@@ -170,3 +171,104 @@ Observed on this server, and handled by the client: an explain without a
 surrogate diagnostic (66) per record; `startRecord` past the end gives
 diagnostic 61; an unknown database answers HTTP 404 with an HTML page;
 `*` and `?` in a quoted term are masks unless escaped.
+
+## Koha 25.11.11, with koha-testing-docker (lot L5-b)
+
+```sh
+export SILENE_QUAL_WORKDIR=/tmp/silene-qualification   # never inside the repository
+export SILENE_QUAL_DATASET=/tmp/silene-synthetic-v1.json
+scripts/qualification/koha/install.sh marc21           # or unimarc; 15 to 25 minutes
+set -a; . "$SILENE_QUAL_WORKDIR/koha-marc21/instance.env"; set +a
+export SILENE_QUAL_REPORT=/tmp/qualification-report-koha-25.11.11-marc21.json
+pytest -m qualification --no-cov -p no:randomly tests/qualification/koha
+python scripts/qualification/koha/record_fixtures.py \
+    --instance-env "$SILENE_QUAL_WORKDIR/koha-marc21/instance.env"   # optional
+scripts/qualification/koha/koha.sh logs marc21         # into $DIR/logs
+scripts/qualification/koha/stop.sh marc21
+```
+
+Koha is qualified on 25.11, in MARC21 and in UNIMARC, one instance per
+flavour (decision I-46). The harness is koha-testing-docker (KTD), as D-5
+says, with everything pinned in `koha/koha.sh` (I-48, I-49):
+
+- Koha at tag `v25.11.11-1` (commit `7a92d045b19e`, checked after a
+  shallow clone of the official repository's GitHub mirror, and
+  `Koha.pm` declaring `25.11.11.000`);
+- KTD at commit `7eb2fcdf1f09` (branch 25.11): its
+  `docker-compose-light.yml`, `run.sh` and templates;
+  koha-misc4dev at commit `b216e7de97bc` (main), mounted over the
+  image's copy;
+- images by digest: `koha/koha-testing:25.11-bookworm` (the image list
+  `sha256:27fa7f2d…`, pushed 2026-11-26; the tag is rebuilt every month),
+  `mariadb:10.5` and `memcached:1.6` (KTD's defaults). Each is pulled in
+  three attempts, Docker Hub, `mirror.gcr.io` (same digest), Docker Hub;
+  `docker login` happens only in the workflow, and only if the secret
+  `DOCKERHUB_TOKEN` exists (with the variable `DOCKERHUB_USERNAME`).
+  A pull rate limit ends the run with exit 75 and a purged digest with
+  76: the JSON report says `not_run` and why, no version is recorded,
+  and neither counts as a harness failure (I-48).
+
+Run it as a non-root user: KTD gives Koha's instance user the caller's
+uid, and Apache refuses to serve as root. One instance at a time on a
+host: KTD publishes ports 8080 (OPAC) and
+8081 (staff interface), the harness 9998 (Zebra's public Z39.50/SRU
+server, turned on through KTD's `koha-sites.conf` template:
+`ENABLE_SRU`, for lot L5-e's sentinel).
+
+- `koha/project.py` projects the dataset for one flavour, without
+  changing its fingerprint: `records.xml` (MARCXML, items included),
+  `setup.sql`, `koha-oai.yaml`, `deleted.txt` and `projection.json`
+  (cases, sets and where each canary lives in Koha's database). Every
+  record carries its dataset id in 035$a (UNIMARC 001 is Koha's
+  biblionumber). The cases:
+  - the 20 private records: 15 suppressed from the OPAC (942$n = 1,
+    `OpacSuppression`), 5 loaded then deleted (`deletedbiblio`,
+    `OAI-PMH:DeletedRecord` = `persistent`);
+  - a private media is a hidden item (item type `SLNRES`, rule
+    `OpacHiddenItems: itype: [SLNRES]`) whose public note holds the
+    canary; a public media, or a record without media, a visible item
+    (`SLNDOC`, library `SLN`); 243 items;
+  - `internal_note` is the first item's non-public note: MARC21 952$x,
+    hidden at the OPAC by Koha's default framework; UNIMARC 995$z, which
+    it does not hide (with `include_items`, Koha's OAI-PMH serves it);
+  - a private value is a subfield hidden at the OPAC: MARC21 541$a
+    (hidden by the default framework), UNIMARC 317$a (made hidden by
+    `setup.sql`);
+  - collections are OAI sets through 977$a, except the private one
+    (Koha's sets have no visibility; its two canaries are listed as not
+    projected); `silene-v1-retraits` holds only the deleted records;
+  - a patron (`SILENE-P0001`) has a canary in its circulation note,
+    derived from the label `koha:patron:borrowernotes` like the
+    dataset's own.
+- `setup.sql` sets the preferences (`OAI-PMH`, `OAI-PMH:archiveID`,
+  `OAI-PMH:DeletedRecord`, `OAI-PMH:ConfFile`, `OpacSuppression`,
+  `OpacHiddenItems`, `OpacHiddenItemsHidesRecord`), adds 942$n to the
+  UNIMARC default framework (a fresh UNIMARC install has no such row,
+  bug 38330 maps it on upgrades only), the library, item types, patron
+  category and patron, and the sets with their mappings.
+  `koha-oai.yaml` gives Koha's own three formats, with
+  `include_items: 1` for `marc21` and 0 for `marcxml`.
+- `koha/install.sh` (`koha.sh install`) clones the sources, pulls the
+  images, writes KTD's `.env` (`SKIP_L10N=yes`, the runner's uid) and
+  starts KTD; once `/ktd_ready` exists it runs `koha/container/setup.sh`
+  in the container: `setup.sql`, `bulkmarcimport.pl`, the deletions
+  (`delete_biblios.pl`), `build_oai_sets.pl` (deleted records
+  included), a full Zebra rebuild and KTD's restart. `export_ids.py`
+  then maps dataset ids to biblionumbers (`koha-ids.json`, sample data
+  left out, every record checked live or deleted as projected), and
+  `instance.env` lists the variables the tests read.
+- `koha/record_fixtures.py` writes `tests/fixtures/koha-25.11.11/<flavour>/`:
+  OAI-PMH answers by set and by case, two errors, the OPAC home page
+  (CSRF token redacted) and SRU answers, each answer checked to name only
+  dataset records.
+
+The preflight suite (`tests/qualification/koha`, skipped without
+`SILENE_QUAL_KOHA_OAI_URL`) qualifies nothing (`qualified: false` in the
+report; the profile is lot L5-d). It checks, in Koha's database through
+`koha-mysql`, that every canary is where the projection put it (and the
+deleted ones nowhere else), the preferences, the framework rows, the
+items by type, the suppressed records and the sets; then that OAI-PMH
+answers `Identify` with `deletedRecord` `persistent`, that the OPAC
+carries the version's asset suffix (`_25.1111000`) on at least two
+assets, and that SRU answers `explain`. What `GetRecord` answers for a
+suppressed and a deleted record goes to the report as facts.

@@ -56,6 +56,10 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
 def _profile() -> tuple[str | None, str | None]:
     if env_str("QUAL_OMEKA_URL"):
         return "omeka-s", env_str("QUAL_OMEKA_VERSION") or None
+    if env_str("QUAL_KOHA_OAI_URL"):
+        # One instance per MARC flavour (I-46): the variant is part of the line.
+        _FACTS.setdefault("variant", env_str("QUAL_KOHA_FLAVOUR") or None)
+        return "koha", env_str("QUAL_KOHA_VERSION") or None
     if env_str("QUAL_SRU_URL"):
         # The protocol is qualified; the server it ran against is a fact.
         _FACTS.setdefault("server", f"Zebra {env_str('QUAL_SRU_VERSION') or '?'}")
@@ -102,9 +106,12 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         "results": dict(sorted(_RESULTS.items())),
         "counts": counts,
         "facts": _FACTS,
+        # A suite that only checks a harness (``qualifies`` false in its
+        # facts, e.g. the Koha preflight of lot L5-b) qualifies nothing.
         "qualified": bool(_RESULTS)
         and all(outcome in {"passed", "skipped"} for outcome in _RESULTS.values())
-        and counts.get("passed", 0) > 0,
+        and counts.get("passed", 0) > 0
+        and _FACTS.get("qualifies") is not False,
         "exit_status": int(exitstatus),
         "run_url": _run_url(),
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
