@@ -617,6 +617,8 @@ All admin routes require `x-api-key: <admin-key>`.
 | `POST /admin/v1/publication/resume` | Restore the status in force before the suspension (`409` if not suspended) |
 | `GET  /admin/v1/support-level` | Last support-level assessment (A-D), the level C acknowledgement and any automatic suspension reason |
 | `POST /admin/v1/support-level/check` | Measure the source now; a serving publication at level D is suspended |
+| `GET  /admin/v1/jobs`, `GET /admin/v1/jobs/{id}` | Long operations (spec V1 §10.2): state (`queued`, `running`, `paused`, `validating`, `ready`, `activated`, `failed`, `cancelled`), counters, checkpoint, bounded errors, partial success, whether it can resume |
+| `POST /admin/v1/jobs/{id}/pause`, `/resume`, `/cancel`, `/activate` | Steer a job: pause and cancel stop at the next page; resume continues at the checkpoint (a paused job, or one interrupted by a stop); activate a job left `ready` |
 | `GET  /admin/v1/logs?…` | Filterable structured-log query (SPECS §13.12) |
 | `GET  /admin/v1/export-config` | Dump the active config as redacted YAML |
 | `POST /admin/v1/import-config` | Validate + swap to a new config body (JSON) |

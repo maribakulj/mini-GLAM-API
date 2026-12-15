@@ -25,7 +25,8 @@ proposal under review; `SPECS.md` stays the specification in force.
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L3; decisions D-1, D-2, DP-9,
 I-4 to I-8 and I-14 in [docs/decisions-v1.md](./docs/decisions-v1.md).
-Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.py`.
+Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.py`,
+`tests/security/test_v1_l3_jobs.py`.
 
 - **Mirror store (L3-a, decision D-1).** `app/store/`: one SQLite file,
   `SILENE_HOME/data/mirror.sqlite3` (`SILENE_MIRROR_DB_PATH` to move
@@ -52,6 +53,16 @@ Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.p
   unknown field matches nothing), text as quoted words ANDed with no
   FTS5 operator (at most 32), `bm25` ranking with a stable tie-breaker,
   exact totals and facets, prefix suggestions by frequency.
+- **Job executor (L3-c, spec V1 §10.2, decision I-4).** One worker thread
+  runs one write job at a time for the instance; jobs persist in the
+  state database (migration 15) through `queued`, `running`, `paused`,
+  `validating`, `ready`, `activated`, `failed` and `cancelled`, with
+  counters, checkpoint, at most 20 errors (never record content) and a
+  partial-success flag. Pause and cancel are cooperative, between two
+  pages; a job found running at start-up becomes `failed (interrupted)`
+  and resumes at its checkpoint. A failed activation leaves the job
+  `ready`. New endpoints `GET /admin/v1/jobs[/{id}]` and `POST
+  /admin/v1/jobs/{id}/pause|resume|cancel|activate`.
 
 ### V1 conformity, lot L2: connector contracts
 

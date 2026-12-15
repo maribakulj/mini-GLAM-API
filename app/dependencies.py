@@ -18,6 +18,7 @@ from app.config.manager import ConfigManager
 from app.config.models import AppConfig
 from app.connectors.contracts import Capabilities
 from app.errors import AppError
+from app.jobs.executor import JobExecutor, JobRepository
 from app.mappers.schema_mapper import MappingHealthService, SchemaMapper
 from app.publication.policy import PublicationPolicy
 from app.publication.revision import publication_body, with_revision
@@ -183,6 +184,8 @@ class Container:
         self.support_assessment: AssessmentRecord | None = None
         # (adapter, capabilities, retry-after deadline) — see source_capabilities.
         self._capabilities: tuple[object, Capabilities | None, float] | None = None
+        # Built on first use, over the state database (I-4).
+        self._jobs: JobExecutor | None = None
 
     @staticmethod
     def refuse_imports() -> None:
@@ -282,6 +285,22 @@ class Container:
     @store.setter
     def store(self, value: SQLiteStore) -> None:
         self._state = replace(self._state, store=value)
+
+    @property
+    def jobs(self) -> JobExecutor:
+        """The job executor (decision I-4), over the current state database.
+
+        Built on first use: jobs left ``running`` by a previous process
+        become ``failed (interrupted)`` then.
+        """
+        with self._reload_lock:
+            current = self._jobs
+            if current is None or current.repository.store is not self.store:
+                if current is not None:
+                    current.stop(timeout=1.0)
+                current = JobExecutor(JobRepository(self.store))
+                self._jobs = current
+            return current
 
     @property
     def api_keys(self) -> ApiKeyManager:

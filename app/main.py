@@ -21,6 +21,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 import app.connectors.registry as connector_registry
 from app import __version__
 from app.admin_api.imports import router as admin_imports_router
+from app.admin_api.jobs import router as admin_jobs_router
 from app.admin_api.keys import router as admin_keys_router
 from app.admin_api.releases import router as admin_releases_router
 from app.admin_api.routes import router as admin_router
@@ -115,6 +116,10 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        # A running job stops at its next page boundary (I-4).
+        jobs = container._jobs
+        if jobs is not None:
+            await asyncio.to_thread(jobs.stop)
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
@@ -158,6 +163,7 @@ app.include_router(admin_keys_router)
 app.include_router(admin_releases_router)
 # /admin/v1/imports (Sprint 22): OAI-PMH import sources + runs.
 app.include_router(admin_imports_router)
+app.include_router(admin_jobs_router)
 app.include_router(admin_ui_router)
 # Sprint 28: public landing page at GET / + /about. Registered after the
 # admin routers so operator surfaces keep precedence on name-clashes.
