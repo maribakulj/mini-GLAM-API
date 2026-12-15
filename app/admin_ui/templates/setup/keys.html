@@ -37,14 +37,14 @@
     <div class="actions">
       <button type="submit" name="action" value="create">Create API key</button>
       <button type="submit" name="action" value="skip" class="secondary">Skip this step</button>
-      <a href="/admin/ui/setup/exposure"><button type="button" class="secondary">Back</button></a>
+      <a class="button secondary" href="/admin/ui/setup/exposure">Back</a>
     </div>
   </form>
   {% else %}
   <form class="inline-form" method="post" action="/admin/ui/setup/keys">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
     <button type="submit" name="action" value="next">Continue</button>
-    <a href="/admin/ui/setup/exposure"><button type="button" class="secondary">Back</button></a>
+    <a class="button secondary" href="/admin/ui/setup/exposure">Back</a>
   </form>
   {% endif %}
 </div>

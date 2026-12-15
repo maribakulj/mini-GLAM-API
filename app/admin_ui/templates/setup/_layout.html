@@ -2,7 +2,7 @@
 {% block content %}
 <h2>Setup wizard</h2>
 
-<ol class="wizard-steps">
+<ol class="wizard-steps" aria-label="{{ t('admin.setup.steps') }}">
   {% set labels = {
     'backend': '1. Backend',
     'source': '2. Source',
@@ -18,7 +18,7 @@
     {% set cls = 'step' %}
     {% if name == current_step %}{% set cls = cls + ' current' %}{% endif %}
     {% if order.index(name) < order.index(current_step) %}{% set cls = cls + ' done' %}{% endif %}
-    <li class="{{ cls }}">{{ labels[name] }}</li>
+    <li class="{{ cls }}"{% if name == current_step %} aria-current="step"{% endif %}>{{ labels[name] }}</li>
   {% endfor %}
 </ol>
 

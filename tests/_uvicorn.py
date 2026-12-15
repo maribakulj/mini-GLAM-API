@@ -25,6 +25,11 @@ from app.config.manager import ConfigManager
 from app.config.models import AppConfig
 
 ROOT = Path(__file__).resolve().parents[1]
+# The bootstrap admin key of every server started here.
+UVICORN_ADMIN_KEY = "uvicorn-test-admin-key-abcdefgh"
+# Paths a test may have pointed elsewhere: the server keeps its state in
+# its own home.
+_HOME_PATH_VARS = ("SILENE_STATE_DB_PATH", "SILENE_MIRROR_DB_PATH")
 
 
 def free_port() -> int:
@@ -57,11 +62,11 @@ def running_app(config: AppConfig, home: Path) -> Iterator[int]:
     ConfigManager(config_path).save(config)
     port = free_port()
     env = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if k not in _HOME_PATH_VARS},
         "SILENE_HOME": str(home),
         "SILENE_CONFIG_PATH": str(config_path),
         "SILENE_ENV": "development",
-        "SILENE_BOOTSTRAP_ADMIN_KEY": "uvicorn-test-admin-key-abcdefgh",
+        "SILENE_BOOTSTRAP_ADMIN_KEY": UVICORN_ADMIN_KEY,
         "NO_PROXY": "127.0.0.1,localhost",
         "no_proxy": "127.0.0.1,localhost",
     }

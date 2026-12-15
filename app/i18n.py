@@ -150,6 +150,9 @@ EN: dict[str, str] = {
     "admin.nav.sign_out": "Sign out",
     "admin.nav.sign_out_everywhere": "Sign out everywhere",
     "admin.nav.lang_switch": "Switch language",
+    "admin.nav.label": "Administration",
+    "admin.skip_to_content": "Skip to content",
+    "admin.setup.steps": "Setup steps",
     # Imports dashboard (Sprint 30)
     "imports.page.title": "Data imports",
     "imports.page.help": (
@@ -245,7 +248,8 @@ EN: dict[str, str] = {
         "changed."
     ),
     "omeka.copy.none": "No copy has run yet.",
-    "omeka.copy.running": "The copy is running. This page refreshes on its own.",
+    "omeka.copy.running": "The copy is running.",
+    "omeka.copy.refresh": "Show the progress",
     "omeka.copy.done": "The copy is ready.",
     "omeka.copy.outdated": (
         "The information to show changed since the last copy: your site must be copied again."
@@ -636,6 +640,9 @@ FR: dict[str, str] = {
     "admin.nav.sign_out": "Se déconnecter",
     "admin.nav.sign_out_everywhere": "Déconnecter toutes les sessions",
     "admin.nav.lang_switch": "Changer de langue",
+    "admin.nav.label": "Administration",
+    "admin.skip_to_content": "Aller au contenu",
+    "admin.setup.steps": "Étapes de la configuration",
     # Imports dashboard (Sprint 30)
     "imports.page.title": "Imports de données",
     "imports.page.help": (
@@ -733,7 +740,8 @@ FR: dict[str, str] = {
         "n'est jamais modifié."
     ),
     "omeka.copy.none": "Aucune copie n'a encore eu lieu.",
-    "omeka.copy.running": "La copie est en cours. Cette page se met à jour toute seule.",
+    "omeka.copy.running": "La copie est en cours.",
+    "omeka.copy.refresh": "Voir l'avancement",
     "omeka.copy.done": "La copie est prête.",
     "omeka.copy.outdated": (
         "Les informations à afficher ont changé depuis la dernière copie : votre site "

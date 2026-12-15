@@ -458,6 +458,12 @@ python -m pip install --no-index --find-links /path/to/wheels -e .[dev]
 
 Then continue with `silene init` and `silene run`.
 
+The `dev` extra includes `playwright` (with `greenlet` and `pyee`) for
+the browser tests: the wheelhouse needs their wheels, not a browser.
+Without a Chromium for Playwright (`python -m playwright install
+chromium`, from a machine that can reach its download host) the
+`tests/browser` suite is skipped; nothing else depends on it.
+
 ## Linux server: archive and systemd service
 
 The server archive installs Silene as a permanent systemd service

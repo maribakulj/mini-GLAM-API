@@ -8,14 +8,14 @@
     from it in read-only mode.
   </p>
 
-  <form method="post" action="/admin/ui/setup/discover" class="inline-form" style="margin-bottom:1rem">
+  <form method="post" action="/admin/ui/setup/discover" class="inline-form spaced">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
     <button type="submit">Detect a backend on this machine</button>
     <small>Tries this machine on the usual ports (9200 for Elasticsearch and OpenSearch, 8983 for Solr), and the hosts listed in SILENE_DISCOVERY_HOSTS. No credentials are sent.</small>
   </form>
 
   {% if discovery_candidates %}
-  <div class="panel" style="background:#fff">
+  <div class="panel">
     <h4>Discovery results</h4>
     <table>
       <thead><tr><th>URL</th><th>Detected</th><th>Status</th><th>Action</th></tr></thead>
@@ -27,9 +27,9 @@
             {% if candidate.backend_type %}{{ candidate.backend_type }}{% if candidate.version %} {{ candidate.version }}{% endif %}{% else %}—{% endif %}
           </td>
           <td>
-            {% if candidate.status == 'ok' %}<span class="success" style="padding:0.1rem 0.4rem">reachable</span>
-            {% elif candidate.status == 'needs_auth' %}<span class="secret-box" style="padding:0.1rem 0.4rem">needs auth</span>
-            {% elif candidate.status == 'unsupported_version' %}<span class="error" style="padding:0.1rem 0.4rem">{{ candidate.message or 'not supported' }}</span>
+            {% if candidate.status == 'ok' %}<span class="success badge">reachable</span>
+            {% elif candidate.status == 'needs_auth' %}<span class="secret-box badge">needs auth</span>
+            {% elif candidate.status == 'unsupported_version' %}<span class="error badge">{{ candidate.message or 'not supported' }}</span>
             {% else %}<small>{{ candidate.message or 'not reachable' }}</small>{% endif %}
           </td>
           <td>

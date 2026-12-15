@@ -165,8 +165,8 @@
         <td>{{ run.started_at }}</td>
         <td>{{ run.ended_at or '—' }}</td>
         <td>
-          {% if run.status in ('activated', 'ready') %}<span class="success" style="padding:0.1rem 0.4rem">{{ run.status }}</span>
-          {% elif run.status == 'failed' %}<span class="error" style="padding:0.1rem 0.4rem">{{ run.status }}</span>
+          {% if run.status in ('activated', 'ready') %}<span class="success badge">{{ run.status }}</span>
+          {% elif run.status == 'failed' %}<span class="error badge">{{ run.status }}</span>
           {% else %}{{ run.status }}{% endif %}
         </td>
         <td>{{ run.records_ingested }}</td>

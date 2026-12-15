@@ -1,5 +1,4 @@
 {% extends "setup/omeka/_layout.html" %}
-{% block head %}{% if state and state.phase == 'running' %}<meta http-equiv="refresh" content="3" />{% endif %}{% endblock %}
 {% block step %}
 {% if state %}
 <div class="panel" aria-live="polite">
@@ -7,7 +6,8 @@
   <p class="help">{{ t('omeka.copy.help') }}</p>
 
   {% if state.phase == 'running' %}
-  <p>{{ t('omeka.copy.running') }}</p>
+  {# No automatic refresh (WCAG 2.2.1): the operator asks for the progress. #}
+  <p>{{ t('omeka.copy.running') }} <a href="{{ prefix }}/{{ source_id }}/copy">{{ t('omeka.copy.refresh') }}</a></p>
   {% elif state.phase == 'done' %}
   <p class="success">{{ t('omeka.copy.done') }}</p>
   {% elif state.phase == 'outdated' %}
@@ -32,7 +32,7 @@
 
   <div class="actions">
     {% if state.phase == 'done' %}
-    <a href="{{ prefix }}/{{ source_id }}/publish"><button type="button">{{ t('omeka.copy.next') }}</button></a>
+    <a class="button" href="{{ prefix }}/{{ source_id }}/publish">{{ t('omeka.copy.next') }}</a>
     {% elif state.phase in ['failed', 'unactivated', 'outdated', 'none'] %}
     <form class="inline-form" method="post" action="{{ prefix }}/{{ source_id }}/copy">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />

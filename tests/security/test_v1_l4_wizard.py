@@ -37,6 +37,9 @@ from app.sync.task import MirrorSyncTask
 SITE = "https://omeka.example.org/omeka"
 CANARY = "SILENECANARY0123456789ab"
 PREFIX = "/admin/ui/setup/omeka"
+# A copy still running: the page says so and offers to show the progress
+# (no automatic refresh since L6-a, WCAG 2.2.1).
+RUNNING = "The copy is running."
 
 
 def _literal(text: str, *, public: bool = True) -> dict[str, Any]:
@@ -427,7 +430,7 @@ def test_the_whole_path_publishes_the_approved_fields_only(
     queued = client.get(f"{PREFIX}/{sid}/copy")
     pages.append(queued)
     assert queued.status_code == 200
-    assert 'http-equiv="refresh"' in queued.text
+    assert RUNNING in queued.text
     # Nothing to publish while the copy runs.
     early = client.post(
         f"{PREFIX}/{sid}/publish",
@@ -440,7 +443,7 @@ def test_the_whole_path_publishes_the_approved_fields_only(
     _run_jobs()
     done = client.get(f"{PREFIX}/{sid}/copy")
     pages.append(done)
-    assert 'http-equiv="refresh"' not in done.text
+    assert RUNNING not in done.text
     assert f'href="{PREFIX}/{sid}/publish"' in done.text
 
     summary = client.get(f"{PREFIX}/{sid}/publish")
@@ -541,7 +544,7 @@ def test_a_failed_copy_is_a_plain_message_and_never_publishes(
 
     page = client.get(f"{PREFIX}/{sid}/copy")
     assert page.status_code == 200
-    assert 'http-equiv="refresh"' not in page.text
+    assert RUNNING not in page.text
     assert 'class="error"' in page.text
     assert f'action="{PREFIX}/{sid}/copy"' in page.text  # run it again
     assert f'href="{PREFIX}/{sid}/publish"' not in page.text
@@ -683,7 +686,7 @@ def test_changing_the_fields_while_the_copy_runs_copies_again(
     assert _jobs().repository.get(first.id).error_code == "projection_changed"
     page = client.get(f"{PREFIX}/{sid}/copy")
     assert 'class="error"' not in page.text
-    assert 'http-equiv="refresh"' in page.text
+    assert RUNNING in page.text
     jobs = _jobs().repository.for_source(f"source-{sid}")
     assert len(jobs) == 2 and jobs[0].state == "queued"
     # Refreshing the page queues nothing more.
@@ -733,7 +736,7 @@ def test_a_copy_that_could_not_be_put_in_service_is_not_shown_running(
 
     page = client.get(f"{PREFIX}/{sid}/copy")
     assert page.status_code == 200
-    assert 'http-equiv="refresh"' not in page.text
+    assert RUNNING not in page.text
     assert 'class="error"' in page.text
     assert f'action="{PREFIX}/{sid}/copy"' in page.text
     assert f'href="{PREFIX}/{sid}/publish"' not in page.text

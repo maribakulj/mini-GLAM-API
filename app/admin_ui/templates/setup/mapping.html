@@ -15,9 +15,9 @@
       No fields were discovered on the backend yet. Go back to the source
       step and click <em>Scan the backend</em>.
     </p>
-    <a href="/admin/ui/setup/source"><button type="button" class="secondary">Back to source</button></a>
+    <a class="button secondary" href="/admin/ui/setup/source">Back to source</a>
   {% else %}
-    <form class="inline-form" method="post" action="/admin/ui/setup/mapping/profile" style="margin-bottom:1rem">
+    <form class="inline-form spaced" method="post" action="/admin/ui/setup/mapping/profile">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
       <label>
         Collection type:
@@ -77,11 +77,11 @@
 
       <div class="actions">
         <button type="submit" name="action" value="next">Save mapping</button>
-        <a href="/admin/ui/setup/source"><button type="button" class="secondary">Back</button></a>
+        <a class="button secondary" href="/admin/ui/setup/source">Back</a>
       </div>
     </form>
 
-    <p class="help" style="margin-top:1rem">
+    <p class="help spaced-top">
       <strong>Coming next (Sprint 15):</strong> security profile, exposure,
       first public key, and a live test. For now this step is the last one
       the wizard can save; the draft is kept in place until you either

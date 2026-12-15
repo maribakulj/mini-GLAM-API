@@ -56,7 +56,7 @@
   <p class="help">You started a wizard session earlier. You can continue where you left off, or start over.</p>
   <form class="inline-form" method="post" action="/admin/ui/setup/reset">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-    <a href="/admin/ui/setup/{{ current_step }}"><button type="button">Resume at step: {{ current_step }}</button></a>
+    <a class="button" href="/admin/ui/setup/{{ current_step }}">Resume at step: {{ current_step }}</a>
     <button type="submit" class="secondary">Discard draft and start over</button>
   </form>
 </div>

@@ -1,0 +1,2 @@
+# axe-core as published (lot L6-a): its digest is checked byte for byte.
+tests/browser/vendor/** -text

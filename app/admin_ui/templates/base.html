@@ -1,5 +1,6 @@
 <!doctype html>
-<html lang="{{ lang|default('en') }}">
+{% set active_lang = lang|default('en') %}
+<html lang="{{ active_lang }}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -8,6 +9,7 @@
   {% block head %}{% endblock %}
 </head>
 <body>
+  <a class="skip-link" href="#main">{{ t('admin.skip_to_content') if t else 'Skip to content' }}</a>
   <header>
     <h1>{{ t('admin.title') if t else 'Silene Admin' }}</h1>
     {% if current_key_id %}
@@ -16,36 +18,44 @@
   </header>
 
   {% if current_key_id %}
-  <nav>
-    <a href="/admin/ui">{{ t('admin.nav.dashboard') if t else 'Dashboard' }}</a>
-    <a href="/admin/ui/setup">{{ t('admin.nav.setup') if t else 'Setup wizard' }}</a>
-    <a href="/admin/ui/config">{{ t('admin.nav.config') if t else 'Configuration' }}</a>
-    <a href="/admin/ui/network">{{ t('admin.nav.network') if t else 'Network' }}</a>
-    <a href="/admin/ui/mapping">{{ t('admin.nav.mapping') if t else 'Mapping' }}</a>
-    <a href="/admin/ui/keys">{{ t('admin.nav.keys') if t else 'API keys' }}</a>
-    <a href="/admin/ui/imports">{{ t('admin.nav.imports') if t else 'Data imports' }}</a>
-    <a href="/admin/ui/usage">{{ t('admin.nav.usage') if t else 'Recent activity' }}</a>
-    <a href="/admin/ui/help">{{ t('admin.nav.help') if t else 'Help' }}</a>
+  {# aria-current: "page" on the page itself, "true" on its section. #}
+  {% set here = request.url.path if request is defined else '' %}
+  <nav aria-label="{{ t('admin.nav.label') if t else 'Administration' }}">
+    {% for href, key, fallback in [
+      ('/admin/ui', 'admin.nav.dashboard', 'Dashboard'),
+      ('/admin/ui/setup', 'admin.nav.setup', 'Setup wizard'),
+      ('/admin/ui/config', 'admin.nav.config', 'Configuration'),
+      ('/admin/ui/network', 'admin.nav.network', 'Network'),
+      ('/admin/ui/mapping', 'admin.nav.mapping', 'Mapping'),
+      ('/admin/ui/keys', 'admin.nav.keys', 'API keys'),
+      ('/admin/ui/imports', 'admin.nav.imports', 'Data imports'),
+      ('/admin/ui/usage', 'admin.nav.usage', 'Recent activity'),
+      ('/admin/ui/help', 'admin.nav.help', 'Help'),
+    ] %}
+    {% if here == href %}{% set current = 'page' %}
+    {% elif href != '/admin/ui' and here.startswith(href ~ '/') %}{% set current = 'true' %}
+    {% else %}{% set current = none %}{% endif %}
+    <a href="{{ href }}"{% if current %} aria-current="{{ current }}"{% endif %}>{{ t(key) if t else fallback }}</a>
+    {% endfor %}
     <form action="/admin/logout" method="post" class="inline-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
       <button type="submit">{{ t('admin.nav.sign_out') if t else 'Sign out' }}</button>
     </form>
     <form action="/admin/logout-everywhere" method="post" class="inline-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-      <button type="submit" title="{{ t('admin.nav.sign_out_everywhere') if t else 'Sign out everywhere' }}">{{ t('admin.nav.sign_out_everywhere') if t else 'Sign out everywhere' }}</button>
+      <button type="submit">{{ t('admin.nav.sign_out_everywhere') if t else 'Sign out everywhere' }}</button>
     </form>
-    <span class="lang-switch" aria-label="{{ t('admin.nav.lang_switch') if t else 'Switch language' }}" style="margin-left:auto">
-      {% set active_lang = lang|default('en') %}
+    <span class="lang-switch" role="group" aria-label="{{ t('admin.nav.lang_switch') if t else 'Switch language' }}">
       {% if active_lang == 'en' %}
-        <strong>English</strong> · <a href="?lang=fr">Français</a>
+        <strong lang="en">English</strong> · <a href="?lang=fr" lang="fr" hreflang="fr">Français</a>
       {% else %}
-        <a href="?lang=en">English</a> · <strong>Français</strong>
+        <a href="?lang=en" lang="en" hreflang="en">English</a> · <strong lang="fr">Français</strong>
       {% endif %}
     </span>
   </nav>
   {% endif %}
 
-  <main>
+  <main id="main" tabindex="-1">
     {% block content %}{% endblock %}
   </main>
 </body>

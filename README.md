@@ -881,7 +881,8 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   (nothing is ticked by default, MAP-02). The ticked fields are mapped
   and approved for display (and for search, for title, description,
   creators, contributors and subjects) in one `apply_config`. *Copy*: a
-  full synchronisation job, on a page that refreshes until it ends; a
+  full synchronisation job; its page shows the progress when asked
+  (*Show the progress*: no automatic refresh, WCAG 2.2.1); a
   failure (`source_changed`, an unreachable site...) is a plain message
   with a *Run the copy* button. *Publication*: once the copy matches the
   configuration and holds at least one item (`409 sync_pending`,
@@ -1070,7 +1071,26 @@ SILENE_IT_BACKEND_URL=http://localhost:9200 SILENE_IT_BACKEND_TYPE=elasticsearch
 SILENE_IT_BACKEND_URL=http://localhost:8983 SILENE_IT_BACKEND_TYPE=solr \
   pytest -m integration --no-cov tests/real_backend
                            # against a real, standalone Solr
+python -m playwright install chromium   # once: the browser the locked playwright expects
+pytest -m browser --no-cov tests/browser
+                           # axe and keyboard tests in Chromium, real uvicorn
 ```
+
+The `tests/browser` suite (marker `browser`, lot L6-a, decision I-9)
+drives Chromium with Playwright against `uvicorn app.main:app` started in
+a subprocess (`tests/_uvicorn.py`), never `TestClient`. It runs
+[axe-core](https://github.com/dequelabs/axe-core) (vendored and pinned
+by SHA-256 in `tests/browser/vendor/`, MPL-2.0, never distributed) with
+the `wcag2a`, `wcag2aa`, `wcag21aa` and `wcag22aa` rules on every admin
+page, signed in or not, in French and in English, the Omeka S assistant
+included (against a stand-in Omeka S): a `serious` or `critical`
+violation fails, the others go to the report written under
+`SILENE_AXE_REPORT_DIR` when it is set. The keyboard tests check the
+skip link on the first Tab, the tab order of the navigation and of every
+page, a visible focus outline and the absence of a keyboard trap.
+Without Playwright or a Chromium it can launch, the suite is skipped;
+`SILENE_TEST_BROWSER=required` (the CI `browser` job, a release gate)
+turns that into a failure.
 
 The `tests/real_backend` suite is skipped unless `SILENE_IT_BACKEND_URL` is
 set (`SILENE_IT_BACKEND_TYPE` is `elasticsearch`, `opensearch` or `solr`).
@@ -1157,6 +1177,7 @@ The suite ships **~840 tests** (count grows with each sprint; run
 ```
 tests/
 ├── conftest.py                             # fake adapter, tmp home, deterministic admin key
+├── browser/                                # Chromium + axe + keyboard against a real uvicorn (L6-a)
 ├── contract/test_contract.py               # OpenAPI + response-model shape
 ├── integration/
 │   ├── test_admin_api.py                   # admin HTTP surface

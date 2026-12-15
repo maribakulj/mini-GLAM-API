@@ -21,6 +21,65 @@ the old names are simply gone.
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
 
+### V1 conformity, lot L6: assistant and operations
+
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decision I-9.
+
+- **Browser and accessibility harness (L6-a).** Spec V1 §5.1, §14,
+  §15.4. Tests: `tests/browser/` (marker `browser`),
+  `tests/security/test_v1_l6a_browser.py`, the CI `browser` job.
+  - *Tooling.* `playwright==1.63.0` joins the `dev` extra (Chromium
+    build 1243), hash-locked in `requirements-dev.txt` with `greenlet`
+    and `pyee`. axe-core 4.14.1 is vendored in `tests/browser/vendor/`
+    (`axe.min.js`, its MPL-2.0 `LICENSE` and `LICENSE-3RD-PARTY.txt`, as
+    the npm tarball ships them); a test checks its SHA-256 and refuses
+    an altered file, and that it is in neither the wheel, the sdist, the
+    image nor the archives. `.gitattributes` and the pre-commit
+    configuration leave the vendored files byte for byte.
+  - *Harness.* Every browser test talks to `uvicorn app.main:app` in a
+    subprocess (`tests/_uvicorn.py`, which now keeps the server's state
+    in its own home); the generic wizard's steps render a draft seeded in
+    the server's state database; the Omeka S assistant is gone through
+    end to end against a stand-in Omeka S on a real socket
+    (`tests/browser/_omeka.py`). No Playwright or no Chromium: skipped;
+    `SILENE_TEST_BROWSER=required`: failed.
+  - *axe.* Rules `wcag2a`, `wcag2aa`, `wcag21aa`, `wcag22aa` on every
+    admin page (dashboard, configuration, network, mapping, keys,
+    imports, activity, help, the generic wizard's landing page and eight
+    steps, the Omeka S assistant from its address to its published
+    screen, the error page; signed out, the sign-in page and a refused
+    sign-in link), in French and in English: no `serious` or `critical`
+    violation, the others written per page to `SILENE_AXE_REPORT_DIR`.
+    Not reached yet: the generic wizard's result page, which needs a
+    publication from a search engine. Found and fixed: the
+    language links told apart by colour only (`link-in-text-block`,
+    serious, every signed-in page) and the copy page's automatic refresh
+    every 3 s (`meta-refresh`, critical); the run now reports no
+    violation of any impact.
+  - *Keyboard.* On every page: the first Tab reaches the skip link,
+    visible, and Enter moves the focus to `<main>`; Tab visits every
+    focusable element in document order, each with a focus outline of
+    non-zero width, then leaves the page, and Shift+Tab walks back (no
+    trap); the navigation is tabbed in its reading order.
+  - *Shared layout.* A skip link to `<main id="main">` first in every
+    page; a 3 px `:focus-visible` outline; links underlined (navigation
+    links when current or hovered); the language links carry `lang` and
+    `hreflang`, and the switch is a labelled group; the navigation is a
+    labelled landmark marking the current page (`aria-current="page"`,
+    `"true"` for its section); the generic wizard marks its current step
+    (`aria-current="step"`) like the Omeka S one. Every "Back" or
+    "Resume" button nested in a link is now a link styled as a button.
+    Inline `style` attributes, which the CSP (`style-src 'self'`) never
+    applied, became classes.
+  - *Omeka S copy page.* No more automatic refresh (WCAG 2.2.1): while
+    the copy runs, the page says so and offers *Show the progress*.
+  - *CI.* New `browser` job in `ci.yml` (`ubuntu-24.04`, actions pinned
+    by commit): `playwright install --with-deps chromium`, then
+    `pytest -m browser --no-cov tests/browser` with
+    `SILENE_TEST_BROWSER=required`; the axe report is uploaded as the
+    `axe-report` artifact, even on failure. `release.yml` calls
+    `ci.yml`, so the job gates every release.
+
 ### V1 conformity, lot L7: distribution
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13, I-19, I-20 to I-30.

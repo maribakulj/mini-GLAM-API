@@ -40,7 +40,11 @@ dev = [
   "xmlschema>=3.0.0",
   # Backport of the stdlib ``tomllib`` (stdlib since 3.11); pulled in
   # only for 3.10 so test_sprint9_release can read pyproject.toml.
-  "tomli>=2.0.1; python_version < '3.11'"
+  "tomli>=2.0.1; python_version < '3.11'",
+  # Browser and accessibility tests (lot L6-a, decision I-9): Chromium
+  # driven against a real uvicorn. Pinned exactly: each release expects
+  # its own browser build (1.63 is Chromium 1243, the sandbox's).
+  "playwright==1.63.0"
 ]
 otel = [
   "opentelemetry-api>=1.27.0",
@@ -80,6 +84,7 @@ pythonpath = ["."]
 markers = [
     "integration: needs a real backend (SILENE_IT_BACKEND_URL); skipped otherwise",
     "qualification: needs a real profile instance (SILENE_QUAL_*); skipped otherwise",
+    "browser: drives Chromium against a real uvicorn (Playwright); skipped without a browser",
 ]
 
 [tool.coverage.run]
