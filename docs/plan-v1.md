@@ -224,6 +224,14 @@ Contenu :
 - **D-1.** Recommandation : FTS5 par défaut sur le poste local ; Elasticsearch et OpenSearch en mode direct pour les institutions qui en ont déjà un.
 - **D-2.** Recommandation : recibler les importeurs.
 
+Sous-lots (boucle autonome) :
+- [ ] **L3-a** magasin FTS5 (D-1) : `app/store/`, schéma versionné par `user_version` (migrations en avant, schéma plus récent refusé), générations et activation atomique, fichiers 0600 dans un dossier 0700, contrôles SQLite ≥ 3.37 et FTS5, verrou d'instance, refus d'un `SILENE_HOME` sur partage réseau, `silene selfcheck --json`.
+- [ ] **L3-b** adaptateur miroir : `ReadAdapter` (recherche, notice, facettes, suggestions, énumération) avec la traduction SEC-12, et `OwnedIndexWriter` (écriture par page, quarantaine, collision de `public_id`, tombstones avec le garde-fou anti-fuite d'I-7).
+- [ ] **L3-c** exécuteur de jobs (I-4) : états du §10.2, persistance, pause et annulation coopératives, job `running` au démarrage → `failed (interrupted)`, `202 {job_id}` et `GET /admin/v1/jobs/{id}`, filigrane bas (DP-9).
+- [ ] **L3-d** sources et synchronisation (D-2, I-8) : blocs `sources` et `mirror` à la place d'`imports` ; moissonneur OAI générique (`from`/`until` avec recouvrement, `deleted`, `Retry-After`, cycles de jetons, sets) ; checkpoints, compteurs, quarantaine (MAP-04) ; sources fichiers (CSV, Dublin Core XML, MARCXML, MARC, LIDO, EAD) en remplacement intégral ou en ajout/mise à jour, téléversement ; planificateur client de l'exécuteur.
+- [ ] **L3-e** câblage du miroir : l'API publique sert le magasin, OAI sortant `deletedRecord=persistent` avec datestamps de commit (I-7, DP-9), fraîcheur de visibilité de 24 h et suspension au-delà (I-6).
+- [ ] **L3-f** AGENTS.md réaligné (seule écriture : le magasin de Silene) ; générateur de 250 000 notices, rapport de performance et job CI de nuit (I-14) ; TST-16.
+
 ## L4 — Tranche verticale Omeka S
 
 **Objectif :** prouver toute la chaîne sur un vrai logiciel avant d'élargir (annexe A).

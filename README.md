@@ -142,7 +142,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 | **Admin UI** | Jinja2 autoescape, CSRF double-submit on every POST, rotate + revoke + sign-out-everywhere flows |
 | **Admin API** | Config CRUD, validation, test-query + `/admin/v1/debug/translate` (DSL preview), paginated `/admin/v1/usage`, `/admin/v1/storage/stats` |
 | **Observability** | Prometheus `/metrics` (always auth-gated: admin key or `SILENE_METRICS_TOKEN`), structured JSON logs with `request_id` / `key_id` / `trace_id` / `span_id` / `latency_ms`; opt-in OpenTelemetry via `SILENE_OTEL_ENDPOINT` |
-| **Storage** | SQLite state DB with hot-path indexes; versioned migrations (`silene migrate`); background retention purge |
+| **Storage** | SQLite state DB with hot-path indexes; versioned migrations (`silene migrate`); background retention purge. The mirror store (`data/mirror.sqlite3`, SQLite FTS5, lot L3) is the only place Silene writes records |
 | **Backends** | Elasticsearch 7.17 and 8.15, OpenSearch 1.3 and 2.19 (the versions the CI matrix runs against; others are untested) via `backend.type`; `BackendAdapter` Protocol for adding new backends (see `docs/backends.md`). Solr is planned (`app/TODO.md`). |
 
 ---
@@ -236,6 +236,7 @@ The first `silene init` on a fresh machine will either honour `SILENE_BOOTSTRAP_
 | `silene check-config` | Validate the on-disk config (cross-field rules included) |
 | `silene check-backend` | Probe the configured backend for reachability |
 | `silene print-paths` | Show effective config / state-db / bootstrap-key paths |
+| `silene selfcheck --json` | Check what the mirror store needs: SQLite 3.37+ with FTS5, a local (not network-shared) `SILENE_HOME`, a free instance lock; exit 1 otherwise |
 
 Equivalent `make` targets (`make setup`, `make init`, `make dev` for the auto-reload loop, `make run` for a production-style local start, `make check-config`, `make check-backend`, `make print-paths`, `make test`) are provided for convenience.
 

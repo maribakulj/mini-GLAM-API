@@ -38,7 +38,12 @@ silene run                 # production-style (no --reload)
 ```bash
 silene print-paths
 silene check-backend
+silene selfcheck --json   # SQLite 3.37+ with FTS5, local SILENE_HOME, instance lock
 ```
+
+`SILENE_HOME` must be on a local disk: the mirror store (SQLite) refuses
+a network share (NFS, SMB, sshfs, AFP), and only one Silene process may
+use a given home.
 
 ## Desktop bundle (experimental, Sprint 17)
 

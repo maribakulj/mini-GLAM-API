@@ -122,6 +122,26 @@ def cmd_migrate(_: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_selfcheck(args: argparse.Namespace) -> int:
+    """SQLite, FTS5, paths and the instance lock (decision D-1, INS-01)."""
+    from app.runtime_paths import get_mirror_db_path
+    from app.store.environment import selfcheck
+
+    cfg_path = get_config_path()
+    cfg = AppConfig()
+    if cfg_path.exists():
+        cfg = ConfigManager(cfg_path, require_existing=True).config
+    report = selfcheck(
+        get_home_dir(), get_mirror_db_path(), get_state_db_path(cfg.storage.sqlite_path)
+    )
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        for key, value in report.items():
+            print(f"{key}: {value}")
+    return 0 if report["ok"] else 1
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     uvicorn.run("app.main:app", host=args.host, port=args.port, reload=args.reload)
     return 0
@@ -242,6 +262,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     show = sub.add_parser("print-paths", help="Print effective config/state paths")
     show.set_defaults(func=cmd_print_paths)
+
+    selfcheck = sub.add_parser(
+        "selfcheck", help="Check SQLite, FTS5, paths and the instance lock (exit 1 on failure)"
+    )
+    selfcheck.add_argument("--json", action="store_true", help="Print the report as JSON")
+    selfcheck.set_defaults(func=cmd_selfcheck)
 
     migrate = sub.add_parser("migrate", help="Apply pending schema migrations")
     migrate.set_defaults(func=cmd_migrate)

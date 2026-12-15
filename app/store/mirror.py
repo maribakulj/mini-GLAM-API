@@ -1,0 +1,284 @@
+"""The mirror store: one SQLite file Silene owns (decision D-1).
+
+* ``SILENE_HOME/data/mirror.sqlite3``, mode 0600 in a 0700 directory;
+  ``journal_mode=WAL``, ``auto_vacuum=INCREMENTAL``, ``foreign_keys=ON``;
+* one write connection (the job executor's, I-4), serialised by a lock;
+  public reads open per-thread connections in ``mode=ro`` with
+  ``query_only``: the read path cannot write;
+* generations: a new one is ``building`` until marked ``ready``; activation
+  is one transaction that moves ``active_generation`` and retires the
+  previous one, whose rows are then purged in batches. Every read joins
+  the pointer, so a generation half written is never visible.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import sqlite3
+import threading
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from app.errors import AppError
+from app.store.environment import require_sqlite
+from app.store.schema import migrate
+
+GenerationState = Literal["building", "ready", "active", "retired", "failed"]
+PURGE_BATCH = 2_000
+
+
+def now_iso() -> str:
+    """UTC, millisecond precision, sortable as text."""
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+@dataclass(frozen=True)
+class Generation:
+    gen_id: int
+    source_id: str
+    state: GenerationState
+    policy_revision: int
+    mapping_fingerprint: str
+    created_at: str
+    activated_at: str | None
+    record_count: int
+
+
+def _private_file(path: Path) -> None:
+    """Create the directory 0700 and the database file 0600, before SQLite."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(OSError):
+        os.chmod(path.parent, 0o700)
+    if not path.exists():
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        os.close(fd)
+    with contextlib.suppress(OSError):
+        os.chmod(path, 0o600)
+
+
+class MirrorStore:
+    """The store's file, its write connection and its read connections."""
+
+    def __init__(self, path: Path) -> None:
+        require_sqlite()
+        self.path = path
+        _private_file(path)
+        self._write_lock = threading.RLock()
+        self._writer = self._connect_writer()
+        self._local = threading.local()
+        self._readers: list[sqlite3.Connection] = []
+        self._readers_lock = threading.Lock()
+        self.closed = False
+
+    # -- connections -------------------------------------------------------
+
+    def _connect_writer(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.path, isolation_level=None, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        if conn.execute("PRAGMA auto_vacuum").fetchone()[0] != 2:
+            # Only effective before the first table exists.
+            conn.execute("PRAGMA auto_vacuum = INCREMENTAL")
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA busy_timeout = 5000")
+        migrate(conn)
+        for suffix in ("-wal", "-shm"):
+            with contextlib.suppress(OSError):
+                os.chmod(f"{self.path}{suffix}", 0o600)
+        return conn
+
+    @contextlib.contextmanager
+    def write(self) -> Iterator[sqlite3.Connection]:
+        """One write transaction on the single write connection."""
+        if self.closed:
+            raise AppError("store_unavailable", "The mirror store is closed", status_code=503)
+        with self._write_lock:
+            self._writer.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._writer
+            except BaseException:
+                self._writer.execute("ROLLBACK")
+                raise
+            self._writer.execute("COMMIT")
+
+    def reader(self) -> sqlite3.Connection:
+        """This thread's read-only connection (``mode=ro``, ``query_only``)."""
+        if self.closed:
+            raise AppError("store_unavailable", "The mirror store is closed", status_code=503)
+        conn: sqlite3.Connection | None = getattr(self._local, "conn", None)
+        if conn is None:
+            uri = f"{self.path.resolve().as_uri()}?mode=ro"
+            conn = sqlite3.connect(uri, uri=True, isolation_level=None, check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA query_only = 1")
+            conn.execute("PRAGMA busy_timeout = 5000")
+            self._local.conn = conn
+            with self._readers_lock:
+                self._readers.append(conn)
+        return conn
+
+    def close(self) -> None:
+        self.closed = True
+        with self._readers_lock:
+            for conn in self._readers:
+                with contextlib.suppress(sqlite3.Error):
+                    conn.close()
+            self._readers.clear()
+        with self._write_lock, contextlib.suppress(sqlite3.Error):
+            self._writer.close()
+
+    # -- generations -------------------------------------------------------
+
+    @staticmethod
+    def _generation(row: sqlite3.Row) -> Generation:
+        return Generation(
+            gen_id=int(row["gen_id"]),
+            source_id=str(row["source_id"]),
+            state=row["state"],
+            policy_revision=int(row["policy_revision"]),
+            mapping_fingerprint=str(row["mapping_fingerprint"]),
+            created_at=str(row["created_at"]),
+            activated_at=row["activated_at"],
+            record_count=int(row["record_count"]),
+        )
+
+    def generation(self, gen_id: int) -> Generation:
+        row = (
+            self.reader()
+            .execute("SELECT * FROM generations WHERE gen_id = ?", (gen_id,))
+            .fetchone()
+        )
+        if row is None:
+            raise AppError("not_found", f"No generation {gen_id}", status_code=404)
+        return self._generation(row)
+
+    def active_generation(self, source_id: str) -> Generation | None:
+        row = (
+            self.reader()
+            .execute(
+                "SELECT g.* FROM active_generation a JOIN generations g USING (gen_id) "
+                "WHERE a.source_id = ?",
+                (source_id,),
+            )
+            .fetchone()
+        )
+        return self._generation(row) if row is not None else None
+
+    def begin_generation(
+        self, source_id: str, *, policy_revision: int, mapping_fingerprint: str
+    ) -> int:
+        """A new ``building`` generation; invisible until activated."""
+        with self.write() as conn:
+            cursor = conn.execute(
+                "INSERT INTO generations (source_id, state, policy_revision, "
+                "mapping_fingerprint, created_at) VALUES (?, 'building', ?, ?, ?)",
+                (source_id, policy_revision, mapping_fingerprint, now_iso()),
+            )
+            return int(cursor.lastrowid or 0)
+
+    def _transition(self, gen_id: int, allowed: set[str], target: GenerationState) -> None:
+        with self.write() as conn:
+            row = conn.execute("SELECT state FROM generations WHERE gen_id = ?", (gen_id,))
+            found = row.fetchone()
+            if found is None:
+                raise AppError("not_found", f"No generation {gen_id}", status_code=404)
+            if found["state"] not in allowed:
+                raise AppError(
+                    "conflict",
+                    f"Generation {gen_id} is {found['state']}, not {' or '.join(sorted(allowed))}",
+                    status_code=409,
+                )
+            count = conn.execute(
+                "SELECT COUNT(*) FROM documents WHERE gen_id = ?", (gen_id,)
+            ).fetchone()[0]
+            conn.execute(
+                "UPDATE generations SET state = ?, record_count = ? WHERE gen_id = ?",
+                (target, int(count), gen_id),
+            )
+
+    def mark_ready(self, gen_id: int) -> None:
+        """Fully written and validated: may now be activated."""
+        self._transition(gen_id, {"building"}, "ready")
+
+    def fail(self, gen_id: int) -> None:
+        """Abandoned: never activated; its rows are purged."""
+        self._transition(gen_id, {"building", "ready"}, "failed")
+        self.purge(gen_id)
+
+    def activate(self, gen_id: int) -> int | None:
+        """Make ``gen_id`` the visible generation of its source, atomically.
+
+        One transaction moves the pointer, retires the previous generation
+        and records the identifiers now served (I-7). Returns the retired
+        generation, whose rows are purged right after (already invisible).
+        """
+        with self.write() as conn:
+            row = conn.execute(
+                "SELECT source_id, state FROM generations WHERE gen_id = ?", (gen_id,)
+            ).fetchone()
+            if row is None:
+                raise AppError("not_found", f"No generation {gen_id}", status_code=404)
+            if row["state"] != "ready":
+                raise AppError(
+                    "conflict",
+                    f"Generation {gen_id} is {row['state']}: only a ready generation activates",
+                    status_code=409,
+                )
+            source_id = str(row["source_id"])
+            previous = conn.execute(
+                "SELECT gen_id FROM active_generation WHERE source_id = ?", (source_id,)
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO active_generation (source_id, gen_id) VALUES (?, ?) "
+                "ON CONFLICT (source_id) DO UPDATE SET gen_id = excluded.gen_id",
+                (source_id, gen_id),
+            )
+            conn.execute(
+                "UPDATE generations SET state = 'active', activated_at = ? WHERE gen_id = ?",
+                (now_iso(), gen_id),
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO served_ids (source_id, source_record_id, public_id) "
+                "SELECT source_id, source_record_id, public_id FROM documents WHERE gen_id = ?",
+                (gen_id,),
+            )
+            retired = int(previous["gen_id"]) if previous is not None else None
+            if retired is not None:
+                conn.execute(
+                    "UPDATE generations SET state = 'retired' WHERE gen_id = ?", (retired,)
+                )
+        if retired is not None:
+            self.purge(retired)
+        return retired
+
+    def purge(self, gen_id: int, batch: int = PURGE_BATCH) -> int:
+        """Delete a retired or failed generation's rows, in batches."""
+        state = self.generation(gen_id).state
+        if state not in {"retired", "failed"}:
+            raise AppError(
+                "conflict", f"Generation {gen_id} is {state}: not purged", status_code=409
+            )
+        removed = 0
+        while True:
+            with self.write() as conn:
+                rows = [
+                    int(r[0])
+                    for r in conn.execute(
+                        "SELECT rowid FROM documents WHERE gen_id = ? LIMIT ?", (gen_id, batch)
+                    )
+                ]
+                if not rows:
+                    conn.execute("DELETE FROM quarantine WHERE gen_id = ?", (gen_id,))
+                    conn.execute("DELETE FROM checkpoints WHERE gen_id = ?", (gen_id,))
+                    break
+                marks = ",".join("?" * len(rows))
+                conn.execute(f"DELETE FROM fts WHERE rowid IN ({marks})", rows)  # noqa: S608
+                conn.execute(f"DELETE FROM documents WHERE rowid IN ({marks})", rows)  # noqa: S608
+                removed += len(rows)
+        with contextlib.suppress(sqlite3.Error), self._write_lock:
+            self._writer.execute("PRAGMA incremental_vacuum")
+        return removed

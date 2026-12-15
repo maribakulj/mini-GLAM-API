@@ -21,6 +21,25 @@ the old names are simply gone.
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
 
+### V1 conformity, lot L3: the store Silene owns
+
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L3; decisions D-1, D-2, DP-9,
+I-4 to I-8 and I-14 in [docs/decisions-v1.md](./docs/decisions-v1.md).
+Tests: `tests/security/test_v1_l3_store.py`.
+
+- **Mirror store (L3-a, decision D-1).** `app/store/`: one SQLite file,
+  `SILENE_HOME/data/mirror.sqlite3` (`SILENE_MIRROR_DB_PATH` to move
+  it), 0600 in a 0700 directory, WAL, incremental auto-vacuum, foreign
+  keys. Its schema is versioned by `PRAGMA user_version`: forward
+  migrations, each atomic; a newer schema is refused. Generations are
+  invisible until a single transaction activates them and retires the
+  previous one, whose rows are purged in batches; public reads use
+  read-only connections. SQLite 3.37+ with FTS5 is required (explicit
+  error otherwise), one process per `SILENE_HOME` (instance lock on
+  `silene.lock`), and a home on a network share (NFS, SMB, sshfs, AFP,
+  Windows remote drive) is refused. New command `silene selfcheck
+  --json`.
+
 ### V1 conformity, lot L2: connector contracts
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L2; arbitrations in
