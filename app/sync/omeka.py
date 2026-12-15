@@ -16,11 +16,15 @@ left out on Silene's side as well (fail closed, SEC-04):
   otherwise show through the item's thumbnail);
 * an item's item sets are the public ones the API lists anonymously.
 
-Resources are read by ``o:id`` ascending with ``offset`` and ``limit``,
-each page overlapping the previous one by :data:`OVERLAP` resources: an
-item deleted at the source while a run reads shifts the rest back without
-making one fall between two pages (duplicates are dropped). A short page
-ends the list. An Omeka S source is
+Resources are read by page (``page``, ``per_page``: Omeka ignores
+``offset``/``limit``), by ``o:id`` ascending, always with a bounded page
+size (``per_page=0`` would return everything). A resource deleted at the
+source while a run reads shifts the next pages back, and one of them
+would fall between two pages: every page carries the count of what the
+source shows (``Omeka-S-Total-Results``), and a run whose count moved, or
+that read a different number of resources, fails (``409
+source_changed``) rather than delete what it missed. A short page ends
+the list. An Omeka S source is
 synchronised in full: its API lists no deletions, and a record absent
 from a full run is deleted (I-7).
 """
@@ -39,7 +43,6 @@ from app.errors import AppError
 from app.sync.harvest import fetch
 
 PAGE_SIZE = 100
-OVERLAP = 10
 MAX_PAGES = 10_000
 MAX_SECONDS = 6 * 3600
 
@@ -59,8 +62,10 @@ def _get_list(
     url: str,
     params: dict[str, str],
     sleep: Callable[[float], None],
-) -> list[dict[str, Any]]:
-    body = fetch(client, url, params, sleep=sleep, what="Omeka S")
+) -> tuple[list[dict[str, Any]], int]:
+    """One page of resources and the total the source announces."""
+    headers: dict[str, str] = {}
+    body = fetch(client, url, params, sleep=sleep, what="Omeka S", headers_out=headers)
     try:
         data = json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
@@ -77,43 +82,86 @@ def _get_list(
             {"scope": "omeka_s"},
             status_code=502,
         )
-    return data
+    total = headers.get("omeka-s-total-results", "")
+    if not total.isdigit():
+        raise AppError(
+            "backend_unavailable",
+            "The Omeka S API did not say how many resources it holds (Omeka-S-Total-Results)",
+            {"scope": "omeka_s"},
+            status_code=502,
+        )
+    return data, int(total)
+
+
+def _changed(read: int, total: int) -> AppError:
+    return AppError(
+        "source_changed",
+        "The Omeka S catalogue changed while it was read: the synchronisation will run again",
+        {"read": read, "total": total},
+        status_code=409,
+    )
+
+
+@dataclass(frozen=True)
+class Position:
+    """Where a paged read stands: the next page, what was read, the total seen."""
+
+    page: int = 1
+    read: int = 0
+    total: int | None = None
+
+    def as_dict(self) -> dict[str, int | None]:
+        return {"page": self.page, "read": self.read, "total": self.total}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Position:
+        total = data.get("total")
+        return cls(
+            page=int(data.get("page", 1)),
+            read=int(data.get("read", 0)),
+            total=int(total) if total is not None else None,
+        )
 
 
 def _paged(
     client: httpx.Client,
     url: str,
     *,
-    start: int = 0,
+    start: Position | None = None,
     per_page: int = PAGE_SIZE,
     max_pages: int = MAX_PAGES,
     max_seconds: float = MAX_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
-) -> Iterator[tuple[int, list[dict[str, Any]]]]:
-    """``(next offset, new resources)`` from offset ``start`` until a short page."""
-    if per_page <= OVERLAP:
-        raise ValueError("a page must be larger than the overlap")
+) -> Iterator[tuple[Position, list[dict[str, Any]]]]:
+    """``(position after the page, resources)`` until a short page.
+
+    Raises ``409 source_changed`` when the announced total moves, or when
+    the resources read do not add up to it.
+    """
+    if per_page < 1:
+        raise ValueError("a page holds at least one resource")
+    position = start or Position()
     deadline = clock() + max_seconds
-    offset = start
-    seen: set[Any] = set()
     for _ in range(max_pages):
         if clock() > deadline:
             break
         params = {
-            "offset": str(offset),
-            "limit": str(per_page),
+            "page": str(position.page),
+            "per_page": str(per_page),
             "sort_by": "id",
             "sort_order": "asc",
         }
-        resources = _get_list(client, url, params, sleep)
-        fresh = [r for r in resources if r.get("o:id") not in seen]
-        seen = {r.get("o:id") for r in resources}
+        resources, total = _get_list(client, url, params, sleep)
+        if position.total is not None and total != position.total:
+            raise _changed(position.read, total)
+        position = Position(position.page + 1, position.read + len(resources), total)
         if len(resources) < per_page:
-            yield offset + len(resources), fresh
+            if position.read != total:
+                raise _changed(position.read, total)
+            yield position, resources
             return
-        offset += per_page - OVERLAP
-        yield offset, fresh
+        yield position, resources
     raise AppError(
         "backend_unavailable",
         "The Omeka S API went past its page or time limit",
@@ -131,7 +179,7 @@ def _public(resource: dict[str, Any]) -> bool:
 def public_item_sets(client: httpx.Client, url: str, **kwargs: Any) -> dict[str, str]:
     """The public item sets: ``{id: title}`` (the title from public values only)."""
     found: dict[str, str] = {}
-    for _offset, sets in _paged(client, api_base(url) + "/item_sets", **kwargs):
+    for _position, sets in _paged(client, api_base(url) + "/item_sets", **kwargs):
         for item_set in sets:
             if not _public(item_set) or not isinstance(item_set.get("o:id"), int):
                 continue
@@ -143,7 +191,7 @@ def public_item_sets(client: httpx.Client, url: str, **kwargs: Any) -> dict[str,
 def resource_classes(client: httpx.Client, url: str, **kwargs: Any) -> dict[int, str]:
     """``{o:id: term}`` of the resource classes (public vocabulary metadata)."""
     found: dict[int, str] = {}
-    for _offset, classes in _paged(client, api_base(url) + "/resource_classes", **kwargs):
+    for _position, classes in _paged(client, api_base(url) + "/resource_classes", **kwargs):
         for cls in classes:
             if isinstance(cls.get("o:id"), int) and isinstance(cls.get("o:term"), str):
                 found[cls["o:id"]] = cls["o:term"]
@@ -286,14 +334,10 @@ def item_pages(
     url: str,
     vocabulary: Vocabulary,
     *,
-    start: int = 0,
+    start: Position | None = None,
     **kwargs: Any,
-) -> Iterator[tuple[int, list[tuple[str, dict[str, Any]]]]]:
-    """``(next offset, [(source_record_id, flat document)])`` of the public items.
-
-    After a resume at ``start``, an item of the overlap may be read again:
-    writing it twice is harmless.
-    """
-    for offset, items in _paged(client, api_base(url) + "/items", start=start, **kwargs):
+) -> Iterator[tuple[Position, list[tuple[str, dict[str, Any]]]]]:
+    """``(position after the page, [(source_record_id, flat document)])`` of the public items."""
+    for position, items in _paged(client, api_base(url) + "/items", start=start, **kwargs):
         flat = [f for f in (flatten_item(item, vocabulary) for item in items) if f is not None]
-        yield offset, flat
+        yield position, flat

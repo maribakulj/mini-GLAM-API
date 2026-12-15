@@ -76,6 +76,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 markers = [
     "integration: needs a real backend (SILENE_IT_BACKEND_URL); skipped otherwise",
+    "qualification: needs a real profile instance (SILENE_QUAL_*); skipped otherwise",
 ]
 
 [tool.coverage.run]

@@ -85,10 +85,12 @@ def fetch(
     max_bytes: int = MAX_RESPONSE_BYTES,
     sleep: Callable[[float], None] = time.sleep,
     what: str = "OAI-PMH",
+    headers_out: dict[str, str] | None = None,
 ) -> bytes:
     """GET with a size cap, waiting out ``503``/``429`` ``Retry-After`` (bounded).
 
-    ``what`` names the source in errors (``OAI-PMH``, ``Omeka S``).
+    ``what`` names the source in errors (``OAI-PMH``, ``Omeka S``);
+    ``headers_out`` receives the answer's headers, lower-cased.
     """
     scope = "omeka_s" if what == "Omeka S" else "oaipmh"
     for attempt in range(MAX_RETRIES + 1):
@@ -100,6 +102,8 @@ def fetch(
                     sleep(wait)
                     continue
                 resp.raise_for_status()
+                if headers_out is not None:
+                    headers_out.update({k.lower(): v for k, v in resp.headers.items()})
                 declared = resp.headers.get("content-length")
                 if declared and declared.isdigit() and int(declared) > max_bytes:
                     raise _too_large(max_bytes)

@@ -319,9 +319,9 @@ class MirrorSyncTask:
                 item_sets=omeka.public_item_sets(client, url, **kwargs),
                 classes=omeka.resource_classes(client, url, **kwargs),
             )
-            start = int(resume.get("offset", 0))
-            for offset, items in omeka.item_pages(client, url, vocabulary, start=start, **kwargs):
-                yield _Page(items, [], {"offset": offset})
+            start = omeka.Position.from_dict(resume) if "page" in resume else None
+            for position, items in omeka.item_pages(client, url, vocabulary, start=start, **kwargs):
+                yield _Page(items, [], position.as_dict())
 
     def _file_pages(self, resume: dict[str, Any]) -> Iterator[_Page]:
         path = Path(str(self.params["file_path"]))

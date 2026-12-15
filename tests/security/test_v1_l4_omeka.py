@@ -3,8 +3,9 @@
 * the public REST API is read anonymously and still filtered on Silene's
   side: a private item, value or item set, a link to another resource,
   the stored ``o:title`` and media never reach the store;
-* resources are paged by id with an overlap: a deletion at the source in
-  the middle of a run makes no other item fall between two pages;
+* resources are paged by id (``page``/``per_page``, as Omeka S does): a
+  run during which the source's count moves fails (``source_changed``)
+  rather than delete an item a shifted page skipped;
 * an Omeka S source synchronises in full: a record gone at the source is
   deleted (tombstone if served); an incremental is refused;
 * detection confirms Omeka S by its item list and ``Omeka-S-Version``;
@@ -155,7 +156,11 @@ def test_an_item_belongs_to_its_public_item_sets_only() -> None:
 
 
 class Omeka:
-    """An Omeka S API answering ``offset``/``limit`` over ``items``, in id order."""
+    """An Omeka S API answering ``page``/``per_page`` over ``items``, in id order.
+
+    Like Omeka S 4.1 and 4.2, it ignores ``offset``/``limit`` and announces
+    its count in ``Omeka-S-Total-Results``.
+    """
 
     def __init__(self, items: list[dict[str, Any]], item_sets: list[dict[str, Any]] | None = None):
         self.items = items
@@ -172,39 +177,73 @@ class Omeka:
         assert "key_identity" not in params and "authorization" not in request.headers
         pool = {"items": self.items, "item_sets": self.item_sets, "resource_classes": []}[path]
         ordered = sorted(pool, key=lambda r: r["o:id"])
-        offset, limit = int(params["offset"]), int(params["limit"])
+        per_page = int(params.get("per_page", "25"))
+        page = int(params.get("page", "1"))
+        start = (page - 1) * per_page
         return httpx.Response(
             200,
-            json=ordered[offset : offset + limit],
-            headers={"Omeka-S-Version": "4.2.1"},
+            json=ordered[start : start + per_page],
+            headers={"Omeka-S-Version": "4.2.1", "Omeka-S-Total-Results": str(len(pool))},
         )
 
     def client(self) -> httpx.Client:
         return httpx.Client(transport=httpx.MockTransport(self.handler))
 
 
-def test_paging_reads_every_item_once_across_a_deletion() -> None:
+def _ids(source: Omeka, **kwargs: Any) -> list[str]:
+    with source.client() as client:
+        pages = list(omeka.item_pages(client, BASE, VOCABULARY, sleep=lambda _s: None, **kwargs))
+    return [rid for _position, page in pages for rid, _doc in page]
+
+
+def test_paging_reads_every_item_once() -> None:
+    source = Omeka([_item(i, f"Item {i}") for i in range(1, 31)])
+    assert _ids(source, per_page=10) == [str(i) for i in range(1, 31)]
+    assert all(p["per_page"] == "10" for _path, p in source.requests)
+
+
+def test_a_source_changing_under_a_run_fails_it() -> None:
     source = Omeka([_item(i, f"Item {i}") for i in range(1, 41)])
 
     def delete_one(path: str, params: dict[str, str]) -> None:
-        # After the first page, an item of that page is deleted at the source.
-        if path == "items" and params["offset"] != "0":
+        # After the first page, an item of that page is deleted at the source:
+        # item 16 moves to page 1 and would never be read.
+        if path == "items" and params["page"] == "2":
             source.items[:] = [i for i in source.items if i["o:id"] != 3]
-            source.on_request = None
 
     source.on_request = delete_one
+    with pytest.raises(AppError) as exc:
+        _ids(source, per_page=15)
+    assert exc.value.code == "source_changed"
+
+
+def test_a_resumed_read_keeps_its_count() -> None:
+    source = Omeka([_item(i, f"Item {i}") for i in range(1, 26)])
     with source.client() as client:
-        pages = list(omeka.item_pages(client, BASE, VOCABULARY, per_page=15, sleep=lambda _s: None))
-    ids = [rid for _offset, page in pages for rid, _doc in page]
-    # Item 16, first of the second page before the deletion, is not lost.
-    assert sorted(ids, key=int) == [str(i) for i in range(1, 41)]
-    assert len(ids) == len(set(ids))
+        pages = omeka.item_pages(client, BASE, VOCABULARY, per_page=10)
+        position, _first = next(pages)
+    assert position.as_dict() == {"page": 2, "read": 10, "total": 25}
+    resumed = _ids(source, per_page=10, start=omeka.Position.from_dict(position.as_dict()))
+    assert resumed == [str(i) for i in range(11, 26)]
+    # The count moved since the interruption: nothing is trusted.
+    source.items.pop()
+    with pytest.raises(AppError) as exc:
+        _ids(source, per_page=10, start=position)
+    assert exc.value.code == "source_changed"
+
+
+def test_an_answer_without_its_count_is_refused() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=[])
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client, pytest.raises(AppError):
+        list(omeka.item_pages(client, BASE, VOCABULARY))
 
 
 def test_paging_stops_at_its_limit() -> None:
     source = Omeka([_item(i, f"Item {i}") for i in range(1, 100)])
     with source.client() as client, pytest.raises(AppError) as exc:
-        list(omeka.item_pages(client, BASE, VOCABULARY, per_page=11, max_pages=3))
+        list(omeka.item_pages(client, BASE, VOCABULARY, per_page=10, max_pages=3))
     assert exc.value.code == "backend_unavailable"
 
 
@@ -408,3 +447,53 @@ def test_an_omeka_source_needs_its_address_and_runs_in_full(
     assert run.status_code == 202
     job = enabled_store.repository.get(run.json()["job_id"])
     assert job.params == {"mode": "full", "url": BASE, "connector": "omeka_s"}
+
+
+# ---------------------------------------------------------------------------
+# Recorded from Omeka S 4.2.1 and 4.1.1 (tests/fixtures/omeka_s; qualify nothing)
+# ---------------------------------------------------------------------------
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "omeka_s"
+
+
+def _recorded(version: str, name: str) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads((FIXTURES / version / f"{name}.json").read_text("utf-8"))
+    return data
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.1.1"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "item_private_first_title",
+        "item_private_value",
+        "item_private_media",
+        "item_private_primary_media",
+        "item_private_primary_media_explicit",
+        "item_link_to_private",
+        "item_in_public_and_private_set",
+    ],
+)
+def test_recorded_items_carry_no_canary_once_read(version: str, case: str) -> None:
+    recorded = _recorded(version, case)
+    found = omeka.flatten_item(recorded["body"], omeka.Vocabulary(item_sets={}, classes={}))
+    assert found is not None
+    assert "SILENECANARY" not in json.dumps(found[1])
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.1.1"])
+def test_the_stored_title_of_a_recorded_item_holds_a_private_value(version: str) -> None:
+    """Why ``o:title`` is never read: Omeka shows the private first title there."""
+    body = _recorded(version, "item_private_first_title")["body"]
+    assert "SILENECANARY" in body["o:title"]
+    found = omeka.flatten_item(body, omeka.Vocabulary(item_sets={}, classes={}))
+    assert found is not None and "SILENECANARY" not in found[1]["title"]
+
+
+@pytest.mark.parametrize("version", ["4.2.1", "4.1.1"])
+def test_detection_confirms_a_recorded_item_list(version: str) -> None:
+    page = _recorded(version, "items_page_1")
+    headers = {k.lower(): v for k, v in page["headers"].items()}
+    found = detect_omeka_s(Response(200, headers, json.dumps(page["body"]).encode()))
+    assert found is not None
+    assert (found.detection_class, found.version) == ("confirmed", version)

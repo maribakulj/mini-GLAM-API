@@ -241,7 +241,7 @@ def load_mapping_profile(profile_id: str) -> dict[str, FieldMapping]:
     """
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", profile_id):
         raise KeyError(profile_id)
-    item = resources.files(__package__).joinpath("mappings", f"{profile_id}.yaml")
+    item = resources.files(__package__).joinpath("mappings").joinpath(f"{profile_id}.yaml")
     if not item.is_file():
         raise KeyError(profile_id)
     data = yaml.safe_load(item.read_text(encoding="utf-8"))
