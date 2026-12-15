@@ -368,7 +368,17 @@ Contenu (D-7) :
 - fuzzing TST-11 et SEC-12 sans paramètre Solr transmis ni *local param* interprété.
 
 Sous-lots :
-- [ ] **L2-S-a** Solr 9.11.0 et 10.1.0 dans le bac à sable (archives Apache, Java local) et en CI (images officielles) ; jeu de la suite réelle indexé dans Solr par le harnais de test (jamais par Silene) ; adaptateur `solr` : recherche, notice, facettes, tris, suggestions, plages de dates, `fq` typés, OAI par `cursorMark`, capacités, erreurs classées ; suite `tests/real_backend` verte sur les deux versions.
+- [x] **L2-S-a** (c032572) Solr 9.11.0 et 10.1.0 dans le bac à sable (archives Apache, Java local) et en CI (images officielles) ; jeu de la suite réelle indexé dans Solr par le harnais de test (jamais par Silene) ; adaptateur `solr` : recherche, notice, facettes, tris, suggestions, plages de dates, `fq` typés, OAI par `cursorMark`, capacités, erreurs classées ; suite `tests/real_backend` verte sur les deux versions.
+- Écarts L2-S-a :
+  - sans texte, la requête est `defType=lucene` avec `q=*:*` (edismax refuse `*:*`) ; un texte fait seulement d'espaces ajoute un `fq` qui ne trouve rien ;
+  - les filtres de date et d'existence sont des plages `{!lucene}` construites par Silene, pas le parseur `term` ; aucun texte d'utilisateur n'y entre ;
+  - plusieurs valeurs dans une clause forment un OU `{!bool should=$…}` sur des sous-requêtes `term` passées par référence de paramètre, une valeur chacune ;
+  - pas de recherche par phrase : les guillemets sont échappés ;
+  - `mm=100%`, `uf=-*` (aucun qualificatif de champ, même si l'échappement en manquait un) et `echoParams=none` sont fixés en plus de ce que liste D-7 ;
+  - Solr n'a pas de fenêtre de résultats : Silene applique la sienne (10 000), vérifiée avant tout envoi ;
+  - `backend.url` est la racine du serveur, sans `/solr` ; une clé d'API (`auth.mode: api_key`) est refusée pour Solr ;
+  - suite réelle : 77 réussis, 10 réservés à ES/OS avec leur raison (`_id`, `date_nanos`, `max_result_window`, alias…), 1 xfail strict jusqu'au profil de registre (L2-S-b), sur Solr 9.11.0 et 10.1.0 ; ES 8.15 et OS 2.19 : 74 réussis ;
+  - `capability_check` ne tient pas encore compte des champs multivalués pour les tris (Solr les refuse) : L2-S-b.
 - [ ] **L2-S-b** Détection `/solr/admin/info/system`, profil de registre (qualification et plages), niveaux, assistant et doc (README, INSTALL, CHANGELOG, compatibilité).
 - [ ] **L2-S-c** Fuzzing TST-11 / SEC-12 propre à Solr (local params, syntaxe Lucene, paramètres) ; revue indépendante et corrections.
 
