@@ -223,6 +223,11 @@ requires = [
   "defusedxml>=0.7.1",
   "pywebview>=5.0"
 ]
+# Briefcase installs binary wheels only (--only-binary :all:), and
+# pywebview depends on proxy-tools, published as an sdist alone. The
+# desktop workflows build its wheel into build/desktop-wheels first
+# (scripts/desktop/build-wheels.sh); pip finds it there.
+requirement_installer_args = ["--find-links", "./build/desktop-wheels"]
 
 [tool.briefcase.app.silene.macOS]
 requires = ["std-nslog>=1.0.3"]

@@ -280,6 +280,10 @@ Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13, I-19, I
     deprecated), `authors` instead of `author`/`author_email`; Windows
     `system_installer = false` (per-user MSI, no elevation, under
     `%LOCALAPPDATA%\Programs`); macOS `universal_build = false` (arm64).
+    Briefcase installs wheels only; pywebview's `proxy-tools` exists only
+    as an sdist, so `scripts/desktop/build-wheels.sh` builds its wheel
+    (pinned 0.1.0) into `build/desktop-wheels` before `create`, and
+    `requirement_installer_args` hands that directory to pip.
   - *No Linux desktop package.* Briefcase 0.4.8 calls AppImage
     unreliable, its AppImage template does not even render here
     (`host_arch` missing), and its manylinux base (AlmaLinux) has neither

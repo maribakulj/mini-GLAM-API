@@ -109,6 +109,22 @@ def test_matrix_is_windows_msi_and_macos_pkg_only(workflow: str) -> None:
 
 
 @pytest.mark.parametrize("workflow", sorted(DESKTOP_JOBS))
+def test_sdist_only_dependencies_are_built_as_wheels_before_create(workflow: str) -> None:
+    """Briefcase installs with ``--only-binary :all:``; proxy-tools (from
+    pywebview) has no wheel, so ``create`` failed on Windows (PR #43)."""
+    job = DESKTOP_JOBS[workflow]
+    wheels = _index(job, lambda s: "scripts/desktop/build-wheels.sh" in str(s.get("run", "")))
+    create = _index(job, lambda s: "briefcase create" in str(s.get("run", "")))
+    assert wheels < create
+    app = BRIEFCASE["app"]["silene"]
+    assert app["requirement_installer_args"] == ["--find-links", "./build/desktop-wheels"]
+    script = (SCRIPTS / "build-wheels.sh").read_text(encoding="utf-8")
+    assert "build/desktop-wheels" in script
+    assert '"proxy-tools==0.1.0"' in script  # pinned, never a floating sdist
+    assert "--no-deps" in script
+
+
+@pytest.mark.parametrize("workflow", sorted(DESKTOP_JOBS))
 def test_briefcase_commands_are_valid_for_0_4_8(workflow: str) -> None:
     """``create windows MSI`` and ``create linux -p AppImage`` were invalid."""
     job = DESKTOP_JOBS[workflow]

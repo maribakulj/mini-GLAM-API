@@ -410,6 +410,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install briefcase==0.4.8
 
+      - name: Build the sdist-only dependencies as wheels
+        run: bash scripts/desktop/build-wheels.sh
+
       # Briefcase 0.4.8: the output format is `app` on both platforms; the
       # installer is a packaging format of `briefcase package` (-p msi, -p pkg).
       - name: Briefcase create and build

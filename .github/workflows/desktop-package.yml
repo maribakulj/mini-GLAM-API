@@ -70,6 +70,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install briefcase==0.4.8
 
+      - name: Build the sdist-only dependencies as wheels
+        run: bash scripts/desktop/build-wheels.sh
+
       - name: Version
         id: version
         run: |
