@@ -9,9 +9,11 @@ import pytest
 
 from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.config.models import AppConfig
+from app.connectors.contracts import SearchPage
 from app.dependencies import container
 from app.rate_limit.limiter import InMemoryRateLimiter
 from app.schemas.query import NormalizedQuery
+from tests._fakes import full_capabilities
 from tests._publication import approve, authorized, open_scope
 
 # ---------------------------------------------------------------------------
@@ -21,6 +23,8 @@ from tests._publication import approve, authorized, open_scope
 
 class CountingAdapter:
     """Drop-in replacement for FakeAdapter that counts backend calls."""
+
+    capabilities = full_capabilities
 
     def __init__(self) -> None:
         self.search_calls = 0
@@ -32,20 +36,16 @@ class CountingAdapter:
     def health(self) -> dict[str, Any]:
         return {"status": "green"}
 
-    def search(self, query: NormalizedQuery) -> dict[str, Any]:
+    def search(self, query: Any) -> SearchPage:
         self.search_calls += 1
-        return {
-            "hits": {
-                "total": {"value": 2},
-                "hits": [
-                    {"_source": {"id": "1", "type": "object", "title": "A"}},
-                    {"_source": {"id": "2", "type": "object", "title": "B"}},
-                ],
-            },
-            "aggregations": {
-                "type": {"buckets": [{"key": "object", "doc_count": 2}]},
-            },
-        }
+        return SearchPage(
+            documents=(
+                {"id": "1", "type": "object", "title": "A"},
+                {"id": "2", "type": "object", "title": "B"},
+            ),
+            total=2,
+            facets={"type": {"object": 2}} if query.query.facets else {},
+        )
 
     def get_facets(self, query: NormalizedQuery) -> dict[str, dict[str, int]]:
         self.get_facets_calls += 1
@@ -53,13 +53,6 @@ class CountingAdapter:
 
     def get_record(self, record_id: str, scope: Any) -> dict[str, Any] | None:
         return {"id": record_id, "type": "object", "title": "x"}
-
-    @staticmethod
-    def extract_facets(payload: dict[str, Any]) -> dict[str, dict[str, int]]:
-        aggs = payload.get("aggregations", {}) or {}
-        return {
-            k: {b["key"]: b["doc_count"] for b in v.get("buckets", [])} for k, v in aggs.items()
-        }
 
 
 def test_h1_search_with_facets_issues_single_backend_call(client) -> None:
@@ -113,8 +106,8 @@ def test_h2_timeout_is_retried_then_succeeds() -> None:
         retry_backoff_seconds=0,
     )
     nq = NormalizedQuery(q="x", page=1, page_size=10)
-    payload = adapter.search(authorized(nq))
-    assert payload["hits"]["total"]["value"] == 0
+    page = adapter.search(authorized(nq))
+    assert page.total == 0
     assert transport.calls == 3  # 2 failures + 1 success
 
 

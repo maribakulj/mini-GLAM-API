@@ -61,6 +61,10 @@ def _drop_release_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     # make a network call. Individual tests that want to assert remote
     # behaviour override ``_fetch_latest_from_github`` explicitly.
     monkeypatch.setattr(releases_mod, "_fetch_latest_from_github", lambda *a, **kw: None)
+    # The check is opt-in (decision D-8); these tests are about the check.
+    from app.dependencies import container
+
+    container.config_manager.config.maintenance.release_check = True
 
 
 def test_releases_requires_admin(client: TestClient) -> None:
@@ -76,7 +80,7 @@ def test_releases_reports_current_version_when_upstream_unreachable(
     body = resp.json()
     assert body["current_version"] == "2.0.0"
     assert body["latest_version"] is None
-    assert body["update_available"] is False
+    assert body["update_available"] is None  # unknown, not "up to date"
     assert "python" in body
     assert "platform" in body
 
@@ -105,25 +109,6 @@ def test_releases_surfaces_upstream_payload(
     assert body["latest_version"] == "2.0.1"
     assert body["update_available"] is True
     assert body["assets"][0]["name"] == "silene-2.0.1.msi"
-
-
-def test_releases_honours_disable_env(
-    client: TestClient,
-    admin_headers: dict[str, str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("SILENE_DISABLE_RELEASE_CHECK", "1")
-
-    # With the check disabled the fetcher must not run even when
-    # reachable; assert by setting a fetcher that would raise.
-    def _fail(*a, **kw):  # type: ignore[no-untyped-def]
-        raise AssertionError("release check should be skipped")
-
-    monkeypatch.setattr(releases_mod, "_fetch_latest_from_github", _fail)
-    releases_mod._invalidate_cache()
-    body = client.get("/admin/v1/releases", headers=admin_headers).json()
-    assert body["release_check_disabled"] is True
-    assert body["latest_version"] is None
 
 
 def _real_fetch():

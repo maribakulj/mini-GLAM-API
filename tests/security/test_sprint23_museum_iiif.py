@@ -123,7 +123,7 @@ def test_manifest_route_redirects_when_iiif_is_mapped(client: TestClient) -> Non
     # Point the container adapter's get_record at a fixture that
     # includes an IIIF URL; also wire a mapping that exposes it.
     original_config = container.config_manager.config
-    container.config_manager._config = AppConfig.model_validate(  # type: ignore[attr-defined]
+    container.config = AppConfig.model_validate(  # type: ignore[attr-defined]
         {
             "mapping": {
                 "id": {"source": "id", "mode": "direct", "criticality": "required"},
@@ -165,7 +165,7 @@ def test_manifest_route_redirects_when_iiif_is_mapped(client: TestClient) -> Non
         assert resp.status_code == 404
     finally:
         container.adapter.get_record = original_get  # type: ignore[attr-defined]
-        container.config_manager._config = original_config  # type: ignore[attr-defined]
+        container.config = original_config  # type: ignore[attr-defined]
         container._state = container._state.__class__(  # type: ignore[attr-defined]
             **{
                 **container._state.__dict__,  # type: ignore[attr-defined]

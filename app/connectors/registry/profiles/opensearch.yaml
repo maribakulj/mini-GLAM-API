@@ -1,0 +1,55 @@
+registry_version: 1
+id: opensearch
+label: OpenSearch
+category: search_engine
+signatures:
+  - probe_path: /
+    detector: os_root_distribution
+    applies_to: "1.x, 2.x"
+interfaces:
+  - protocol: es_rest
+    modes: [direct]
+    mode_preferred: direct
+    credentials: basic_or_bearer
+    adapter: opensearch
+visibility:
+  strategy: field_predicate
+  notes: >-
+    Same mechanisms as Elasticsearch, tested separately. The software that
+    fills the index is unknown, so the level caps at B (decision I-2).
+mapping_profile: null
+source_configuration: >-
+  One index or alias; a read-only account with read and view_index_metadata
+  (indices:admin/get, indices:monitor/settings/get) on it. Sorted and faceted
+  fields need a keyword or date type. Recommended: the cluster action
+  cluster:monitor/main alone, so Silene reads the version on the root;
+  without it the root answers 403 and Silene reads the indices'
+  index.version.created instead (level B, version unverified).
+authentication: Anonymous, Basic or Bearer (password_env/token_env); HTTPS for any credentials.
+formats: [JSON]
+limits: >-
+  Result depth bounded by index.max_result_window (measured); exact totals;
+  no deep pagination outside OAI-PMH.
+sync_and_deletions: >-
+  Direct reads: no synchronisation; deletions are not reported.
+capabilities: [text_search, lookup, filters, facets, sorts, date_range, enumeration, exact_totals]
+qualification:
+  status: certified
+  tested_versions:
+    - line: "1.3"
+      exact: "1.3.20"
+      qualified_on: 2026-12-14
+      ci: .github/workflows/ci.yml (integration, OpenSearch 1.3)
+      dataset: tests/real_backend (synthetic records and canaries)
+    - line: "2.19"
+      exact: "2.19.8"
+      qualified_on: 2026-12-14
+      ci: .github/workflows/ci.yml (integration, OpenSearch 2.19)
+      dataset: tests/real_backend (synthetic records and canaries)
+  supported_ranges:
+    - minimum: "1.3"
+      maximum_exclusive: "2"
+      justification: Last 1.x minor, tested in CI.
+    - minimum: "2.19"
+      maximum_exclusive: "3"
+      justification: Tested minor up to the next major, whose breaking changes are untested.

@@ -13,6 +13,7 @@ from app.logging.request_context import get_request_id
 from app.mappers.schema_mapper import SchemaMapper
 from app.query_policy.engine import QueryPolicyEngine
 from app.schemas.query import NormalizedQuery
+from tests._fakes import full_capabilities
 
 # ---------------------------------------------------------------------------
 # S1.1 — rate-limit subject must never be the raw API key
@@ -162,6 +163,8 @@ def test_s1_2_metrics_label_uses_route_template(client, admin_headers) -> None:
 
 def test_s1_4_audit_logs_request_even_when_handler_raises(client) -> None:
     class _Boom:
+        capabilities = full_capabilities
+
         def search(self, _q: NormalizedQuery) -> dict[str, Any]:
             raise RuntimeError("backend exploded")
 
@@ -297,9 +300,11 @@ def test_s1_11_metrics_admin_key_also_works(client, admin_headers) -> None:
     assert response.status_code == 200
 
 
-def test_s1_11_metrics_open_in_dev_when_no_token(client, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_s1_11_metrics_closed_in_dev_without_token(
+    client, admin_headers, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Decision DP-11: /metrics is protected in every environment.
     monkeypatch.delenv("SILENE_METRICS_TOKEN", raising=False)
-    # tests default to SILENE_ENV=development; scraping without creds stays open
-    # for the local dev workflow.
-    response = client.get("/metrics")
-    assert response.status_code == 200
+    assert client.get("/metrics").status_code == 401
+    assert client.get("/metrics", headers={"Authorization": "Bearer "}).status_code == 401
+    assert client.get("/metrics", headers=admin_headers).status_code == 200

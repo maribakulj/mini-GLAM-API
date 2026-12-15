@@ -1,0 +1,22 @@
+registry_version: 1
+id: files
+label: CSV, Dublin Core XML, MARC, LIDO and EAD files
+category: file
+interfaces:
+  - protocol: file
+    modes: [mirror]
+    mode_preferred: mirror
+    credentials: none
+    adapter: null
+visibility:
+  strategy: file_scope
+  notes: Everything in an uploaded file is published only after mapping and visibility validation.
+mapping_profile: null
+source_configuration: A UTF-8 CSV (one id column) or an XML export uploaded in the admin UI.
+authentication: None (upload by an administrator).
+formats: [CSV, Dublin Core XML, MARC 21, MARCXML, UNIMARC, LIDO, EAD 2002, EAD3]
+limits: 200 MiB per upload by default (decision D-2).
+sync_and_deletions: Re-upload replaces the source; records absent from the new file are deleted.
+qualification:
+  status: none
+  note: Imports are frozen until Silene's own store exists (decision D-2, lot L3).

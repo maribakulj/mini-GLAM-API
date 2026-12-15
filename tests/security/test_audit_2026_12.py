@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.dependencies import container
+from tests._fakes import full_capabilities
 from tests._publication import approve, authorized, open_scope, published
 
 # ---------------------------------------------------------------------------
@@ -150,10 +151,17 @@ def test_c1_migration_demotes_existing_non_bootstrap_keys(tmp_path):
 
 
 def _recording_adapter(seen: list[str]) -> ElasticsearchAdapter:
-    """Records the identifiers looked up; any path but ``_search`` fails."""
+    """Records the identifiers looked up; any path but ``_search`` fails.
+
+    The capability probe (CON-06) reads the same index's settings.
+    """
 
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.raw_path.decode()
+        if path.startswith("/public_idx/_settings/index.max_result_window?"):
+            return httpx.Response(
+                200, json={"public_idx": {"defaults": {"index": {"max_result_window": "10000"}}}}
+            )
         assert path == "/public_idx/_search", path
         clause = json.loads(request.content)["query"]["bool"]["filter"][0]
         seen.append(clause["term"]["id"] if "term" in clause else clause["ids"]["values"][0])
@@ -304,7 +312,7 @@ def test_d1_bare_yaml_off_is_read_as_cors_off():
 # ---------------------------------------------------------------------------
 
 
-def _with_basic_auth(url: str = "http://es-prod.internal:9200", **auth: Any) -> None:
+def _with_basic_auth(url: str = "https://es-prod.internal:9200", **auth: Any) -> None:
     cfg = container.config_manager.config
     cfg.backend.url = url
     payload = {"mode": "basic", "username": "elastic", "password": "ProdPassw0rd"}
@@ -324,12 +332,12 @@ def test_c4_api_rejects_new_origin_with_carried_over_credentials(client, admin_h
     _with_basic_auth()
     masked = client.get("/admin/v1/config", headers=admin_headers).json()
     assert masked["backend"]["auth"]["password"] == "***"
-    masked["backend"]["url"] = "http://attacker.example:9200"
+    masked["backend"]["url"] = "https://attacker.example:9200"
     response = client.put("/admin/v1/config", json=masked, headers=admin_headers)
     assert response.status_code == 400
     assert "re-enter the backend credentials" in response.json()["error"]["message"]
     live = container.config_manager.config
-    assert live.backend.url == "http://es-prod.internal:9200"
+    assert live.backend.url == "https://es-prod.internal:9200"
     assert live.backend.auth.password == "ProdPassw0rd"
 
 
@@ -342,11 +350,11 @@ def test_c4_env_reference_cannot_be_redirected(client, admin_headers):
 
 def test_c4_new_origin_with_fresh_inline_credentials_is_accepted(client, admin_headers):
     _with_basic_auth()
-    payload = _config_payload(url="http://es-new.internal:9200")
+    payload = _config_payload(url="https://es-new.internal:9200")
     payload["backend"]["auth"]["password"] = "NewClusterPassword"
     response = client.put("/admin/v1/config", json=payload, headers=admin_headers)
     assert response.status_code == 200
-    assert container.config_manager.config.backend.url == "http://es-new.internal:9200"
+    assert container.config_manager.config.backend.url == "https://es-new.internal:9200"
 
 
 def test_c4_masked_round_trip_on_same_origin_keeps_the_real_secret(client, admin_headers):
@@ -365,7 +373,7 @@ def test_c4_admin_ui_form_cannot_move_credentials(client, admin_ui_session):
         "/admin/ui/config",
         data={
             "csrf_token": admin_ui_session,
-            "backend_url": "http://attacker.example:9200",
+            "backend_url": "https://attacker.example:9200",
             "backend_index": cfg.backend.index,
             "security_profile": cfg.security_profile,
             "sqlite_path": cfg.storage.sqlite_path,
@@ -373,7 +381,7 @@ def test_c4_admin_ui_form_cannot_move_credentials(client, admin_ui_session):
     )
     assert response.status_code == 400
     assert "re-enter the backend credentials" in response.text
-    assert container.config_manager.config.backend.url == "http://es-prod.internal:9200"
+    assert container.config_manager.config.backend.url == "https://es-prod.internal:9200"
 
 
 # ---------------------------------------------------------------------------
@@ -507,15 +515,15 @@ def test_p22_admin_surfaces_keep_5xx_details(client, admin_headers):
 
 
 class _DocsAdapter:
+    capabilities = full_capabilities
+
     def __init__(self, docs: list[dict[str, Any]]) -> None:
         self.docs = docs
 
-    def search(self, query: Any) -> dict[str, Any]:
-        hits = [{"_source": d, "sort": [1, "a"]} for d in self.docs]
-        return {"hits": {"total": {"value": len(hits)}, "hits": hits}}
+    def search(self, query: Any) -> Any:
+        from app.connectors.contracts import SearchPage
 
-    def extract_facets(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return {}
+        return SearchPage(documents=tuple(self.docs), total=len(self.docs))
 
     def get_record(self, record_id: str, scope: Any) -> dict[str, Any] | None:
         return self.docs[0] if self.docs else None
@@ -610,7 +618,9 @@ def test_p24_setup_otp_single_use_under_concurrency(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_p25_failed_reload_changes_nothing(tmp_path):
+def test_p25_failed_reload_changes_nothing(tmp_path, monkeypatch):
+    # The candidate's own storage path must be used (no test override).
+    monkeypatch.delenv("SILENE_STATE_DB_PATH", raising=False)
     manager = container.config_manager
     manager.save(manager.config)  # materialize the YAML in the private path
     yaml_before = manager.path.read_text()
@@ -653,6 +663,7 @@ def test_p25_wizard_publish_keeps_settings_it_does_not_own():
     live.oai.datestamp_field = "modified"
     live.oai.repository_identifier = "repo.example.org"
     live.oai.admin_email = "oai@example.org"
+    live.oai.direct_completeness_acknowledged = True
     live.auth.bootstrap_admin_key = "kept-bootstrap-key-0123456789"
 
     draft = SetupDraft()
@@ -755,112 +766,46 @@ def test_p26_expired_setup_drafts_are_purged() -> None:
 
 
 # ---------------------------------------------------------------------------
-# P2.7 — UI "Run now" runs off the event loop and goes through container.ingest
+# P2.7 / P2.8, superseded by decision D-2: imports are frozen, nothing writes
+# to the engine Silene reads
 # ---------------------------------------------------------------------------
 
 
-def test_p27_ui_run_now_uses_threadpool_and_container_ingest(
-    imports_enabled: None,
-    client: TestClient,
-    admin_ui_session: str,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import asyncio
-
-    import app.importers as importers
-
-    seen: dict[str, Any] = {}
-
-    def fake_run_import(source: Any, *, bulk_index: Any) -> Any:
-        try:
-            asyncio.get_running_loop()
-            seen["on_loop"] = True
-        except RuntimeError:
-            seen["on_loop"] = False
-        bulk_index([{"id": "p27", "type": "object", "title": "x"}])
-        return importers.ImportDispatchResult(1, 0, None)
-
-    monkeypatch.setattr(importers, "run_import", fake_run_import)
-    src = container.store.add_import_source(
-        label="p27", kind="oaipmh", url="https://oai.example.org/oai"
-    )
-    resp = client.post(f"/admin/ui/imports/{src.id}/run", data={"csrf_token": admin_ui_session})
-    assert resp.status_code == 200, resp.text
-    assert seen["on_loop"] is False
-    assert [d["id"] for d in container.adapter.stored] == ["p27"]
-
-
-# ---------------------------------------------------------------------------
-# P2.8 — backend writes are disabled by default (D1)
-# ---------------------------------------------------------------------------
-
-
-class _WriteSpy:
-    def __init__(self) -> None:
-        self.calls = 0
-
-    def __call__(self, docs: list[dict[str, Any]]) -> tuple[int, int]:
-        self.calls += 1
-        return len(docs), 0
-
-
-def test_p28_default_config_disables_imports() -> None:
-    from app.config.models import AppConfig
-
-    assert AppConfig().imports.enabled is False
-
-
-def test_p28_no_write_path_reaches_bulk_index_by_default(
+def test_d2_no_write_path_reaches_the_backend(
     client: TestClient,
     admin_headers: dict[str, str],
     admin_ui_session: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from datetime import datetime, timedelta, timezone
+    import app.importers as importers
+    from app.adapters.base import BackendAdapter
+    from app.config.models import AppConfig
 
-    from app.errors import AppError
-    from app.scheduler import Scheduler
+    assert "bulk_index" not in dir(BackendAdapter)
+    assert not hasattr(container, "ingest")
+    assert "imports" not in AppConfig.model_fields
 
-    spy = _WriteSpy()
-    monkeypatch.setattr(container.adapter, "bulk_index", spy)
+    def must_not_run(*_: Any, **__: Any) -> Any:  # pragma: no cover - the failure
+        raise AssertionError("an import ran")
+
+    monkeypatch.setattr(importers, "run_import", must_not_run)
     src = container.store.add_import_source(
-        label="p28",
+        label="d2",
         kind="oaipmh",
         url="https://oai.example.org/oai",
         schedule="hourly",
         next_run_at="2000-01-01T00:00:00+00:00",
     )
-
-    # Container helper.
-    with pytest.raises(AppError) as excinfo:
-        container.ingest([{"id": "x"}])
-    assert excinfo.value.code == "imports_disabled"
-
-    # Admin API.
     resp = client.post(f"/admin/v1/imports/{src.id}/run", headers=admin_headers)
     assert resp.status_code == 409
-    assert resp.json()["error"]["code"] == "imports_disabled"
-
-    # Admin UI.
+    assert resp.json()["error"]["code"] == "imports_unavailable"
     resp = client.post(f"/admin/ui/imports/{src.id}/run", data={"csrf_token": admin_ui_session})
     assert resp.status_code == 409
-
-    # Scheduler: due source is left alone.
-    sched = Scheduler(
-        store=container.store,
-        bulk_index=container.ingest,
-        is_enabled=container.imports_enabled,
-    )
-    later = datetime.now(timezone.utc) + timedelta(days=1)
-    assert sched.run_pending(now=later) == []
-
-    assert spy.calls == 0
+    assert "local store" in resp.text
     assert container.store.list_import_runs(src.id) == []
 
 
-def test_p28_lifespan_does_not_start_scheduler_when_disabled(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_d2_lifespan_never_starts_the_scheduler(monkeypatch: pytest.MonkeyPatch) -> None:
     import app.scheduler as scheduler_mod
     from app.main import app as fastapi_app
 
@@ -871,10 +816,14 @@ def test_p28_lifespan_does_not_start_scheduler_when_disabled(
         pass
     assert started == []
 
-    container.config_manager.config.imports.enabled = True
-    with TestClient(fastapi_app):
-        pass
-    assert started == [True]
+
+def test_d2_configs_with_an_imports_block_are_refused() -> None:
+    from pydantic import ValidationError
+
+    from app.config.models import AppConfig
+
+    with pytest.raises(ValidationError):
+        AppConfig.model_validate({"imports": {"enabled": True}})
 
 
 # ---------------------------------------------------------------------------
@@ -1393,10 +1342,10 @@ def test_p38_forged_tokens_yield_bad_resumption_token(
         "badResumptionToken"
     )
 
-    def backend_rejects(**_: Any) -> Any:
+    def backend_rejects(*_: Any, **__: Any) -> Any:
         raise AppError("backend_rejected_request", "bad search_after", status_code=502)
 
-    monkeypatch.setattr(container.adapter, "harvest_page", backend_rejects)
+    monkeypatch.setattr(container.adapter, "next", backend_rejects)
     bound = {"b": "2024-01-01T00:00:00Z", "o": 0}
     plausible = b64({"c": [{"script": 1}], "m": "oai_dc", **bound})
     assert _oai_error(_oai(client, f"verb=ListRecords&resumptionToken={plausible}")) == (
@@ -1606,42 +1555,13 @@ def test_p311_rest_create_rejects_inconsistent_prefix(
     assert resp.json()["error"]["code"] == "invalid_parameter"
 
 
-def test_p311_rejected_documents_mark_the_run_partial_or_failed(
-    imports_enabled: None,
-    client: TestClient,
-    admin_headers: dict[str, str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_p311_rejected_documents_mark_the_run_partial_or_failed() -> None:
     import app.importers as importers
 
-    results = iter([importers.ImportDispatchResult(3, 2), importers.ImportDispatchResult(0, 4)])
-    import app.admin_api.imports as imports_api
-
-    monkeypatch.setattr(imports_api, "run_import", lambda src, bulk_index: next(results))
-    src = container.store.add_import_source(label="p311", kind="oaipmh", url="https://x/oai")
-    first = client.post(f"/admin/v1/imports/{src.id}/run", headers=admin_headers).json()
-    second = client.post(f"/admin/v1/imports/{src.id}/run", headers=admin_headers).json()
-    assert first["status"] == "partial"
-    assert second["status"] == "failed"
-
-
-def test_p311_bulk_never_sends_documents_without_id() -> None:
-    sent: list[bytes] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        sent.append(request.content)
-        return httpx.Response(200, json={"errors": False, "items": [{"index": {"status": 201}}]})
-
-    adapter = mock_es_adapter(handler)
-    ingested, failed = adapter.bulk_index([{"id": "a", "t": 1}, {"t": 2}, {"id": "", "t": 3}])
-    assert (ingested, failed) == (1, 2)
-    assert len(sent) == 1
-    lines = sent[0].decode().strip().split("\n")
-    assert len(lines) == 2
-    assert '"_id":"a"' in lines[0]
-
-    assert adapter.bulk_index([{"t": 4}]) == (0, 1)
-    assert len(sent) == 1
+    assert importers.run_status(importers.ImportDispatchResult(3, 2)) == "partial"
+    assert importers.run_status(importers.ImportDispatchResult(0, 4)) == "failed"
+    assert importers.run_status(importers.ImportDispatchResult(3, 0)) == "succeeded"
+    assert importers.run_status(importers.ImportDispatchResult(0, 0, "boom")) == "failed"
 
 
 # ---------------------------------------------------------------------------

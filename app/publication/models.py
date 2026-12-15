@@ -20,6 +20,7 @@ Decisions applied (plan-v1, recommendations D-3 and D-4):
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -168,6 +169,28 @@ def default_field_usage() -> dict[str, FieldUsage]:
     }
 
 
+class LevelOverride(BaseModel):
+    """Expert acknowledgement that publishes a level C source (decision I-2).
+
+    It covers a functional risk (experimental connector, untested version,
+    a missing capability), never visibility: a source without a visibility
+    proof is level D, which no acknowledgement publishes. It lives in the
+    publication block, so it moves the revision and is shown in the
+    dashboard's security zone.
+    """
+
+    model_config = _Strict
+
+    level: Literal["C"] = "C"
+    reason: str = Field(min_length=10, max_length=1000)
+    acknowledged_at: datetime
+    # Set by the server when the acknowledgement is accepted: a digest of
+    # the source (type, URL, index, version) and of the level C reasons it
+    # covers. Another source or other reasons need a new acknowledgement
+    # (submit it without ``source``).
+    source: str | None = Field(default=None, pattern=r"^[0-9a-f]{16}$")
+
+
 def _default_anonymous() -> list[Capability]:
     return ["search"]
 
@@ -181,12 +204,17 @@ class PublicationConfig(BaseModel):
     status: PublicationStatus = "unpublished"
     # Status to restore when an emergency suspension is lifted.
     resume_status: PublicationStatus | None = None
+    # Why the publication is suspended, when Silene suspended it (a
+    # source that fell to level D); cleared on resume.
+    suspension_reason: str | None = Field(default=None, max_length=1000)
     # Bumped by every change of this block: ETags and OAI tokens carry it.
     revision: int = Field(default=1, ge=1)
     scope: ScopeConfig = Field(default_factory=ScopeConfig)
     fields: dict[str, FieldUsage] = Field(default_factory=default_field_usage)
     # What an anonymous caller may do while ``status`` is ``public``.
     anonymous_capabilities: list[Capability] = Field(default_factory=_default_anonymous)
+    # Expert acknowledgement of a level C source; ``None`` refuses C.
+    level_override: LevelOverride | None = None
 
     @model_validator(mode="after")
     def _check(self) -> PublicationConfig:

@@ -8,21 +8,37 @@ implementing that Protocol and registering a branch in the factory.
 
 ## 1) Understand the contract
 
-Read `app/adapters/base.py`. The Protocol is intentionally minimal:
+Read `app/connectors/contracts.py` and `app/adapters/base.py` (lot L2,
+spec V1 §3). The contracts are typed; routes never see an engine's wire
+format:
 
-- `detect()`, `health()`, `list_sources()`, `scan_fields()` — bootstrap /
-  admin diagnostics.
-- `translate_query(nq, **kwargs)` — turn a `NormalizedQuery` into the
-  wire payload. Must not touch the backend.
-- `search(nq)`, `get_record(id)`, `get_facets(nq)` — one round-trip each.
-  Transient HTTP failures should flow through `AppError("backend_unavailable", 503)`.
-- `extract_facets(payload)` — staticmethod, parses the backend's response
-  aggregations into the uniform `{facet: {bucket: count}}` shape.
+- `ReadAdapter`: `search(AuthorizedQuery) -> SearchPage` (documents, total,
+  whether the total is exact, facets), `get_record(id, scope)`,
+  `get_facets`, `suggest`, and `capabilities() -> Capabilities`, measured
+  on the source (depth limit, exact totals, deletions, visibility
+  mechanism). A capability the source lacks is declared, never faked.
+- `HarvestAdapter`: `begin(scope, SyncWindow, ...) -> HarvestSession`, then
+  `next(session, checkpoint) -> HarvestPage`; each item carries its
+  document, datestamp and an opaque checkpoint to resume after it.
+- `BackendAdapter` adds the administration probes (`detect`, `health`,
+  `ready`, `scan_fields`, `field_caps`, `alias_layout` (DP-10), `translate_query`).
+- Direct engines are **read-only**: there is no write method (decision
+  D-2). Only Silene's own store implements `OwnedIndexWriter`.
 
-Errors: raise `app.errors.AppError` with a typed code. Use
-`silene_backend_errors_total{error_code=...}` conventions from
-`app/metrics/__init__.py` — the alerts in `ops/prometheus/alerts.yml`
-already know the pre-existing codes.
+Errors: raise `app.connectors.errors.ConnectorError(kind, message)` with
+one of the seven kinds (`access_denied`, `unsupported`, `unavailable`,
+`invalid_configuration`, `invalid_data`, `quota`,
+`security_undetermined`). The kind fixes the public code and status; a
+code foreign to the kind is refused. Record the
+`silene_backend_errors_total{error_code=...}` counter as the
+Elasticsearch adapter does.
+
+Every connector also gets a **registry profile**:
+`app/connectors/registry/profiles/<id>.yaml`, validated by
+`RegistryEntry` (closed, justified version ranges; tested versions with
+date, CI job and dataset). Regenerate the public page with
+`python -m app.connectors.registry`; a test fails when
+`docs/compatibility.md` is out of date.
 
 ## 2) Implement the adapter
 
@@ -73,9 +89,11 @@ Every new backend must ship:
   ```
 
 - **Unit tests** behind `httpx.MockTransport`: at minimum `detect()`,
-  `search()`, `get_record()`, `get_facets()`, and one failure case per
-  error code the adapter is expected to produce. Follow the pattern in
-  `tests/security/test_vague2_robustness.py` (H2 tests).
+  `search()`, `get_record()`, `get_facets()`, `capabilities()`, and one
+  failure case per error kind the adapter can produce. Follow the
+  pattern in `tests/security/test_v1_l2_contracts.py`.
+- **Real-engine tests** in `tests/real_backend`, run in the CI matrix for
+  every version the registry calls qualified.
 
 - **Factory wiring**: a test that `build_adapter` returns your class
   when `backend.type == "mynew"`.

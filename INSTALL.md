@@ -100,6 +100,11 @@ into any browser — the server itself is unaffected.
   wizard (step *Access*: status and how Silene tells public records from
   internal ones; step *Fields*: what each field may be used for), or
   set the `publication` block of the config (see README, *Publication*).
+- Publishing measures the source's support level (README, *Support
+  level*): Elasticsearch and OpenSearch in a supported version are level
+  B; a version outside the supported range is level C and needs
+  `publication.level_override` (a reason and a date); no visibility
+  proof or refused credentials is level D and never publishes.
 - Emergency stop: *Suspend publication* on the dashboard, or
   `POST /admin/v1/publication/suspend`; resume the same way.
 - Liveness: `GET /v1/livez`
@@ -111,7 +116,7 @@ into any browser — the server itself is unaffected.
 - `SILENE_CONFIG_PATH`
 - `SILENE_STATE_DB_PATH`
 - `SILENE_BOOTSTRAP_ADMIN_KEY`
-- `SILENE_METRICS_TOKEN` — bearer token required to scrape `/metrics` in production
+- `SILENE_METRICS_TOKEN` — bearer token for scraping `/metrics`; without it only the admin key opens `/metrics`, in every environment (example scrape job: `ops/prometheus/prometheus.yml`)
 
 ## Stop/restart
 
@@ -180,6 +185,22 @@ Inline `password` / `token` values are accepted in-memory (so a
 round-trip through `PUT /admin/v1/config` works) but are stripped by
 `ConfigManager.save()` so the on-disk YAML never contains the secret.
 The `*_env` indirection is the recommended form.
+
+Credentials are only sent over HTTPS, or to this machine (`localhost`,
+`127.0.0.0/8`, `::1`). A `backend.url` on plain `http://` with any
+`auth.mode` other than `none` is refused, including on a private Docker
+network (CON-05): enable TLS on the cluster, or give Silene anonymous
+read access to the published index.
+
+The account needs `read` and `view_index_metadata` on the published
+index or alias, nothing on the cluster. Without the cluster `monitor`
+privilege the root answers 403: Silene then identifies the engine from
+the indices' `index.version.created` and grades it B with the version
+unverified (wizard: "not readable"). `monitor` is optional on
+Elasticsearch, where it opens the whole cluster state; on OpenSearch,
+grant the single action `cluster:monitor/main` so the version is checked
+against the supported range. The wizard's *Test connection* refuses
+credentials over plain `http://` to a remote host before sending them.
 
 ### Multi-worker deployments
 

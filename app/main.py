@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
 import structlog
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
+import app.connectors.registry as connector_registry
 from app import __version__
 from app.admin_api.imports import router as admin_imports_router
 from app.admin_api.keys import router as admin_keys_router
@@ -111,35 +112,12 @@ async def _purge_loop() -> None:
 @contextlib.asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     task = asyncio.create_task(_purge_loop())
-    # Sprint 27: start the import scheduler so sources with a cadence
-    # run without the operator clicking "Run now". The thread is a
-    # daemon so shutdown is atomic even if the hosting process dies
-    # mid-tick, and ``SILENE_SCHEDULER=off`` lets ops turn it off per
-    # deployment (e.g. when running a read-only replica).
-    # Audit 2026-12 (D1): backend writes are opt-in, so the scheduler only
-    # starts when ``imports.enabled`` is true; ``run_pending`` re-checks
-    # the flag every tick so a reload that turns imports off takes effect.
-    scheduler = None
-    if container.imports_enabled() and env_str("SCHEDULER", "on").strip().lower() != "off":
-        from app.scheduler import Scheduler
-
-        scheduler = Scheduler(
-            store=container.store,
-            # Go through ``container.ingest``, the single guarded write
-            # path (imports.enabled is re-checked on every batch).
-            bulk_index=container.ingest,
-            is_enabled=container.imports_enabled,
-            tick_seconds=float(env_str("SCHEDULER_TICK_SECONDS", "60") or 60),
-        )
-        scheduler.start()
     try:
         yield
     finally:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
-        if scheduler is not None:
-            scheduler.stop()
 
 
 # Hide the interactive explorers in production: they list every route
@@ -147,6 +125,9 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
 # surface. The custom /v1/openapi.json stays on in every environment for
 # programmatic clients.
 _PROD = is_production()
+# Shipped connector profiles are validated before serving anything (I-1):
+# a malformed registry file stops the start instead of misreporting levels.
+connector_registry.load_registry()
 app = FastAPI(
     title="Silene",
     version=__version__,
@@ -269,6 +250,26 @@ def _route_template(request: Request) -> str:
 
 def _method_label(method: str) -> str:
     return method if method in _KNOWN_METHODS else "OTHER"
+
+
+@app.middleware("http")
+async def request_snapshot_middleware(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """One frozen state per public request (decision DP-12).
+
+    Configuration, policy, adapter and mapper all come from the snapshot
+    taken here, and the publication epoch is noted: a data route that
+    finds it moved answers ``503 publication_changed`` instead of a body
+    built under a policy that no longer holds.
+    """
+    if not request.url.path.startswith("/v1/"):
+        return await call_next(request)
+    token = container.pin()
+    try:
+        return await call_next(request)
+    finally:
+        container.unpin(token)
 
 
 @app.middleware("http")
@@ -433,11 +434,9 @@ _install_edge_middlewares(app)
 def metrics(request: Request) -> Response:
     """Expose Prometheus metrics in text exposition format.
 
-    Protected: the caller must present either the admin API key (via
-    ``X-API-Key``) or a bearer token equal to ``SILENE_METRICS_TOKEN``. In
-    development both checks are skipped when ``SILENE_METRICS_TOKEN`` is unset
-    and no admin key is provided, to preserve the local developer ergonomics.
-    Set the env var in production to require authenticated scraping.
+    Always protected, in every environment (decision DP-11): the caller
+    presents the admin API key (``X-API-Key``) or, when
+    ``SILENE_METRICS_TOKEN`` is set, that bearer token.
     """
 
     expected_token = env_str("METRICS_TOKEN", "").strip()
@@ -445,23 +444,13 @@ def metrics(request: Request) -> Response:
     bearer = ""
     if auth_header.lower().startswith("bearer "):
         bearer = auth_header.split(" ", 1)[1].strip()
-    x_api_key = request.headers.get("x-api-key")
-
-    if (
-        expected_token
-        and not hmac.compare_digest(bearer.encode(), expected_token.encode())
-        and not container.api_keys.validate_admin(x_api_key)
-    ):
+    token_ok = bool(expected_token) and hmac.compare_digest(
+        bearer.encode(), expected_token.encode()
+    )
+    if not token_ok and not container.api_keys.validate_admin(request.headers.get("x-api-key")):
         raise AppError(
             "invalid_api_key",
-            "/metrics requires a bearer token or admin API key",
-            status_code=401,
-        )
-    # Refuse unauthenticated scraping in prod when no token is configured.
-    if not expected_token and is_production() and not container.api_keys.validate_admin(x_api_key):
-        raise AppError(
-            "invalid_api_key",
-            "/metrics is not exposed without SILENE_METRICS_TOKEN in production",
+            "/metrics requires the admin API key or the SILENE_METRICS_TOKEN bearer token",
             status_code=401,
         )
 
@@ -513,7 +502,9 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
 
 
 @app.get("/v1/openapi.json")
-def openapi_json() -> dict[str, object]:
+def openapi_json(
+    request: Request, x_api_key: str | None = Header(default=None)
+) -> dict[str, object]:
     """Return the OpenAPI schema restricted to public surfaces.
 
     ``/admin/*`` paths are stripped so anonymous callers cannot fingerprint
@@ -525,7 +516,16 @@ def openapi_json() -> dict[str, object]:
     SearchResponse, error envelopes) are shared across public and admin
     paths, and orphan schemas are cosmetic — they expose shape, not
     routes.
+
+    A caller who passes the publication gate (the same as ``/v1/schema``)
+    gets this instance's contract: the parameters the publication approves
+    and the source can serve (CON-06). Anyone else gets the generic
+    document: no collection, field or capability of this instance, and no
+    call to its backend.
     """
+    from app.auth.dependencies import authorize_public_caller
+    from app.public_api import instance_contract
+
     schema = app.openapi()
     public_paths = {
         path: ops for path, ops in schema.get("paths", {}).items() if not path.startswith("/admin/")
@@ -534,4 +534,14 @@ def openapi_json() -> dict[str, object]:
     filtered["paths"] = public_paths
     if "tags" in filtered:
         filtered["tags"] = [t for t in filtered["tags"] if t.get("name") != "admin"]
-    return filtered
+    try:
+        authorize_public_caller(request, x_api_key, "search")
+    except AppError:
+        return filtered
+    # The instance's own contract: the parameters its publication approves,
+    # minus what its source cannot serve (CON-06).
+    contract = instance_contract.instance_openapi(
+        filtered, container.config, instance_contract.absent_capabilities()
+    )
+    container.revalidate()
+    return contract

@@ -1,0 +1,58 @@
+registry_version: 1
+id: elasticsearch
+label: Elasticsearch
+category: search_engine
+signatures:
+  - probe_path: /
+    detector: es_root_version
+    applies_to: "7.x, 8.x"
+interfaces:
+  - protocol: es_rest
+    modes: [direct]
+    mode_preferred: direct
+    credentials: basic_or_bearer
+    adapter: elasticsearch
+visibility:
+  strategy: field_predicate
+  notes: >-
+    A field predicate compiled into every query, or an index declared a
+    verified public surface. The software that fills the index is unknown,
+    so the level caps at B (decision I-2).
+mapping_profile: null
+source_configuration: >-
+  One index or alias; a read-only account with read and view_index_metadata
+  on it. Sorted and faceted fields need a keyword or date type. The cluster
+  monitor privilege is optional: without it the root answers 403 and Silene
+  reads the indices' index.version.created instead (product proven, version
+  a floor, level B with the version unverified); with it Silene checks the
+  version against the supported ranges, but monitor also opens the cluster
+  state (every index's names, settings and mappings).
+authentication: Anonymous, Basic or Bearer (password_env/token_env); HTTPS for any credentials.
+formats: [JSON]
+limits: >-
+  Result depth bounded by index.max_result_window (measured); exact totals
+  (track_total_hits); no deep pagination outside OAI-PMH.
+sync_and_deletions: >-
+  Direct reads: no synchronisation; a deleted document is simply gone, so
+  OAI-PMH announces deletedRecord=no.
+capabilities: [text_search, lookup, filters, facets, sorts, date_range, enumeration, exact_totals]
+qualification:
+  status: certified
+  tested_versions:
+    - line: "7.17"
+      exact: "7.17.29"
+      qualified_on: 2026-12-14
+      ci: .github/workflows/ci.yml (integration, Elasticsearch 7.17)
+      dataset: tests/real_backend (synthetic records and canaries)
+    - line: "8.15"
+      exact: "8.15.3"
+      qualified_on: 2026-12-14
+      ci: .github/workflows/ci.yml (integration, Elasticsearch 8.15)
+      dataset: tests/real_backend (synthetic records and canaries)
+  supported_ranges:
+    - minimum: "7.17"
+      maximum_exclusive: "8"
+      justification: Last 7.x minor, tested in CI; the 7.x REST surface Silene uses is frozen.
+    - minimum: "8.15"
+      maximum_exclusive: "9"
+      justification: Tested minor up to the next major, whose breaking changes are untested.

@@ -141,7 +141,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 | **Security headers** | `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` + CSP on `/admin`, HSTS in production, CORS off by default; `/docs` hidden in production |
 | **Admin UI** | Jinja2 autoescape, CSRF double-submit on every POST, rotate + revoke + sign-out-everywhere flows |
 | **Admin API** | Config CRUD, validation, test-query + `/admin/v1/debug/translate` (DSL preview), paginated `/admin/v1/usage`, `/admin/v1/storage/stats` |
-| **Observability** | Prometheus `/metrics` (auth-gated in prod), structured JSON logs with `request_id` / `key_id` / `trace_id` / `span_id` / `latency_ms`; opt-in OpenTelemetry via `SILENE_OTEL_ENDPOINT` |
+| **Observability** | Prometheus `/metrics` (always auth-gated: admin key or `SILENE_METRICS_TOKEN`), structured JSON logs with `request_id` / `key_id` / `trace_id` / `span_id` / `latency_ms`; opt-in OpenTelemetry via `SILENE_OTEL_ENDPOINT` |
 | **Storage** | SQLite state DB with hot-path indexes; versioned migrations (`silene migrate`); background retention purge |
 | **Backends** | Elasticsearch 7.17 and 8.15, OpenSearch 1.3 and 2.19 (the versions the CI matrix runs against; others are untested) via `backend.type`; `BackendAdapter` Protocol for adding new backends (see `docs/backends.md`). Solr is planned (`app/TODO.md`). |
 
@@ -194,7 +194,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 ## Requirements
 
 - **Python 3.10+** (3.12 recommended).
-- Read-only access to an Elasticsearch (**7.17** or **8.15**) or OpenSearch (**1.3** or **2.19**) cluster for real queries; these are the versions tested in CI, other versions are untested. Write access is only needed if you opt into imports (`imports.enabled: true`).
+- Read-only access to an Elasticsearch (**7.17** or **8.15**) or OpenSearch (**1.3** or **2.19**) cluster for real queries; these are the versions tested in CI. The full, generated matrix (tested versions, closed supported ranges, interfaces, visibility) is [docs/compatibility.md](./docs/compatibility.md). Silene never writes to it (decision D-2).
 - POSIX filesystem for the SQLite state DB and the bootstrap admin key sidecar file (0600 perms).
 
 The test suite runs fully offline with an in-memory fake adapter and `httpx.MockTransport` — no backend is required to develop or CI.
@@ -217,7 +217,7 @@ silene run --reload
 Open:
 
 - **Liveness / readiness**: http://127.0.0.1:8000/v1/livez and http://127.0.0.1:8000/v1/readyz
-- **Metrics**: http://127.0.0.1:8000/metrics
+- **Metrics**: http://127.0.0.1:8000/metrics (admin key or `SILENE_METRICS_TOKEN` bearer)
 - **Admin UI**: http://127.0.0.1:8000/admin/login
 - **OpenAPI**: http://127.0.0.1:8000/v1/openapi.json
 
@@ -295,6 +295,48 @@ publication:
   `anonymous_capabilities`). `suspended` cuts every surface at once
   (`503 publication_suspended`); resuming restores the previous status.
   Any serving status needs a declared visibility.
+- **One policy per request (DP-12).** Each public request reads the
+  configuration, policy, adapter and mapper of the snapshot taken when it
+  started. A change that may restrict publication (the publication block,
+  a key suspended, revoked, rotated or narrowed) moves a publication
+  epoch; a request that started before it answers `503
+  publication_changed` with `Retry-After: 1` instead of a body built
+  under the old policy. A replaced backend connection is closed once its
+  requests finish, and at the latest 30 s after the change.
+- **Aliases over several indices (DP-10).** When `backend.index` is an
+  alias or pattern covering several indices, the publication check warns
+  (never blocks): identifier uniqueness across indices cannot be
+  verified, and an index lacking the identifier field is named. An
+  account without `view_index_metadata` gets "not verified". Public
+  requests never read alias metadata.
+- **Support level (A-D).** Publishing measures the source: who answers
+  (version, product), what it can do, and whether visibility is proven,
+  against the connector registry. **A** is a certified application
+  profile on a tested version; **B** ("compatible under conditions") a
+  certified engine or protocol, or a supported but untested version:
+  Elasticsearch and OpenSearch cap at B, since the software that fills
+  the index is unknown. **C** (experimental connector, version outside
+  the supported range, missing capability) is refused with `400
+  support_level_refused` unless `publication.level_override` acknowledges
+  it (`reason`, `acknowledged_at`; it moves the revision and shows in the
+  dashboard's Security zone). The server stamps an accepted
+  acknowledgement with `source`, a digest of the backend type, URL, index,
+  version and the C reasons: another source or other reasons need a new
+  acknowledgement (submit it without `source`). **D** (no usable
+  connector, access refused, no visibility proof) is never published; a
+  serving publication found at D by *Check the source now* (or `POST
+  /admin/v1/support-level/check`) is suspended with its reason. An
+  unreachable source changes nothing.
+- **Least-privilege engine accounts.** The cluster root needs the
+  `monitor` privilege. An account with only `read` and
+  `view_index_metadata` on the index gets 403 there, which is not a
+  refusal: Silene reads the indices' `index.version.created` instead,
+  which proves the product and a lower bound on the version, and grades
+  the source B with "cluster version not verified" (C if that bound is
+  past every supported range). A 401, or a refusal on the index itself,
+  is D. `monitor` stays optional on Elasticsearch (it opens the whole
+  cluster state); on OpenSearch the single action `cluster:monitor/main`
+  is recommended.
 - **Scope.** The visibility predicate, and the collection predicates when
   `?collection=` narrows a request, are compiled into **every** backend
   request: search, facets, suggestions, record lookups, OAI-PMH lists,
@@ -407,7 +449,9 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 - **Admin UI is autoescaped Jinja2.** `templates.env.autoescape = True` is asserted explicitly, and no route builds HTML via string concatenation.
 - **Key labels are regex-validated** (`^[a-zA-Z0-9_.-]{1,64}$`) at creation and on status-action routes.
 - **Key roles.** Every API key is `public` (default) or `admin`. Only `admin` keys reach `/admin/*`, the admin UI login and `/metrics`; a partner key can never administer the service, and an admin key is refused (`403`) on the public API: it is not a partner key.
-- **Read-only by default.** `imports.enabled: false` is the default: no import, scheduler tick or UI *Run now* can write to the backend until an operator turns it on. Every write goes through one guarded path (`container.ingest`).
+- **Read-only, always.** Silene never writes to the engine it reads (decision D-2): imports are frozen until its own local store exists, and *Run now* answers `409 imports_unavailable`.
+- **No outbound call by default.** The update check (GitHub release API) is off until an operator turns it on in the dashboard's *Maintenance* card (`maintenance.release_check`, decision D-8); it then sends `User-Agent: Silene` with no version or instance identifier, once a day.
+- **`/metrics` is always protected** (decision DP-11): the admin key, or the `SILENE_METRICS_TOKEN` bearer token for a scraper.
 - **Nothing is published by default.** A fresh install answers `503 unpublished` on every public route without calling the backend; publishing needs a declared visibility, and its predicate is compiled into every backend request (see *Publication*).
 - **OAI-PMH is opt-in** (`oai.enabled: false`) and, once on, needs the `oai` capability, serves the publication scope only and shares the public rate limit.
 - **Record ids cannot escape the index.** An id is always sent as one percent-encoded path segment of `/{index}/_doc/`, ids with control characters or over 512 characters are refused with `400`, and the public responses never name the backend, its version or its index.
@@ -473,9 +517,9 @@ All responses are JSON. Errors follow SPECS §19:
 | `GET /v1/records/{id}` | Single record by identifier |
 | `GET /v1/facets` | Facet counts only (aggregations via `size=0`) |
 | `GET /v1/collections` | Collections the service exposes |
-| `GET /v1/schema` | Active public schema + allowlists |
+| `GET /v1/schema` | Active public schema + allowlists, minus what the source cannot serve (`unavailable` names the missing capabilities) |
 | `GET /v1/suggest` | Autocomplete over a title-like field (SPECS §12.2) |
-| `GET /v1/openapi.json` | OpenAPI 3 schema |
+| `GET /v1/openapi.json` | This instance's OpenAPI 3 schema for a caller who passes the publication gate (status, key, `search` capability): the search, facet and suggestion parameters its publication approves; a route or parameter whose capability the source lacks is left out (CON-06) and answers `400 unsupported_operation`. Anyone else gets the generic document, built without calling the backend |
 | `GET /v1/manifest/{id}` | 302 redirect to the record's IIIF manifest (museum profile) |
 | `GET /v1/oai` | OAI-PMH 2.0 provider (Sprint 27) |
 
@@ -503,6 +547,18 @@ All responses are JSON. Errors follow SPECS §19:
 > were issued for. Try
 > `GET /v1/oai?verb=Identify` or
 > `GET /v1/oai?verb=ListRecords&metadataPrefix=oai_dc`.
+
+> **OAI-PMH in direct mode (decision DP-9).** Over Elasticsearch or
+> OpenSearch read directly, an incremental harvest (`from=` the previous
+> `responseDate`) is complete only if **your indexer stamps each record at
+> the moment it becomes searchable** (or refreshes the index before
+> stamping). A record written with an older datestamp after a harvest
+> passed that date is never listed by the next incremental harvest, and
+> Silene cannot detect it. No safety margin is applied: a margin would
+> guarantee a gap for harvesters that resume at `responseDate`. Enabling
+> the provider therefore requires `oai.direct_completeness_acknowledged:
+> true`. The local mirror (a later version) will not need it: its
+> datestamps are Silene's own commit times.
 
 > **IIIF passthrough (Sprint 23)** — when the museum schema profile maps
 > `links.iiif_manifest` to a backend field, `GET /v1/manifest/{id}` returns
@@ -558,6 +614,8 @@ All admin routes require `x-api-key: <admin-key>`.
 | `GET  /admin/v1/publication` | Status, revision and resume status |
 | `POST /admin/v1/publication/suspend` | Emergency suspension of every public surface (idempotent) |
 | `POST /admin/v1/publication/resume` | Restore the status in force before the suspension (`409` if not suspended) |
+| `GET  /admin/v1/support-level` | Last support-level assessment (A-D), the level C acknowledgement and any automatic suspension reason |
+| `POST /admin/v1/support-level/check` | Measure the source now; a serving publication at level D is suspended |
 | `GET  /admin/v1/logs?…` | Filterable structured-log query (SPECS §13.12) |
 | `GET  /admin/v1/export-config` | Dump the active config as redacted YAML |
 | `POST /admin/v1/import-config` | Validate + swap to a new config body (JSON) |
@@ -590,15 +648,25 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   rest. Use the CLI instead of hand-crafting URLs.
 - `/admin/ui` — dashboard (service + backend health, publication status
   and revision with a *Suspend publication* / *Resume publication*
-  button, usage summary).
+  button, support level A-D with *Check the source now*, a Security zone
+  showing a level C acknowledgement or an automatic suspension, usage
+  summary).
 - `/admin/ui/setup` — **setup wizard** (8 steps, SPECS §26): a guided
   flow covering backend → source → mapping → access (publication
   status and visibility) → fields (one row per field, one checkbox per
   approved use) → first public key → live test → review & publish. Step 1 includes a
-  *Detect a backend on this machine* button that probes loopback +
-  common docker-compose hostnames in parallel so the operator rarely
-  has to type a URL. Extend the allowlist via `SILENE_DISCOVERY_HOSTS`
-  when ES lives on a known internal hostname. Nothing reaches
+  *Detect a backend on this machine* button that probes loopback only
+  (decision I-3); list docker-compose or internal hostnames in
+  `SILENE_DISCOVERY_HOSTS` to probe them too. A cluster is recognised by
+  its structural signature (version and Lucene fields of the root
+  document), never by a tagline. Credentials are refused over plain
+  HTTP except to loopback (CON-05): use `https://` or anonymous access.
+  `POST /admin/v1/setup/identify {"url": ...}` classifies any address
+  (`confirmed`, `probable`, `protocol_recognized`, `auth_required`,
+  `unsupported`, `unknown`) from the registry's signatures, with
+  bounded probes (16 requests, 4 at a time, 2 s each, 10 s in all;
+  `SILENE_DISCOVERY_MAX_REQUESTS`, `_CONCURRENCY`, `_TIMEOUT`,
+  `_DEADLINE`) and evidence that never includes a response body. Nothing reaches
   `config/silene.yaml` until the operator clicks *Publish*; drafts are
   per-admin and survive disconnects. *Publish* first asks the index
   (`_field_caps`) whether every sort, facet, explicit search field,
@@ -607,12 +675,13 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   non-date datestamp blocks publication with one message per field.
   An identifier stored only in `_id` and mapped fields missing from
   the index are reported as warnings.
-- `/admin/ui/imports` — **Data imports** (Sprint 22-26), **off by
-  default**: set `imports.enabled: true` to allow any backend write.
-  While disabled, *Run now* (UI and `POST /admin/v1/imports/{id}/run`)
-  answers `409 imports_disabled` and the scheduler is not started.
-  When enabled, the importers harvest
-  records into the active backend from the exchange formats commonly
+- `/admin/ui/imports` — **Data imports** (Sprint 22-26), **frozen**
+  (decision D-2): Silene no longer writes to the engine it reads, so
+  *Run now* (UI and `POST /admin/v1/imports/{id}/run`) answers `409
+  imports_unavailable` and no scheduler runs. Sources can still be
+  declared; they will run into Silene's own local store, which arrives
+  with a later version (lot L3). The parsers read
+  records from the exchange formats commonly
   produced by library, museum and archive software (Koha, PMB, AtoM,
   Axiell, MuseumPlus, TMS, Micromusée, Mobydoc, CollectionSpace,
   Orphée, Aleph, Symphony, Mnesys, Ligeo, ArchivesSpace, PLEADE, …).
@@ -647,13 +716,8 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     as the OAI variant.
 
   Every source can carry an optional **Run schedule** (``hourly`` /
-  ``every 6 hours`` / ``daily`` / ``weekly``; Sprint 27). A
-  background polling thread picks due sources automatically — set
-  the cadence once and Silene keeps the catalogue fresh without the
-  operator touching the button. The loop only starts when
-  ``imports.enabled`` is true and re-checks the flag every tick;
-  ``SILENE_SCHEDULER=off`` additionally disables it per deployment; ``SILENE_SCHEDULER_TICK_SECONDS`` tunes
-  how often it polls (default ``60``).
+  ``every 6 hours`` / ``daily`` / ``weekly``; Sprint 27), kept for the
+  local store; nothing runs it while imports are frozen.
 - `/admin/ui/help` — glossary of the technical terms used across the
   console, written for non-technical operators.
 - `/admin/ui/config` — editable configuration form.
@@ -687,7 +751,8 @@ Environment overrides:
 | `SILENE_BOOTSTRAP_KEY_PATH` | Absolute override for the sidecar key file |
 | `SILENE_BOOTSTRAP_ADMIN_KEY` | Explicit bootstrap key (highest priority). Changing it and restarting replaces the stored `admin` key; an unchanged value never undoes a rotation or revocation made through the admin API |
 | `SILENE_SECRET_ENV_ALLOWLIST` | Comma-separated extra variable names that `password_env`/`token_env` may reference (besides `SILENE_BACKEND_*`) |
-| `SILENE_SCHEDULER` | `off` disables the import scheduler even when `imports.enabled` is true |
+| `SILENE_DISCOVERY_HOSTS` | Extra `host[:port]` entries the wizard's *Detect* button probes besides loopback |
+| `SILENE_DISCOVERY_MAX_REQUESTS` / `_CONCURRENCY` / `_TIMEOUT` / `_DEADLINE` | Detection probe budget (defaults 16, 4, 2 s, 10 s) |
 | `SILENE_OAI_TOKEN_KEY` | Hex HMAC key for OAI-PMH resumption tokens; set the same value on every node of a multi-node deployment |
 | `SILENE_ENV` | `development` (default) or `production` — toggles HSTS and stricter bootstrap rules |
 | `SILENE_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |

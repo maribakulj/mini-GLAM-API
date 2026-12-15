@@ -34,6 +34,7 @@ from app.dependencies import container
 from app.mappers.schema_mapper import SchemaMapper
 from app.publication.models import FieldUsage
 from app.query_policy.engine import QueryPolicyEngine
+from tests._seed import seed
 from tests._xsd import xsd_errors
 
 BACKEND_URL = (os.getenv("SILENE_IT_BACKEND_URL") or os.getenv("SILENE_IT_ES_URL") or "").rstrip(
@@ -106,12 +107,7 @@ def es_index() -> Iterator[str]:
     index = f"silene-it-{uuid.uuid4().hex[:10]}"
     with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
         es.put(f"/{index}", json=_MAPPING).raise_for_status()
-        cfg = _config(index)
-        adapter = build_adapter(cfg)
-        cfg.imports.enabled = True
-        ingested, failed = adapter.bulk_index(_docs())
-        assert (ingested, failed) == (len(_docs()), 0)
-        es.post(f"/{index}/_refresh").raise_for_status()
+        seed(es, index, _docs())
         try:
             yield index
         finally:
@@ -162,6 +158,7 @@ def _config(index: str, **publication: Any) -> AppConfig:
                 "datestamp_field": "modified",
                 "repository_identifier": "it.example.org",
                 "admin_email": "it@example.org",
+                "direct_completeness_acknowledged": True,
             },
         }
     )
@@ -183,7 +180,7 @@ def live(es_index: str) -> Iterator[TestClient]:
     from app.main import app
 
     cfg = _config(es_index)
-    container.config_manager._config = cfg
+    container.config = cfg
     container.adapter = build_adapter(cfg)
     container.mapper = SchemaMapper(cfg)
     container.policy = QueryPolicyEngine(cfg)
@@ -419,7 +416,7 @@ def id_only(es_index: str) -> Iterator[TestClient]:
         es.post(f"/{index}/_refresh").raise_for_status()
         cfg = _config(index)
         cfg.query_fields.fields = {}
-        container.config_manager._config = cfg
+        container.config = cfg
         container.adapter = build_adapter(cfg)
         container.mapper = SchemaMapper(cfg)
         container.policy = QueryPolicyEngine(cfg)
@@ -521,7 +518,7 @@ def _live_index(
             es.post(f"/{index}/_refresh").raise_for_status()
             cfg = _config(index)
             cfg.profiles[cfg.security_profile].page_size_max = 1
-            container.config_manager._config = cfg
+            container.config = cfg
             container.adapter = build_adapter(cfg)
             container.mapper = SchemaMapper(cfg)
             container.policy = QueryPolicyEngine(cfg)
@@ -627,3 +624,153 @@ def test_get_record_announces_the_datestamp_the_lists_do(es_index: str) -> None:
                 params={"verb": "GetRecord", "metadataPrefix": "oai_dc", "identifier": identifier},
             )
             assert ET.fromstring(got.text).findtext(f".//{_OAI}datestamp") == datestamp
+
+
+# ---------------------------------------------------------------------------
+# Lot L2-a: typed contracts against the real engine
+# ---------------------------------------------------------------------------
+
+
+def test_capabilities_are_measured_on_the_real_index(es_index: str) -> None:
+    caps = build_adapter(_config(es_index)).capabilities()
+    assert caps.max_depth == 10_000  # the engine default, read from the index settings
+    assert caps.visibility == "predicate" and caps.exact_totals and not caps.deletions
+    httpx.put(
+        f"{BACKEND_URL}/{es_index}/_settings",
+        json={"index": {"max_result_window": 777}},
+        timeout=10,
+    ).raise_for_status()
+    try:
+        assert build_adapter(_config(es_index)).capabilities().max_depth == 777
+    finally:
+        httpx.put(
+            f"{BACKEND_URL}/{es_index}/_settings",
+            json={"index": {"max_result_window": None}},
+            timeout=10,
+        ).raise_for_status()
+
+
+def test_real_search_returns_a_typed_page(es_index: str) -> None:
+    from app.publication.policy import PublicationPolicy
+    from app.schemas.query import NormalizedQuery
+
+    cfg = _config(es_index)
+    page = build_adapter(cfg).search(
+        PublicationPolicy(cfg).authorize(NormalizedQuery(facets=["type"]))
+    )
+    assert page.total == len(page.documents) or page.total > len(page.documents)
+    assert page.total_exact
+    assert all("_id" in doc for doc in page.documents)
+    assert sum(page.facets["type"].values()) == page.total
+
+
+def test_a_missing_index_is_a_typed_connector_error(es_index: str) -> None:
+    from app.connectors.errors import ConnectorError
+    from app.publication.policy import PublicationPolicy
+    from app.schemas.query import NormalizedQuery
+
+    cfg = _config(es_index)
+    cfg.backend.index = f"{es_index}-absent"
+    with pytest.raises(ConnectorError) as excinfo:
+        build_adapter(cfg).search(PublicationPolicy(cfg).authorize(NormalizedQuery(q="x")))
+    assert (excinfo.value.kind, excinfo.value.code) == (
+        "invalid_configuration",
+        "backend_rejected_request",
+    )
+
+
+def test_detection_confirms_the_real_engine() -> None:
+    """Lot L2-c: the registry signatures recognise the real cluster root."""
+    from app.connectors.detection import detect
+
+    result = detect(BACKEND_URL)
+    assert result.detection_class == "confirmed", result
+    assert result.best is not None and result.best.product == BACKEND_TYPE
+    if EXPECTED_VERSION:
+        assert str(result.best.version).startswith(EXPECTED_VERSION + ".")
+
+
+def test_support_level_of_the_real_engine(es_index: str) -> None:
+    """Lot L2-d: a certified engine in its tested line is level B, never A."""
+    from app.adapters.factory import build_adapter
+    from app.publication import level_check
+
+    cfg = _config(es_index)
+    adapter = build_adapter(cfg)
+    try:
+        assessment = level_check.assess(cfg, adapter)
+    finally:
+        adapter.client.close()  # type: ignore[attr-defined]
+    assert assessment.level == "B", assessment
+    assert assessment.product == BACKEND_TYPE
+    if EXPECTED_VERSION:
+        assert str(assessment.version).startswith(EXPECTED_VERSION + ".")
+
+
+def test_indices_prove_the_real_engine_without_monitor(es_index: str) -> None:
+    """Decision I-2: ``index.version.created`` proves the product and a floor.
+
+    The root needs ``monitor``; this reads what a least-privilege account
+    still can, and checks the decoding against the real engine.
+    """
+    from app.adapters.factory import build_adapter
+    from app.connectors.engine_version import engine_evidence
+    from app.connectors.registry import parse_version
+
+    adapter = build_adapter(_config(es_index))
+    try:
+        created, header = adapter.index_creation()  # type: ignore[attr-defined]
+        root = adapter.detect()
+    finally:
+        adapter.client.close()  # type: ignore[attr-defined]
+    evidence = engine_evidence(list(created), header)
+    assert evidence.product == BACKEND_TYPE
+    assert evidence.floor is not None
+    # A floor, never above the cluster that created the index.
+    running = str(root["version"]["number"]).split("-", 1)[0]
+    assert parse_version(evidence.floor) <= parse_version(running)
+    assert evidence.floor.split(".")[0] == running.split(".")[0]
+
+
+def test_instance_contract_on_the_real_engine(live: TestClient) -> None:
+    """Lot L2-e (CON-06): a real engine lacks nothing the API offers."""
+    assert container.source_capabilities() is not None
+    assert live.get("/v1/schema").json()["unavailable"] == []
+    paths = live.get("/v1/openapi.json").json()["paths"]
+    assert {"/v1/facets", "/v1/suggest", "/v1/records/{record_id}", "/v1/oai"} <= set(paths)
+    # Deeper than the index window is refused by the policy or the source.
+    too_deep = live.get("/v1/search?q=*&page=300&page_size=10")
+    assert too_deep.status_code == 400
+    assert too_deep.json()["error"]["code"] == "unsupported_operation"
+
+
+def test_alias_over_two_indices_is_reported(es_index: str) -> None:
+    """Lot L2-f (DP-10): an alias over several indices, one without the id field."""
+    from app.adapters.factory import build_adapter
+    from app.admin_ui.capability_check import alias_issues
+
+    other = f"{es_index}-noid"
+    alias = f"{es_index}-alias"
+    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
+        es.put(f"/{other}", json={"mappings": {"properties": {"title": {"type": "text"}}}})
+        es.post(
+            "/_aliases",
+            json={
+                "actions": [
+                    {"add": {"index": es_index, "alias": alias}},
+                    {"add": {"index": other, "alias": alias}},
+                ]
+            },
+        ).raise_for_status()
+        try:
+            single = build_adapter(_config(es_index))
+            assert single.alias_layout("id").indices == (es_index,)
+            cfg = _config(alias)
+            adapter = build_adapter(cfg)
+            layout = adapter.alias_layout("id")
+            assert layout.indices == tuple(sorted((es_index, other)))
+            assert layout.missing_identifier == (other,)
+            problems = [i.problem for i in alias_issues(cfg, adapter)]
+            assert problems == ["alias_spans", "alias_identifier_absent"]
+        finally:
+            es.delete(f"/{other}")

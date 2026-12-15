@@ -558,6 +558,10 @@ Retourner la spécification OpenAPI générée dynamiquement ou statiquement.
 - La spec doit refléter les champs, filtres et facettes activés.
 - Les endpoints non activés ne doivent pas y figurer.
 - Les exemples doivent correspondre à la configuration réelle.
+- Seul un appelant qui passe la porte de publication (statut, clé,
+  capacité `search`, comme `/v1/schema`) reçoit le contrat de l'instance ;
+  tout autre reçoit le document générique, construit sans appeler le
+  backend.
 
 ---
 
@@ -590,6 +594,18 @@ Retourne ou redirige vers un manifest IIIF si configuré.
 ### 12.4 `GET /v1/schema`
 
 Expose le schéma public actif de la ressource `Record`.
+
+Le schéma et l'OpenAPI de l'instance (`/v1/openapi.json`) décrivent les
+paramètres que la publication approuve **et** que la source sait servir
+(spec V1, CON-06). Une capacité absente de la source (recherche plein
+texte, lecture d'une notice, filtres, facettes, tris, suggestions, bornes
+de dates, énumération pour OAI-PMH) retire le paramètre ou la route, que
+`unavailable` nomme ; l'appeler quand même renvoie `400
+unsupported_operation` avec la capacité en détail, jamais un `200` vide.
+Une profondeur au-delà de la fenêtre mesurée de la source
+(`max_result_window`) est refusée de même. Les capacités ne sont
+demandées à la source qu'une fois l'appelant autorisé et la requête
+valide, et jamais tant que rien n'est publié.
 
 ---
 
@@ -1243,19 +1259,32 @@ Le système doit toujours répondre avec un code métier stable.
 - `unpublished` (rien n'est publié)
 - `publication_suspended` (suspension d'urgence)
 - `capability_check_failed` (l'index ne peut pas servir la configuration)
+- `support_level_refused` (niveau D, ou niveau C sans acquittement expert, décision I-2)
+- `publication_changed` (la publication a été restreinte pendant la requête : réessayer, décision DP-12)
 - `conflict` (reprise sans suspension)
+- `imports_unavailable` (imports gelés jusqu'au magasin local, décision D-2)
+- `backend_access_denied` (la source refuse nos identifiants)
+- `backend_rejected_request` (la source refuse la requête construite)
+- `backend_quota_exceeded` (la source demande de ralentir)
+- `bad_gateway` (réponse de la source inexploitable)
+- `security_undetermined` (visibilité impossible à établir : publication bloquée)
 - `internal_error`
+
+Les erreurs des connecteurs suivent une taxonomie fermée de sept sortes
+(`app/connectors/errors.py`, spec V1 §3.3) : accès refusé, non supporté,
+indisponible, configuration invalide, donnée invalide, quota, sécurité
+indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 
 ### 24.2 Correspondance HTTP
 
-- `400` → `invalid_parameter`, `missing_parameter`, `capability_check_failed`
+- `400` → `invalid_parameter`, `missing_parameter`, `unsupported_operation`, `capability_check_failed`, `support_level_refused`
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`
-- `409` → `configuration_error`, `conflict`
+- `409` → `configuration_error`, `conflict`, `imports_unavailable`
 - `429` → `quota_exceeded`
-- `502/503` → `backend_unavailable`
-- `503` → `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
+- `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`
+- `503` → `publication_changed` (`Retry-After: 1`), `backend_unavailable`, `backend_quota_exceeded`, `security_undetermined`, `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
 - `500` → `internal_error`
 
 ---

@@ -22,9 +22,9 @@ from tests._publication import authorized
 # ---------------------------------------------------------------------------
 
 
-def test_h9_metrics_endpoint_returns_prometheus_exposition(client) -> None:
+def test_h9_metrics_endpoint_returns_prometheus_exposition(client, admin_headers) -> None:
     client.get("/v1/search?q=abc")
-    response = client.get("/metrics")
+    response = client.get("/metrics", headers=admin_headers)
     assert response.status_code == 200
     ct = response.headers.get("content-type", "")
     # prometheus-client ships different exposition content-types across
@@ -37,7 +37,7 @@ def test_h9_metrics_endpoint_returns_prometheus_exposition(client) -> None:
     assert "silene_request_duration_seconds" in body
 
 
-def test_h9_rate_limit_counter_increments_on_429(client) -> None:
+def test_h9_rate_limit_counter_increments_on_429(client, admin_headers) -> None:
     # Exhaust the public rate limiter quickly.
     container.rate_limiter.max_requests = 1
     container.rate_limiter.window_seconds = 60
@@ -47,7 +47,7 @@ def test_h9_rate_limit_counter_increments_on_429(client) -> None:
     assert first.status_code == 200
     assert second.status_code == 429
 
-    metrics = client.get("/metrics").text
+    metrics = client.get("/metrics", headers=admin_headers).text
     assert 'silene_rate_limit_hits_total{scope="public"}' in metrics
 
 

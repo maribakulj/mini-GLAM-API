@@ -1,0 +1,568 @@
+"""Source detection (spec V1 §6.2, CON-03 to CON-05; decision I-3).
+
+1. :func:`normalize_target` normalises what the operator typed: HTTPS by
+   default for a remote host, the installation sub-path kept, no secret in
+   the URL.
+2. :func:`detect` probes the paths the registry's signatures declare, on
+   that origin only, without credentials, within a :class:`ProbeBudget`
+   (16 requests, 4 at a time, 2 s each, 10 s in all by default).
+3. Each response goes through pure *detectors*. A verdict rests on a
+   structural signature (a JSON or XML shape, a version field), never on
+   one string in an HTML page; a 401/403 proves nothing about the software.
+4. The result is classified ``confirmed``, ``probable``,
+   ``protocol_recognized``, ``auth_required``, ``unsupported`` or
+   ``unknown`` and carries its *evidence*: path, status, signature id,
+   version string. Never a response body.
+"""
+
+from __future__ import annotations
+
+import concurrent.futures
+import ipaddress
+import json
+import time
+import xml.etree.ElementTree as ET
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, Literal
+from urllib.parse import urlsplit, urlunsplit
+
+import httpx
+
+from app.connectors.errors import ConnectorError
+from app.connectors.registry import load_registry, parse_version
+from app.env import env_str
+
+DetectionClass = Literal[
+    "confirmed", "probable", "protocol_recognized", "auth_required", "unsupported", "unknown"
+]
+
+# Most specific first: the overall verdict is the best class any probe got.
+_CLASS_RANK: dict[str, int] = {
+    "confirmed": 5,
+    "unsupported": 4,
+    "probable": 3,
+    "protocol_recognized": 2,
+    "auth_required": 1,
+    "unknown": 0,
+}
+
+_MAX_BODY_BYTES = 256 * 1024
+
+
+# ---------------------------------------------------------------------------
+# Address normalisation and transport rules
+# ---------------------------------------------------------------------------
+
+
+def is_loopback_host(host: str | None) -> bool:
+    if not host:
+        return False
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
+@dataclass(frozen=True)
+class Target:
+    """A normalised source address: scheme, host, port and installation path."""
+
+    url: str
+    host: str
+    loopback: bool
+
+
+def normalize_target(raw: str) -> Target:
+    """Normalise an operator-typed address (§6.2 step 1).
+
+    ``catalogue.example.org/koha`` becomes ``https://catalogue.example.org/koha``;
+    a loopback host without a scheme stays ``http``. Credentials, query
+    strings and fragments are refused: a secret never travels in a URL.
+    """
+    text = (raw or "").strip()
+    if not text:
+        raise ConnectorError("invalid_configuration", "Enter the address of the source.")
+    if "://" not in text:
+        host_part = text.split("/", 1)[0].rsplit("@", 1)[-1]
+        host_only = host_part.rsplit(":", 1)[0] if host_part.count(":") == 1 else host_part
+        scheme = "http" if is_loopback_host(host_only) else "https"
+        text = f"{scheme}://{text}"
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError as exc:
+        raise ConnectorError("invalid_configuration", "The address is not a valid URL.") from exc
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        raise ConnectorError("invalid_configuration", "Use an http:// or https:// address.")
+    if parts.username is not None or parts.password is not None:
+        raise ConnectorError(
+            "invalid_configuration",
+            "Do not put credentials in the address; enter them in the credentials step.",
+        )
+    if parts.query or parts.fragment:
+        raise ConnectorError(
+            "invalid_configuration",
+            "Enter the base address without a query string or fragment.",
+        )
+    netloc = parts.hostname if port is None else f"{parts.hostname}:{port}"
+    if ":" in parts.hostname:  # IPv6 literal
+        netloc = f"[{parts.hostname}]" + ("" if port is None else f":{port}")
+    path = parts.path.rstrip("/")
+    url = urlunsplit((parts.scheme, netloc, path, "", ""))
+    return Target(url=url, host=parts.hostname, loopback=is_loopback_host(parts.hostname))
+
+
+def credential_transport_problem(url: str) -> str | None:
+    """Why credentials may not be sent to ``url``, or ``None`` if they may."""
+    parts = urlsplit(url)
+    if parts.scheme == "https" or is_loopback_host(parts.hostname):
+        return None
+    return (
+        "Credentials are only sent over HTTPS (or to this machine). Use an https:// "
+        "address for the source, or anonymous access."
+    )
+
+
+def require_safe_credential_transport(url: str, *, has_credentials: bool) -> None:
+    """CON-05 / I-3: credentials never cross plain HTTP, except on loopback.
+
+    This holds on a private Docker network too: the documented way out is
+    TLS or anonymous access.
+    """
+    if not has_credentials:
+        return
+    problem = credential_transport_problem(url)
+    if problem is not None:
+        raise ConnectorError("invalid_configuration", problem, {"scheme": urlsplit(url).scheme})
+
+
+# ---------------------------------------------------------------------------
+# Budget
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ProbeBudget:
+    """CON-03: bounded probing, configurable and tested."""
+
+    max_requests: int = 16
+    concurrency: int = 4
+    per_request_seconds: float = 2.0
+    total_seconds: float = 10.0
+
+    @classmethod
+    def from_env(cls) -> ProbeBudget:
+        """``SILENE_DISCOVERY_MAX_REQUESTS`` / ``_CONCURRENCY`` / ``_TIMEOUT`` / ``_DEADLINE``."""
+        default = cls()
+
+        def read(name: str, fallback: float) -> float:
+            raw = env_str(name, "").strip()
+            if not raw:
+                return fallback
+            try:
+                value = float(raw)
+            except ValueError as exc:
+                raise ConnectorError(
+                    "invalid_configuration", f"SILENE_{name} must be a number"
+                ) from exc
+            if value <= 0:
+                raise ConnectorError("invalid_configuration", f"SILENE_{name} must be positive")
+            return value
+
+        def count(name: str, fallback: int) -> int:
+            value = read(name, fallback)
+            if value != int(value):
+                raise ConnectorError(
+                    "invalid_configuration", f"SILENE_{name} must be a whole number"
+                )
+            return int(value)
+
+        return cls(
+            max_requests=count("DISCOVERY_MAX_REQUESTS", default.max_requests),
+            concurrency=count("DISCOVERY_CONCURRENCY", default.concurrency),
+            per_request_seconds=read("DISCOVERY_TIMEOUT", default.per_request_seconds),
+            total_seconds=read("DISCOVERY_DEADLINE", default.total_seconds),
+        )
+
+
+# ---------------------------------------------------------------------------
+# Detectors: pure functions of one response
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Response:
+    """What a detector sees: status, a few headers, a bounded body."""
+
+    status: int
+    headers: dict[str, str]
+    body: bytes
+
+
+@dataclass(frozen=True)
+class Finding:
+    product: str  # registry id
+    detection_class: DetectionClass
+    version: str | None = None
+
+
+def _json(resp: Response) -> Any:
+    try:
+        return json.loads(resp.body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+
+
+def _xml(resp: Response) -> ET.Element | None:
+    head = resp.body.lstrip()[:1]
+    if head != b"<":
+        return None
+    try:
+        root = ET.fromstring(resp.body)  # noqa: S314 - stdlib parser, no external entities
+    except ET.ParseError:
+        return None
+    return root
+
+
+def _es_like_root(resp: Response) -> tuple[dict[str, Any], str] | None:
+    """A cluster root document: ``version.number`` plus Lucene and cluster fields."""
+    doc = _json(resp)
+    if not isinstance(doc, dict):
+        return None
+    version = doc.get("version")
+    if not isinstance(version, dict):
+        return None
+    number = version.get("number")
+    if not isinstance(number, str) or not number:
+        return None
+    if "lucene_version" not in version or "cluster_name" not in doc:
+        return None
+    return version, number
+
+
+def detect_elasticsearch(resp: Response) -> Finding | None:
+    root = _es_like_root(resp)
+    if root is None:
+        return None
+    version, number = root
+    if str(version.get("distribution", "")).lower() not in {"", "elasticsearch"}:
+        return None
+    try:
+        parse_version(number.split("-", 1)[0])
+    except ValueError:
+        return Finding("elasticsearch", "probable")
+    return Finding("elasticsearch", "confirmed", number)
+
+
+def detect_opensearch(resp: Response) -> Finding | None:
+    root = _es_like_root(resp)
+    if root is None:
+        return None
+    version, number = root
+    if str(version.get("distribution", "")).lower() != "opensearch":
+        return None
+    return Finding("opensearch", "confirmed", number)
+
+
+def detect_solr(resp: Response) -> Finding | None:
+    doc = _json(resp)
+    if not isinstance(doc, dict) or not isinstance(doc.get("responseHeader"), dict):
+        return None
+    lucene = doc.get("lucene")
+    if not isinstance(lucene, dict):
+        return None
+    spec = lucene.get("solr-spec-version")
+    if not isinstance(spec, str) or not spec:
+        return Finding("solr", "probable")
+    return Finding("solr", "confirmed", spec)
+
+
+_OAI_NS = "{http://www.openarchives.org/OAI/2.0/}"
+
+
+def detect_oai(resp: Response) -> Finding | None:
+    root = _xml(resp)
+    if root is None or root.tag != f"{_OAI_NS}OAI-PMH":
+        return None
+    identify = root.find(f"{_OAI_NS}Identify")
+    if identify is None:
+        return None
+    protocol = identify.findtext(f"{_OAI_NS}protocolVersion")
+    if protocol != "2.0":
+        return None
+    return Finding("oai-pmh", "protocol_recognized", protocol)
+
+
+_SRU_NAMESPACES = (
+    "{http://www.loc.gov/zing/srw/}",
+    "{http://docs.oasis-open.org/ns/search-ws/sruResponse}",
+)
+
+
+def detect_sru(resp: Response) -> Finding | None:
+    root = _xml(resp)
+    if root is None:
+        return None
+    for ns in _SRU_NAMESPACES:
+        if root.tag == f"{ns}explainResponse":
+            version = root.findtext(f"{ns}version")
+            return Finding("sru", "protocol_recognized", version or None)
+    return None
+
+
+DETECTORS: dict[str, Callable[[Response], Finding | None]] = {
+    "es_root_version": detect_elasticsearch,
+    "os_root_distribution": detect_opensearch,
+    "solr_system_info": detect_solr,
+    "oai_identify": detect_oai,
+    "sru_explain": detect_sru,
+}
+
+
+def classify(signature_id: str, resp: Response) -> Finding | None:
+    """Run one detector; 401/403 is *not* evidence of any product."""
+    if resp.status in {401, 403}:
+        return None
+    if resp.status != 200:
+        return None
+    detector = DETECTORS.get(signature_id)
+    return detector(resp) if detector is not None else None
+
+
+def root_evidence(root: Any, *, path: str = "/") -> list[dict[str, Any]]:
+    """Evidence for a root document already fetched (the setup wizard).
+
+    The registry's own root detectors judge the document; what is kept
+    is the signature that matched and the version it read, never the
+    body (I-3). No match keeps an entry without a signature, so a
+    document that only looked right is not recorded as proof.
+    """
+    resp = Response(200, {}, json.dumps(root).encode("utf-8"))
+    for signature_id in ("es_root_version", "os_root_distribution"):
+        finding = classify(signature_id, resp)
+        if finding is not None:
+            return [
+                {
+                    "path": path,
+                    "status": 200,
+                    "signature": signature_id,
+                    "product": finding.product,
+                    "class": finding.detection_class,
+                    "version": finding.version,
+                }
+            ]
+    return [{"path": path, "status": 200, "signature": None}]
+
+
+# ---------------------------------------------------------------------------
+# Probing
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """What a verdict rests on; never a response body (I-3)."""
+
+    path: str
+    status: int | None
+    signature: str
+    version: str | None = None
+    note: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "path": self.path,
+            "status": self.status,
+            "signature": self.signature,
+            "version": self.version,
+            "note": self.note,
+        }
+
+
+@dataclass(frozen=True)
+class Candidate:
+    product: str
+    detection_class: DetectionClass
+    version: str | None
+    evidence: tuple[Evidence, ...]
+
+
+@dataclass(frozen=True)
+class DetectionResult:
+    target: Target
+    detection_class: DetectionClass
+    candidates: tuple[Candidate, ...]
+    evidence: tuple[Evidence, ...]
+    requests_made: int
+    budget_exhausted: bool = False
+    notes: tuple[str, ...] = field(default=())
+
+    @property
+    def best(self) -> Candidate | None:
+        return self.candidates[0] if self.candidates else None
+
+
+def _probe_plan() -> list[tuple[str, str]]:
+    """``(probe_path, signature_id)`` pairs from the registry, deduplicated."""
+    seen: set[tuple[str, str]] = set()
+    plan: list[tuple[str, str]] = []
+    for entry in load_registry().values():
+        for sig in entry.signatures:
+            key = (sig.probe_path, sig.detector)
+            if key not in seen and sig.detector in DETECTORS:
+                seen.add(key)
+                plan.append(key)
+    return plan
+
+
+def _probe_url(base: str, probe_path: str) -> str:
+    """A probe under the installation path (CON-04: sub-paths and proxies).
+
+    ``?verb=Identify`` is a request *on* the base URL (an OAI or SRU
+    endpoint), not on a guessed sub-path: Silene never invents an
+    interface URL.
+    """
+    if probe_path.startswith("?"):
+        return base + probe_path
+    return base + probe_path
+
+
+def _version_supported(product: str, version: str | None) -> bool | None:
+    entry = load_registry().get(product)
+    if entry is None or version is None or not entry.qualification.supported_ranges:
+        return None
+    try:
+        return entry.qualification.in_supported_range(version.split("-", 1)[0])
+    except ValueError:
+        return None
+
+
+def detect(
+    raw_url: str,
+    *,
+    budget: ProbeBudget | None = None,
+    client: httpx.Client | None = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> DetectionResult:
+    """Probe ``raw_url`` within ``budget`` and classify what answers.
+
+    Probes carry no credentials and stay on the given origin; redirects
+    are not followed (a redirect elsewhere is not the source).
+    """
+    target = normalize_target(raw_url)
+    budget = budget or ProbeBudget.from_env()
+    plan = _probe_plan()
+    # Group by URL: one request serves every detector of the same path.
+    by_url: dict[str, list[str]] = {}
+    for probe_path, signature in plan:
+        by_url.setdefault(_probe_url(target.url, probe_path), []).append(signature)
+    urls = list(by_url)
+    notes: list[str] = []
+    exhausted = len(urls) > budget.max_requests
+    if exhausted:
+        notes.append(f"probe budget: {budget.max_requests} of {len(urls)} probes sent")
+        urls = urls[: budget.max_requests]
+
+    own_client = client is None
+    http = client or httpx.Client(
+        timeout=budget.per_request_seconds, follow_redirects=False, headers={"User-Agent": "Silene"}
+    )
+    started = clock()
+    responses: dict[str, Response | str] = {}
+
+    def fetch(url: str) -> Response | str:
+        remaining = budget.total_seconds - (clock() - started)
+        if remaining <= 0:
+            return "deadline"
+        timeout = min(budget.per_request_seconds, remaining)
+        try:
+            with http.stream("GET", url, timeout=timeout) as resp:
+                body = b""
+                for chunk in resp.iter_bytes():
+                    body += chunk
+                    if len(body) >= _MAX_BODY_BYTES:
+                        break
+                headers = {
+                    k.lower(): v
+                    for k, v in resp.headers.items()
+                    if k.lower() in {"content-type", "server", "www-authenticate"}
+                }
+                if clock() - started > budget.total_seconds:
+                    return "deadline"  # arrived too late: not used
+                return Response(resp.status_code, headers, body[:_MAX_BODY_BYTES])
+        except httpx.TimeoutException:
+            return "timeout"
+        except httpx.HTTPError as exc:
+            return type(exc).__name__
+
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=budget.concurrency)
+    try:
+        futures = {pool.submit(fetch, url): url for url in urls}
+        try:
+            for fut in concurrent.futures.as_completed(
+                futures, timeout=max(0.0, budget.total_seconds - (clock() - started))
+            ):
+                responses[futures[fut]] = fut.result()
+        except concurrent.futures.TimeoutError:
+            notes.append("probe deadline reached")
+    finally:
+        # Never wait past the deadline for a slow probe: queued ones are
+        # cancelled, running ones finish in the background and are ignored.
+        pool.shutdown(wait=False, cancel_futures=True)
+        if own_client:
+            http.close()
+
+    evidence: list[Evidence] = []
+    findings: dict[str, list[tuple[Finding, Evidence]]] = {}
+    auth_required = False
+    for url in urls:
+        path = url[len(target.url) :] or "/"
+        outcome = responses.get(url, "deadline")
+        if isinstance(outcome, str):
+            evidence.append(Evidence(path, None, "-", note=outcome))
+            continue
+        if outcome.status in {401, 403}:
+            auth_required = True
+            evidence.append(Evidence(path, outcome.status, "-", note="authentication required"))
+            continue
+        matched = False
+        for signature in by_url[url]:
+            finding = classify(signature, outcome)
+            if finding is None:
+                continue
+            matched = True
+            ev = Evidence(path, outcome.status, signature, finding.version)
+            evidence.append(ev)
+            findings.setdefault(finding.product, []).append((finding, ev))
+        if not matched:
+            evidence.append(Evidence(path, outcome.status, "-", note="no signature matched"))
+
+    candidates: list[Candidate] = []
+    for product, items in findings.items():
+        best = max(items, key=lambda item: _CLASS_RANK[item[0].detection_class])[0]
+        cls: DetectionClass = best.detection_class
+        if cls == "confirmed" and _version_supported(product, best.version) is False:
+            cls = "unsupported"
+        candidates.append(Candidate(product, cls, best.version, tuple(ev for _, ev in items)))
+    candidates.sort(key=lambda c: (-_CLASS_RANK[c.detection_class], c.product))
+
+    if candidates:
+        overall: DetectionClass = candidates[0].detection_class
+        if len({c.product for c in candidates if c.detection_class == overall}) > 1:
+            notes.append("several products match: confirm which one")
+    elif auth_required:
+        overall = "auth_required"
+    else:
+        overall = "unknown"
+    return DetectionResult(
+        target=target,
+        detection_class=overall,
+        candidates=tuple(candidates),
+        evidence=tuple(evidence),
+        requests_made=len(urls),
+        budget_exhausted=exhausted,
+        notes=tuple(notes),
+    )

@@ -21,6 +21,122 @@ the old names are simply gone.
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
 
+### V1 conformity, lot L2: connector contracts
+
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L2; arbitrations in
+[docs/decisions-v1.md](./docs/decisions-v1.md). Tests:
+`tests/security/test_v1_l2_contracts.py`, `tests/security/test_v1_l2_0.py`,
+`tests/security/test_v1_l2_levels.py`, `tests/security/test_v1_l2_capabilities.py`, `tests/security/test_v1_l2_aliases.py`, `tests/security/test_v1_l2_snapshot.py`, `tests/security/test_v1_l2_review.py`,
+and typed contracts on real Elasticsearch and OpenSearch.
+
+- **Typed connector contracts (L2-a).** Adapters return `SearchPage`
+  (documents, total, whether the total is exact, facets), `HarvestPage`
+  through `begin`/`next` with opaque checkpoints, and `Capabilities`
+  measured on the source (`max_result_window` for ES/OpenSearch). No
+  module outside `app/adapters` reads `hits`, `_source` or
+  `aggregations` any more.
+- **Closed error taxonomy.** Every connector failure is a
+  `ConnectorError` of one of seven kinds; a kind fixes its public codes.
+  New codes: `backend_access_denied` (502, the source refused our
+  credentials), `backend_quota_exceeded` (503, the source answered 429;
+  previously reported as `backend_unavailable`) and
+  `security_undetermined` (503).
+- **Connector registry (L2-b, CON-01/CON-02).** One YAML profile per
+  engine, protocol, application and file format in
+  `app/connectors/registry/profiles/`, shipped with the package,
+  validated at startup by a strict, versioned schema: closed and
+  justified version ranges, tested versions with date, CI job and
+  dataset. `docs/compatibility.md` is generated from it
+  (`python -m app.connectors.registry`); a test fails when it is stale.
+- **Detection (L2-c, spec V1 §6.2, CON-03 to CON-05).** Pure detectors
+  per registry signature classify a source as `confirmed`, `probable`,
+  `protocol_recognized`, `auth_required`, `unsupported` or `unknown`;
+  a 401/403 is never evidence of a product, and a tagline or a product
+  name in an HTML page is not a signature. Probes are bounded (16
+  requests, 4 concurrent, 2 s each, 10 s in all, configurable), carry no
+  credentials and follow no redirect. Addresses are normalised (HTTPS by
+  default for a remote host, installation sub-path kept, no secret in
+  the URL). New admin endpoint `POST /admin/v1/setup/identify`. Zero
+  false positives on a corpus of recorded engine roots and negatives
+  (`tests/fixtures/detection/`).
+- **Support levels A-D (L2-d, spec V1 §2.1, decision I-2).** A pure
+  `support_level(detection, entry, capabilities, visibility)` grades the
+  source; the single apply path measures it before publishing. D (no
+  usable connector, access refused, no visibility proof) is refused, C
+  (experimental, out-of-range or unknown version, a capability the
+  registry promises missing) is refused unless
+  `publication.level_override` acknowledges it. New code
+  `support_level_refused` (400). Registry entries declare the
+  `capabilities` they promise. The dashboard shows the level, its reasons
+  and the generic fallback of a non-certified profile, with a *Check the
+  source now* button and a Security zone; a serving publication found at
+  D is suspended with `publication.suspension_reason`. New endpoints
+  `GET /admin/v1/support-level` and `POST /admin/v1/support-level/check`.
+- **Missing capability refused, never answered empty (L2-e, CON-06).**
+  Capabilities are measured on the source once per adapter (retried
+  after 30 s when it cannot be asked), only once the caller is authorized
+  (the instance OpenAPI included) and the request valid, and never while
+  nothing is published. A
+  capability the source lacks disappears from `/v1/schema` (new
+  `unavailable` list) and from `/v1/openapi.json`, which now documents
+  this instance's query parameters (sorts, facets, filters, collections
+  as enums); a request that needs it answers `400 unsupported_operation`
+  with the capability. A page beyond the source's `max_result_window` is
+  refused the same way.
+- **One frozen state per request (L2-g, decision DP-12, OPS-02).** A
+  middleware pins the container's state for every `/v1/*` request;
+  `ContainerState` carries its own configuration (`container.config`),
+  which request code reads instead of the shared manager. A
+  `publication_epoch` moves with any publication change and any key
+  status, capability or rotation change; data routes revalidate before
+  emitting and answer `503 publication_changed` (`Retry-After: 1`). A
+  request leases its adapter; a retired adapter closes when drained, and
+  at the latest 30 s after the reload.
+- **L2 review fixes.** A least-privilege engine account (no cluster
+  `monitor`: 403 on the root) is identified from its indices'
+  `index.version.created` (product proven, version a floor) and graded B
+  with the version unverified, C past every supported range; a 401 or a
+  refused index is D, so revoked credentials suspend a publication
+  (decision I-2). A state and its publication epoch are pinned together.
+  `/v1/openapi.json` gives the instance contract only past the
+  publication gate and never calls the backend for anyone else. A level
+  C acknowledgement is stamped with the source and reasons it covers
+  (`level_override.source`). An unqualified connector is level C.
+  `reassess` suspends only the configuration it assessed (`409
+  conflict` otherwise) and runs off the event loop. The wizard refuses
+  credentials over clear HTTP before probing, and records the registry
+  detectors' verdict as evidence. A fractional discovery budget is
+  refused.
+- **Aliases over several indices (L2-f, decision DP-10).** The
+  publication check reads `GET <index>/_alias` (administration only) and
+  returns non-blocking warnings: the alias covers several indices
+  (identifier uniqueness across them cannot be verified), some indices
+  lack the identifier field, or alias metadata is not readable (403: not
+  verified). New adapter probe `alias_layout`.
+- **Credentials only over TLS (CON-05).** A backend with credentials on a
+  plain `http://` address other than loopback is refused at validation,
+  including on a private Docker network. The wizard's *Detect* button
+  now probes loopback only; docker-compose names need
+  `SILENE_DISCOVERY_HOSTS`.
+- **Imports frozen (decision D-2).** Silene no longer writes to the engine
+  it reads: `bulk_index` leaves the adapters, `container.ingest` and the
+  `imports` configuration block are gone, running a source answers `409
+  imports_unavailable`, and the scheduler no longer starts.
+  `SILENE_SCHEDULER` and `SILENE_SCHEDULER_TICK_SECONDS` are no longer
+  read. Parsers keep their tests; they will feed Silene's own store.
+- **Update check opt-in (decision D-8).** `maintenance.release_check`
+  (default `false`), with a toggle in the dashboard's *Maintenance*
+  card. `SILENE_DISABLE_RELEASE_CHECK` is removed. When on, the request
+  carries `User-Agent: Silene` only and is cached for 24 hours; when off,
+  `update_available` is `null` (unknown).
+- **`/metrics` always protected (decision DP-11).** In every environment
+  it needs the admin key or the `SILENE_METRICS_TOKEN` bearer token.
+  Example scrape job: `ops/prometheus/prometheus.yml`.
+- **OAI-PMH in direct mode (decision DP-9).** Enabling the provider over
+  a directly-read engine requires `oai.direct_completeness_acknowledged:
+  true`: incremental harvests are complete only if the indexer stamps
+  records when they become searchable.
+
 ### V1 conformity, lot L1: publication policy
 
 One boundary between the public and the backend (spec V1 §8, plan

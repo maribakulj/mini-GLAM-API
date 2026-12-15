@@ -20,7 +20,7 @@ def test_h6_xss_payload_in_config_is_escaped(client, admin_headers) -> None:
     # Seed config with an attacker-supplied value, then render the page.
     cfg = container.config_manager.config
     cfg.backend.url = '"><script>alert(1)</script>'
-    container.config_manager._config = cfg
+    container.config = cfg
 
     client.post(
         "/admin/login",

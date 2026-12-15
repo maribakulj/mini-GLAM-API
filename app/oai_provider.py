@@ -48,8 +48,7 @@ from typing import Any
 from urllib.parse import quote, unquote
 from xml.sax.saxutils import escape as xml_escape
 
-from app.adapters.base import hit_document
-from app.adapters.elasticsearch.adapter import _dotted_get
+from app.connectors.contracts import SyncWindow
 from app.dependencies import container
 from app.errors import AppError
 
@@ -191,7 +190,7 @@ def _list_context() -> str:
     would resume a different list (or one wider than what is published
     now), so they are refused instead (decision DP-7, lot L1).
     """
-    cfg = container.config_manager.config
+    cfg = container.config
     base_id, _ = _repository_identity()
     datestamp_field, tiebreaker = _harvest_fields()
     material = json.dumps(
@@ -411,7 +410,7 @@ def _repository_identity() -> tuple[str, str]:
     config mutated in memory: the validator requires the identifier once
     OAI is enabled.
     """
-    cfg = container.config_manager.config
+    cfg = container.config
     name = cfg.oai.repository_name or cfg.publication.scope.collections[0].label
     return cfg.oai.repository_identifier or "silene.invalid", name
 
@@ -422,7 +421,7 @@ def _harvest_fields() -> tuple[str, str]:
     The config validator refuses ``oai.enabled`` without a datestamp
     field; this guard covers configs mutated in memory.
     """
-    cfg = container.config_manager.config
+    cfg = container.config
     field = cfg.effective_oai_datestamp_field()
     if not field:
         raise AppError(
@@ -442,14 +441,6 @@ def _sort_value_to_datestamp(value: Any) -> str | None:
     except (OverflowError, OSError, ValueError):
         return None
     return stamp.strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _hit_datestamp(hit: dict[str, Any], datestamp_field: str) -> str | None:
-    """The datestamp the backend filtered and sorted on, never invented."""
-    sort_values = hit.get("sort")
-    if isinstance(sort_values, list) and sort_values:
-        return _sort_value_to_datestamp(sort_values[0])
-    return _to_utc_datestamp(_dotted_get(hit.get("_source", {}), datestamp_field))
 
 
 # ``date_nanos`` sort values are nanoseconds: the millisecond resumption
@@ -512,33 +503,26 @@ def _harvest(
     datestamp_field, tiebreaker = _harvest_fields()
     _require_harvestable_fields(datestamp_field, tiebreaker)
     page_size = max(1, min(MAX_PAGE_SIZE, page_size))
-    payload = container.adapter.harvest_page(
+    session = container.adapter.begin(
+        container.publication.scope(),
+        SyncWindow(until_exclusive=until_exclusive, from_inclusive=from_inclusive),
         datestamp_field=datestamp_field,
-        from_inclusive=from_inclusive,
-        until_exclusive=until_exclusive,
-        search_after=search_after,
-        size=page_size + 1,
-        scope=container.publication.scope(),
+        page_size=page_size + 1,
     )
-    hits_block = payload.get("hits", {}) or {}
-    hits = list(hits_block.get("hits", []) or [])
-    total_raw = hits_block.get("total", {})
-    total = int(total_raw.get("value", len(hits)) if isinstance(total_raw, dict) else total_raw)
-    more = len(hits) > page_size
-    page_hits = hits[:page_size]
+    harvested = container.adapter.next(
+        session, tuple(search_after) if search_after is not None else None
+    )
+    items = harvested.items[:page_size]
     next_after: list[Any] | None = None
-    if more:
-        last_sort = page_hits[-1].get("sort")
-        if not isinstance(last_sort, list) or not last_sort:
-            raise AppError("bad_gateway", "Backend returned no sort values", status_code=502)
-        next_after = last_sort
+    if len(harvested.items) > page_size:
+        next_after = list(items[-1].checkpoint)
     entries: list[tuple[dict[str, Any], str]] = []
-    for hit in page_hits:
-        stamp = _hit_datestamp(hit, datestamp_field)
+    for item in items:
+        stamp = _sort_value_to_datestamp(item.datestamp)
         if stamp is None:  # pragma: no cover - the backend filtered on this field
             continue
-        entries.append((_map(hit_document(hit)), stamp))
-    return _Page(entries=entries, next_after=next_after, total=total)
+        entries.append((_map(item.document), stamp))
+    return _Page(entries=entries, next_after=next_after, total=harvested.total)
 
 
 def _map(record_source: dict[str, Any]) -> dict[str, Any]:
@@ -600,7 +584,7 @@ def _verb_identify(request_url: str, params: dict[str, str]) -> str:
         f"<repositoryName>{_esc(repo_name)}</repositoryName>"
         f"<baseURL>{_esc(request_url.split('?', 1)[0])}</baseURL>"
         "<protocolVersion>2.0</protocolVersion>"
-        f"<adminEmail>{_esc(container.config_manager.config.oai.admin_email or '')}</adminEmail>"
+        f"<adminEmail>{_esc(container.config.oai.admin_email or '')}</adminEmail>"
         f"<earliestDatestamp>{_esc(earliest)}</earliestDatestamp>"
         "<deletedRecord>no</deletedRecord>"
         "<granularity>YYYY-MM-DDThh:mm:ssZ</granularity>"

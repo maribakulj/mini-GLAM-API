@@ -149,7 +149,7 @@ def test_backend_test_action_probes_fake_adapter_and_records_version(
     assert resp.status_code == 200
     assert "Connection successful" in resp.text
     payload, _ = container.store.load_setup_draft("admin")  # type: ignore[misc]
-    assert payload["detected_version"] == "8.0.0"  # FakeAdapter's fixture
+    assert payload["detected_version"] == "8.15.3"  # FakeAdapter's fixture
 
 
 # ---------------------------------------------------------------------------

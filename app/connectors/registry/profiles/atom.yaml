@@ -1,0 +1,23 @@
+registry_version: 1
+id: atom
+label: AtoM
+category: application
+interfaces:
+  - protocol: oai_pmh
+    modes: [mirror]
+    mode_preferred: mirror
+    credentials: anonymous_preferred
+    adapter: null
+visibility:
+  strategy: harvest_scope
+  notes: "Published descriptions and selected sets; non-communicable archives excluded."
+mapping_profile: null
+source_configuration: "The AtoM OAI-PMH plugin enabled."
+authentication: Anonymous preferred; never the source's administrator password.
+formats: ["OAI-PMH Dublin Core; EAD 2002 optionally"]
+limits: Bounded harvest; Retry-After honoured.
+sync_and_deletions: Incremental where the interface allows it; otherwise full re-extraction.
+qualification:
+  status: none
+  note: "Target AtoM 2.10.2 (decision D-5); profile written and qualified in lot L5."
+fallback: oai-pmh

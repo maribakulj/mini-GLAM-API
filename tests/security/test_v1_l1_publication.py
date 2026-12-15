@@ -35,7 +35,7 @@ from app.publication.scope import (
     UnauthorizedScopeError,
 )
 from app.schemas.query import NormalizedQuery
-from tests._fakes import FakeAdapter, PermissiveCapsAdapter
+from tests._fakes import FakeAdapter, PermissiveCapsAdapter, harvest_page
 from tests._publication import approve, authorized, published
 
 VISIBILITY = {"strategy": "field_predicate", "field": "visibility", "values": ["public"]}
@@ -127,6 +127,7 @@ def test_ins05_oai_is_unpublished_too(client: TestClient) -> None:
                 "datestamp_field": "modified",
                 "repository_identifier": "repo.example.org",
                 "admin_email": "oai@example.org",
+                "direct_completeness_acknowledged": True,
             },
             "publication": {"anonymous_capabilities": ["search", "oai"]},
         }
@@ -215,6 +216,7 @@ def test_oai_is_a_capability(client: TestClient) -> None:
                 "datestamp_field": "modified",
                 "repository_identifier": "repo.example.org",
                 "admin_email": "oai@example.org",
+                "direct_completeness_acknowledged": True,
             }
         }
     )
@@ -311,7 +313,8 @@ def test_d4_every_backend_request_carries_the_visibility_predicate() -> None:
     adapter.get_facets(policy.authorize(NormalizedQuery(q="x", facets=["type"])))
     adapter.suggest(policy.authorize_suggestion("ab", 5))
     adapter.get_record("r1", policy.scope())
-    adapter.harvest_page(
+    harvest_page(
+        adapter,
         datestamp_field="modified",
         from_inclusive=None,
         until_exclusive="2030-01-01T00:00:00Z",
@@ -434,10 +437,10 @@ def _with_secret_field() -> AppConfig:
 
 
 class _SecretAdapter(FakeAdapter):
-    def search(self, authorized: Any) -> dict[str, Any]:
-        payload = super().search(authorized)
-        payload["hits"]["hits"][0]["_source"]["internal_note"] = "CANARY-SECRET"
-        return payload
+    def search(self, authorized: Any) -> Any:
+        page = super().search(authorized)
+        page.documents[0]["internal_note"] = "CANARY-SECRET"
+        return page
 
     def get_record(self, record_id: str, scope: Any) -> dict[str, Any] | None:
         return {"id": record_id, "type": "object", "internal_note": "CANARY-SECRET"}
@@ -639,6 +642,7 @@ def test_tst08_oai_tokens_die_with_the_revision(client: TestClient) -> None:
                 "datestamp_field": "modified",
                 "repository_identifier": "repo.example.org",
                 "admin_email": "oai@example.org",
+                "direct_completeness_acknowledged": True,
             }
         },
         anonymous_capabilities=["search", "oai"],
@@ -711,7 +715,7 @@ def test_sec05_dashboard_offers_resume_when_suspended(
     cfg = container.config_manager.config.model_copy(deep=True)
     cfg.publication.status = "suspended"
     cfg.publication.resume_status = "partners"
-    container.config_manager._config = cfg
+    container.config = cfg
     page = client.get("/admin/ui").text
     assert "Resume publication" in page
     assert "Suspend publication" not in page

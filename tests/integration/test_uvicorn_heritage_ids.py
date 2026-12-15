@@ -57,6 +57,10 @@ class _FakeElasticsearch(BaseHTTPRequestHandler):
         if self.path == "/":
             self._send(200, {"version": {"number": "8.15.3"}})
             return
+        if self.path.startswith("/records/_settings/index.max_result_window"):
+            # The capability probe (CON-06): the index's own settings.
+            self._send(200, {"records": {"defaults": {"index": {"max_result_window": "10000"}}}})
+            return
         self._send(400, {"error": f"unexpected path {self.path}"})
 
     def do_POST(self) -> None:
@@ -123,7 +127,7 @@ def _fresh_log(fake_es: Any) -> None:
 
 
 def _backend_lookups(fake_es: Any) -> list[str]:
-    return [p for p in fake_es.seen if p != "/"]
+    return [p for p in fake_es.seen if p != "/" and "/_settings/" not in p]
 
 
 def _expected_lookups(record_id: str) -> list[str]:

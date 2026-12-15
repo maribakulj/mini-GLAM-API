@@ -14,8 +14,10 @@ All we do here is:
 - never block the request on GitHub (5-second timeout + TTL cache).
 
 The poll honours ``SILENE_RELEASES_REPO`` (defaults to
-``maribakulj/mini-GLAM-API``) and can be disabled entirely with
-``SILENE_DISABLE_RELEASE_CHECK=1`` for air-gapped deployments.
+``maribakulj/mini-GLAM-API``). It is off unless the operator turns on
+``maintenance.release_check`` (decision D-8): an offline or air-gapped
+instance never tries. When on, it sends ``User-Agent: Silene`` with no
+version or instance identifier, and caches the answer for 24 hours.
 """
 
 from __future__ import annotations
@@ -42,7 +44,7 @@ router = APIRouter(
 )
 
 
-_CACHE_TTL_SECONDS = 600
+_CACHE_TTL_SECONDS = 24 * 3600
 _cache_lock = threading.Lock()
 _cache: dict[str, Any] = {"expires_at": 0.0, "payload": None}
 
@@ -52,7 +54,9 @@ def _default_repo() -> str:
 
 
 def _check_disabled() -> bool:
-    return env_str("DISABLE_RELEASE_CHECK", "").strip().lower() in {"1", "true", "yes"}
+    from app.dependencies import container
+
+    return not container.config_manager.config.maintenance.release_check
 
 
 def _fetch_latest_from_github(
@@ -60,7 +64,8 @@ def _fetch_latest_from_github(
 ) -> dict[str, Any] | None:
     """Best-effort poll. Returns ``None`` on any kind of failure."""
     url = f"https://api.github.com/repos/{repo}/releases/latest"
-    headers = {"Accept": "application/vnd.github+json"}
+    # No version, no instance identifier (decision D-8).
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Silene"}
     close_after = False
     if client is None:
         client = httpx.Client(timeout=5.0, follow_redirects=False)
@@ -100,15 +105,17 @@ def _build_payload(client: httpx.Client | None = None) -> dict[str, Any]:
         "platform": platform.system().lower(),
         "python": platform.python_version(),
         "latest_version": None,
-        "update_available": False,
+        "update_available": None,
         "release_check_disabled": _check_disabled(),
         "repository": _default_repo(),
     }
     if payload["release_check_disabled"]:
+        # Unknown, not "up to date": nothing was checked.
+        payload["update_available"] = None
         return payload
     remote = _fetch_latest_from_github(_default_repo(), client=client)
     if remote is None:
-        return payload
+        return payload  # unreachable: still unknown
     payload.update(remote)
     payload["update_available"] = remote["latest_version"] != __version__
     return payload
@@ -116,6 +123,8 @@ def _build_payload(client: httpx.Client | None = None) -> dict[str, Any]:
 
 def _get_payload_cached(client: httpx.Client | None = None) -> dict[str, Any]:
     now = time.monotonic()
+    if _check_disabled():
+        return _build_payload(client=client)  # never cached: no call is made
     with _cache_lock:
         if _cache["payload"] is not None and _cache["expires_at"] > now:
             return dict(_cache["payload"])
@@ -143,3 +152,13 @@ def releases() -> dict[str, Any]:
     external requests.
     """
     return _get_payload_cached()
+
+
+def cached_payload() -> dict[str, Any] | None:
+    """The last answer, without any network call (dashboard rendering)."""
+    with _cache_lock:
+        if _check_disabled():
+            return None
+        if _cache["payload"] is not None and _cache["expires_at"] > time.monotonic():
+            return dict(_cache["payload"])
+    return None

@@ -36,6 +36,7 @@ def oai(client: TestClient) -> Any:
     cfg.oai.datestamp_field = "modified"
     cfg.oai.repository_identifier = "collections.example.org"
     cfg.oai.admin_email = "oai@example.org"
+    cfg.oai.direct_completeness_acknowledged = True
     cfg.oai.repository_name = "Musée & Archives <test>"
     cfg.publication.status = "public"
     container.policy.profile.page_size_max = PAGE

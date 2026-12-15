@@ -51,6 +51,7 @@ from app.admin_ui.setup_service import (
 from app.auth.key_service import ApiKeyService
 from app.config.credential_binding import backend_origin, bind_backend_credentials
 from app.config.models import AppConfig, check_backend_url, check_index_name
+from app.connectors.detection import root_evidence
 from app.dependencies import container
 from app.errors import AppError
 from app.logging import get_logger
@@ -59,6 +60,41 @@ from app.publication.models import VisibilityConfig
 from app.user_errors import safe_error_text
 
 logger = get_logger("silene.admin_ui")
+
+
+def _probe_root_or_indices(adapter: Any) -> dict[str, Any]:
+    """The root document, or what the indices prove when it needs ``monitor``.
+
+    The recommended least-privilege account gets 403 on ``GET /``
+    (decision I-2): the wizard then reads the indices' creation versions
+    with the same privilege publication will use, instead of failing.
+    """
+    from app.connectors.engine_version import engine_evidence
+    from app.connectors.errors import ConnectorError
+
+    try:
+        probe: dict[str, Any] = adapter.detect()
+        return probe
+    except ConnectorError as exc:
+        read = getattr(adapter, "index_creation", None)
+        if exc.kind != "access_denied" or exc.details.get("status_code") != 403:
+            raise
+        if not callable(read):
+            raise
+        created, header = read()
+        found = engine_evidence(list(created), bool(header))
+        return {
+            "evidence": [
+                {
+                    "path": "/{index}/_settings",
+                    "status": 200,
+                    "signature": "index_version_created",
+                    "product": found.product,
+                    "class": "probable",
+                    "version_floor": found.floor,
+                }
+            ]
+        }
 
 
 def _log_failure(event: str, exc: BaseException, **fields: Any) -> None:
@@ -89,7 +125,11 @@ templates.env.autoescape = True
 
 def _key_service() -> ApiKeyService:
     # Resolve per request so Container.reload() hot-swaps take effect.
-    return ApiKeyService(container.api_keys, container.store)
+    return ApiKeyService(
+        container.api_keys,
+        container.store,
+        on_access_change=container.bump_publication_epoch,
+    )
 
 
 def _setup_service() -> SetupDraftService:
@@ -323,8 +363,78 @@ def dashboard(request: Request) -> Response:
         "publication": cfg.publication.status,
         "revision": cfg.publication.revision,
         "resume_status": cfg.publication.resume_status,
+        "suspension_reason": cfg.publication.suspension_reason,
     }
-    return _render("dashboard.html", request, status=status)
+    record = container.support_assessment
+    support = {
+        "assessment": record.as_dict() if record is not None else None,
+        "override": cfg.publication.level_override,
+    }
+    return _render(
+        "dashboard.html", request, status=status, release=_release_state(), support=support
+    )
+
+
+def _release_state() -> dict[str, Any]:
+    """Maintenance card: the version check, off unless turned on (D-8)."""
+    from app.admin_api import releases
+
+    if not container.config_manager.config.maintenance.release_check:
+        return {"enabled": False}
+    # At most one bounded call (5 s) per 24 hours; the answer is cached.
+    payload = releases._get_payload_cached()
+    return {
+        "enabled": True,
+        "current": payload["current_version"],
+        "latest": payload.get("latest_version"),
+        "update_available": payload.get("update_available"),
+        "html_url": payload.get("html_url"),
+    }
+
+
+@router.post("/ui/maintenance/release-check", response_class=HTMLResponse)
+async def release_check_toggle(request: Request) -> Response:
+    """Turn the outbound version check on or off (decision D-8)."""
+    from app.admin_api import releases
+
+    guard = _require_login(request)
+    if guard is not None:
+        return guard
+    csrf_error = await _enforce_csrf(request)
+    if csrf_error is not None:
+        return csrf_error
+    form = await _form(request)
+    enabled = form.get("enabled", "").lower() == "true"
+    live = container.config_manager.config
+    candidate = live.model_copy(deep=True)
+    candidate.maintenance.release_check = enabled
+    try:
+        publication_service.apply_config(
+            AppConfig.model_validate(candidate.model_dump(mode="python")), base=live
+        )
+    except AppError as exc:
+        return _render("error.html", request, status_code=exc.status_code, message=_error_text(exc))
+    releases._invalidate_cache()
+    logger.info("release_check_toggled", enabled=enabled, key_id=get_ui_key_id(request))
+    return RedirectResponse("/admin/ui", status_code=303)
+
+
+@router.post("/ui/support-level/check", response_class=HTMLResponse)
+async def support_level_check(request: Request) -> Response:
+    """Measure the source's level now (decision I-2); D suspends publication."""
+    guard = _require_login(request)
+    if guard is not None:
+        return guard
+    csrf_error = await _enforce_csrf(request)
+    if csrf_error is not None:
+        return csrf_error
+    try:
+        # Several bounded backend calls: off the event loop.
+        assessment = await run_in_threadpool(publication_service.reassess)
+    except AppError as exc:
+        return _render("error.html", request, status_code=exc.status_code, message=_error_text(exc))
+    logger.info("support_level_checked", level=assessment.level, key_id=get_ui_key_id(request))
+    return RedirectResponse("/admin/ui", status_code=303)
 
 
 @router.post("/ui/publication/{action}", response_class=HTMLResponse)
@@ -790,8 +900,6 @@ async def imports_add(request: Request) -> Response:
 
 @router.post("/ui/imports/{source_id}/run", response_class=HTMLResponse)
 async def imports_run(request: Request, source_id: int) -> Response:
-    from app.importers import run_import
-
     guard = _require_login(request)
     if guard is not None:
         return guard
@@ -799,62 +907,14 @@ async def imports_run(request: Request, source_id: int) -> Response:
     if csrf_error is not None:
         return csrf_error
 
-    if not container.imports_enabled():
-        return _render_imports(
-            request,
-            error="Backend writes are disabled. Set imports.enabled: true to run imports.",
-            status_code=409,
-        )
-    src = container.store.get_import_source(source_id)
-    if src is None or not src.url:
-        return _render_imports(request, error="Unknown or unsupported source.", status_code=404)
-
-    run_id = container.store.start_import_run(source_id)
-    try:
-        # Harvesting is blocking network + bulk I/O: run it off the event
-        # loop, and through ``container.ingest``, the single guarded write
-        # path (audit 2026-12, P2.7).
-        result = await run_in_threadpool(run_import, src, bulk_index=container.ingest)
-    except ValueError as exc:
-        container.store.finish_import_run(
-            run_id,
-            status="failed",
-            records_ingested=0,
-            records_failed=0,
-            error_message=str(exc),
-        )
-        return _render_imports(request, error=f"Import failed: {exc}", status_code=400)
-    except Exception as exc:
-        container.store.finish_import_run(
-            run_id,
-            status="failed",
-            records_ingested=0,
-            records_failed=0,
-            error_message=str(exc),
-        )
-        return _render_imports(request, error=f"Import failed: {exc}", status_code=500)
-
-    from app.importers import run_status
-
-    status = run_status(result)
-    container.store.finish_import_run(
-        run_id,
-        status=status,
-        records_ingested=result.ingested,
-        records_failed=result.failed,
-        error_message=result.error,
-    )
-    if result.error:
-        return _render_imports(
-            request,
-            error=f"Import finished with errors: {result.error}",
-            status_code=200,
-        )
+    del source_id  # every source answers the same while imports are frozen (D-2)
     return _render_imports(
         request,
-        message=(
-            f"Imported {result.ingested} record(s) from {src.label} ({result.failed} failure(s))."
+        error=(
+            "Imports are frozen: they will run into Silene's local store, "
+            "which arrives in a later version. Nothing is written to your backend."
         ),
+        status_code=409,
     )
 
 
@@ -1156,7 +1216,7 @@ async def setup_backend_submit(request: Request) -> Response:
         # on failure we show the error but keep the form values.
         try:
             adapter = build_probe_adapter(draft, container.config_manager.config)
-            probe = adapter.detect()
+            probe = _probe_root_or_indices(adapter)
         except AppError as exc:
             svc.save(key_id, draft, "backend")
             return _render_wizard(
@@ -1181,8 +1241,16 @@ async def setup_backend_submit(request: Request) -> Response:
                 ),
                 status_code=400,
             )
-        version_info = probe.get("version", {}) if isinstance(probe, dict) else {}
-        draft.detected_version = str(version_info.get("number") or "") or None
+        if "evidence" in probe:
+            # Root refused (no ``monitor``): the indices answered (I-2).
+            draft.detected_version = None
+            draft.detection_evidence = list(probe["evidence"])
+        else:
+            version_info = probe.get("version", {}) if isinstance(probe, dict) else {}
+            draft.detected_version = str(version_info.get("number") or "") or None
+            # Evidence, not the response (decision I-3): the registry's own
+            # detectors judge the root document the probe returned.
+            draft.detection_evidence = root_evidence(probe)
         svc.save(key_id, draft, "backend")
         return _render_wizard(
             request,
@@ -1190,7 +1258,14 @@ async def setup_backend_submit(request: Request) -> Response:
             draft=draft,
             current_step="backend",
             message="Connection successful.",
-            probe_result={"version": draft.detected_version or "(unknown)"},
+            probe_result={
+                "version": draft.detected_version
+                or (
+                    "(not readable: the account has no cluster monitor privilege)"
+                    if "evidence" in probe
+                    else "(unknown)"
+                )
+            },
         )
 
     # action == "next"

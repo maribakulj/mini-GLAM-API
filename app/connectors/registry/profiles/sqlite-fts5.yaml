@@ -1,0 +1,22 @@
+registry_version: 1
+id: sqlite-fts5
+label: Silene local store (SQLite FTS5)
+category: local_store
+interfaces:
+  - protocol: sqlite_fts5
+    modes: [mirror]
+    mode_preferred: mirror
+    credentials: none
+    adapter: null
+visibility:
+  strategy: harvest_scope
+  notes: Holds only records whose visibility was proven at synchronisation.
+mapping_profile: null
+source_configuration: None; created and owned by Silene (decision D-1).
+authentication: None.
+formats: [Silene records]
+limits: Bounded search, filters, facets and pagination.
+sync_and_deletions: Tombstones for records that were once published (decision I-7).
+qualification:
+  status: none
+  note: Arrives with lot L3 (decision D-1).

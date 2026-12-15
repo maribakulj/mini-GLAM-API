@@ -101,6 +101,7 @@ include = ["app*"]
 # asset types (js, images) without a manifest edit.
 app = [
   "admin_ui/templates/**/*.html",
+  "connectors/registry/profiles/*.yaml",
   "admin_ui/static/**/*",
   "landing/templates/**/*.html",
   "landing/static/**/*",

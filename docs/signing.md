@@ -111,9 +111,12 @@ platform-native installer is the operator's choice.
     "repository": "maribakulj/mini-GLAM-API"
   }
   ```
-- The upstream check is cached for 10 minutes in-process.
-- `SILENE_DISABLE_RELEASE_CHECK=1` turns the check off for air-gapped
-  deployments; the endpoint still reports `current_version`.
+- The check is off by default (decision D-8): turn it on with
+  `maintenance.release_check: true` or the dashboard's *Maintenance*
+  card. Off, the endpoint reports `current_version` and
+  `update_available: null` (unknown), and nothing leaves the machine.
+- On, it sends `User-Agent: Silene` with no version or instance
+  identifier, and caches the answer for 24 hours in-process.
 
 Briefcase also ships its own platform-native auto-update machinery
 (macOS Sparkle integration, Windows MSI upgrade tables) that can be

@@ -1,0 +1,25 @@
+registry_version: 1
+id: solr
+label: Apache Solr
+category: search_engine
+signatures:
+  - probe_path: /solr/admin/info/system
+    detector: solr_system_info
+interfaces:
+  - protocol: solr_rest
+    modes: [direct]
+    mode_preferred: direct
+    credentials: basic_or_bearer
+    adapter: null
+visibility:
+  strategy: field_predicate
+  notes: Filter queries built from typed clauses (term parser), never Solr parameters.
+mapping_profile: null
+source_configuration: One core or collection; read access to /select and /schema.
+authentication: Anonymous or Basic; HTTPS for any credentials.
+formats: [JSON]
+limits: edismax with fixed qf; OAI-PMH through cursorMark, never a deep start.
+sync_and_deletions: Direct reads; deletions are not reported.
+qualification:
+  status: none
+  note: Adapter planned as lot L2-S (decision D-7), against Solr 9.11 and 10.1 in CI.

@@ -27,12 +27,13 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.adapters.base import BackendAdapter, hit_document
+from app.adapters.base import BackendAdapter
 from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.adapters.factory import build_adapter
 from app.adapters.opensearch.adapter import OpenSearchAdapter
 from app.config.credential_binding import bind_backend_credentials
 from app.config.models import AppConfig, BackendAuthConfig
+from app.connectors import detection
 from app.env import env_str
 from app.errors import AppError
 from app.logging import get_logger
@@ -162,6 +163,9 @@ class SetupDraft:
     )
     source: dict[str, Any] = field(default_factory=lambda: {"index": ""})
     detected_version: str | None = None
+    # What detection rested on (decision I-3): path, status, signature id
+    # and version string; never a response body.
+    detection_evidence: list[dict[str, Any]] = field(default_factory=list)
     available_indices: list[str] = field(default_factory=list)
     # Frozen snapshot of the backend mapping for the mapping screen. We
     # store only ``{field_name: es_type}`` — not the full ES payload —
@@ -195,6 +199,7 @@ class SetupDraft:
             "backend": dict(self.backend),
             "source": dict(self.source),
             "detected_version": self.detected_version,
+            "detection_evidence": [dict(e) for e in self.detection_evidence],
             "available_indices": list(self.available_indices),
             "available_fields": dict(self.available_fields),
             "mapping": {k: dict(v) for k, v in self.mapping.items()},
@@ -216,6 +221,7 @@ class SetupDraft:
             backend=dict(backend),
             source=dict(source),
             detected_version=payload.get("detected_version"),
+            detection_evidence=[dict(e) for e in payload.get("detection_evidence") or []],
             available_indices=list(payload.get("available_indices") or []),
             available_fields=dict(payload.get("available_fields") or {}),
             mapping={k: dict(v) for k, v in (payload.get("mapping") or {}).items()},
@@ -381,6 +387,11 @@ def build_probe_adapter(draft: SetupDraft, live: AppConfig) -> BackendAdapter:
     candidate.backend.url = url
     candidate.backend.auth = auth_cfg
     auth_cfg = bind_backend_credentials(live, candidate).backend.auth
+    # CON-05: refuse before the first probe, not at publication, once the
+    # secret has already crossed the network in clear.
+    problem = detection.credential_transport_problem(url) if auth_cfg.mode != "none" else None
+    if problem is not None:
+        raise AppError("invalid_parameter", problem, {"field": "backend.url"}, status_code=400)
     kwargs: dict[str, Any] = {"auth_config": auth_cfg}
     if btype == "opensearch":
         return OpenSearchAdapter(url, str(index), **kwargs)
@@ -554,20 +565,12 @@ def run_probe_search(adapter: BackendAdapter, config: AppConfig, query: str) -> 
         has_digital=None,
         has_iiif=None,
     )
-    raw = adapter.search(PublicationPolicy(config).authorize(nq))
-    hits = (raw.get("hits") or {}).get("hits") or []
-    total_raw = (raw.get("hits") or {}).get("total")
-    if isinstance(total_raw, dict):
-        total = int(total_raw.get("value") or 0)
-    elif isinstance(total_raw, int):
-        total = total_raw
-    else:
-        total = len(hits)
+    page = adapter.search(PublicationPolicy(config).authorize(nq))
+    total = page.total
     mapper = SchemaMapper(config)
     samples = []
-    for hit in hits[:3]:
-        src = hit_document(hit) if isinstance(hit, dict) else {}
-        record = mapper.map_record(src)
+    for document in page.documents[:3]:
+        record = mapper.map_record(document)
         samples.append({"id": record.id, "title": record.title})
     return {"query": query, "total": total, "samples": samples}
 
@@ -643,13 +646,12 @@ def propose_mapping(
 # discovery click. Docker-compose nicknames ("elasticsearch", "opensearch")
 # resolve only inside the compose network, so on a bare Mac they simply
 # fail fast with a DNS error.
+# Loopback only (decision I-3, CON-03): docker-compose names are probed
+# only when listed in SILENE_DISCOVERY_HOSTS.
 _DEFAULT_DISCOVERY_HOSTS: tuple[tuple[str, int], ...] = (
     ("localhost", 9200),
     ("127.0.0.1", 9200),
     ("localhost", 9201),
-    ("elasticsearch", 9200),
-    ("opensearch", 9200),
-    ("opensearch-node1", 9200),
 )
 
 
@@ -718,27 +720,14 @@ def _interpret_probe(url: str, resp: httpx.Response) -> DiscoveryCandidate:
             status="unreachable",
             message=f"Unexpected status {status}.",
         )
-    try:
-        body = resp.json() or {}
-    except Exception:
-        return DiscoveryCandidate(
-            url=url,
-            backend_type=None,
-            version=None,
-            status="unreachable",
-            message="Response was not JSON — this is probably not a search backend.",
-        )
-    version_info = body.get("version", {}) if isinstance(body, dict) else {}
-    version_number = str(version_info.get("number") or "") or None
-    distribution = str(version_info.get("distribution") or "").strip().lower()
-    tagline = str(body.get("tagline") or "").strip().lower()
-
-    if distribution == "opensearch":
-        btype: str | None = "opensearch"
-    elif "elasticsearch" in tagline or "you know, for search" in tagline:
-        btype = "elasticsearch"
-    else:
-        btype = None
+    # The registry's structural signatures (lot L2-c): a tagline or a
+    # version string alone is not a cluster.
+    probe = detection.Response(status, {}, resp.content[:262144])
+    finding = detection.classify("os_root_distribution", probe) or detection.classify(
+        "es_root_version", probe
+    )
+    btype: str | None = finding.product if finding is not None else None
+    version_number = finding.version if finding is not None else None
 
     # Minimum-version gate mirrors the adapters' own check: ES ≥ 7, OS ≥ 1.
     if version_number:

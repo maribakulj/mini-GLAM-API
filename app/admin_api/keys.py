@@ -24,7 +24,11 @@ from app.publication.models import Capability
 def _service() -> ApiKeyService:
     # Resolved per request so the atomic Container.reload() swap is
     # picked up by long-lived connections.
-    return ApiKeyService(container.api_keys, container.store)
+    return ApiKeyService(
+        container.api_keys,
+        container.store,
+        on_access_change=container.bump_publication_epoch,
+    )
 
 
 router = APIRouter(

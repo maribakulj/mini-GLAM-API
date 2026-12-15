@@ -24,7 +24,7 @@ Keep README.md, INSTALL.md and CHANGELOG.md in step with every change.
 Expose a safe, normalized, backend-agnostic public API on top of an existing GLAM search backend.
 
 ## Core rules
-- Read-only against backend by default: the optional importers (`imports.enabled`, off by default) are the only write path, always through `container.ingest`
+- Read-only against the backend, always: imports are frozen (decision D-2) until they write to the store Silene owns (lot L3); nothing writes to an engine Silene reads
 - Never expose raw backend DSL publicly
 - Always pass public queries through QueryPolicyEngine
 - Prefer explicit errors over silent fallback

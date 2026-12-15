@@ -151,6 +151,45 @@ Contenu :
 - détection : 0 faux positif sur un corpus de réponses (ES, OS, Solr, OAI, SRU, pages HTML, JSON arbitraire) ;
 - aucun paramètre de capacité absente ne renvoie de 200.
 
+Sous-lots (boucle autonome) :
+- [x] **L2-a** contrats `ReadAdapter` / `HarvestAdapter` / `OwnedIndexWriter`, `SearchPage`, `HarvestPage`, `Capabilities`, taxonomie fermée `ConnectorError` (7 sortes) ; aucune lecture de `hits` / `_source` / `aggregations` hors des adaptateurs (test AST) ; contrats testés sur ES 8.15 et OS 2.19 réels. — 852dc8e
+- [x] **L2-0** (décisions D-2, D-8, DP-9, DP-11) : gel des imports (`bulk_index` hors du protocole, `container.ingest` supprimé, exécution en `409 imports_unavailable`) ; vérification de version opt-in (`maintenance.release_check`) ; `/metrics` toujours protégé ; DP-9 documenté et acquittement de l'assistant pour l'OAI en mode direct. — 6b4e446, 972f705
+- [x] **L2-b** registre déclaratif et versionné des profils (CON-01, CON-02), schéma, doc de compatibilité générée. — 5032613
+- [x] **L2-c** détection (§6.2) : signatures, classes, preuves, budget CON-03, HTTPS par défaut, CON-05 ; corpus sans faux positif. — 7fe9ba9
+- [x] **L2-d** niveaux A–D affichés ; C et D bloquent la publication. — 16a7d2e
+- [x] **L2-e** CON-06 : capacité absente retirée de `/v1/schema` et de l'OpenAPI, appel en erreur typée. — 3508d75
+- [x] **L2-f** DP-10 : avertissement d'alias multi-index à la vérification de publication. — 7d7a3ce
+- [x] **L2-g** DP-12 : `RequestContext` figé par requête, `publication_epoch` et revalidation finale (`503 publication_changed`). — 012cd5b
+- Solr passe en **L2-S**, après L4 (D-7).
+- [x] **Correctifs de la revue indépendante L2** (13 constats, tous traités). — 921c331
+
+**Bilan L2.** Suite complète verte (ruff, format, mypy, pytest : 1293 réussis, 66 sautés) ; doc de compatibilité à jour (`python -m app.connectors.registry --check`) ; suites sur moteurs réels vertes sur Elasticsearch 8.15.3 et OpenSearch 2.19.8 (66 tests chacune). Écarts assumés :
+- le `RequestContext` de DP-12 est un `ContainerState` figé (configuration, politique, adaptateur, mapper, époque) posé par un middleware sur `/v1/*`, et non un objet passé de route en route ;
+- l'époque de publication bouge à tout changement du bloc de publication et à toute suspension, révocation, rotation ou restriction de clé, pas seulement quand l'effet restreint réellement ce qu'un appelant voit (prudence : un `503 publication_changed` de trop plutôt qu'une réponse sous l'ancienne politique) ;
+- le contrôle périodique du niveau (MAP-05) attend l'exécuteur de travaux de L3 (I-4) : en L2, seuls le bouton *Vérifier la source* et `POST /admin/v1/support-level/check` le déclenchent ;
+- l'acquittement expert d'un niveau C passe par la configuration (`publication.level_override`) ; son écran relève de L6 ;
+- le niveau A n'est atteignable par aucune source livrée : aucun profil applicatif n'est encore certifié (L4 pour Omeka S) ;
+- les capacités sont mesurées une fois par adaptateur (nouvel essai 30 s après un échec), pas à chaque requête ;
+- une capacité absente répond `400 unsupported_operation`, comme les autres refus du moteur de politique ;
+- Solr passe en L2-S, après L4 (D-7) ;
+- compte sans `monitor` (arbitrage I-2 du 2026-12-15) : la lecture de `index.version.created` est une requête `_settings` à part, et non fusionnée avec celle de `max_result_window` ; même privilège, mais une sonde de plus, et seulement quand la racine répond 403 ;
+- aucune suite réelle n'active la sécurité des moteurs : le compte au moindre privilège est testé sur des doubles (403 sur la racine) et le décodage de `index.version.created` sur les deux moteurs réels.
+
+Revue indépendante (Opus) : 5 constats importants et 8 mineurs, tous corrigés dans 921c331 :
+1. compte au moindre privilège noté D, et identifiants révoqués jamais suspendus ; arbitré (I-2) ;
+2. course entre l'état figé et l'époque ;
+3. l'OpenAPI exposait le contrat et sondait le backend pour tout appelant ;
+4. la sonde de l'assistant envoyait des identifiants en HTTP clair ;
+5. l'acquittement C n'était pas lié à la source ;
+6. un connecteur non qualifié était noté B ;
+7. `reassess` pouvait suspendre une configuration changée entre-temps ;
+8. la vérification du tableau de bord bloquait la boucle d'événements ;
+9. un budget de sondes fractionnaire faisait échouer la détection ;
+10. les preuves de l'assistant étaient synthétisées sans passer par les détecteurs ;
+11. des tests manquaient ;
+12. la docstring de `reassess` était fausse ;
+13. la documentation était en retard.
+
 ## L3 — Magasin détenu par Silene
 
 **Objectif :** le mode miroir de §10, et le moteur local qui rend le poste autonome.
@@ -269,3 +308,16 @@ Contenu :
 5. **L7** (serveur et OCI) en parallèle dès L2.
 6. **L5** et **L6**.
 7. **L8**.
+
+## Protocole de la boucle autonome (lots L2 et suivants)
+
+Mandat du mainteneur : avancer jusqu'à la réalisation complète du plan, hors ce qui exige des humains ; les arbitrages sont tranchés par un agent d'analyse distinct et consignés dans [decisions-v1.md](./decisions-v1.md).
+
+À chaque itération :
+1. Lire ce plan et `decisions-v1.md` ; prendre le premier lot ou sous-lot non coché et non bloqué, dans l'ordre (D-7) : L2, L3, L4, L2-S (Solr), L7 (serveur, OCI, mise à jour), L6, L5 (ce qui ne demande pas d'instance réelle), L8 (ce qui ne demande pas de ressource externe).
+2. Une branche `claude/v1-lN` par lot, partant du lot précédent ; une PR vers `main` par lot, jamais fusionnée.
+3. Pour chaque case : test de non-régression d'abord, puis le code ; ruff, format, mypy, pytest ; suite sur moteurs réels (ES 8.15 et OS 2.19) quand le lot touche un adaptateur ou une requête ; cocher la case avec le hash.
+4. Fin de lot : bilan et écarts dans ce plan, README / INSTALL / CHANGELOG / SPECS à jour, revue indépendante par un agent sans accès aux conclusions, corrections avec test, PR, CI GitHub vérifiée.
+5. Un arbitrage nouveau : un agent d'analyse (modèle Opus) tranche et l'ajoute à `decisions-v1.md`.
+6. Ce qui exige un humain (instances réelles fournies par des tiers, budget de signature, panel d'utilisateurs, audit externe) est marqué **BLOQUÉ (humain)** avec la raison, et la boucle passe au suivant.
+7. La boucle s'arrête quand toutes les cases sont cochées ou BLOQUÉ ; le bilan final est écrit ici.

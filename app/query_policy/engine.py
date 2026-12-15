@@ -14,14 +14,17 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Callable
 from datetime import date
 from typing import ClassVar
 
 from fastapi import Request
 
 from app.config.models import AppConfig, SecurityProfile
+from app.connectors.contracts import Capabilities
 from app.errors import AppError
 from app.publication.models import FILTER_PARAM_FIELDS, FLAG_PARAM_FIELDS
+from app.query_policy.capabilities import check_query
 from app.schemas.query import NormalizedQuery
 
 _DATE_BOUND_RE = re.compile(r"^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$")
@@ -73,7 +76,17 @@ class QueryPolicyEngine:
     def profile(self) -> SecurityProfile:
         return self.config.profiles[self.config.security_profile]
 
-    def parse(self, request: Request) -> NormalizedQuery:
+    def parse(
+        self,
+        request: Request,
+        capabilities: Callable[[], Capabilities | None] | None = None,
+    ) -> NormalizedQuery:
+        """The normalized query, or an explicit refusal.
+
+        ``capabilities`` returns the source's (CON-06), asked only once the
+        request is valid: a query that needs one the source lacks is
+        refused with ``unsupported_operation``, never sent.
+        """
         unknown = set(request.query_params.keys()) - self.allowed_params
         if unknown:
             raise AppError(
@@ -222,7 +235,7 @@ class QueryPolicyEngine:
                 {"date_from": date_from, "date_to": date_to},
             )
 
-        return NormalizedQuery(
+        normalized = NormalizedQuery(
             q=q,
             page=page,
             page_size=page_size,
@@ -235,6 +248,9 @@ class QueryPolicyEngine:
             has_digital=self._parse_bool(qp.get("has_digital")),
             has_iiif=self._parse_bool(qp.get("has_iiif")),
         )
+        if capabilities is not None:
+            check_query(normalized, capabilities())
+        return normalized
 
     SUGGEST_PARAMS: ClassVar[frozenset[str]] = frozenset({"q", "limit"})
     MAX_SUGGEST_Q_LENGTH: ClassVar[int] = 100

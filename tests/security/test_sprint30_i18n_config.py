@@ -64,7 +64,7 @@ def _set_config_default(lang: str | None) -> None:
 
     cfg = container.config_manager.config.model_copy(deep=True)
     cfg.default_language = lang  # type: ignore[assignment]
-    container.config_manager._config = cfg
+    container.config = cfg
 
 
 def test_resolver_uses_config_default_language_as_fallback(

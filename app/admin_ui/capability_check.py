@@ -21,7 +21,11 @@ Blocking issues stop the publication. Two issues are warnings only:
 - an optional public parameter whose backend field is missing or unfit
   (the ``type``/``subject``/… and ``has_digital``/``has_iiif`` filters,
   the ``date_from``/``date_to`` bounds, ``/v1/suggest``): the parameter
-  matches nothing, every other request works (review, finding 13).
+  matches nothing, every other request works (review, finding 13);
+- an alias or pattern over several indices (decision DP-10): identifier
+  uniqueness across them cannot be verified, an index without the
+  identifier field is named, and an account that may not read alias
+  metadata gets "not verified".
 """
 
 from __future__ import annotations
@@ -53,6 +57,18 @@ _PROBLEMS = {
         "is absent: search works but the order of equal results is not guaranteed; "
         "index a keyword copy of the identifier to fix it"
     ),
+    "alias_spans": (
+        "covers several indices: an identifier is unique within one index, not "
+        "across them, and Silene cannot verify it"
+    ),
+    "alias_identifier_absent": (
+        "covers indices without the identifier field: their records cannot be "
+        "looked up by identifier"
+    ),
+    "alias_unverified": (
+        "was not verified: the backend account cannot read alias metadata "
+        "(view_index_metadata), so whether it covers several indices is unknown"
+    ),
 }
 
 
@@ -64,10 +80,16 @@ class CapabilityIssue:
     usage: str
     problem: str
     blocking: bool = True
+    # Facts behind the problem (index names...), appended to the message.
+    detail: str | None = None
 
     @property
     def message(self) -> str:
-        return f"{self.usage}: field '{self.field}' {_PROBLEMS[self.problem]}."
+        if self.problem.startswith("alias_"):
+            text = f"{self.usage} '{self.field}' {_PROBLEMS[self.problem]}"
+        else:
+            text = f"{self.usage}: field '{self.field}' {_PROBLEMS[self.problem]}"
+        return f"{text} ({self.detail})." if self.detail else f"{text}."
 
 
 def _search_field_name(raw: str) -> str | None:
@@ -178,6 +200,47 @@ def check_capabilities(config: AppConfig, adapter: BackendAdapter) -> list[Capab
             issues.append(CapabilityIssue(field, usage, "not_sortable"))
         elif need == "date" and not set(cap["types"]) <= _DATE_TYPES:
             issues.append(CapabilityIssue(field, usage, "not_date"))
+    issues.extend(alias_issues(config, adapter))
+    return issues
+
+
+def _names(indices: tuple[str, ...]) -> str:
+    shown = ", ".join(indices[:10])
+    return shown + (f" and {len(indices) - 10} more" if len(indices) > 10 else "")
+
+
+def alias_issues(config: AppConfig, adapter: BackendAdapter) -> list[CapabilityIssue]:
+    """Warnings about the indices behind ``backend.index`` (decision DP-10).
+
+    Never blocking: an alias over several indices is legitimate, and only
+    the operator knows whether identifiers collide across them.
+    """
+    index = config.backend.index
+    id_field = config.effective_id_field()
+    layout = adapter.alias_layout(id_field)
+    if layout.indices is None:
+        return [CapabilityIssue(index, "Index or alias", "alias_unverified", blocking=False)]
+    if len(layout.indices) < 2:
+        return []
+    issues = [
+        CapabilityIssue(
+            index,
+            "Index or alias",
+            "alias_spans",
+            blocking=False,
+            detail=f"{len(layout.indices)} indices: {_names(layout.indices)}",
+        )
+    ]
+    if layout.missing_identifier:
+        issues.append(
+            CapabilityIssue(
+                index,
+                "Index or alias",
+                "alias_identifier_absent",
+                blocking=False,
+                detail=f"'{id_field}' missing in {_names(layout.missing_identifier)}",
+            )
+        )
     return issues
 
 
