@@ -45,9 +45,11 @@ silene selfcheck --json   # SQLite 3.37+ with FTS5, local SILENE_HOME, instance 
 a network share (NFS, SMB, sshfs, AFP), and only one Silene process may
 use a given home.
 
-Imports write only to that store: turn it on with `mirror.enabled: true`
-in the configuration (off by default), then run a source from the admin
-UI (*Imports*) or upload a file to `POST /admin/v1/imports/upload`.
+Imports write only to that store: choose it as the backend with
+`backend: {type: mirror}` (no URL, index or credentials; decision
+I-15), then run a source from the admin UI (*Imports*) or upload a file
+to `POST /admin/v1/imports/upload`. The public API and OAI-PMH then
+read the store, never an engine.
 
 ## Desktop bundle (experimental, Sprint 17)
 

@@ -15,8 +15,8 @@ only supported metadataPrefix:
 * ``Identify`` — repository metadata (name, baseURL, admin email,
   earliest datestamp, deleted record policy).
 * ``ListMetadataFormats`` — single entry for ``oai_dc``.
-* ``ListSets`` — empty by design (Silene does not partition by set yet;
-  returning ``noSetHierarchy`` keeps us compliant rather than lying).
+* ``ListSets`` — on Silene's own store (``backend.type: mirror``), the
+  published collections; on a direct backend, ``noSetHierarchy``.
 * ``ListIdentifiers`` — headers only.
 * ``ListRecords`` — headers + Dublin Core payload.
 * ``GetRecord`` — one record by OAI identifier.
@@ -32,6 +32,12 @@ All error surfaces follow OAI-PMH §3.6: the verb-level errors
 ``badResumptionToken``) are emitted inside the envelope with HTTP 200,
 because OAI clients are trained to read the error code from the XML —
 returning HTTP 4xx confuses the older tools.
+
+On Silene's own store (decision I-15) the provider lists records and
+deletions by commit datestamp (``deletedRecord=persistent``), every list
+includes the deletions, sets included, a list never passes a write
+transaction still open, and the whole endpoint answers 503 while the
+store must not serve.
 """
 
 from __future__ import annotations
@@ -42,15 +48,24 @@ import hmac
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote, unquote
 from xml.sax.saxutils import escape as xml_escape
 
+from app.adapters.mirror.adapter import (
+    MirrorAdapter,
+    OaiWindow,
+    oai_earliest,
+    oai_entries,
+    oai_entry,
+)
 from app.connectors.contracts import SyncWindow
 from app.dependencies import container
 from app.errors import AppError
+from app.store.mirror import MirrorStore
 
 logger = logging.getLogger("silene.oai_provider")
 
@@ -192,6 +207,11 @@ def _list_context() -> str:
     """
     cfg = container.config
     base_id, _ = _repository_identity()
+    if _mirror() is not None:
+        # The store's cursor is its own commit order (DP-9): only the
+        # repository and the publication give it a meaning.
+        material = json.dumps([base_id, "mirror", cfg.publication.revision])
+        return hashlib.sha256(material.encode("utf-8")).hexdigest()[:24]
     datestamp_field, tiebreaker = _harvest_fields()
     material = json.dumps(
         [base_id, cfg.backend.index, datestamp_field, tiebreaker, cfg.publication.revision]
@@ -218,6 +238,7 @@ class _Token:
     offset: int = 0
     expires: int = 0
     context: str = ""
+    set_: str | None = None
 
     @staticmethod
     def _sign(body: str) -> str:
@@ -237,6 +258,7 @@ class _Token:
             "o": self.offset,
             "e": self.expires,
             "c": self.context,
+            "s": self.set_,
         }
         body = _b64(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
         return f"{TOKEN_VERSION}.{body}.{self._sign(body)}"
@@ -262,6 +284,7 @@ class _Token:
                 offset=int(payload["o"]),
                 expires=int(payload["e"]),
                 context=str(payload["c"]),
+                set_=payload["s"],
             )
         except (ValueError, KeyError, TypeError, UnicodeDecodeError):
             return None
@@ -272,6 +295,10 @@ class _Token:
             or token.offset < 0
             or not _SECOND_RE.match(token.bound)
             or not _search_after_is_well_formed(token.search_after)
+            or not (
+                token.set_ is None
+                or (isinstance(token.set_, str) and _valid_argument("set", token.set_))
+            )
         ):
             return None
         for bound in (token.from_, token.until):
@@ -399,6 +426,109 @@ def _error(*, request_url: str, verb: str, params: dict[str, str], code: str, me
 
 
 # ---------------------------------------------------------------------------
+# Silene's own store (backend.type: mirror, decision I-15)
+# ---------------------------------------------------------------------------
+
+# How long a list waits for a write transaction that could still date
+# records inside it before answering 503 (I-15).
+COMMIT_WAIT_SECONDS = 5.0
+_COMMIT_POLL_SECONDS = 0.05
+
+
+def _mirror() -> MirrorAdapter | None:
+    """The store adapter when the repository is Silene's own store."""
+    adapter = container.adapter
+    if container.config.mirror_mode and isinstance(adapter, MirrorAdapter):
+        return adapter
+    return None
+
+
+def _store_instant(datestamp: str) -> str:
+    """An OAI second (``...ssZ``) as a store instant (``...ss.000Z``)."""
+    return f"{datestamp[:-1]}.000Z"
+
+
+def _oai_second(instant: str) -> str:
+    """A store instant (millisecond precision) as an OAI datestamp."""
+    return f"{instant[:19]}Z"
+
+
+def _wait_for_commits(
+    store: MirrorStore, bound: str, *, timeout: float = COMMIT_WAIT_SECONDS
+) -> None:
+    """Wait until no open write transaction can date a record below ``bound``.
+
+    A transaction dates what it writes with its start time and makes it
+    visible at commit. A list frozen at ``bound`` while a transaction that
+    started earlier is still open would miss those records for good: the
+    next incremental harvest starts at ``bound`` (I-15, DP-9).
+    """
+    limit = _store_instant(bound)
+    deadline = time.monotonic() + timeout
+    while True:
+        started = store.low_watermark()
+        if started is None or started >= limit:
+            return
+        if time.monotonic() >= deadline:
+            raise AppError(
+                "store_busy",
+                "A synchronisation is committing records; retry later",
+                status_code=503,
+            )
+        time.sleep(_COMMIT_POLL_SECONDS)
+
+
+def _published_sets() -> list[tuple[str, str]]:
+    """``(setSpec, setName)`` of the published collections (I-15)."""
+    in_scope = set(container.publication.scope().collections)
+    return [
+        (c.id, c.label) for c in container.config.publication.scope.collections if c.id in in_scope
+    ]
+
+
+class _BadCursor(Exception):
+    """A signed token whose cursor does not fit the store's list."""
+
+
+def _harvest_mirror(
+    adapter: MirrorAdapter,
+    *,
+    from_inclusive: str | None,
+    until_exclusive: str,
+    collection: str | None,
+    search_after: list[Any] | None,
+    page_size: int,
+) -> _Page:
+    """One page of records and deletions from the store, by commit datestamp."""
+    window = OaiWindow(
+        until_exclusive=_store_instant(until_exclusive),
+        from_inclusive=_store_instant(from_inclusive) if from_inclusive else None,
+        collection=collection,
+    )
+    after = None
+    if search_after is not None:
+        if len(search_after) != 3:
+            raise _BadCursor
+        stamp, public_id, gone = search_after
+        after = (str(stamp), str(public_id), int(gone))
+    page_size = max(1, min(MAX_PAGE_SIZE, page_size))
+    found, total = oai_entries(
+        adapter, container.publication.scope(), window, after=after, limit=page_size + 1
+    )
+    items = found[:page_size]
+    next_after = list(items[-1].cursor) if len(found) > page_size else None
+    entries = [
+        _Entry(
+            local_id=e.public_id,
+            record=_map(e.record) if e.record is not None else None,
+            datestamp=_oai_second(e.datestamp),
+        )
+        for e in items
+    ]
+    return _Page(entries=entries, next_after=next_after, total=total)
+
+
+# ---------------------------------------------------------------------------
 # Verb handlers
 # ---------------------------------------------------------------------------
 
@@ -479,9 +609,18 @@ def _require_harvestable_fields(datestamp_field: str, tiebreaker: str) -> None:
         )
 
 
+@dataclass(frozen=True)
+class _Entry:
+    """One header of a list: a record, or a deletion (``record`` is ``None``)."""
+
+    local_id: str
+    record: dict[str, Any] | None
+    datestamp: str
+
+
 @dataclass
 class _Page:
-    entries: list[tuple[dict[str, Any], str]]  # (mapped record, datestamp)
+    entries: list[_Entry]
     next_after: list[Any] | None
     total: int
 
@@ -516,12 +655,13 @@ def _harvest(
     next_after: list[Any] | None = None
     if len(harvested.items) > page_size:
         next_after = list(items[-1].checkpoint)
-    entries: list[tuple[dict[str, Any], str]] = []
+    entries: list[_Entry] = []
     for item in items:
         stamp = _sort_value_to_datestamp(item.datestamp)
         if stamp is None:  # pragma: no cover - the backend filtered on this field
             continue
-        entries.append((_map(item.document), stamp))
+        record = _map(item.document)
+        entries.append(_Entry(local_id=record.get("id") or "", record=record, datestamp=stamp))
     return _Page(entries=entries, next_after=next_after, total=harvested.total)
 
 
@@ -530,23 +670,25 @@ def _map(record_source: dict[str, Any]) -> dict[str, Any]:
 
 
 def _record_block(
-    record_dict: dict[str, Any],
+    entry: _Entry,
     *,
-    datestamp: str,
     base_id: str,
     headers_only: bool,
     metadata_prefix: str,
 ) -> str:
-    local_id = record_dict.get("id") or ""
+    # A deletion is a header with status="deleted" and no metadata (§2.5.1).
+    status = ' status="deleted"' if entry.record is None else ""
     header = (
-        "<header>"
-        f"<identifier>{_esc(_identifier_for(local_id, base_id=base_id))}</identifier>"
-        f"<datestamp>{_esc(datestamp)}</datestamp>"
+        f"<header{status}>"
+        f"<identifier>{_esc(_identifier_for(entry.local_id, base_id=base_id))}</identifier>"
+        f"<datestamp>{_esc(entry.datestamp)}</datestamp>"
         "</header>"
     )
     if headers_only:
         return header
-    metadata = _dublin_core_block(record_dict) if metadata_prefix == "oai_dc" else ""
+    if entry.record is None:
+        return f"<record>{header}</record>"
+    metadata = _dublin_core_block(entry.record) if metadata_prefix == "oai_dc" else ""
     return f"<record>{header}<metadata>{metadata}</metadata></record>"
 
 
@@ -559,8 +701,13 @@ def _earliest_datestamp() -> str:
     """Real minimum datestamp of the repository (phase 2, R2.7).
 
     Also reports, in the log, how many records the provider leaves out
-    because they carry no datestamp (decision DP-2).
+    because they carry no datestamp (decision DP-2). On the store, every
+    record and deletion has its commit datestamp.
     """
+    mirror = _mirror()
+    if mirror is not None:
+        earliest_instant = oai_earliest(mirror)
+        return _oai_second(earliest_instant) if earliest_instant else _EMPTY_REPOSITORY_EARLIEST
     datestamp_field, _ = _harvest_fields()
     stats = container.adapter.datestamp_stats(datestamp_field, container.publication.scope())
     missing = int(stats.get("missing") or 0)
@@ -579,6 +726,9 @@ def _earliest_datestamp() -> str:
 def _verb_identify(request_url: str, params: dict[str, str]) -> str:
     base_id, repo_name = _repository_identity()
     earliest = _earliest_datestamp()
+    # The store keeps deletions without limit (I-7); a direct backend
+    # cannot tell a deleted record from one that never existed.
+    deleted = "persistent" if _mirror() is not None else "no"
     body = (
         "<Identify>"
         f"<repositoryName>{_esc(repo_name)}</repositoryName>"
@@ -586,7 +736,7 @@ def _verb_identify(request_url: str, params: dict[str, str]) -> str:
         "<protocolVersion>2.0</protocolVersion>"
         f"<adminEmail>{_esc(container.config.oai.admin_email or '')}</adminEmail>"
         f"<earliestDatestamp>{_esc(earliest)}</earliestDatestamp>"
-        "<deletedRecord>no</deletedRecord>"
+        f"<deletedRecord>{deleted}</deletedRecord>"
         "<granularity>YYYY-MM-DDThh:mm:ssZ</granularity>"
         f'<description><oai-identifier xmlns="http://www.openarchives.org/OAI/2.0/oai-identifier" '
         f'xmlns:xsi="{XSI_NS}" '
@@ -627,6 +777,31 @@ def _verb_list_metadata_formats(request_url: str, params: dict[str, str]) -> str
 
 
 def _verb_list_sets(request_url: str, params: dict[str, str]) -> str:
+    if _mirror() is not None:
+        if params.get("resumptionToken"):
+            # The set list always fits in one response: no token is issued.
+            return _error(
+                request_url=request_url,
+                verb="ListSets",
+                params=params,
+                code="badResumptionToken",
+                message="The resumption token is not valid.",
+            )
+        published = _published_sets()
+        if not published:
+            return _error(
+                request_url=request_url,
+                verb="ListSets",
+                params=params,
+                code="noSetHierarchy",
+                message="No collection is published.",
+            )
+        sets = "".join(
+            f"<set><setSpec>{_esc(spec)}</setSpec><setName>{_esc(name)}</setName></set>"
+            for spec, name in published
+        )
+        body = f"<ListSets>{sets}</ListSets>"
+        return _envelope(request_url=request_url, verb="ListSets", params=params, body=body)
     return _error(
         request_url=request_url,
         verb="ListSets",
@@ -647,6 +822,7 @@ def _verb_list(
     resumption = params.get("resumptionToken") or ""
     from_raw = params.get("from") or None
     until_raw = params.get("until") or None
+    set_spec = params.get("set") or None
     search_after: list[Any] | None = None
     until_bound: str | None = None
     offset = 0
@@ -665,6 +841,7 @@ def _verb_list(
         search_after = token.search_after
         from_raw, until_raw = token.from_, token.until
         until_bound, offset = token.bound, token.offset
+        set_spec = token.set_
     from_dt = _parse_oai_date(from_raw, end_of_day=False) if from_raw else None
     until_dt = _parse_oai_date(until_raw, end_of_day=True) if until_raw else None
     if (
@@ -680,7 +857,8 @@ def _verb_list(
             code="badArgument",
             message="from/until must be valid UTC dates of the same granularity, from <= until.",
         )
-    if params.get("set"):
+    mirror = _mirror()
+    if set_spec is not None and mirror is None:
         # After the argument checks: a badArgument wins (review, finding 12).
         return _error(
             request_url=request_url,
@@ -688,6 +866,14 @@ def _verb_list(
             params=params,
             code="noSetHierarchy",
             message="This repository does not expose OAI-PMH sets.",
+        )
+    if set_spec is not None and set_spec not in {spec for spec, _ in _published_sets()}:
+        return _error(
+            request_url=request_url,
+            verb=verb,
+            params=params,
+            code="badArgument",
+            message="The set is not a published collection.",
         )
     if metadata_prefix not in SUPPORTED_METADATA_PREFIXES:
         return _error(
@@ -705,16 +891,36 @@ def _verb_list(
         # listed twice here and the next incremental harvest
         # (from = this harvest's start) picks it up.
         until_bound = _exclusive_upper_bound(until_dt)
+        if mirror is not None:
+            _wait_for_commits(mirror.store, until_bound)
     from_inclusive = _iso(from_dt) if from_dt is not None else None
 
     base_id, _ = _repository_identity()
     page_size = min(DEFAULT_PAGE_SIZE, container.policy.profile.page_size_max)
     try:
-        page = _harvest(
-            from_inclusive=from_inclusive,
-            until_exclusive=until_bound,
-            search_after=search_after,
-            page_size=page_size,
+        if mirror is not None:
+            page = _harvest_mirror(
+                mirror,
+                from_inclusive=from_inclusive,
+                until_exclusive=until_bound,
+                collection=set_spec,
+                search_after=search_after,
+                page_size=page_size,
+            )
+        else:
+            page = _harvest(
+                from_inclusive=from_inclusive,
+                until_exclusive=until_bound,
+                search_after=search_after,
+                page_size=page_size,
+            )
+    except _BadCursor:
+        return _error(
+            request_url=request_url,
+            verb=verb,
+            params=params,
+            code="badResumptionToken",
+            message="The resumption token is not valid.",
         )
     except AppError as exc:
         # Only a backend *rejection* of the resumed query means the token
@@ -745,13 +951,12 @@ def _verb_list(
 
     listing = "".join(
         _record_block(
-            record,
-            datestamp=stamp,
+            entry,
             base_id=base_id,
             headers_only=headers_only,
             metadata_prefix=metadata_prefix,
         )
-        for record, stamp in page.entries
+        for entry in page.entries
     )
     wrapper = "ListRecords" if verb == "ListRecords" else "ListIdentifiers"
     attrs = f' completeListSize="{int(page.total)}" cursor="{int(offset)}"'
@@ -768,6 +973,7 @@ def _verb_list(
             offset=offset + len(page.entries),
             expires=int(expires.timestamp()),
             context=_list_context(),
+            set_=set_spec,
         ).encode()
         resumption_xml = (
             f'<resumptionToken expirationDate="{_iso(expires)}"{attrs}>'
@@ -780,12 +986,13 @@ def _verb_list(
     return _envelope(request_url=request_url, verb=verb, params=params, body=body)
 
 
-def _lookup_oai_record(identifier: str) -> tuple[dict[str, Any], str] | None:
-    """``(document, datestamp)`` of the record behind an OAI identifier.
+def _lookup_oai_record(identifier: str) -> _Entry | None:
+    """The record, or deletion, behind an OAI identifier.
 
     ``None`` when the identifier is not ours, the record does not exist or
     it has no datestamp: such records are not part of the OAI repository
     (decision DP-2), so GetRecord and ListMetadataFormats agree with lists.
+    On the store, a deleted record answers with its deletion (I-7).
     """
     base_id, _ = _repository_identity()
     record_id = _local_id_from(identifier, base_id=base_id)
@@ -795,6 +1002,16 @@ def _lookup_oai_record(identifier: str) -> tuple[dict[str, Any], str] | None:
         container.policy.validate_record_id(record_id)
     except AppError:
         return None
+    mirror = _mirror()
+    if mirror is not None:
+        found = oai_entry(mirror, container.publication.scope(), record_id)
+        if found is None:
+            return None
+        return _Entry(
+            local_id=found.public_id,
+            record=_map(found.record) if found.record is not None else None,
+            datestamp=_oai_second(found.datestamp),
+        )
     raw = container.adapter.get_record(record_id, container.publication.scope())
     if raw is None:
         return None
@@ -803,7 +1020,7 @@ def _lookup_oai_record(identifier: str) -> tuple[dict[str, Any], str] | None:
     datestamp = _sort_value_to_datestamp(value) if value is not None else None
     if datestamp is None:
         return None
-    return raw, datestamp
+    return _Entry(local_id=record_id, record=_map(raw), datestamp=datestamp)
 
 
 def _verb_get_record(request_url: str, params: dict[str, str]) -> str:
@@ -834,13 +1051,11 @@ def _verb_get_record(request_url: str, params: dict[str, str]) -> str:
             code="idDoesNotExist",
             message="No record has this identifier.",
         )
-    raw, datestamp = found
     base_id, _ = _repository_identity()
     body = (
         "<GetRecord>"
         + _record_block(
-            _map(raw),
-            datestamp=datestamp,
+            found,
             base_id=base_id,
             headers_only=False,
             metadata_prefix=metadata_prefix,
@@ -907,6 +1122,12 @@ def handle(
     encoded inside the envelope per the OAI-PMH error-handling contract.
     """
 
+    mirror = _mirror()
+    if mirror is not None:
+        # The store serves whole or not at all (I-15): while it must not
+        # serve, every verb answers 503 + Retry-After, so a harvester keeps
+        # its token and its copy instead of reading a partial repository.
+        mirror.check_servable()
     items = query_items if query_items is not None else list(query_params.items())
     names = [k for k, _ in items]
     verb = query_params.get("verb") or ""

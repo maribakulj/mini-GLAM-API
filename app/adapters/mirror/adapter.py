@@ -385,8 +385,9 @@ def oai_entries(
     """Records and tombstones of ``window``, in ``(datestamp, id)`` order.
 
     Returns one page after the ``after`` cursor and the size of the whole
-    list. Tombstones are listed only without a set: a deletion carries no
-    collection (I-7 keeps the identifier and the date only).
+    list. A deletion carries no collection (I-7 keeps the identifier and
+    the date only), so it is listed in every list, sets included (I-15): a
+    harvester of one set must learn that a record it holds is gone.
     """
     live = _Where()
     _scope(live, scope)
@@ -401,8 +402,6 @@ def oai_entries(
         live.params.append(window.from_inclusive)
         gone_parts.append("t.deleted_at >= ?")
         gone_params.append(window.from_inclusive)
-    if window.collection is not None:
-        gone_parts.append("0")
     union = (
         "SELECT d.public_id AS pid, d.datestamp AS stamp, 0 AS gone, d.rowid AS rid "  # noqa: S608
         f"FROM {_ACTIVE} WHERE {live.sql()} "

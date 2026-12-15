@@ -450,7 +450,7 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 - **Admin UI is autoescaped Jinja2.** `templates.env.autoescape = True` is asserted explicitly, and no route builds HTML via string concatenation.
 - **Key labels are regex-validated** (`^[a-zA-Z0-9_.-]{1,64}$`) at creation and on status-action routes.
 - **Key roles.** Every API key is `public` (default) or `admin`. Only `admin` keys reach `/admin/*`, the admin UI login and `/metrics`; a partner key can never administer the service, and an admin key is refused (`403`) on the public API: it is not a partner key.
-- **Read-only, always.** Silene never writes to the engine it reads (decision D-2): imports write only to its own store (`mirror.enabled`), and while that store is off *Run now* and uploads answer `409 imports_unavailable`.
+- **Read-only, always.** Silene never writes to the engine it reads (decision D-2): imports write only to its own store, which a `backend: {type: mirror}` instance reads instead of an engine (decision I-15); against an engine, *Run now* and uploads answer `409 imports_unavailable`.
 - **No outbound call by default.** The update check (GitHub release API) is off until an operator turns it on in the dashboard's *Maintenance* card (`maintenance.release_check`, decision D-8); it then sends `User-Agent: Silene` with no version or instance identifier, once a day.
 - **`/metrics` is always protected** (decision DP-11): the admin key, or the `SILENE_METRICS_TOKEN` bearer token for a scraper.
 - **Nothing is published by default.** A fresh install answers `503 unpublished` on every public route without calling the backend; publishing needs a declared visibility, and its predicate is compiled into every backend request (see *Publication*).
@@ -532,7 +532,15 @@ All responses are JSON. Errors follow SPECS §19:
 > publication scope, and follows the public rate
 > limit. Dublin Core (`oai_dc`) metadataPrefix, the six verbs, `from`/`until`
 > (UTC, `YYYY-MM-DD` or `YYYY-MM-DDThh:mm:ssZ`) and resumption tokens for
-> paging; sets are not supported (`noSetHierarchy`). It needs a backend
+> paging. On Silene's own store (`backend: {type: mirror}`, decision
+> I-15) records and deletions are listed by commit datestamp
+> (`deletedRecord=persistent`), sets are the published collections,
+> deletions appear in every list (sets included), a list waits up to
+> 5 s for a synchronisation still committing (then `503`), and the
+> whole endpoint answers `503` + `Retry-After` while the store must not
+> serve; `oai.datestamp_field` and `oai.direct_completeness_acknowledged`
+> then do not apply. On an engine, sets are not supported
+> (`noSetHierarchy`) and the provider needs a backend
 > date field (`oai.datestamp_field`, or a direct `timestamps.updated_at`
 > mapping): `from`/`until` become a range query on it, records are
 > listed in datestamp order, and a harvest's upper bound is frozen at its
@@ -683,9 +691,10 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   the index are reported as warnings.
 - `/admin/ui/imports` — **Data imports** (Sprint 22-26), into
   **Silene's own store** (decisions D-1, D-2, lot L3), never into the
-  engine Silene reads. With `mirror.enabled: true`, *Run now* (UI and
-  `POST /admin/v1/imports/{id}/run`) queues a synchronisation job;
-  while the store is off it answers `409 imports_unavailable`. A
+  engine Silene reads. With `backend: {type: mirror}` (decision I-15),
+  *Run now* (UI and `POST /admin/v1/imports/{id}/run`) queues a
+  synchronisation job; against an engine it answers
+  `409 imports_unavailable`. A
   synchronisation projects each record before storing it: a record
   outside the visibility predicate or every published collection is not
   stored, only the fields approved for display are kept, and an

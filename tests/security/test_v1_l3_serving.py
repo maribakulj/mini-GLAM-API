@@ -3,8 +3,12 @@
 * a stored record is read back with only the fields the live publication
   still displays (withdrawing a field takes effect at once, D-1);
 * OAI lists records and deletions in commit-datestamp order, with a stable
-  cursor; a deletion is listed without a set; an identifier never served
-  leaves no trace (I-7);
+  cursor; a deletion is listed in every list, sets included (I-15); an
+  identifier never served leaves no trace (I-7);
+* the OAI-PMH endpoint serves the store: persistent deletions, sets are
+  the published collections, a list never passes an open write
+  transaction, and the whole endpoint answers 503 while the store must
+  not serve (I-15);
 * ``backend.type: mirror`` (I-15): the public API reads the store, with no
   engine call; a mirror backend takes no URL, index or credentials;
   publishing needs something synchronised (``409 mirror_empty``).
@@ -145,8 +149,11 @@ def test_oai_windows_and_sets(store: MirrorStore) -> None:
         after=None,
         limit=9,
     )
-    # A deletion carries no collection: listed without a set only.
-    assert [e.public_id for e in in_set] == ["pub-1"]
+    # A deletion carries no collection: it is listed in every set (I-15).
+    assert [(e.public_id, e.record is None) for e in in_set] == [
+        ("pub-1", False),
+        ("pub-2", True),
+    ]
     before, total = oai_entries(
         adapter, open_scope(), OaiWindow(until_exclusive=stamp.datestamp), after=None, limit=9
     )
@@ -562,3 +569,195 @@ def test_the_admin_status_tells_each_source_state(
             "visibility_deadline": None,
         }
     ]
+
+
+# ---------------------------------------------------------------------------
+# L3-e4: the OAI-PMH endpoint on the store (I-15)
+# ---------------------------------------------------------------------------
+
+_OAI = "{http://www.openarchives.org/OAI/2.0/}"
+
+
+@pytest.fixture
+def oai_mirror(mirror_mode: MirrorStore, monkeypatch: pytest.MonkeyPatch) -> MirrorStore:
+    from datetime import datetime, timedelta, timezone
+
+    from app import oai_provider
+    from app.dependencies import container
+
+    # A list stops at the start of the current second: records written by
+    # the test are two seconds old for the provider.
+    monkeypatch.setattr(
+        oai_provider, "_utcnow", lambda: datetime.now(timezone.utc) + timedelta(seconds=2)
+    )
+    cfg = container.config_manager.config
+    cfg.oai.enabled = True
+    cfg.oai.repository_identifier = "repo.example.org"
+    cfg.oai.admin_email = "oai@example.org"
+    cfg.publication.anonymous_capabilities = ["search", "oai"]
+    return mirror_mode
+
+
+def _oai(query: str) -> Any:
+    import xml.etree.ElementTree as ET
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    resp = TestClient(app).get(f"/v1/oai?{query}")
+    assert resp.status_code == 200, resp.text
+    return ET.fromstring(resp.text)
+
+
+def _oai_error(root: Any) -> str | None:
+    err = root.find(f"{_OAI}error")
+    return None if err is None else err.get("code")
+
+
+def _headers(root: Any, verb: str) -> list[tuple[str, str | None]]:
+    listing = root.find(f"{_OAI}{verb}")
+    assert listing is not None, _oai_error(root)
+    found = []
+    for header in listing.iter(f"{_OAI}header"):
+        identifier = header.findtext(f"{_OAI}identifier") or ""
+        found.append((identifier.rsplit(":", 1)[-1], header.get("status")))
+    return found
+
+
+def _delete(store: MirrorStore, *rids: str) -> None:
+    from app.dependencies import container
+    from app.sync.task import index_spec
+
+    active = store.active_generations()[0]
+    writer = MirrorWriter(store, index_spec(container.config))
+    time.sleep(0.002)  # a later transaction
+    writer.apply(Generation(active.source_id, active.gen_id), ChangeBatch(deletions=rids))
+
+
+def test_oai_identify_and_sets_on_the_store(oai_mirror: MirrorStore) -> None:
+    _sync(oai_mirror, _stored("1", "Un"))
+    root = _oai("verb=Identify")
+    identify = root.find(f"{_OAI}Identify")
+    assert identify.findtext(f"{_OAI}deletedRecord") == "persistent"
+    earliest = identify.findtext(f"{_OAI}earliestDatestamp")
+    assert earliest is not None and len(earliest) == 20 and earliest.endswith("Z")
+    sets = _oai("verb=ListSets").find(f"{_OAI}ListSets")
+    assert [(s.findtext(f"{_OAI}setSpec"), s.findtext(f"{_OAI}setName")) for s in sets] == [
+        ("main", "Main collection")
+    ]
+    assert _oai_error(_oai("verb=ListSets&resumptionToken=x")) == "badResumptionToken"
+
+
+def test_oai_lists_deletions_everywhere_with_second_datestamps(oai_mirror: MirrorStore) -> None:
+    _sync(oai_mirror, _stored("1", "Un"), _stored("2", "Deux"))
+    _delete(oai_mirror, "2")
+    expected = [("pub-1", None), ("pub-2", "deleted")]
+    root = _oai("verb=ListRecords&metadataPrefix=oai_dc")
+    assert _headers(root, "ListRecords") == expected
+    records = root.find(f"{_OAI}ListRecords").findall(f"{_OAI}record")
+    # A deletion has a header and no metadata (OAI-PMH 2.0 §2.5.1).
+    assert records[0].find(f"{_OAI}metadata") is not None
+    assert records[1].find(f"{_OAI}metadata") is None
+    for stamp in root.iter(f"{_OAI}datestamp"):
+        assert stamp.text is not None and len(stamp.text) == 20
+    in_set = _oai("verb=ListIdentifiers&metadataPrefix=oai_dc&set=main")
+    assert _headers(in_set, "ListIdentifiers") == expected
+    unknown = _oai("verb=ListIdentifiers&metadataPrefix=oai_dc&set=other")
+    assert _oai_error(unknown) == "badArgument"
+    future = _oai("verb=ListIdentifiers&metadataPrefix=oai_dc&from=9999-01-01")
+    assert _oai_error(future) == "noRecordsMatch"
+
+
+def test_oai_get_record_answers_a_deletion(oai_mirror: MirrorStore) -> None:
+    _sync(oai_mirror, _stored("1", "Un"), _stored("2", "Deux"))
+    _delete(oai_mirror, "2")
+    root = _oai("verb=GetRecord&metadataPrefix=oai_dc&identifier=oai:repo.example.org:pub-2")
+    assert _headers(root, "GetRecord") == [("pub-2", "deleted")]
+    live = _oai("verb=GetRecord&metadataPrefix=oai_dc&identifier=oai:repo.example.org:pub-1")
+    assert _headers(live, "GetRecord") == [("pub-1", None)]
+    formats = _oai("verb=ListMetadataFormats&identifier=oai:repo.example.org:pub-2")
+    assert _oai_error(formats) is None
+    missing = _oai("verb=GetRecord&metadataPrefix=oai_dc&identifier=oai:repo.example.org:pub-9")
+    assert _oai_error(missing) == "idDoesNotExist"
+
+
+def test_oai_tokens_resume_the_same_set(
+    oai_mirror: MirrorStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import oai_provider
+
+    monkeypatch.setattr(oai_provider, "DEFAULT_PAGE_SIZE", 1)
+    _sync(oai_mirror, _stored("1", "Un"), _stored("2", "Deux"), _stored("3", "Trois"))
+    seen: list[tuple[str, str | None]] = []
+    root = _oai("verb=ListIdentifiers&metadataPrefix=oai_dc&set=main")
+    while True:
+        seen += _headers(root, "ListIdentifiers")
+        token = root.find(f"{_OAI}ListIdentifiers").find(f"{_OAI}resumptionToken")
+        if token is None or not token.text:
+            break
+        assert token.get("completeListSize") == "3"
+        root = _oai(f"verb=ListIdentifiers&resumptionToken={token.text}")
+    assert seen == [("pub-1", None), ("pub-2", None), ("pub-3", None)]
+
+
+def test_an_unservable_store_closes_the_whole_oai_endpoint(
+    oai_mirror: MirrorStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.dependencies import container
+    from app.errors import AppError
+    from app.main import app
+
+    _sync(oai_mirror, _stored("1", "Un"))
+
+    def rebuilding() -> None:
+        raise AppError("publication_rebuilding", "rebuilding", status_code=503)
+
+    monkeypatch.setattr(container.adapter, "_guard", rebuilding)
+    for query in ("verb=Identify", "verb=ListSets", "verb=bogus"):
+        resp = TestClient(app).get(f"/v1/oai?{query}")
+        assert resp.status_code == 503
+        assert "Retry-After" in resp.headers
+
+
+def test_an_oai_list_waits_for_the_open_write_transaction(oai_mirror: MirrorStore) -> None:
+    from app import oai_provider
+    from app.errors import AppError
+
+    bound = "2026-12-15T10:00:01Z"
+    oai_mirror.transaction_time = "2026-12-15T10:00:00.500Z"
+    try:
+        with pytest.raises(AppError) as exc:
+            oai_provider._wait_for_commits(oai_mirror, bound, timeout=0.05)
+        assert exc.value.status_code == 503
+        # A transaction that started at or after the bound cannot date a
+        # record inside the list: no wait.
+        oai_mirror.transaction_time = "2026-12-15T10:00:01.000Z"
+        oai_provider._wait_for_commits(oai_mirror, bound, timeout=0.05)
+    finally:
+        oai_mirror.transaction_time = None
+    oai_provider._wait_for_commits(oai_mirror, bound, timeout=0.05)
+
+
+def test_oai_on_the_store_is_valid_against_the_xsd(oai_mirror: MirrorStore) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from tests._xsd import xsd_errors
+
+    _sync(oai_mirror, _stored("1", "Un"), _stored("2", "Deux"))
+    _delete(oai_mirror, "2")
+    client = TestClient(app)
+    for query in (
+        "verb=Identify",
+        "verb=ListSets",
+        "verb=ListRecords&metadataPrefix=oai_dc&set=main",
+        "verb=ListIdentifiers&metadataPrefix=oai_dc",
+        "verb=GetRecord&metadataPrefix=oai_dc&identifier=oai:repo.example.org:pub-2",
+        "verb=ListRecords&metadataPrefix=oai_dc&set=other",
+    ):
+        response = client.get(f"/v1/oai?{query}")
+        assert response.status_code == 200
+        assert xsd_errors(response.text) == [], query

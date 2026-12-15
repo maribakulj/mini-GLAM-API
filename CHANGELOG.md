@@ -64,7 +64,7 @@ Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.p
   `ready`. New endpoints `GET /admin/v1/jobs[/{id}]` and `POST
   /admin/v1/jobs/{id}/pause|resume|cancel|activate`.
 - **Synchronisation into the store (L3-d, decisions D-2, I-5 to I-8).**
-  Imports are no longer frozen: with `mirror.enabled: true` (new
+  Imports are no longer frozen: with `backend.type: mirror` (L3-e1;
   `mirror` block: `max_records` 300 000, `visibility_max_age_hours` 24,
   `overlap_seconds` 300, `page_size` 200), `POST
   /admin/v1/imports/{id}/run` and the UI *Run now* queue a `mirror_sync`
@@ -86,6 +86,32 @@ Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.p
   result never unpublishes (`empty_generation`); `mirror.max_records`
   bounds the store (`mirror_full`). `import_runs` is gone (migration
   16): a source's history is its jobs (`GET /admin/v1/imports/{id}/runs`).
+- **Public service on the store (L3-e, decision I-15).** `backend.type:
+  mirror` replaces `mirror.enabled`: the public API, `readyz` and
+  OAI-PMH read Silene's own store and never call an engine; that
+  backend takes no URL, index or credentials, and publishing it needs
+  an active generation (`409 mirror_empty`). A stored record is read
+  back with only the fields the live publication displays, and the scope
+  is the published collections. Each generation keeps the fingerprint
+  of the projection it was built with: once the publication changes,
+  every public read answers `503 publication_rebuilding` until a local
+  rebuild (a withdrawal) or a resynchronisation (anything else; a file
+  source must be uploaded again) catches up; incremental and upsert jobs
+  refuse another projection (`409 resync_required`), and a change in the
+  middle of a job fails it (`projection_changed`). Visibility freshness:
+  a full synchronisation is queued at 75 % of
+  `mirror.visibility_max_age_hours`; past it the publication is
+  suspended (`publication_suspended`) and resuming or publishing
+  answers `409 visibility_stale` (file sources are exempt).
+  `/admin/v1/status` reports each source's state. OAI-PMH on the store:
+  `deletedRecord=persistent`, datestamps are commit times that change
+  only when the public content does, sets are the published
+  collections, deletions are listed in every list (sets included), a
+  list waits up to 5 s for a synchronisation still committing
+  (`503 store_busy` otherwise), and the whole endpoint answers 503
+  while the store must not serve. `oai.datestamp_field` and
+  `oai.direct_completeness_acknowledged` are direct-mode settings. Tests:
+  `tests/security/test_v1_l3_serving.py`.
 
 ### V1 conformity, lot L2: connector contracts
 
