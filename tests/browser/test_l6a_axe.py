@@ -4,9 +4,9 @@ Rules tagged ``wcag2a``, ``wcag2aa``, ``wcag21aa`` and ``wcag22aa``: a
 ``serious`` or ``critical`` violation fails the page; the others are
 written to the report (``SILENE_AXE_REPORT_DIR``, the CI artifact).
 
-The pages of the Omeka S assistant that need a site (information to
-show, copy, publication, published) are reached by going through it,
-against a stand-in Omeka S on a real socket, with its own server.
+The screens of the simple assistant that need a source (collections,
+records, copy, access, verification, go-live) are reached by going
+through it, in ``tests/browser/test_l6f_assistant.py`` (lot L6-f).
 """
 
 from __future__ import annotations
@@ -16,12 +16,8 @@ from typing import Any
 
 import pytest
 
-from app.config.models import AppConfig
-from tests._uvicorn import running_app
 from tests.browser._axe import blocking, describe, run_axe, write_report
-from tests.browser._harness import LANGS, SIGNED_IN_PAGES, SIGNED_OUT_PAGES, new_context
-from tests.browser._keyboard import walk
-from tests.browser._omeka import fake_omeka
+from tests.browser._harness import LANGS, SIGNED_IN_PAGES, SIGNED_OUT_PAGES
 
 pytestmark = pytest.mark.browser
 
@@ -82,77 +78,3 @@ def test_the_error_page_has_no_serious_violation(
     assert "/admin/ui/setup/start" in page.url
     assert page.get_attribute("html", "lang") == lang
     _check(page, f"{lang}/admin/ui/setup/start-csrf-refused")
-
-
-@pytest.mark.parametrize("lang", LANGS)
-def test_the_omeka_assistant_has_no_serious_violation(
-    chromium: Any, tmp_path_factory: pytest.TempPathFactory, lang: str
-) -> None:
-    """Address, detection, information to show, copy, publication, published, dashboard."""
-    home = tmp_path_factory.mktemp(f"omeka-{lang}")
-    found: dict[str, list[dict[str, Any]]] = {}
-    with fake_omeka() as site, running_app(AppConfig(), home) as port:
-        base = f"http://127.0.0.1:{port}"
-        context = new_context(chromium, base, lang, signed_in=True)
-        try:
-            page = context.new_page()
-            prefix = f"{base}/admin/ui/setup/omeka"
-
-            def check(step: str) -> None:
-                assert page.get_attribute("html", "lang") == lang, step
-                found[step] = _violations(page, f"{lang}/admin/ui/setup/omeka/{step}")
-
-            page.goto(prefix)
-            page.fill("#omeka-address", site)
-            page.click("form[action$='/detect'] button[type=submit]")
-            page.wait_for_selector("#omeka-detected")
-            check("detected")
-
-            page.click("form[action$='/connect'] button[type=submit]")
-            page.wait_for_url(f"{prefix}/*/fields")
-            check("fields")
-
-            for name in ("title", "description", "creators"):
-                page.check(f"input[name=show][value={name}]")
-            page.click("form[action$='/fields'] button[type=submit]")
-            page.wait_for_url(f"{prefix}/*/copy")
-            check("copy")
-
-            # No automatic refresh (WCAG 2.2.1): the operator asks for it.
-            for _ in range(100):
-                if page.locator("a.button[href$='/publish']").count():
-                    break
-                page.wait_for_timeout(200)
-                page.goto(page.url)
-            check("copy-done")
-
-            page.click("a.button[href$='/publish']")
-            page.wait_for_url(f"{prefix}/*/publish")
-            check("publish")
-
-            page.check("input[name=access][value=private]")
-            page.click("form[action$='/publish'] button[type=submit]")
-            page.wait_for_selector(".success")
-            check("published")
-
-            # The dashboard of the published mirror (lot L6-d): synchronised,
-            # served privately, the suspend button; then the keyboard.
-            page.goto(f"{base}/admin/ui")
-            assert page.get_attribute("#ind-sync-last_success", "data-level") == "ok"
-            assert page.locator("form[action$='/publication/suspend']").count() == 1
-            found["dashboard"] = _violations(page, f"{lang}/admin/ui#mirror-published")
-            page.reload()
-            walk(page, f"{lang}/admin/ui#mirror-published")
-        finally:
-            context.close()
-    failing = {step: describe(v) for step, v in found.items() if v}
-    assert not failing, failing
-    assert set(found) == {
-        "detected",
-        "fields",
-        "copy",
-        "copy-done",
-        "publish",
-        "published",
-        "dashboard",
-    }

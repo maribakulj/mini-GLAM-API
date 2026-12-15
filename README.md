@@ -28,7 +28,7 @@ Silene is the middle layer that makes this possible. It sits between the public 
 > answer by itself — it is a publication layer, not a content
 > management system. The usual low-cost pairing is to install
 > [Omeka S](https://omeka.org/s/) (free, open-source, widely used for
-> small heritage collections) and point the Silene *Omeka S assistant*
+> small heritage collections) and point the Silene *setup assistant*
 > at it: Silene reads Omeka S through its REST API (lot L4), copies the
 > records into its own store and publishes only what you approve.
 > Omeka handles the CMS + storage side; Silene handles the public API
@@ -950,10 +950,11 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   `POST /admin/v1/backups/upload`. The dashboard, the wizard and this
   page name the source **credentials to re-enter** after a restore (a
   backup never holds a secret).
-- `/admin/ui/setup` — **setup**: the interface language (choosing one
-  previews it for this browser only; *Make it the default* then saves it
-  in the active configuration), the Omeka S assistant and the way to the
-  expert configuration.
+- `/admin/ui/setup` — **setup**: screen 0 of the setup assistant
+  below (the interface language, previewed for this browser only until
+  *Make it the default* saves it in the active configuration; a local
+  trial or a service; the system check) and the way to the expert
+  configuration.
 - `/admin/ui/setup/backend` — **expert configuration** (8 steps, SPECS §26): a guided
   flow covering backend → source → mapping → access (publication
   status and visibility) → fields (one row per field, one checkbox per
@@ -981,32 +982,79 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   non-date datestamp blocks publication with one message per field.
   An identifier stored only in `_id` and mapped fields missing from
   the index are reported as warnings.
-- `/admin/ui/setup/omeka` — **Omeka S assistant** (lot L4-d, spec V1
-  §5), linked from the setup wizard: four short steps without technical
-  vocabulary, in English and French. *Address*: the site, a public site
-  under `/s/<site>` or its `/api`, checked by the registry's anonymous,
-  bounded detection; only a confirmed or probable Omeka S goes on
-  (`422 not_omeka_s` otherwise, with nothing set up). *Information to
-  show*: the first time, the configuration moves to
-  `backend: {type: mirror}` unpublished, with Omeka's anonymous API as
-  the public scope (`verified_public_surface`), the `omeka-s-dcterms-v1`
-  mapping profile and nothing approved for display, and one `omeka_s`
-  source is declared; the L4-c proposal is shown on a fresh sample with
-  three records before and after, and the operator ticks what to show
-  (nothing is ticked by default, MAP-02). The ticked fields are mapped
-  and approved for display (and for search, for title, description,
-  creators, contributors and subjects) in one `apply_config`. *Copy*: a
-  full synchronisation job; its page shows the progress when asked
-  (*Show the progress*: no automatic refresh, WCAG 2.2.1); a
-  failure (`source_changed`, an unreachable site...) is a plain message
-  with a *Run the copy* button. *Publication*: once the copy matches the
-  configuration and holds at least one item (`409 sync_pending`,
-  `409 mirror_empty` otherwise), the status chosen (private by default,
-  partners or public) is applied and a record URL is given to try. The
-  assistant never replaces a publication served from an engine
-  (`409 publication_in_service`) nor takes over a configuration that
-  declares other sources (`409 other_sources_declared`); coming back
-  with the same address resumes the same source.
+- `/admin/ui/setup` to `/admin/ui/setup/sources/{id}/service` — the
+  **setup assistant** (lot L6-f, spec V1 §5.2, §5.3; decisions I-36,
+  I-37): seven screens without technical vocabulary, in French and in
+  English, from an address or a file to a public API that answers.
+  Where it stands is kept per source in the state database (never a
+  secret); until the go-live the live configuration is the draft,
+  unpublished, and every change writes a revision.
+  0. *Welcome* (`/admin/ui/setup`): language; a **local trial** (this
+     computer only) or a **service**; the system check (data folder,
+     free space against what a first copy needs, folder private and
+     writable, local store with full-text search, port, version). A
+     blocking check keeps the assistant from going on
+     (`409 system_not_ready`), with what to do.
+  1. *Connection* (`/admin/ui/setup/connect`): an address, or a file
+     (CSV or Dublin Core XML, sent as a form upload, kept under
+     `SILENE_HOME/tmp` until its copy ends). The registry's anonymous,
+     bounded detection routes the address: **Omeka S** (4.1 ≤ v < 4.3)
+     takes the simple path; an **OAI-PMH** repository takes it in
+     generic mode once the operator confirms that what the repository
+     shows without a password is meant for publication; an
+     **Elasticsearch, OpenSearch or Solr** cluster is explained and sent
+     to the expert configuration (never a failure, I-36); anything else
+     (software not recognised, a password asked, a version not tested,
+     software without a simple path) gets the §5.3 message and the
+     **support sheet**.
+  2. *Collections* (`…/sources/{id}/collections`): Omeka S item sets,
+     OAI-PMH sets, or the file; each with a measured count (by the
+     source or by the copy, never a subtraction) and a few titles;
+     *records without collection* is an entry like the others. Nothing
+     is ticked; one collection at least, or a collection measured empty
+     accepted explicitly. Silene copies the **whole source**; the
+     collections ticked are the **publication scope**
+     (`publication.scope.collections[].published`): changing them is a
+     new revision, never a new copy, and a record moved out of every
+     published collection stops being served after the next
+     synchronisation (I-37).
+  3. *Records* (`…/records`, then `…/copy`): the mapping proposal on
+     three records, before and after; the operator ticks what to show
+     (nothing ticked by default, MAP-02); a stable identifier is required
+     (`400 record_identifier_missing`); fields Silene could not place are
+     counted (*N pieces of information need your choice*). Then the copy,
+     a full synchronisation job, followed on request (no automatic
+     refresh).
+  4. *Publication* (`…/publication`): private (default), partners or
+     public, checked against the visibility of the source; refused while
+     the copy does not match the choices (`409 sync_pending`).
+  5. *Verification* (`…/verification`): the candidate configuration,
+     whole, on the copy Silene would serve (INS-12): validity,
+     visibility, published collections, copy freshness, identifier, a
+     real search, a facet count and a record lookup through the
+     publication policy. Warnings (records set aside, records outside
+     every collection, a key to create) are accepted apart. The report is
+     bound to the candidate's fingerprint (configuration, source, copy).
+  6. *Go-live* (`…/service`): *Publish* is offered only for a
+     verification of the candidate as it stands (`409
+     verification_required` otherwise, INS-11, e.g. after a mapping
+     change); one `apply_config`; publishing an unchanged configuration
+     writes nothing. A record and a search are then read through the
+     live publication, with the public URLs to try; a local trial says
+     it answers on this computer only.
+
+  The assistant never replaces a publication served from an engine
+  (`409 publication_in_service`), never lifts a suspension, never takes
+  over a configuration that declares another source (`409
+  other_sources_declared`); coming back with the same address resumes
+  the same source, and *Start again with another source* withdraws one not yet in
+  service. **Support sheet** (`/admin/ui/setup/support-sheet`, printable,
+  and `/admin/ui/setup/support-sheet.txt`): for the person who runs the
+  source, in the operator's language: the software recognised and its
+  probable version, the interface to enable and the minimal access to
+  grant (from the registry), the address cut of any user, password,
+  query string or fragment. It reads nothing of the configuration, the
+  keys or the environment.
 - `/admin/ui/imports` — **Data imports** (Sprint 22-26), into
   **Silene's own store** (decisions D-1, D-2, lot L3), never into the
   engine Silene reads. With `backend: {type: mirror}` (decision I-15),
@@ -1203,8 +1251,8 @@ a subprocess (`tests/_uvicorn.py`), never `TestClient`. It runs
 [axe-core](https://github.com/dequelabs/axe-core) (vendored and pinned
 by SHA-256 in `tests/browser/vendor/`, MPL-2.0, never distributed) with
 the `wcag2a`, `wcag2aa`, `wcag21aa` and `wcag22aa` rules on every admin
-page, signed in or not, in French and in English, the Omeka S assistant
-included (against a stand-in Omeka S): a `serious` or `critical`
+page, signed in or not, in French and in English, every screen of the
+setup assistant included: a `serious` or `critical`
 violation fails, the others go to the report written under
 `SILENE_AXE_REPORT_DIR` when it is set. The keyboard tests check the
 skip link on the first Tab, the tab order of the navigation and of every
@@ -1213,6 +1261,15 @@ language tests (L6-e) check that every page in French shows no phrase of
 the English catalogue nor an English-only word, and that every page in
 English shows no phrase of the French catalogue (text and visible
 attributes, outside elements marked with another `lang`).
+The assistant tests (L6-f, `tests/browser/test_l6f_assistant.py`) go
+through the seven screens in French and in English for a CSV file, an
+OAI-PMH repository (recorded responses replayed on a real socket: two
+sets, a deleted record) and Omeka S (recorded 4.2.1 responses,
+`tests/_replay.py`), each page checked by axe, the keyboard, the
+language and the simple-mode vocabulary tests, until the public API
+answers. `tests/browser/test_l6f_qualification_omeka.py` (marker
+`qualification`) drives the same path against a real Omeka S named by
+`SILENE_QUAL_OMEKA_URL`, in the qualification workflow.
 Without Playwright or a Chromium it can launch, the suite is skipped;
 `SILENE_TEST_BROWSER=required` (the CI `browser` job, a release gate)
 turns that into a failure.

@@ -53,7 +53,7 @@ SIGNED_IN_PAGES = (
     "/admin/ui/help",
     "/admin/ui/setup",
     "/admin/ui/setup/backend",
-    "/admin/ui/setup/omeka",
+    "/admin/ui/setup/connect",
 )
 
 
@@ -154,7 +154,12 @@ def test_the_browser_marker_is_registered_and_carried() -> None:
             if isinstance(node, ast.Assign)
             and any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in node.targets)
         ]
-        assert marks == ["pytest.mark.browser"], module.name
+        # The marker alone, or first of a list (a qualification module
+        # also carries ``qualification`` and its skip condition).
+        assert len(marks) == 1, module.name
+        assert marks[0] == "pytest.mark.browser" or marks[0].startswith("[pytest.mark.browser,"), (
+            module.name
+        )
 
 
 def test_the_browser_suite_never_uses_testclient() -> None:
@@ -273,7 +278,7 @@ def test_the_login_page_has_the_skip_link_too(client: TestClient) -> None:
         ("/admin/ui", "/admin/ui"),
         ("/admin/ui/keys", "/admin/ui/keys"),
         ("/admin/ui/setup", "/admin/ui/setup"),
-        ("/admin/ui/setup/omeka", "/admin/ui/setup"),
+        ("/admin/ui/setup/connect", "/admin/ui/setup"),
     ],
 )
 def test_the_navigation_marks_the_current_page(
@@ -286,7 +291,7 @@ def test_the_navigation_marks_the_current_page(
 
 
 def test_the_wizards_mark_the_current_step(client: TestClient, admin_ui_session: str) -> None:
-    for path in ("/admin/ui/setup/backend", "/admin/ui/setup/omeka"):
+    for path in ("/admin/ui/setup/backend", "/admin/ui/setup/connect", "/admin/ui/setup"):
         text = client.get(path).text
         steps = re.search(r'<ol class="wizard-steps"[^>]*>(.*?)</ol>', text, re.S)
         assert steps is not None, path

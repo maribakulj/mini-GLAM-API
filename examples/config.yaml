@@ -163,6 +163,9 @@ publication:
       - id: main
         label: Main collection
         # predicate: {field: fonds.keyword, values: ["Fonds Dupont"]}
+        # published: false keeps a collection declared but not served
+        # (decision I-37: the scope is what is published, not what is read).
+        published: true
     visibility:
       # undeclared publishes nothing. field_predicate puts "<field> is one
       # of <values>" in every backend request; a record without the field

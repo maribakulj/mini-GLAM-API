@@ -318,11 +318,6 @@ EN: dict[str, str] = {
         "variable that holds the engine's password."
     ),
     # Setup home page
-    "setup.title": "Set up Silene",
-    "setup.lead": (
-        "Choose the language of the console, then the way your catalogue is published. "
-        "Nothing changes in the active configuration before you confirm it."
-    ),
     "setup.language.title": "Language of the console",
     "setup.language.lead": (
         "Your choice applies to you at once. Making it the default for every visitor (the "
@@ -679,11 +674,6 @@ FR: dict[str, str] = {
         "contient le mot de passe du moteur."
     ),
     # Page d'accueil de la configuration
-    "setup.title": "Configurer Silene",
-    "setup.lead": (
-        "Choisissez la langue de la console, puis la façon de publier votre catalogue. Rien ne "
-        "change dans la configuration active avant que vous ne le confirmiez."
-    ),
     "setup.language.title": "Langue de la console",
     "setup.language.lead": (
         "Votre choix s'applique aussitôt à vous. En faire la langue par défaut de tous les "

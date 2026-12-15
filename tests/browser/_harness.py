@@ -42,7 +42,7 @@ SIGNED_IN_PAGES = (
     "/admin/ui/setup/keys",
     "/admin/ui/setup/test",
     "/admin/ui/setup/done",
-    "/admin/ui/setup/omeka",
+    "/admin/ui/setup/connect",
 )
 # Signed out: the sign-in page, and the same page refusing a used link.
 SIGNED_OUT_PAGES = (("/admin/login", 200), ("/admin/setup-otp/expired-link", 401))

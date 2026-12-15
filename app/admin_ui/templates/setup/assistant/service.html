@@ -1,0 +1,26 @@
+{% extends "setup/assistant/_layout.html" %}
+{% block step %}
+{% if src is defined %}
+<div class="panel" id="assistant-service">
+  <h3>{{ t('assistant.service.title') }}</h3>
+  <ul>
+    <li>{{ t('assistant.publication.collections') }} {% for c in collections %}{{ c.label }}{% if not loop.last %}, {% endif %}{% endfor %}</li>
+    <li>{{ t('assistant.publication.fields') }} {% for name in shown %}{{ label(name) }}{% if not loop.last %}, {% endif %}{% endfor %}</li>
+    {% if count is not none %}<li>{{ t('assistant.service.count').replace('{count}', fmt_number(count)) }}</li>{% endif %}
+    {% if access %}<li>{{ t('assistant.service.access') }} {{ t('assistant.publication.' ~ access) }}</li>{% endif %}
+  </ul>
+  {% if readiness.ok %}
+  <form class="inline-form" method="post" action="{{ prefix }}/sources/{{ source_id }}/service">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <button type="submit" id="assistant-publish">{{ t('assistant.service.submit') }}</button>
+  </form>
+  {% else %}
+  <p class="warning" role="status" id="assistant-not-ready">{{ t('assistant.service.reason.' ~ readiness.reason) }}</p>
+  <p><a href="{{ prefix }}/sources/{{ source_id }}/verification">{{ t('assistant.service.to_verify') }}</a></p>
+  {% endif %}
+</div>
+{% else %}
+<p><a href="{{ prefix }}/connect">{{ t('assistant.back.connect') }}</a></p>
+<p><a href="/admin/ui">{{ t('assistant.back.dashboard') }}</a></p>
+{% endif %}
+{% endblock %}

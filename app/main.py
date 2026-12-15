@@ -27,11 +27,11 @@ from app.admin_api.keys import router as admin_keys_router
 from app.admin_api.mapping import router as admin_mapping_router
 from app.admin_api.releases import router as admin_releases_router
 from app.admin_api.routes import router as admin_router
+from app.admin_ui.assistant_routes import router as admin_ui_assistant_router
 from app.admin_ui.dashboard_routes import router as admin_ui_dashboard_router
 from app.admin_ui.history_routes import router as admin_ui_history_router
 from app.admin_ui.maintenance_routes import router as admin_ui_maintenance_router
 from app.admin_ui.network_routes import router as admin_ui_network_router
-from app.admin_ui.omeka_routes import router as admin_ui_omeka_router
 from app.admin_ui.routes import router as admin_ui_router
 from app.admin_ui.setup_service import SetupDraftService
 from app.config.revisions import ServingLock
@@ -260,8 +260,8 @@ app.include_router(admin_jobs_router)
 app.include_router(admin_ui_router)
 # /admin/ui (lot L6-d): the dashboard's seven zones.
 app.include_router(admin_ui_dashboard_router)
-# /admin/ui/setup/omeka (lot L4-d): the simple Omeka S assistant.
-app.include_router(admin_ui_omeka_router)
+# /admin/ui/setup/connect, /sources/{id}/... (lot L6-f): the simple assistant.
+app.include_router(admin_ui_assistant_router)
 # /admin/ui/network (lot L7-b): public address, proxies, Host (spec V1 §4.2).
 app.include_router(admin_ui_network_router)
 # /admin/ui/config/history (lot L6-b): the History page.

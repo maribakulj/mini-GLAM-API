@@ -73,7 +73,7 @@ EXPERT_PREFIXES = (
 SIMPLE_PAGES = (
     "/admin/ui",
     "/admin/ui/setup",
-    "/admin/ui/setup/omeka",
+    "/admin/ui/setup/connect",
     "/admin/ui/network",
     "/admin/ui/keys",
     "/admin/ui/maintenance",
@@ -341,8 +341,7 @@ def _scan_codes() -> tuple[set[str], set[str]]:
 KNOWN_DYNAMIC_SITES = {
     # The code of the job that failed (``job.error_code``): AppError codes,
     # or the executor's own (``JOB_CODES``).
-    "app/admin_ui/omeka_routes.py:state.error_code or 'cancelled'",
-    "app/admin_ui/omeka_routes.py:state.error_code",
+    "app/admin_ui/assistant_routes.py:found.error_code",
     # ``space_code=`` / ``code=`` literals at the callers (scanned above).
     "app/update/backup.py:code",
     "app/publication/history.py:code",

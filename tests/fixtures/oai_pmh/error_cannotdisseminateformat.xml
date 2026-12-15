@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
+  <responseDate>2026-12-14T10:00:00Z</responseDate>
+  <request>http://oai.example.org/oai</request>
+  <error code="cannotDisseminateFormat">cannotDisseminateFormat</error>
+</OAI-PMH>

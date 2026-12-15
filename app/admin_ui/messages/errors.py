@@ -119,9 +119,39 @@ EN: dict[str, str] = {
         "Silene keeps no copy of an uploaded file: there is no example to show. Upload the "
         "file again."
     ),
-    "errors.not_omeka_s": "This address does not answer as a supported Omeka S site.",
     "errors.other_sources_declared": (
-        "Silene already has other sources: this assistant sets up a single Omeka S site."
+        "Silene already has other sources: this assistant sets up a single source. Use the "
+        "Data imports and Mapping pages instead."
+    ),
+    # The simple assistant (lot L6-f)
+    "errors.acknowledgement_required": (
+        "Confirm that what this source holds may be published: Silene cannot tell it by itself."
+    ),
+    "errors.source_not_recognised": (
+        "This address does not answer as a source this assistant can set up: check it, or "
+        "prepare the support sheet."
+    ),
+    "errors.collection_selection_required": "Tick at least one collection to publish.",
+    "errors.empty_collection_not_accepted": (
+        "A collection you ticked holds no record: tick Publish it even though it is empty, "
+        "or untick it."
+    ),
+    "errors.record_identifier_missing": (
+        "The records have no identifier Silene can rely on: without one they cannot be kept "
+        "apart. Choose it on the field correspondence page."
+    ),
+    "errors.publication_invalid": (
+        "These settings could not be published as they are: go back over the previous screens."
+    ),
+    "errors.sync_pending": (
+        "The copy of your source with the information you chose is not finished yet: "
+        "follow it on the copy screen."
+    ),
+    "errors.verification_required": (
+        "Run the checks on the settings as they stand now before publishing."
+    ),
+    "errors.system_not_ready": (
+        "This computer is not ready for Silene yet: fix the points marked To fix above."
     ),
     # Publication
     "errors.unpublished": "Nothing is published yet.",
@@ -173,7 +203,6 @@ EN: dict[str, str] = {
         "The source changed while it was read. Nothing was withdrawn: run the synchronisation "
         "again."
     ),
-    "errors.sync_pending": "The copy of the source is not finished yet. Wait for it.",
     "errors.full_only": "This source is synchronised in full only.",
     "errors.run_required": "This source is synchronised by running it, not by sending a file.",
     "errors.upload_required": "This source is synchronised by sending its file again.",
@@ -420,9 +449,42 @@ FR: dict[str, str] = {
         "Silene ne garde aucune copie d'un fichier envoyé : il n'y a pas d'exemple à montrer. "
         "Envoyez de nouveau le fichier."
     ),
-    "errors.not_omeka_s": "Cette adresse ne répond pas comme un site Omeka S pris en charge.",
     "errors.other_sources_declared": (
-        "Silene a déjà d'autres sources : cet assistant configure un seul site Omeka S."
+        "Silene a déjà d'autres sources : cet assistant configure une seule source. "
+        "Utilisez plutôt les pages Imports de données et Mapping."
+    ),
+    # L'assistant simple (lot L6-f)
+    "errors.acknowledgement_required": (
+        "Confirmez que ce que contient cette source peut être publié : Silene ne peut pas "
+        "le savoir seul."
+    ),
+    "errors.source_not_recognised": (
+        "Cette adresse ne répond pas comme une source que cet assistant sait configurer : "
+        "vérifiez-la, ou préparez la fiche d'assistance."
+    ),
+    "errors.collection_selection_required": "Cochez au moins une collection à publier.",
+    "errors.empty_collection_not_accepted": (
+        "Une collection cochée ne contient aucune notice : cochez La publier même si elle "
+        "est vide, ou décochez-la."
+    ),
+    "errors.record_identifier_missing": (
+        "Les notices n'ont pas d'identifiant sur lequel Silene puisse compter : sans lui, "
+        "elles ne peuvent pas être distinguées. Choisissez-le sur la page de "
+        "correspondance des champs."
+    ),
+    "errors.publication_invalid": (
+        "Ces réglages ne peuvent pas être publiés tels quels : revenez sur les écrans précédents."
+    ),
+    "errors.sync_pending": (
+        "La copie de votre source avec les informations choisies n'est pas encore "
+        "terminée : suivez-la sur l'écran de la copie."
+    ),
+    "errors.verification_required": (
+        "Lancez les vérifications sur les réglages tels qu'ils sont maintenant avant de publier."
+    ),
+    "errors.system_not_ready": (
+        "Cet ordinateur n'est pas encore prêt pour Silene : corrigez les points marqués "
+        "À corriger ci-dessus."
     ),
     # Publication
     "errors.unpublished": "Rien n'est encore publié.",
@@ -476,7 +538,6 @@ FR: dict[str, str] = {
     "errors.source_changed": (
         "La source a changé pendant sa lecture. Rien n'a été retiré : relancez la synchronisation."
     ),
-    "errors.sync_pending": "La copie de la source n'est pas encore terminée. Patientez.",
     "errors.full_only": "Cette source se synchronise seulement en entier.",
     "errors.run_required": (
         "Cette source se synchronise en la lançant, pas en envoyant un fichier."

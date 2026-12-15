@@ -10,15 +10,18 @@ name: Qualification
 on:
   pull_request:
     # What the suite exercises: the connector and its registry, the
-    # synchronisation and the store it writes, the mapping, the Omeka S
-    # assistant, and every public surface the canary crawl reads.
+    # synchronisation and the store it writes, the mapping, the simple
+    # assistant (lot L6-f), and every public surface the canary crawl reads.
     paths:
       - "app/connectors/**"
       - "app/sync/**"
       - "app/store/**"
       - "app/mapping/**"
       - "app/mappers/**"
-      - "app/admin_ui/omeka*"
+      - "app/admin_ui/assistant/**"
+      - "app/admin_ui/assistant_routes.py"
+      - "app/admin_ui/templates/setup/assistant/**"
+      - "tests/browser/test_l6f_qualification_omeka.py"
       - "app/public_api/**"
       - "app/adapters/mirror/**"
       - "scripts/qualification/**"
@@ -107,6 +110,20 @@ jobs:
             --dataset "$SILENE_QUAL_DATASET" --instance-dir "$SILENE_QUAL_OMEKA_DIR"
           echo "SILENE_QUAL_OMEKA_IDS=$SILENE_QUAL_OMEKA_DIR/omeka-ids.json" >> "$GITHUB_ENV"
 
+      - name: Install Chromium (the build the locked playwright expects)
+        run: python -m playwright install --with-deps chromium
+
+      # Lot L6-f: an operator's browser takes the simple assistant from
+      # screen 0 to the go-live on this instance, before the destructive
+      # tests change it.
+      - name: The simple assistant in a browser
+        env:
+          SILENE_TEST_BROWSER: required
+          SILENE_AXE_REPORT_DIR: ${{ runner.temp }}/axe-report-omeka_s-${{ matrix.version }}
+        run: >-
+          pytest -m "browser and qualification" --no-cov -p no:randomly
+          tests/browser/test_l6f_qualification_omeka.py
+
       - name: Qualification tests
         env:
           # The instance is thrown away: TST-16 may delete items at the source.
@@ -122,4 +139,5 @@ jobs:
             ${{ runner.temp }}/qualification-report-omeka_s-${{ matrix.version }}.json
             ${{ runner.temp }}/silene-qualification/omeka-${{ matrix.version }}/omeka-ids.json
             ${{ runner.temp }}/silene-qualification/omeka-${{ matrix.version }}/php-server.log
+            ${{ runner.temp }}/axe-report-omeka_s-${{ matrix.version }}
           if-no-files-found: ignore

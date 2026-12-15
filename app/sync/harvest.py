@@ -164,6 +164,13 @@ def _keyed(header_id: str, docs: list[dict[str, Any]]) -> list[tuple[str, dict[s
     return out
 
 
+# The sets a harvested record belongs to, as the repository lists them in
+# its header, or ``NO_SET`` (decision I-37: a collection predicate selects
+# them; ``@`` cannot start a setSpec, nor a source field Silene reads).
+SETS_FIELD = "@sets"
+NO_SET = "@none"
+
+
 def parse_page(root: ET.Element, parser: RecordParser) -> HarvestedPage:
     page = HarvestedPage(response_date=_text(root.find("oai:responseDate", _NS)) or None)
     error = root.find("oai:error", _NS)
@@ -194,6 +201,9 @@ def parse_page(root: ET.Element, parser: RecordParser) -> HarvestedPage:
             continue
         produced = parser(header, record.find("oai:metadata", _NS))
         docs = [d for d in (produced if isinstance(produced, list) else [produced]) if d]
+        sets = [s for s in (_text(e) for e in header.findall("oai:setSpec", _NS)) if s]
+        for doc in docs:
+            doc[SETS_FIELD] = sets or [NO_SET]
         page.upserts.extend(_keyed(header_id, docs))
     token_el = records.find("oai:resumptionToken", _NS)
     page.token = (_text(token_el) or None) if token_el is not None else None

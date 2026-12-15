@@ -50,7 +50,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from app.errors import AppError
-from app.sync.harvest import fetch
+from app.sync.harvest import NO_SET, SETS_FIELD, fetch
 
 PAGE_SIZE = 100
 MAX_PAGES = 10_000
@@ -306,6 +306,33 @@ def public_item_sets(client: httpx.Client, url: str, **kwargs: Any) -> dict[str,
     return found
 
 
+def items_in_set(
+    client: httpx.Client,
+    url: str,
+    set_id: str,
+    per_page: int,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+    deadline: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> tuple[list[dict[str, Any]], int]:
+    """The first public items of item set ``set_id`` and how many it holds (lot L6-f).
+
+    Omeka S counts them itself (``Omeka-S-Total-Results``), anonymously:
+    a measured count, public items only.
+    """
+    params: dict[str, str | list[str]] = {
+        "item_set_id": str(set_id),
+        "page": "1",
+        "per_page": str(max(1, per_page)),
+        "sort_by": "id",
+        "sort_order": "asc",
+    }
+    return _get_list(
+        client, api_base(url) + "/items", params, sleep, deadline=deadline, clock=clock
+    )
+
+
 def resource_classes(client: httpx.Client, url: str, **kwargs: Any) -> dict[int, str]:
     """``{o:id: term}`` of the resource classes (public vocabulary metadata)."""
     found: dict[int, str] = {}
@@ -476,6 +503,10 @@ def flatten_item(item: dict[str, Any], vocabulary: Vocabulary) -> tuple[str, dic
             doc["item_sets"] = public
             doc["item_set_titles"] = [vocabulary.item_sets[s] for s in public]
             doc["collection"] = doc["item_set_titles"][0]
+        # The public item sets, for the collections of the scope (I-37).
+        doc[SETS_FIELD] = public or [NO_SET]
+    else:
+        doc[SETS_FIELD] = [NO_SET]
     for name, key in (("created", "o:created"), ("modified", "o:modified")):
         stamp = _date(item, key)
         if stamp is not None:

@@ -559,6 +559,33 @@ class SQLiteStore:
         with self._connect() as conn:
             conn.execute("DELETE FROM setup_drafts WHERE key_id = ?", (key_id,))
 
+    # -- The simple assistant (lot L6-f) --------------------------------------
+    def load_assistant_state(self) -> dict[str, object] | None:
+        """Where the simple assistant stands; ``None`` if it never started."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT payload FROM assistant_state WHERE id = 1").fetchone()
+        if row is None:
+            return None
+        try:
+            data = json.loads(row["payload"])
+        except (ValueError, TypeError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def save_assistant_state(self, payload: dict[str, object]) -> None:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO assistant_state (id, payload, updated_at) VALUES (1, ?, ?) "
+                "ON CONFLICT (id) DO UPDATE SET payload = excluded.payload, "
+                "updated_at = excluded.updated_at",
+                (json.dumps(payload, sort_keys=True), now_iso),
+            )
+
+    def delete_assistant_state(self) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM assistant_state WHERE id = 1")
+
     # -- First-run OTP tokens (Sprint 16) ------------------------------------
     def create_setup_otp(self, key_id: str, *, ttl_seconds: int = 300) -> str:
         """Mint a one-time token redeemable at ``/admin/setup-otp/{token}``.

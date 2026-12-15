@@ -197,9 +197,13 @@ def _scope(active: AppConfig, target: AppConfig) -> Verdict:
     if a.visibility != t.visibility:
         # Undeclared publishes nothing (SEC-01): narrower whatever it was.
         return "narrower" if t.visibility.strategy == "undeclared" else "wider"
-    collections_a = {c.model_dump_json() for c in a.collections}
-    collections_t = {c.model_dump_json() for c in t.collections}
-    if collections_t <= collections_a and collections_t != collections_a:
+    # Only what is published is exposed (I-37): a collection kept in the
+    # store but not published widens nothing.
+    collections_a = {c.model_dump_json() for c in a.collections if c.published}
+    collections_t = {c.model_dump_json() for c in t.collections if c.published}
+    if collections_t == collections_a:
+        return "equal"
+    if collections_t <= collections_a:
         return "narrower"
     return "wider"  # a label change included: not classified finer
 

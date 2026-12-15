@@ -998,7 +998,8 @@ def _render_wizard(
 
 @router.get("/ui/setup", response_class=HTMLResponse)
 def setup_landing(request: Request) -> Response:
-    """The setup home page: language, the Omeka S assistant, the expert configuration."""
+    """Screen 0 of the assistant (spec V1 §5.2): language, where Silene runs, the
+    system check; the way back to a source under way; the expert configuration."""
     _login = _require_login_key_id(request)
     if isinstance(_login, RedirectResponse):
         return _login
@@ -1034,10 +1035,13 @@ def _render_setup_landing(
     key_id = get_ui_key_id(request) or ""
     _, step = _setup_service().load(key_id)
     cfg = container.config_manager.config
+    from app.admin_ui.assistant_routes import welcome_context
     from app.maintenance.credentials import missing_credentials
 
+    for name, value in welcome_context(request).items():
+        context.setdefault(name, value)
     return _render(
-        "setup/landing.html",
+        "setup/assistant/welcome.html",
         request,
         status_code=status_code,
         credentials_missing=missing_credentials(cfg),

@@ -1402,6 +1402,17 @@ Détection par :
 
 ## 26. Interface utilisateur minimale de l’installateur
 
+> **Note (décision I-36, lot L6-f).** Les sept écrans ci-dessous sont
+> tenus par la *configuration experte* (`/admin/ui/setup/backend`), qui
+> reste le chemin des moteurs de recherche (Elasticsearch, OpenSearch,
+> Solr). Pour les sources reconnues par le mode simple (Omeka S,
+> OAI-PMH en mode générique, fichiers CSV et Dublin Core XML), l’assistant
+> simple (`/admin/ui/setup`) couvre les mêmes besoins en langage métier,
+> en sept écrans (0 à 6) décrits par `docs/specs/silene-v1.md` §5.2 :
+> accueil et vérification du système, connexion, collections, notices et
+> copie, publication, vérification, mise en service. La réécriture de
+> cette section attend la validation de la spécification V1.
+
 Le logiciel doit avoir au minimum les écrans suivants :
 
 ### 26.1 Écran 1 — Connexion au backend

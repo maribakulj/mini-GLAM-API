@@ -1,0 +1,53 @@
+{% extends "setup/assistant/_layout.html" %}
+{% block step %}
+{% if src is defined %}
+<div class="panel" id="assistant-verification">
+  <h3>{{ t('assistant.verify.title') }}</h3>
+  <p class="help">{{ t('assistant.verify.lead') }}</p>
+  {% if not access %}
+  <p><a href="{{ prefix }}/sources/{{ source_id }}/publication">{{ t('assistant.service.reason.access') }}</a></p>
+  {% else %}
+  {% if stale %}<p class="warning" role="status" id="assistant-stale">{{ t('assistant.service.reason.stale') }}</p>{% endif %}
+  {% if report %}
+  <table id="assistant-report">
+    <caption>{{ t('assistant.verify.report') }}</caption>
+    <tbody>
+      {% for line in report.lines %}
+      <tr>
+        <th scope="row">{{ t('assistant.verify.' ~ line.key).replace('{value}', line.value or '') }}</th>
+        <td>{% if line.ok %}<span class="success">{{ t('assistant.check.ok') }}</span>{% elif line.blocking %}<span class="error">{{ t('assistant.check.blocking') }}</span>{% else %}<span class="warning">{{ t('assistant.check.warning') }}</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if report.sample %}
+  <p>{{ t('assistant.verify.sample') }}</p>
+  <ul>{% for title in report.sample %}<li>{{ title }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if report.passed %}
+  {% if readiness.reason == 'warnings' %}
+  <p class="warning">{{ t('assistant.verify.warnings') }}</p>
+  <form class="inline-form" method="post" action="{{ prefix }}/sources/{{ source_id }}/verification/accept">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <button type="submit">{{ t('assistant.verify.accept') }}</button>
+  </form>
+  {% else %}
+  <p class="success" role="status">{{ t('assistant.verify.passed') }}</p>
+  <p><a class="button" href="{{ prefix }}/sources/{{ source_id }}/service">{{ t('assistant.verify.next') }}</a></p>
+  {% endif %}
+  {% else %}
+  <p class="error" role="alert">{{ t('assistant.verify.failed') }}</p>
+  {% endif %}
+  {% endif %}
+  <form class="inline-form" method="post" action="{{ prefix }}/sources/{{ source_id }}/verification">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <button type="submit"{% if report %} class="secondary"{% endif %}>{{ t('assistant.verify.run') }}</button>
+  </form>
+  {% endif %}
+  <p><a href="{{ prefix }}/sources/{{ source_id }}/publication">{{ t('assistant.back.publication') }}</a></p>
+</div>
+{% else %}
+<p><a href="{{ prefix }}/connect">{{ t('assistant.back.connect') }}</a></p>
+<p><a href="/admin/ui">{{ t('assistant.back.dashboard') }}</a></p>
+{% endif %}
+{% endblock %}

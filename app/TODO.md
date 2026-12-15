@@ -19,5 +19,11 @@ what is *still* deliberately deferred.
   cryptographic dependency is added before.
 - TODO: Upload of a backup from the console. `POST
   /admin/v1/backups/upload` takes the archive as the raw request body;
-  the Maintenance page, which has no script and no multipart parser,
-  shows the backups folder to copy an archive into instead.
+  the Maintenance page shows the backups folder to copy an archive into
+  instead. The setup assistant's form parser
+  (`app/admin_ui/assistant/upload.py`, L6-f) could carry it.
+- TODO: Selective harvesting (decision I-37). The setup assistant
+  copies the whole source and publishes the collections ticked;
+  harvesting only some OAI-PMH sets or Omeka S item sets, as an option
+  of the expert configuration, waits for the volume measurements of
+  lot L8.

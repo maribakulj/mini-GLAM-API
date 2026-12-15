@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
+  <responseDate>2026-12-14T10:00:00Z</responseDate>
+  <request verb="ListRecords">http://oai.example.org/oai</request>
+  <ListRecords>
+    <record>
+      <header><identifier>oai:valbrume:vb-0004</identifier><datestamp>2026-12-01T09:00:00Z</datestamp><setSpec>photos</setSpec><setSpec>cartes</setSpec></header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <dc:identifier>vb-0004</dc:identifier>
+          <dc:title>Plan du port</dc:title>
+          <dc:creator>Lamarcq, Eulalie</dc:creator>
+          <dc:description>Un plan levé pour le port.</dc:description>
+          <dc:date>1890</dc:date>
+          <dc:subject>cartographie</dc:subject>
+          <dc:type>image</dc:type>
+          <dc:language>fre</dc:language>
+        </oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header><identifier>oai:valbrume:vb-0005</identifier><datestamp>2026-12-01T09:00:00Z</datestamp></header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <dc:identifier>vb-0005</dc:identifier>
+          <dc:title>Notice sans collection</dc:title>
+          <dc:creator>Anonyme</dc:creator>
+          <dc:description>Une notice que le dépôt range dans aucun ensemble.</dc:description>
+          <dc:date>1900</dc:date>
+          <dc:subject>divers</dc:subject>
+          <dc:type>image</dc:type>
+          <dc:language>fre</dc:language>
+        </oai_dc:dc>
+      </metadata>
+    </record>
+    <record><header status="deleted"><identifier>oai:valbrume:vb-0006</identifier><datestamp>2026-12-02T09:00:00Z</datestamp><setSpec>cartes</setSpec></header></record>
+    <resumptionToken completeListSize="6" cursor="3"></resumptionToken>
+  </ListRecords>
+</OAI-PMH>

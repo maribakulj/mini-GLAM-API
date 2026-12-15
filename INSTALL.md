@@ -302,47 +302,80 @@ answers from that copy: the Omeka S site is only read, never changed.
    `silene run`.
 3. **Admin login.** Open `http://127.0.0.1:8000/admin/login` and paste
    the admin key if the one-time link has expired.
-4. **The Omeka S assistant.** *Setup* → *Use the Omeka S
-   assistant* (`/admin/ui/setup/omeka`), in English or French (language
-   switch in the header; on the *Setup* page, choosing a language
-   previews it, and *Make it the default* saves it in the configuration):
-   1. *Address*: the address of the site as a browser shows it
-      (`https://collections.example.org`, a public site under `/s/<site>`,
-      or the API address ending in `/api`). Silene checks it with a few
-      anonymous requests and shows the Omeka S version: 16 requests at
-      most and 10 s in all for each check, shared by every address it
-      tries (a `/s/<site>` address and its installation), and the check
-      runs again when you continue (`SILENE_DISCOVERY_MAX_REQUESTS`,
-      `SILENE_DISCOVERY_DEADLINE`). Any other answer is refused with a
-      plain message and nothing is set up.
-   2. *Information to show*: the first time, Silene switches to its own
-      store (`backend: {type: mirror}`), unpublished, and declares the
-      site as a source. It reads up to 100 public items, proposes where
-      each piece of information (title, creators, date...) is kept and
-      shows real examples before and after. Nothing is shown to the
-      public until you tick it; what you show can also be searched. The
-      identifier and type of each record are always part of it.
-   3. *Copy*: Silene copies the public items of the site with the
-      information you chose. The page follows the copy on its own.
-      Changing the information to show while a copy runs stops that copy
-      at its next page and starts a fresh one; a copy read but not put in
-      service says so and offers to run it again.
-   4. *Publication*: who may use the API (only you with a key that has
-      preview access, the default; partners with a key; or everyone).
-      The page then gives a record URL to try, such as
-      `http://127.0.0.1:8000/v1/records/<id>`. The API answers on this
-      computer only until the computer is published on the network (see
-      *Deploying behind a reverse proxy*).
+4. **The setup assistant.** *Setup* (`/admin/ui/setup`), in English or
+   French (language switch in the header; on the first screen, choosing
+   a language previews it, and *Make it the default* saves it in the
+   configuration). Seven screens, the same for an Omeka S site, an
+   OAI-PMH repository and a file:
+   0. *Welcome*: the language; Silene runs **on this computer** (a trial
+      or a small collection) or **as a service** for other people; the
+      system check (data folder, free space for a first copy, folder
+      private and writable, local store with full-text search, port,
+      version). A check that fails says what to do, and the assistant
+      does not go on until it passes.
+   1. *Connection*: the address of the collection as a browser shows it
+      (an Omeka S site, `https://collections.example.org`, a public site
+      under `/s/<site>`, or its API ending in `/api`; an OAI-PMH
+      repository), or a file (CSV or Dublin Core XML). Silene checks an
+      address with a few anonymous requests: 16 requests at most and
+      10 s in all, shared by every address it tries
+      (`SILENE_DISCOVERY_MAX_REQUESTS`, `SILENE_DISCOVERY_DEADLINE`).
+      - Omeka S 4.1 or 4.2: the assistant goes on.
+      - An OAI-PMH repository: you confirm that what it shows without a
+        password is meant for publication, then the assistant goes on.
+      - Elasticsearch, OpenSearch or Solr: the page explains that this
+        source is set up in the expert configuration and links to it.
+      - Anything else (software not recognised, a password asked, a
+        version not tested): a plain message and a **support sheet** for
+        the person who runs the source, to print or to download as text
+        (`/admin/ui/setup/support-sheet`, `…/support-sheet.txt`). It
+        names the software found, the interface to enable and the
+        minimal access to grant, and never holds a password, a key or
+        the query part of the address.
+      - A file: you confirm it is meant for publication; it is kept in
+        Silene's private folder until its copy ends.
+      The first time, Silene switches to its own store
+      (`backend: {type: mirror}`), unpublished, and declares the source.
+   2. *Collections*: the item sets of the Omeka S site, the sets of the
+      repository, or the file, each with the number of records the source
+      or the copy measured and a few titles; *records without
+      collection* is listed like the others. Nothing is ticked: tick one
+      collection at least (a collection known to be empty is accepted
+      only if you say so). Silene copies the whole source; the ticked
+      collections are what it publishes. Changing them later does not
+      copy anything again, and a record moved out of every published
+      collection stops being served after the next copy.
+   3. *Records*: Silene proposes where each piece of information (title,
+      creators, date...) is kept and shows three real records before and
+      after. Nothing is shown to the public until you tick it; what you
+      show can also be searched. The identifier and the type of each
+      record are always part of it. Then Silene copies the source; the
+      page shows the progress when you ask (*Show the progress*).
+   4. *Publication*: who may use the API: only you with a key that has
+      preview access (the default), partners with a key, or everyone.
+   5. *Verification*: Silene tests the configuration it is about to
+      publish on its copy: a search, a record, the collections, the
+      access. A problem that blocks is said plainly; a warning is
+      accepted with a button.
+   6. *Go-live*: *Publish* is offered only once the verification
+      matches what is about to be published: change the information to
+      show afterwards and the verification must run again. The page then
+      gives a record URL and a search URL to try, such as
+      `http://127.0.0.1:8000/v1/records/<id>`. On this computer, the API
+      answers on this computer only until the computer is published on
+      the network (see *Deploying behind a reverse proxy*).
 
    The assistant refuses to replace a publication already served from
    a search engine (`409 publication_in_service`) and to take over a
    configuration that declares other sources (`409 other_sources_declared`):
    use the expert configuration and the *Data imports* and *Mapping* pages
-   there. Coming back with the same address resumes where you were.
-   While publication is suspended (emergency stop, or a copy too old),
-   the assistant may change the information to show and copy the site
-   again, but refuses to publish (`409 publication_in_service`): only
-   *Resume publication* on the dashboard lifts a suspension.
+   there. Coming back with the same address resumes where you were;
+   *Start again with another source* withdraws a source not yet
+   published. While publication is suspended (emergency stop, or a copy
+   too old), the assistant refuses to change the collections, the
+   information to show or the access, and to publish (`409
+   publication_in_service`): only *Resume publication* on the dashboard
+   lifts a suspension.
 
 **What Silene reads from Omeka S, and what it never reads.** The REST
 API anonymously, never with a key or a password: the public items, their

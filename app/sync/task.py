@@ -403,7 +403,10 @@ class MirrorSyncTask:
             )
         config = self.config()
         built_with = fingerprint(config)
-        self.store.sync_serving(config.publication.status in SERVING_STATUSES)
+        self.store.sync_serving(
+            config.publication.status in SERVING_STATUSES,
+            [c.id for c in config.publication.published_collections()],
+        )
         writer = MirrorWriter(self.store, index_spec(config))
         gen = self._generation(ctx, config)
         others = self._held_elsewhere(gen)

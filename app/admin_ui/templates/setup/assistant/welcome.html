@@ -1,6 +1,5 @@
-{% extends "base.html" %}
-{% block content %}
-<h2>{{ t('setup.title') }}</h2>
+{% extends "setup/assistant/_layout.html" %}
+{% block step %}
 {% if credentials_missing %}
 <div class="panel" id="setup-credentials">
   <h3>{{ t('credentials.missing.title') }}</h3>
@@ -8,8 +7,7 @@
   <p><a href="/admin/ui/setup/backend">{{ t('credentials.missing.action') }}</a></p>
 </div>
 {% endif %}
-<p class="help">{{ t('setup.lead') }}</p>
-{% include "_notices.html" %}
+<p class="help">{{ t('assistant.welcome.lead') }}</p>
 
 <div class="panel" id="language-pick">
   <h3>{{ t('setup.language.title') }}</h3>
@@ -44,11 +42,51 @@
   {% endif %}
 </div>
 
-<div class="panel" id="omeka-path">
-  <h3>{{ t('omeka.landing.title') }}</h3>
-  <p class="help">{{ t('omeka.landing.body') }}</p>
-  <p><a href="/admin/ui/setup/omeka">{{ t('omeka.landing.link') }}</a></p>
+<div class="panel" id="system-check">
+  <h3>{{ t('assistant.system.title') }}</h3>
+  <p class="help">{{ t('assistant.system.lead') }}</p>
+  <table>
+    <tbody>
+      {% for check in welcome.system.checks %}
+      <tr>
+        <th scope="row">{{ t('assistant.system.' ~ check.key) }}</th>
+        <td>{% if check.ok %}<span class="success">{{ t('assistant.check.ok') }}</span>{% elif check.blocking %}<span class="error">{{ t('assistant.check.blocking') }}</span> {{ t('assistant.system.' ~ check.key ~ '.fix') }}{% else %}<span class="warning">{{ t('assistant.check.advice') }}</span> {{ t('assistant.system.' ~ check.key ~ '.fix') }}{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <dl>
+    <dt>{{ t('assistant.system.home') }}</dt><dd><code class="muted">{{ welcome.system.home }}</code></dd>
+    <dt>{{ t('assistant.system.free') }}</dt><dd>{{ fmt_size(welcome.system.free_bytes) if welcome.system.free_bytes is not none else t('assistant.unknown') }} ({{ t('assistant.system.needed') }} {{ fmt_size(welcome.system.required_bytes) }})</dd>
+    {% if welcome.system.port %}<dt>{{ t('assistant.system.port') }}</dt><dd>{{ welcome.system.port }}</dd>{% endif %}
+    <dt>{{ t('assistant.system.version') }}</dt><dd>{{ t('assistant.system.version_value').replace('{version}', welcome.system.version) }}</dd>
+  </dl>
 </div>
+
+<div class="panel" id="deployment">
+  <h3>{{ t('assistant.deployment.title') }}</h3>
+  <form class="stack" method="post" action="/admin/ui/setup/welcome">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <fieldset>
+      <legend>{{ t('assistant.deployment.legend') }}</legend>
+      {% for choice in deployments %}
+      <label><input type="radio" name="deployment" value="{{ choice }}"{% if choice == (welcome.deployment or 'local') %} checked{% endif %} /> {{ t('assistant.deployment.' ~ choice) }}</label>
+      {% endfor %}
+    </fieldset>
+    <div class="actions">
+      <button type="submit"{% if not welcome.system.ready %} disabled aria-describedby="system-not-ready"{% endif %}>{{ t('assistant.welcome.submit') }}</button>
+    </div>
+    {% if not welcome.system.ready %}<p class="error" id="system-not-ready">{{ t('errors.system_not_ready') }}</p>{% endif %}
+  </form>
+</div>
+
+{% if welcome.resume %}
+<div class="panel" id="assistant-resume">
+  <h3>{{ t('assistant.resume.title') }}</h3>
+  <p>{{ t('assistant.resume.lead') }} <strong>{{ welcome.resume.label }}</strong></p>
+  <p><a href="{{ welcome.resume_path }}">{{ t('assistant.resume.link') }}</a></p>
+</div>
+{% endif %}
 
 <div class="panel" id="expert-path">
   <h3>{{ t('setup.expert.title') }} <span class="badge">{{ t('admin.nav.expert') }}</span></h3>

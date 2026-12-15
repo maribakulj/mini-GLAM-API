@@ -85,7 +85,11 @@ class PublicationPolicy:
         if visibility is not None:
             required.append(Clause(visibility.field, tuple(visibility.values)))
         wanted = list(collection_ids or [])
-        collections = [c for c in pub.scope.collections if not wanted or c.id in wanted]
+        published = pub.published_collections()
+        if not published:
+            # Never an empty group, which would mean "the whole index" (I-37).
+            raise AppError("unpublished", "No collection is published", status_code=503)
+        collections = [c for c in published if not wanted or c.id in wanted]
         if wanted and len(collections) != len(set(wanted)):
             raise AppError("invalid_parameter", "Unknown collection", status_code=400)
         any_of = tuple(

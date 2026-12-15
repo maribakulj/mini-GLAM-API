@@ -1,0 +1,78 @@
+{% extends "setup/assistant/_layout.html" %}
+{% block step %}
+{% if preview %}
+<div class="panel" id="assistant-records">
+  <h3>{{ t('assistant.records.title') }}</h3>
+  <p class="help">{{ t('assistant.records.lead') }}</p>
+  <p class="help">{{ t('assistant.records.sampled').replace('{count}', fmt_number(preview.sampled)) }}</p>
+  {% if preview.invalid %}
+  <p class="warning">{{ t('assistant.records.invalid').replace('{count}', fmt_number(preview.invalid)) }}</p>
+  {% endif %}
+  {% if not preview.identified %}
+  <p class="error" role="alert">{{ t('errors.record_identifier_missing') }}</p>
+  {% endif %}
+  {% if preview.undecided %}
+  <p class="warning" id="assistant-undecided">{{ t('assistant.records.undecided').replace('{count}', preview.undecided|length|string) }}
+    {% for name in preview.undecided %}{{ label(name) }}{% if not loop.last %}, {% endif %}{% endfor %}.
+    <a href="/admin/ui/mapping">{{ t('assistant.records.undecided.link') }}</a></p>
+  {% endif %}
+
+  {% if preview.choices %}
+  <form class="stack" method="post" action="{{ prefix }}/sources/{{ source_id }}/records">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <fieldset>
+      <legend>{{ t('assistant.records.show') }}</legend>
+      {% for choice in preview.choices %}
+      <label>
+        <input type="checkbox" name="show" value="{{ choice.field }}"{% if choice.shown %} checked{% endif %} />
+        <strong>{{ label(choice.field) }}</strong>
+        <span class="help">({{ t('assistant.records.category.' ~ choice.category) }})</span>
+      </label>
+      {% endfor %}
+    </fieldset>
+    <div class="actions">
+      <button type="submit">{{ t('assistant.records.submit') }}</button>
+      <a href="{{ prefix }}/sources/{{ source_id }}/collections">{{ t('assistant.back.collections') }}</a>
+    </div>
+  </form>
+  {% else %}
+  <p class="error" role="alert">{{ t('assistant.records.none') }}</p>
+  {% endif %}
+  {% if preview.missing %}
+  <p class="help">{{ t('assistant.records.missing') }}
+    {% for name in preview.missing %}{{ label(name) }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+  {% endif %}
+</div>
+
+{% if preview.records %}
+<div class="panel" id="assistant-examples">
+  <h3>{{ t('assistant.records.examples') }}</h3>
+  <p class="help">{{ t('assistant.records.check') }}</p>
+  {% for record in preview.records %}
+  <div class="grid">
+    <table>
+      <caption>{{ t('assistant.records.before') }}</caption>
+      <tbody>
+        {% for name, value in record.before %}
+        <tr><th scope="row">{{ name }}</th><td>{{ value }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <table>
+      <caption>{{ t('assistant.records.after') }}</caption>
+      <tbody>
+        {% for name, value in record.after %}
+        <tr><th scope="row">{{ label(name) }}</th><td>{{ value }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+{% else %}
+{% if again %}<p><a href="{{ prefix }}/connect">{{ t('assistant.records.again') }}</a></p>{% endif %}
+{% if retry %}<p><a href="{{ prefix }}/sources/{{ source_id }}/records">{{ t('assistant.records.retry') }}</a></p>{% endif %}
+<p><a href="{{ prefix }}/sources/{{ source_id }}/collections">{{ t('assistant.back.collections') }}</a></p>
+{% endif %}
+{% endblock %}

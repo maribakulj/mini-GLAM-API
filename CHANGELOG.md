@@ -329,6 +329,87 @@ Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decisions I-9, I-31 to I-36.
     `tests/browser` live for one module, not the session: Playwright's
     sync loop stayed current in the xdist worker and broke the asyncio
     tests that ran after it in the default suite.
+- **The setup assistant (L6-f).** Spec V1 §5.1 to §5.3, INS-07, INS-11,
+  INS-12, INS-13; decisions I-36, I-37. Tests:
+  `tests/security/test_v1_l6f_wizard.py`,
+  `tests/security/test_v1_l4_wizard.py` (ported),
+  `tests/browser/test_l6f_assistant.py`,
+  `tests/browser/test_l6f_qualification_omeka.py`.
+  - *Changed — read before upgrading.* The Omeka S assistant
+    (`/admin/ui/setup/omeka`, four steps) is replaced by one assistant
+    of seven screens for Omeka S, OAI-PMH in generic mode and files
+    (CSV, Dublin Core XML): `/admin/ui/setup` (screen 0),
+    `/admin/ui/setup/connect`, then `/admin/ui/setup/sources/{id}/`
+    `collections`, `records`, `copy`, `publication`, `verification`,
+    `service`. `app/admin_ui/omeka_wizard.py`, `omeka_routes.py` and
+    their templates are gone; the logic lives in
+    `app/admin_ui/assistant/` (one module per screen), the routes in
+    `app/admin_ui/assistant_routes.py`, the texts in
+    `app/admin_ui/messages/assistant.py` (the `omeka.*` keys and
+    `errors.not_omeka_s` are removed). Where the assistant stands is
+    kept per source in the new `assistant_state` table (migration 18),
+    never a secret.
+  - *Screen 0.* Language, a local trial or a service, and the system
+    check (data folder, free space against a first copy, folder private
+    and writable, SQLite with FTS5, port, version); a blocking check
+    refuses to go on (`409 system_not_ready`).
+  - *Routing (I-36).* The registry's detection routes an address: Omeka
+    S 4.1 ≤ v < 4.3 → the simple path; an OAI-PMH repository → the
+    simple path in generic mode, once the operator confirms its
+    anonymous surface (`400 acknowledgement_required` otherwise);
+    Elasticsearch, OpenSearch, Solr → explained, with a link to the
+    expert configuration, never a failure; anything else → the §5.3
+    message and the support sheet. A file is sent as a form upload
+    (parsed without a new dependency, bounded by the import size limit,
+    `413 payload_too_large` beyond) and kept under `SILENE_HOME/tmp`
+    until its copy ends.
+  - *Collections (I-37).* Silene copies the whole source; every
+    collection (Omeka S item set, OAI-PMH set, the file, *records
+    without collection*) is declared in `publication.scope.collections`
+    with the new `published` flag, which is the publication scope.
+    Records carry their sets in `@sets` (`@none` for none). Nothing is
+    preselected; one collection at least, or a collection measured empty
+    accepted explicitly (`400 collection_selection_required`,
+    `400 empty_collection_not_accepted`). Changing the selection writes a
+    revision and launches no copy; the public API, OAI-PMH and the
+    instance contract serve published collections only, a withdrawn
+    collection's records get a tombstone if they were served, and a
+    record moved out of every published collection stops being served
+    after the next synchronisation. Counts are measured (by the source
+    or the copy), never deduced. A serving status needs one published
+    collection (`503 unpublished` otherwise).
+  - *Records, copy, publication.* The mapping proposal before and
+    after, a stable identifier required (`400 record_identifier_missing`),
+    the fields left to choose counted (§5.3); the copy as a job; access
+    (private, partners, public) chosen only once the copy matches the
+    choices (`409 sync_pending`) and applied at the go-live.
+  - *Verification and go-live (INS-11, INS-12).* The candidate
+    configuration is checked whole on the copy (search, facet, record
+    lookup through the publication policy, visibility, collections,
+    freshness); the report is bound to a fingerprint of the candidate,
+    the source and the copy's generation, and warnings are accepted per
+    fingerprint. *Publish* is not offered, and refused (`409
+    verification_required`), for a candidate changed since its
+    verification (a mapping change, for instance); publishing an
+    unchanged configuration writes no revision. The published screen
+    reads a record and a search through the live publication and gives
+    their URLs; a local trial says it answers on this computer only.
+  - *Support sheet (INS-13).* `/admin/ui/setup/support-sheet`
+    (printable) and `/admin/ui/setup/support-sheet.txt`, in the
+    operator's language: software and probable version, the interface to
+    enable and the minimal access, from the registry; the address cut of
+    user, password, query string and fragment. A test checks that no
+    credential, token, key or query value reaches it.
+  - *Tests.* Recorded fixtures replayed on a real socket
+    (`tests/_replay.py`): Omeka S 4.2.1 and 4.1.1, and an OAI-PMH
+    repository with two sets and a deleted record
+    (`tests/fixtures/oai_pmh/`, hand-written to the protocol, not
+    recorded from a live server). In the browser, a CSV, the OAI-PMH
+    repository and Omeka S go through the seven screens in French and in
+    English to a public API call; every screen is checked by axe, the
+    keyboard walk, the language and the simple-vocabulary tests. The
+    qualification workflow runs the browser path against a real Omeka S
+    4.2.1 and 4.1.1 before its destructive tests.
 
 ### V1 conformity, lot L7: distribution
 

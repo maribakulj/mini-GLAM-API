@@ -1,0 +1,99 @@
+{% extends "setup/assistant/_layout.html" %}
+{% block step %}
+<p class="help">{{ t('assistant.connect.lead') }}</p>
+
+{% if engine %}
+<div class="panel" id="assistant-engine">
+  <p class="error" role="alert">{{ t('errors.publication_in_service') }}</p>
+  <p><a href="/admin/ui">{{ t('assistant.back.dashboard') }}</a></p>
+</div>
+{% else %}
+{% if suspended %}
+<div class="panel" id="assistant-suspended">
+  <p class="warning" role="status">{{ t('assistant.error.suspended') }}</p>
+  <p><a href="/admin/ui">{{ t('assistant.back.dashboard') }}</a></p>
+</div>
+{% endif %}
+{% if resume and not found %}
+<div class="panel" id="assistant-resume">
+  <p>{{ t('assistant.resume.lead') }} <strong>{{ resume.label }}</strong></p>
+  <p><a href="{{ resume_path }}">{{ t('assistant.resume.link') }}</a></p>
+  {% if unpublished %}
+  <form class="inline-form" method="post" action="{{ prefix }}/connect/withdraw">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <input type="hidden" name="source_id" value="{{ resume.id }}" />
+    <button type="submit" class="secondary">{{ t('assistant.connect.withdraw') }}</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="panel" id="assistant-address">
+  <h3>{{ t('assistant.connect.address.title') }}</h3>
+  <form class="stack" method="post" action="{{ prefix }}/connect/detect">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <label for="assistant-address-input">{{ t('assistant.connect.address.label') }}</label>
+    <input id="assistant-address-input" name="address" type="text" inputmode="url" autocomplete="url"
+           value="{{ address }}" placeholder="https://collections.example.org" required
+           aria-describedby="assistant-address-help" />
+    <p class="help" id="assistant-address-help">{{ t('assistant.connect.address.help') }}</p>
+    <div class="actions">
+      <button type="submit">{{ t('assistant.connect.address.submit') }}</button>
+    </div>
+  </form>
+</div>
+
+{% if found %}
+<div class="panel" id="assistant-found" aria-live="polite">
+  {% if found.route == 'omeka' %}
+  <p class="success">{{ t('assistant.found.omeka').replace('{version}', found.version or t('assistant.unknown')) }}</p>
+  <p class="help">{{ t('assistant.found.omeka.reads') }}</p>
+  {% elif found.route == 'oai' %}
+  <p class="success">{{ t('assistant.found.oai') }}</p>
+  <p class="help">{{ t('assistant.found.oai.reads') }}</p>
+  {% elif found.route == 'expert' %}
+  <p>{{ t('assistant.found.expert').replace('{product}', found.product or '') }}</p>
+  <p><a href="/admin/ui/setup/backend">{{ t('assistant.found.expert.link') }}</a></p>
+  <p><a href="{{ prefix }}/support-sheet">{{ t('assistant.found.sheet.link') }}</a></p>
+  {% else %}
+  {% set reason = found.reason or 'unknown' %}
+  <p class="warning" role="status">{{ t('assistant.found.sheet.' ~ reason) }}</p>
+  <p><a href="{{ prefix }}/support-sheet">{{ t('assistant.found.sheet.link') }}</a></p>
+  {% endif %}
+  <p class="help">{{ t('assistant.found.address') }} <code class="muted">{{ found.address }}</code></p>
+  {% if found.route in ['omeka', 'oai'] %}
+  <form class="stack" method="post" action="{{ prefix }}/connect/source">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <input type="hidden" name="address" value="{{ found.address }}" />
+    <input type="hidden" name="route" value="{{ found.route }}" />
+    {% if found.route == 'oai' %}
+    <label><input type="checkbox" name="acknowledge" value="yes" required /> {{ t('assistant.found.oai.acknowledge') }}</label>
+    {% endif %}
+    <div class="actions">
+      <button type="submit">{{ t('assistant.found.next') }}</button>
+    </div>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="panel" id="assistant-file">
+  <h3>{{ t('assistant.connect.file.title') }}</h3>
+  <p class="help">{{ t('assistant.connect.file.lead') }}</p>
+  <form class="stack" method="post" action="{{ prefix }}/connect/file" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <label for="assistant-file-format">{{ t('assistant.connect.file.format') }}</label>
+    <select id="assistant-file-format" name="format">
+      {% for name in file_formats %}<option value="{{ name }}">{{ t('assistant.connect.file.format.' ~ name) }}</option>{% endfor %}
+    </select>
+    <label for="assistant-file-input">{{ t('assistant.connect.file.label') }}</label>
+    <input id="assistant-file-input" name="file" type="file" accept=".csv,.xml,text/csv,application/xml,text/xml" required />
+    <label><input type="checkbox" name="acknowledge" value="yes" required /> {{ t('assistant.connect.file.acknowledge') }}</label>
+    <div class="actions">
+      <button type="submit">{{ t('assistant.connect.file.submit') }}</button>
+    </div>
+  </form>
+</div>
+{% endif %}
+<p><a href="/admin/ui/setup">{{ t('assistant.back.welcome') }}</a></p>
+{% endblock %}

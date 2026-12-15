@@ -34,6 +34,15 @@ EXPERT_WIZARD_PATHS: tuple[str, ...] = (
     "/admin/ui/setup/reset",
 )
 
+# The screens of the simple assistant (spec V1 §5.2, lot L6-f).
+SIMPLE_SETUP_PATHS: tuple[str, ...] = (
+    "/admin/ui/setup/welcome",
+    "/admin/ui/setup/connect",
+    "/admin/ui/setup/support-sheet",
+    "/admin/ui/setup/support-sheet.txt",
+    "/admin/ui/setup/sources",
+)
+
 EXPERT_PATHS: tuple[str, ...] = (
     *EXPERT_WIZARD_PATHS,
     "/admin/ui/config",
@@ -53,7 +62,7 @@ class NavLink(NamedTuple):
 
 SIMPLE_NAV: tuple[NavLink, ...] = (
     NavLink("/admin/ui", "admin.nav.dashboard"),
-    NavLink("/admin/ui/setup", "admin.nav.setup", ("/admin/ui/setup/omeka",)),
+    NavLink("/admin/ui/setup", "admin.nav.setup", SIMPLE_SETUP_PATHS),
     NavLink("/admin/ui/network", "admin.nav.network", ("/admin/ui/network",)),
     NavLink("/admin/ui/keys", "admin.nav.keys", ("/admin/ui/keys",)),
     NavLink("/admin/ui/maintenance", "admin.nav.maintenance", ("/admin/ui/maintenance",)),

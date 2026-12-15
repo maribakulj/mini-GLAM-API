@@ -364,6 +364,23 @@ def _m017_jobs_config_revision(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE jobs ADD COLUMN config_revision INTEGER")
 
 
+def _m018_assistant_state(conn: sqlite3.Connection) -> None:
+    """Lot L6-f: where the simple assistant stands (spec V1 §5.2, INS-11).
+
+    One row: the assistant sets up the single live configuration, whoever
+    signs in. Never a secret: the assistant takes no credentials.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS assistant_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            payload TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline", _m001_baseline),
     Migration(2, "ui_sessions_expires_at", _m002_ui_sessions_expires_at),
@@ -386,6 +403,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(15, "jobs", _m015_jobs),
     Migration(16, "drop_import_runs", _m016_drop_import_runs),
     Migration(17, "jobs_config_revision", _m017_jobs_config_revision),
+    Migration(18, "assistant_state", _m018_assistant_state),
 )
 
 

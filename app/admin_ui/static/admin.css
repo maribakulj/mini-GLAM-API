@@ -78,3 +78,8 @@ pre { background: #f4f4f6; border: 1px solid #ddd; padding: 0.7rem; overflow-x: 
 .level-c textarea { font: inherit; padding: 0.5rem; }
 .level-c .check { display: flex; gap: 0.5rem; align-items: flex-start; }
 .level-c .check label { display: inline; }
+/* The support sheet prints alone (lot L6-f, INS-13). */
+@media print {
+  header, nav, .skip-link, .no-print, .wizard-steps { display: none; }
+  .panel { border: none; }
+}

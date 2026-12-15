@@ -1,0 +1,43 @@
+{% extends "setup/assistant/_layout.html" %}
+{% block step %}
+{% if listed is defined %}
+<div class="panel" id="assistant-collections">
+  <h3>{{ t('assistant.collections.title') }}</h3>
+  <p class="help">{{ t('assistant.collections.lead') }}</p>
+  {% if serving %}<p class="warning" role="status">{{ t('assistant.collections.serving') }}</p>{% endif %}
+  <form class="stack" method="post" action="{{ prefix }}/sources/{{ source_id }}/collections">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <fieldset>
+      <legend>{{ t('assistant.collections.legend') }}</legend>
+      {% for item in listed %}
+      {% set name = item.label or (t('assistant.collections.none') if item.id == 'none' else t('assistant.collections.all')) %}
+      {% set measured = item.count if item.count is not none else stored.get(item.id) %}
+      <div class="collection" id="collection-{{ item.id }}">
+        <label>
+          <input type="checkbox" name="collection" value="{{ item.id }}"{% if item.id in chosen %} checked{% endif %} />
+          <strong>{{ name }}</strong>
+        </label>
+        <span class="help">
+          {% if item.count is not none %}{{ t('assistant.collections.count.source').replace('{count}', fmt_number(item.count)) }}
+          {% elif stored.get(item.id) is not none %}{{ t('assistant.collections.count.copy').replace('{count}', fmt_number(stored.get(item.id))) }}
+          {% else %}{{ t('assistant.collections.count.unknown') }}{% endif %}
+        </span>
+        {% if item.examples %}
+        <p class="help">{{ t('assistant.collections.examples') }} {{ item.examples|join(" ; ") }}</p>
+        {% endif %}
+        {% if measured == 0 %}
+        <label class="help"><input type="checkbox" name="accept_empty" value="{{ item.id }}"{% if item.id in accepted_empty %} checked{% endif %} /> {{ t('assistant.collections.accept_empty') }}</label>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </fieldset>
+    <p class="help">{{ t('assistant.collections.copy_all') }}</p>
+    <div class="actions">
+      <button type="submit">{{ t('assistant.collections.submit') }}</button>
+      <a href="{{ prefix }}/sources/{{ source_id }}/collections?refresh=1">{{ t('assistant.collections.refresh') }}</a>
+    </div>
+  </form>
+</div>
+{% endif %}
+<p><a href="{{ prefix }}/connect">{{ t('assistant.back.connect') }}</a></p>
+{% endblock %}

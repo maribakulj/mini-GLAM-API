@@ -1,0 +1,30 @@
+{% extends "setup/assistant/_layout.html" %}
+{% block step %}
+<div class="panel" id="assistant-published">
+  <h3>{{ t('assistant.published.title') }}</h3>
+  <p class="success" role="status">{{ t('assistant.published.status.' ~ outcome.status) }}</p>
+  {% if not outcome.changed %}<p class="help">{{ t('assistant.published.unchanged') }}</p>{% endif %}
+  <table>
+    <caption>{{ t('assistant.published.health') }}</caption>
+    <tbody>
+      <tr><th scope="row">{{ t('assistant.verify.lookup') }}</th><td>{% if outcome.health.lookup %}<span class="success">{{ t('assistant.check.ok') }}</span>{% else %}<span class="error">{{ t('assistant.check.blocking') }}</span>{% endif %}</td></tr>
+      <tr><th scope="row">{{ t('assistant.verify.search') }}</th><td>{% if outcome.health.search %}<span class="success">{{ t('assistant.check.ok') }}</span>{% else %}<span class="error">{{ t('assistant.check.blocking') }}</span>{% endif %}</td></tr>
+    </tbody>
+  </table>
+  <p>{{ t('assistant.published.try') }}</p>
+  <ul>
+    {% if record_url %}<li>{{ t('assistant.published.record') }} <a href="{{ record_url }}"><code class="muted">{{ record_url }}</code></a></li>{% endif %}
+    <li>{{ t('assistant.published.search') }} <code class="muted">{{ search_url }}…</code></li>
+  </ul>
+  {% if outcome.status != 'public' %}
+  <p class="help">{{ t('assistant.published.key.' ~ outcome.status) }} <a href="/admin/ui/keys">{{ t('admin.nav.keys') }}</a></p>
+  {% endif %}
+  {% if deployment == 'service' %}
+  <p class="help">{{ t('assistant.published.service') }} <a href="/admin/ui/network">{{ t('admin.nav.network') }}</a></p>
+  {% else %}
+  <p class="help" id="assistant-local">{{ t('assistant.published.local') }} <a href="/admin/ui/network">{{ t('admin.nav.network') }}</a></p>
+  {% endif %}
+  <p class="help">{{ t('assistant.published.refresh') }}</p>
+  <p><a href="/admin/ui">{{ t('assistant.back.dashboard') }}</a></p>
+</div>
+{% endblock %}
