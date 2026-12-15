@@ -225,7 +225,7 @@ Contenu :
 - **D-2.** Recommandation : recibler les importeurs.
 
 Sous-lots (boucle autonome) :
-- [ ] **L3-a** magasin FTS5 (D-1) : `app/store/`, schéma versionné par `user_version` (migrations en avant, schéma plus récent refusé), générations et activation atomique, fichiers 0600 dans un dossier 0700, contrôles SQLite ≥ 3.37 et FTS5, verrou d'instance, refus d'un `SILENE_HOME` sur partage réseau, `silene selfcheck --json`.
+- [x] **L3-a** magasin FTS5 (D-1) : `app/store/`, schéma versionné par `user_version` (migrations en avant, schéma plus récent refusé), générations et activation atomique, fichiers 0600 dans un dossier 0700, contrôles SQLite ≥ 3.37 et FTS5, verrou d'instance, refus d'un `SILENE_HOME` sur partage réseau, `silene selfcheck --json`. — 1d36511
 - [ ] **L3-b** adaptateur miroir : `ReadAdapter` (recherche, notice, facettes, suggestions, énumération) avec la traduction SEC-12, et `OwnedIndexWriter` (écriture par page, quarantaine, collision de `public_id`, tombstones avec le garde-fou anti-fuite d'I-7).
 - [ ] **L3-c** exécuteur de jobs (I-4) : états du §10.2, persistance, pause et annulation coopératives, job `running` au démarrage → `failed (interrupted)`, `202 {job_id}` et `GET /admin/v1/jobs/{id}`, filigrane bas (DP-9).
 - [ ] **L3-d** sources et synchronisation (D-2, I-8) : blocs `sources` et `mirror` à la place d'`imports` ; moissonneur OAI générique (`from`/`until` avec recouvrement, `deleted`, `Retry-After`, cycles de jetons, sets) ; checkpoints, compteurs, quarantaine (MAP-04) ; sources fichiers (CSV, Dublin Core XML, MARCXML, MARC, LIDO, EAD) en remplacement intégral ou en ajout/mise à jour, téléversement ; planificateur client de l'exécuteur.
