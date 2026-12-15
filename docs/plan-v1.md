@@ -518,7 +518,7 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
     - le repli « générique B » de D-5 devient réel.
   - La suite `oai_generic` tourne aussi dans les jobs AtoM et CA (fournisseur OAI) : le premier dépôt réel qui la passe certifie `oai-pmh`, chacun ajoute sa ligne (I-48). Si aucun ne passe, l'OAI générique reste C et l'écart est consigné.
   - Preuve CI : jobs Koha de L5-b (et AtoM, CA), suite `tests/qualification/oai_generic`.
-- [ ] **L5-d** Profil Koha au niveau A (OAI-PMH). Décisions : I-41, I-42, I-43, I-44, I-46.
+- [x] **L5-d** (979574f, 88dd9f7, 9dce1b3, 9696c0c) Profil Koha au niveau A (OAI-PMH). Décisions : I-41, I-42, I-43, I-44, I-46.
   - Signature et version (I-43) :
     - `Identify` sur `/cgi-bin/koha/oai.pl` (interface connue du profil, CON-04) ;
     - version lue dans le suffixe des actifs de l'OPAC à la même origine (`_25.1111000`, `Koha::Template::Plugin::Asset`), sur au moins deux actifs de même valeur, décodée strictement ;
