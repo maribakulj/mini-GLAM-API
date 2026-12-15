@@ -253,7 +253,7 @@ Sous-lots (boucle autonome) :
 - le total et les facettes restent exacts : une requête à froid sur un mot quasi universel coûte environ 3 s à 250 000 notices ;
 - les tests du banc lancent un vrai `uvicorn` (quelques secondes) pour couvrir le chemin complet.
 
-Revue indépendante (Opus, plage `61527d4..b092639`) : 6 constats importants, 6 mineurs, tous corrigés (commit de corrections de revue L3) :
+Revue indépendante (Opus, plage `61527d4..b092639`) : 6 constats importants, 6 mineurs, tous corrigés (4538dbb) :
 - importants :
   - un rechargement de configuration reconstruisait l'exécuteur de jobs pendant un job (job marqué interrompu, exécutable deux fois) : un exécuteur par processus, reprise au démarrage une seule fois ;
   - un datestamp pouvait reculer quand un incrémental modifiait une notice pendant la construction d'un complet : l'activation ne garde un datestamp que si la génération précédente le montre encore, et une source ayant un job inachevé ou reprenable en refuse un autre (`409 source_busy`, aussi pour le téléversement) ;
