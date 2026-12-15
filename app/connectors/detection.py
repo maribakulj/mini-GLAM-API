@@ -172,9 +172,17 @@ class ProbeBudget:
                 raise ConnectorError("invalid_configuration", f"SILENE_{name} must be positive")
             return value
 
+        def count(name: str, fallback: int) -> int:
+            value = read(name, fallback)
+            if value != int(value):
+                raise ConnectorError(
+                    "invalid_configuration", f"SILENE_{name} must be a whole number"
+                )
+            return int(value)
+
         return cls(
-            max_requests=int(read("DISCOVERY_MAX_REQUESTS", default.max_requests)),
-            concurrency=int(read("DISCOVERY_CONCURRENCY", default.concurrency)),
+            max_requests=count("DISCOVERY_MAX_REQUESTS", default.max_requests),
+            concurrency=count("DISCOVERY_CONCURRENCY", default.concurrency),
             per_request_seconds=read("DISCOVERY_TIMEOUT", default.per_request_seconds),
             total_seconds=read("DISCOVERY_DEADLINE", default.total_seconds),
         )
@@ -322,6 +330,31 @@ def classify(signature_id: str, resp: Response) -> Finding | None:
         return None
     detector = DETECTORS.get(signature_id)
     return detector(resp) if detector is not None else None
+
+
+def root_evidence(root: Any, *, path: str = "/") -> list[dict[str, Any]]:
+    """Evidence for a root document already fetched (the setup wizard).
+
+    The registry's own root detectors judge the document; what is kept
+    is the signature that matched and the version it read, never the
+    body (I-3). No match keeps an entry without a signature, so a
+    document that only looked right is not recorded as proof.
+    """
+    resp = Response(200, {}, json.dumps(root).encode("utf-8"))
+    for signature_id in ("es_root_version", "os_root_distribution"):
+        finding = classify(signature_id, resp)
+        if finding is not None:
+            return [
+                {
+                    "path": path,
+                    "status": 200,
+                    "signature": signature_id,
+                    "product": finding.product,
+                    "class": finding.detection_class,
+                    "version": finding.version,
+                }
+            ]
+    return [{"path": path, "status": 200, "signature": None}]
 
 
 # ---------------------------------------------------------------------------

@@ -16,6 +16,8 @@ configuration is not published, and a passing outage never suspends one.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -23,6 +25,7 @@ from app.adapters.base import BackendAdapter
 from app.admin_ui import capability_check
 from app.admin_ui.capability_check import CapabilityIssue, check_capabilities
 from app.config.models import AppConfig
+from app.connectors.engine_version import engine_evidence
 from app.connectors.errors import ConnectorError
 from app.connectors.levels import (
     LevelAssessment,
@@ -55,6 +58,8 @@ def identify(adapter: BackendAdapter, backend_type: str) -> SourceIdentity:
         info = adapter.detect()
     except ConnectorError as exc:
         if exc.kind == "access_denied":
+            if exc.details.get("status_code") == 403:
+                return _identify_from_indices(adapter, backend_type)
             return SourceIdentity(backend_type, "auth_required")
         if exc.kind == "unsupported":
             found = exc.details.get("found")
@@ -69,6 +74,32 @@ def identify(adapter: BackendAdapter, backend_type: str) -> SourceIdentity:
     number = version_info.get("number") if isinstance(version_info, dict) else None
     product = info.get("distribution") or backend_type
     return SourceIdentity(str(product), "confirmed", str(number) if number else None)
+
+
+def _identify_from_indices(adapter: BackendAdapter, backend_type: str) -> SourceIdentity:
+    """The root needs ``monitor``; the indices still prove who answers (I-2).
+
+    A 403 on ``GET /`` is the recommended least-privilege account, not a
+    refusal. The indices' ``index.version.created`` prove the product and
+    a version floor; a refusal there (no ``view_index_metadata``) is.
+    """
+    read = getattr(adapter, "index_creation", None)
+    if not callable(read):
+        return SourceIdentity(backend_type, "auth_required")
+    try:
+        created, elastic_header = read()
+    except ConnectorError as exc:
+        if exc.kind == "access_denied":
+            return SourceIdentity(backend_type, "auth_required")
+        raise
+    evidence = engine_evidence(list(created), bool(elastic_header))
+    return SourceIdentity(
+        evidence.product,
+        "probable",
+        None,
+        restricted=True,
+        version_floor=evidence.floor,
+    )
 
 
 def visibility_proof(config: AppConfig, issues: list[CapabilityIssue]) -> VisibilityProof:
@@ -92,15 +123,23 @@ def assess(
     """The level of ``config``'s source, measured through ``adapter``."""
     identity = identify(adapter, config.backend.type)
     failures: list[str] = []
+    caps = None
     try:
-        caps = adapter.capabilities()
+        try:
+            caps = adapter.capabilities()
+        except ConnectorError as exc:
+            if exc.kind in {"unavailable", "access_denied"}:
+                raise
+            failures.append(f"capabilities: {exc.message}")
+        if issues is None:
+            issues = check_capabilities(config, adapter)
     except ConnectorError as exc:
-        if exc.kind == "unavailable":
+        if exc.kind != "access_denied":
             raise
-        caps = None
-        failures.append(f"capabilities: {exc.message}")
-    if issues is None:
-        issues = check_capabilities(config, adapter)
+        # The data itself is refused (revoked or narrowed credentials):
+        # level D, and a serving publication is suspended (I-2).
+        identity = SourceIdentity(config.backend.type, "auth_required", identity.version)
+        issues = []
     failures.extend(i.message for i in issues if i.blocking and i.usage != _SCOPE_USAGE)
     entry = load_registry().get(config.backend.type)
     return support_level(
@@ -121,8 +160,27 @@ def assess_with_new_adapter(
             client.close()
 
 
-def enforce(publication: PublicationConfig, assessment: LevelAssessment) -> None:
-    """Refuse a publication its level does not allow (decision I-2)."""
+def fingerprint(config: AppConfig, assessment: LevelAssessment) -> str:
+    """What a level C acknowledgement covers: this source, these reasons."""
+    backend = config.backend
+    payload = [
+        backend.type,
+        backend.url,
+        backend.index,
+        assessment.version,
+        sorted(assessment.reasons),
+    ]
+    return hashlib.sha256(json.dumps(payload).encode("utf-8")).hexdigest()[:16]
+
+
+def enforce(config: AppConfig, assessment: LevelAssessment) -> PublicationConfig:
+    """Refuse a publication its level does not allow (decision I-2).
+
+    Returns the publication block to apply: a new level C acknowledgement
+    is stamped with the source and reasons it covers; one stamped for
+    another source or other reasons is refused.
+    """
+    publication = config.publication
     details: dict[str, object] = {
         "level": assessment.level,
         "reasons": list(assessment.reasons),
@@ -136,7 +194,10 @@ def enforce(publication: PublicationConfig, assessment: LevelAssessment) -> None
             details,
             status_code=400,
         )
-    if assessment.level == "C" and publication.level_override is None:
+    if assessment.level != "C":
+        return publication
+    override = publication.level_override
+    if override is None:
         raise AppError(
             "support_level_refused",
             "This source is level C: publishing it needs an expert acknowledgement "
@@ -144,6 +205,19 @@ def enforce(publication: PublicationConfig, assessment: LevelAssessment) -> None
             details,
             status_code=400,
         )
+    covered = fingerprint(config, assessment)
+    if override.source is None:
+        stamped = override.model_copy(update={"source": covered})
+        return publication.model_copy(update={"level_override": stamped})
+    if override.source != covered:
+        raise AppError(
+            "support_level_refused",
+            "The level C acknowledgement covers another source or other reasons: "
+            "renew it (publication.level_override without 'source')",
+            details,
+            status_code=400,
+        )
+    return publication
 
 
 def record(assessment: LevelAssessment) -> AssessmentRecord:

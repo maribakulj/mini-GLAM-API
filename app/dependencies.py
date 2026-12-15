@@ -65,6 +65,10 @@ class ContainerState:
     mapping_health: MappingHealthService
     policy: QueryPolicyEngine
     adapter: BackendAdapter
+    # Publication epoch this snapshot belongs to (decision DP-12). It moves
+    # only by swapping in a new snapshot, under the reload lock, so a
+    # request always pins a state and its epoch together.
+    epoch: int = 0
     # Background-purge snapshot. Lives on the container so /admin/v1/storage/stats
     # never reaches back into ``app.main`` (Sprint 10 cleanup).
     last_purge_state: dict[str, Any] = field(
@@ -142,7 +146,7 @@ def _build_state(
 
 # The state a request was given when it started (decision DP-12), and the
 # publication epoch at that moment. Set by :meth:`Container.pin`.
-_pinned: ContextVar[tuple[ContainerState, int] | None] = ContextVar("silene_pinned", default=None)
+_pinned: ContextVar[ContainerState | None] = ContextVar("silene_pinned", default=None)
 
 
 class PublicationChanged(AppError):
@@ -179,10 +183,6 @@ class Container:
         self.support_assessment: AssessmentRecord | None = None
         # (adapter, capabilities, retry-after deadline) — see source_capabilities.
         self._capabilities: tuple[object, Capabilities | None, float] | None = None
-        # Moves on every change that may restrict what is published
-        # (publication block, key status or capabilities): a request that
-        # started before it is not answered (decision DP-12).
-        self.publication_epoch = 0
 
     @staticmethod
     def refuse_imports() -> None:
@@ -214,7 +214,7 @@ class Container:
     def state(self) -> ContainerState:
         """The request's pinned snapshot, else the live one (DP-12)."""
         pinned = _pinned.get()
-        return pinned[0] if pinned is not None else self._state
+        return pinned if pinned is not None else self._state
 
     @property
     def config(self) -> AppConfig:
@@ -227,12 +227,19 @@ class Container:
         self.state.config_manager._config = value
         self._state = replace(self._state, config=value)
 
+    @property
+    def publication_epoch(self) -> int:
+        """Moves on every change that may restrict what is published
+        (publication block, key status, capabilities or rotation): a request
+        that started before it is not answered (decision DP-12)."""
+        return self._state.epoch
+
     def bump_publication_epoch(self) -> None:
         """Something that may restrict publication changed (DP-12)."""
         with self._reload_lock:
-            self.publication_epoch += 1
+            self._state = replace(self._state, epoch=self._state.epoch + 1)
 
-    def pin(self) -> Token[tuple[ContainerState, int] | None]:
+    def pin(self) -> Token[ContainerState | None]:
         """Freeze the state for the current request (decision DP-12).
 
         Every ``container`` read in this context (config, policy, adapter,
@@ -243,13 +250,13 @@ class Container:
         lease = getattr(state.adapter, "lease", None)
         if callable(lease):
             lease()
-        return _pinned.set((state, self.publication_epoch))
+        return _pinned.set(state)
 
-    def unpin(self, token: Token[tuple[ContainerState, int] | None]) -> None:
+    def unpin(self, token: Token[ContainerState | None]) -> None:
         pinned = _pinned.get()
         _pinned.reset(token)
         if pinned is not None:
-            release = getattr(pinned[0].adapter, "release", None)
+            release = getattr(pinned.adapter, "release", None)
             if callable(release):
                 release()
 
@@ -260,7 +267,7 @@ class Container:
         ``503 publication_changed`` with ``Retry-After: 1``.
         """
         pinned = _pinned.get()
-        if pinned is not None and pinned[1] != self.publication_epoch:
+        if pinned is not None and pinned.epoch != self._state.epoch:
             raise PublicationChanged()
 
     # --- Pass-through attribute access for back-compat -----------------
@@ -399,11 +406,12 @@ class Container:
                 raise
             # The snapshot holds the configuration as saved (secrets moved
             # to their sidecars), the same object the manager now serves.
-            new_state = replace(new_state, config=previous.config_manager.config)
-            if publication_body(previous.config) != publication_body(new_state.config):
+            epoch = previous.epoch
+            if publication_body(previous.config) != publication_body(config):
                 # Any publication change may restrict it: requests already
                 # running are not answered under the old policy (DP-12).
-                self.publication_epoch += 1
+                epoch += 1
+            new_state = replace(new_state, config=previous.config_manager.config, epoch=epoch)
             # Single assignment: readers see either ``previous`` or
             # ``new_state`` — nothing in between.
             self._state = new_state

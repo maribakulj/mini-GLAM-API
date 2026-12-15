@@ -319,10 +319,24 @@ publication:
   the supported range, missing capability) is refused with `400
   support_level_refused` unless `publication.level_override` acknowledges
   it (`reason`, `acknowledged_at`; it moves the revision and shows in the
-  dashboard's Security zone). **D** (no usable connector, access refused,
-  no visibility proof) is never published; a serving publication found at
-  D by *Check the source now* (or `POST /admin/v1/support-level/check`) is
-  suspended with its reason. An unreachable source changes nothing.
+  dashboard's Security zone). The server stamps an accepted
+  acknowledgement with `source`, a digest of the backend type, URL, index,
+  version and the C reasons: another source or other reasons need a new
+  acknowledgement (submit it without `source`). **D** (no usable
+  connector, access refused, no visibility proof) is never published; a
+  serving publication found at D by *Check the source now* (or `POST
+  /admin/v1/support-level/check`) is suspended with its reason. An
+  unreachable source changes nothing.
+- **Least-privilege engine accounts.** The cluster root needs the
+  `monitor` privilege. An account with only `read` and
+  `view_index_metadata` on the index gets 403 there, which is not a
+  refusal: Silene reads the indices' `index.version.created` instead,
+  which proves the product and a lower bound on the version, and grades
+  the source B with "cluster version not verified" (C if that bound is
+  past every supported range). A 401, or a refusal on the index itself,
+  is D. `monitor` stays optional on Elasticsearch (it opens the whole
+  cluster state); on OpenSearch the single action `cluster:monitor/main`
+  is recommended.
 - **Scope.** The visibility predicate, and the collection predicates when
   `?collection=` narrows a request, are compiled into **every** backend
   request: search, facets, suggestions, record lookups, OAI-PMH lists,
@@ -505,7 +519,7 @@ All responses are JSON. Errors follow SPECS §19:
 | `GET /v1/collections` | Collections the service exposes |
 | `GET /v1/schema` | Active public schema + allowlists, minus what the source cannot serve (`unavailable` names the missing capabilities) |
 | `GET /v1/suggest` | Autocomplete over a title-like field (SPECS §12.2) |
-| `GET /v1/openapi.json` | This instance's OpenAPI 3 schema: the search, facet and suggestion parameters its publication approves; a route or parameter whose capability the source lacks is left out (CON-06) and answers `400 unsupported_operation` |
+| `GET /v1/openapi.json` | This instance's OpenAPI 3 schema for a caller who passes the publication gate (status, key, `search` capability): the search, facet and suggestion parameters its publication approves; a route or parameter whose capability the source lacks is left out (CON-06) and answers `400 unsupported_operation`. Anyone else gets the generic document, built without calling the backend |
 | `GET /v1/manifest/{id}` | 302 redirect to the record's IIIF manifest (museum profile) |
 | `GET /v1/oai` | OAI-PMH 2.0 provider (Sprint 27) |
 

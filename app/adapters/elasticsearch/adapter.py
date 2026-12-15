@@ -794,6 +794,33 @@ class ElasticsearchAdapter:
             ),
         )
 
+    def index_creation(self) -> tuple[list[object], bool]:
+        """``index.version.created`` of each index behind the name (I-2).
+
+        Read when the cluster root is refused (no ``monitor`` privilege):
+        the same ``_settings`` call and privilege (``view_index_metadata``)
+        as :meth:`capabilities`. Returns the raw ids and whether the
+        response carried ``X-Elastic-Product: Elasticsearch``; the body is
+        not kept (I-3).
+        """
+        response = self._request(
+            "GET",
+            f"{self.base_url}/{self.index}/_settings/index.version.created",
+            headers=self._outgoing_headers(),
+        )
+        self._ensure_ok(response, "Backend index settings are unavailable")
+        created: list[object] = []
+        for entry in (self._json(response) or {}).values():
+            if not isinstance(entry, dict):
+                continue
+            version = (((entry.get("settings") or {}).get("index") or {}).get("version") or {}).get(
+                "created"
+            )
+            if version is not None:
+                created.append(version)
+        header = response.headers.get("x-elastic-product", "")
+        return created, header.strip().lower() == "elasticsearch"
+
     def datestamp_stats(self, datestamp_field: str, scope: PublicationScope) -> dict[str, Any]:
         """Earliest datestamp (epoch ms) and count of records without one, in scope."""
         body = {

@@ -558,6 +558,10 @@ Retourner la spécification OpenAPI générée dynamiquement ou statiquement.
 - La spec doit refléter les champs, filtres et facettes activés.
 - Les endpoints non activés ne doivent pas y figurer.
 - Les exemples doivent correspondre à la configuration réelle.
+- Seul un appelant qui passe la porte de publication (statut, clé,
+  capacité `search`, comme `/v1/schema`) reçoit le contrat de l'instance ;
+  tout autre reçoit le document générique, construit sans appeler le
+  backend.
 
 ---
 

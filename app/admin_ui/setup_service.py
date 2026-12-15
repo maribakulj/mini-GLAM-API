@@ -387,6 +387,11 @@ def build_probe_adapter(draft: SetupDraft, live: AppConfig) -> BackendAdapter:
     candidate.backend.url = url
     candidate.backend.auth = auth_cfg
     auth_cfg = bind_backend_credentials(live, candidate).backend.auth
+    # CON-05: refuse before the first probe, not at publication, once the
+    # secret has already crossed the network in clear.
+    problem = detection.credential_transport_problem(url) if auth_cfg.mode != "none" else None
+    if problem is not None:
+        raise AppError("invalid_parameter", problem, {"field": "backend.url"}, status_code=400)
     kwargs: dict[str, Any] = {"auth_config": auth_cfg}
     if btype == "opensearch":
         return OpenSearchAdapter(url, str(index), **kwargs)

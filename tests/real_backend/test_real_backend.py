@@ -707,6 +707,31 @@ def test_support_level_of_the_real_engine(es_index: str) -> None:
         assert str(assessment.version).startswith(EXPECTED_VERSION + ".")
 
 
+def test_indices_prove_the_real_engine_without_monitor(es_index: str) -> None:
+    """Decision I-2: ``index.version.created`` proves the product and a floor.
+
+    The root needs ``monitor``; this reads what a least-privilege account
+    still can, and checks the decoding against the real engine.
+    """
+    from app.adapters.factory import build_adapter
+    from app.connectors.engine_version import engine_evidence
+    from app.connectors.registry import parse_version
+
+    adapter = build_adapter(_config(es_index))
+    try:
+        created, header = adapter.index_creation()  # type: ignore[attr-defined]
+        root = adapter.detect()
+    finally:
+        adapter.client.close()  # type: ignore[attr-defined]
+    evidence = engine_evidence(list(created), header)
+    assert evidence.product == BACKEND_TYPE
+    assert evidence.floor is not None
+    # A floor, never above the cluster that created the index.
+    running = str(root["version"]["number"]).split("-", 1)[0]
+    assert parse_version(evidence.floor) <= parse_version(running)
+    assert evidence.floor.split(".")[0] == running.split(".")[0]
+
+
 def test_instance_contract_on_the_real_engine(live: TestClient) -> None:
     """Lot L2-e (CON-06): a real engine lacks nothing the API offers."""
     assert container.source_capabilities() is not None

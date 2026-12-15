@@ -600,6 +600,49 @@ ES, OS et Solr plafonnent à B : le logiciel qui remplit l'index est
 inconnu. Leur `supported_range` va de la mineure testée à la majeure
 suivante exclue, par exemple ES 8.15 ≤ v < 9. Au-delà, ou en dessous, C.
 
+**Compte sans privilège `monitor` (ES, OS)** (arbitrage du 2026-12-15,
+revue L2, constat 1). La racine `GET /` exige le privilège de cluster
+`monitor` ; le compte recommandé par le registre (`read` et
+`view_index_metadata` sur l'index) y reçoit 403. Ce 403 ne vaut pas
+« accès refusé » : D reste réservé au 401 et au refus sur l'index lui-même
+(`_search` ou `_settings`).
+
+- Silene lit alors `index.version.created` de chaque index désigné et
+  note l'en-tête `X-Elastic-Product`.
+- **Produit.** Un identifiant portant le bit `0x08000000` désigne un index
+  créé par OpenSearch, donc un cluster OpenSearch. Un identifiant sans ce
+  bit et d'au moins 8 000 000 désigne Elasticsearch 8 ou plus,
+  qu'OpenSearch ne lit pas. Sinon, pour des index créés en 7.x ou avant,
+  l'en-tête `X-Elastic-Product: Elasticsearch` fait foi ; sans lui, le
+  produit est inconnu : C. Des preuves contradictoires sont une erreur
+  explicite. Un autre produit que celui configuré : D.
+- **Version.** `index.version.created` est la version qui a créé l'index,
+  pas celle du cluster : c'est un plancher, jamais affiché comme la
+  version. Décodage :
+  - OpenSearch : `id ^ 0x08000000`, puis `MMmmrr99` (2.19.8 → 136408627) ;
+  - Elasticsearch sous 8 500 000 : `MMmmrr99` (7.17.29 → 7172999) ;
+  - Elasticsearch à partir de 8.11 : identifiant détaché de la version
+    publiée (8.15.3 → 8512000), dont seule la majeure est retenue, sans
+    table de correspondance.
+
+  Pour un alias, le plancher est l'index le plus récent.
+- **Niveau.** Détection `probable`, version du cluster inconnue. Si le
+  plancher dépasse toutes les `supported_range`, par exemple un index créé
+  par ES 9 ou OS 3 : C. Sinon B, avec la raison « version du cluster non
+  vérifiée : le compte n'a pas `monitor` ». Pour un moteur, qui plafonne à
+  B, la version invérifiable est une condition de plus, pas un risque à
+  acquitter. La règle « version inconnue → C » reste pour les profils
+  applicatifs et pour une racine lisible sans version exploitable.
+- **Pas de privilège élargi par défaut.** Sous Elasticsearch, `monitor`
+  ouvre l'état du cluster : noms, réglages et mappings de tous les index,
+  nœuds. Il reste facultatif et documenté comme tel. Sous OpenSearch,
+  l'action seule `cluster:monitor/main` suffit et est recommandée.
+
+**Acquittement lié à la source** (revue L2, constat 5). Le serveur scelle
+un `level_override` accepté avec `source`, empreinte du type, de l'URL, de
+l'index, de la version et des raisons du niveau C. Une autre source ou
+d'autres raisons exigent un nouvel acquittement (soumis sans `source`).
+
 **Effet des niveaux.**
 
 | Niveau | Effet |

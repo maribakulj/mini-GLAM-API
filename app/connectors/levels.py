@@ -15,7 +15,10 @@ Rules, in this order:
    registry promises is missing, or the capabilities could not be
    measured), or a version outside every ``supported_range`` (or unknown)
    for an entry that declares ranges. Published only with an expert
-   acknowledgement (``publication.level_override``).
+   acknowledgement (``publication.level_override``). An engine whose root
+   needs ``monitor`` (refused with 403) is identified from its indices'
+   ``index.version.created``: C only when that proves no product or a
+   floor past every range, else B with the unverified version as a reason.
 3. **A** — certified application profile, confirmed detection, version in
    a tested line, live checks and visibility passed.
 4. **B** — otherwise: a certified engine or protocol, or a profile in its
@@ -53,6 +56,12 @@ class SourceIdentity:
     product: str | None
     detection_class: DetectionClass
     version: str | None = None
+    # The cluster root was refused (no ``monitor`` privilege): the product
+    # and ``version_floor`` come from the indices' ``index.version.created``
+    # (decision I-2). ``product`` is None when nothing proves it.
+    restricted: bool = False
+    # The newest index creator: the cluster is at least this version.
+    version_floor: str | None = None
 
 
 @dataclass(frozen=True)
@@ -107,6 +116,15 @@ def _clean_version(version: str | None) -> str | None:
     except ValueError:
         return None
     return head
+
+
+def _above_every_range(entry: RegistryEntry, floor: str) -> bool:
+    """True when a cluster at least ``floor`` is past every supported range."""
+    ranges = entry.qualification.supported_ranges
+    return bool(ranges) and all(
+        not r.contains(floor) and parse_version(floor) >= parse_version(r.maximum_exclusive)
+        for r in ranges
+    )
 
 
 def _missing_promises(entry: RegistryEntry, checks: LiveChecks) -> list[str]:
@@ -166,13 +184,30 @@ def support_level(
     qualification = entry.qualification
     if qualification.status == "experimental":
         risky.append(f"the {entry.label} connector is experimental")
+    elif qualification.status == "none":
+        # Not even experimental: only an acknowledgement publishes it.
+        risky.append(f"the {entry.label} connector is not qualified")
     if capabilities.capabilities is None:
         risky.append("the source's capabilities could not be measured")
     risky.extend(capabilities.failures)
     for name in _missing_promises(entry, capabilities):
         risky.append(f"capability '{name}' promised for {entry.label} is missing")
+    floor = _clean_version(detection.version_floor)
     if qualification.supported_ranges:
-        if version is None:
+        if version is None and detection.restricted and entry.category == "search_engine":
+            # No ``monitor``: the version stays unknown, a condition of B
+            # unless the product is unproven or the floor is past every range.
+            if detection.product is None:
+                risky.append(
+                    f"the product cannot be verified without the cluster monitor privilege "
+                    f"(indices created before {entry.label} 8)"
+                )
+            elif floor is not None and _above_every_range(entry, floor):
+                risky.append(
+                    f"indices created by {entry.label} {floor} or later: "
+                    "outside every supported range"
+                )
+        elif version is None:
             risky.append(f"the {entry.label} version is unknown")
         elif not qualification.in_supported_range(version):
             risky.append(f"{entry.label} {version} is outside every supported range")
@@ -198,6 +233,24 @@ def support_level(
             f"{entry.label} is a generic {entry.category.replace('_', ' ')}: the software "
             "that fills it is unknown, so the mapping and the visibility must be validated"
         )
+        if detection.restricted and version is None:
+            shown = f"; indices created by {entry.label} {floor} or later" if floor else ""
+            reasons.append(
+                "cluster version not verified: the account has no cluster monitor privilege" + shown
+            )
+            result = _result("B", reasons)
+            return LevelAssessment(
+                result.level,
+                result.reasons,
+                result.product,
+                result.version,
+                result.fallback,
+                (
+                    *result.notes,
+                    "grant monitor (Elasticsearch) or cluster:monitor/main (OpenSearch) "
+                    "to verify the version against the supported range",
+                ),
+            )
     elif tested is None:
         reasons.append(f"{entry.label} {version} is supported but not in a tested line")
     else:

@@ -122,7 +122,7 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 ### Elasticsearch
 
 - **Status:** Qualified in CI
-- **Source configuration:** One index or alias; a read-only account with read and view_index_metadata on it. Sorted and faceted fields need a keyword or date type.
+- **Source configuration:** One index or alias; a read-only account with read and view_index_metadata on it. Sorted and faceted fields need a keyword or date type. The cluster monitor privilege is optional: without it the root answers 403 and Silene reads the indices' index.version.created instead (product proven, version a floor, level B with the version unverified); with it Silene checks the version against the supported ranges, but monitor also opens the cluster state (every index's names, settings and mappings).
 - **Authentication:** Anonymous, Basic or Bearer (password_env/token_env); HTTPS for any credentials.
 - **Formats:** JSON
 - **Limits:** Result depth bounded by index.max_result_window (measured); exact totals (track_total_hits); no deep pagination outside OAI-PMH.
@@ -134,7 +134,7 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 ### OpenSearch
 
 - **Status:** Qualified in CI
-- **Source configuration:** One index or alias; a read-only account. Sorted and faceted fields need a keyword or date type.
+- **Source configuration:** One index or alias; a read-only account with read and view_index_metadata (indices:admin/get, indices:monitor/settings/get) on it. Sorted and faceted fields need a keyword or date type. Recommended: the cluster action cluster:monitor/main alone, so Silene reads the version on the root; without it the root answers 403 and Silene reads the indices' index.version.created instead (level B, version unverified).
 - **Authentication:** Anonymous, Basic or Bearer (password_env/token_env); HTTPS for any credentials.
 - **Formats:** JSON
 - **Limits:** Result depth bounded by index.max_result_window (measured); exact totals; no deep pagination outside OAI-PMH.

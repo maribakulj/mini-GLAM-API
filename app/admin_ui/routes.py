@@ -19,6 +19,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from app.admin_ui.auth import (
     CSRF_FORM_FIELD,
@@ -50,6 +51,7 @@ from app.admin_ui.setup_service import (
 from app.auth.key_service import ApiKeyService
 from app.config.credential_binding import backend_origin, bind_backend_credentials
 from app.config.models import AppConfig, check_backend_url, check_index_name
+from app.connectors.detection import root_evidence
 from app.dependencies import container
 from app.errors import AppError
 from app.logging import get_logger
@@ -58,6 +60,41 @@ from app.publication.models import VisibilityConfig
 from app.user_errors import safe_error_text
 
 logger = get_logger("silene.admin_ui")
+
+
+def _probe_root_or_indices(adapter: Any) -> dict[str, Any]:
+    """The root document, or what the indices prove when it needs ``monitor``.
+
+    The recommended least-privilege account gets 403 on ``GET /``
+    (decision I-2): the wizard then reads the indices' creation versions
+    with the same privilege publication will use, instead of failing.
+    """
+    from app.connectors.engine_version import engine_evidence
+    from app.connectors.errors import ConnectorError
+
+    try:
+        probe: dict[str, Any] = adapter.detect()
+        return probe
+    except ConnectorError as exc:
+        read = getattr(adapter, "index_creation", None)
+        if exc.kind != "access_denied" or exc.details.get("status_code") != 403:
+            raise
+        if not callable(read):
+            raise
+        created, header = read()
+        found = engine_evidence(list(created), bool(header))
+        return {
+            "evidence": [
+                {
+                    "path": "/{index}/_settings",
+                    "status": 200,
+                    "signature": "index_version_created",
+                    "product": found.product,
+                    "class": "probable",
+                    "version_floor": found.floor,
+                }
+            ]
+        }
 
 
 def _log_failure(event: str, exc: BaseException, **fields: Any) -> None:
@@ -392,7 +429,8 @@ async def support_level_check(request: Request) -> Response:
     if csrf_error is not None:
         return csrf_error
     try:
-        assessment = publication_service.reassess()
+        # Several bounded backend calls: off the event loop.
+        assessment = await run_in_threadpool(publication_service.reassess)
     except AppError as exc:
         return _render("error.html", request, status_code=exc.status_code, message=_error_text(exc))
     logger.info("support_level_checked", level=assessment.level, key_id=get_ui_key_id(request))
@@ -1178,7 +1216,7 @@ async def setup_backend_submit(request: Request) -> Response:
         # on failure we show the error but keep the form values.
         try:
             adapter = build_probe_adapter(draft, container.config_manager.config)
-            probe = adapter.detect()
+            probe = _probe_root_or_indices(adapter)
         except AppError as exc:
             svc.save(key_id, draft, "backend")
             return _render_wizard(
@@ -1203,21 +1241,16 @@ async def setup_backend_submit(request: Request) -> Response:
                 ),
                 status_code=400,
             )
-        version_info = probe.get("version", {}) if isinstance(probe, dict) else {}
-        draft.detected_version = str(version_info.get("number") or "") or None
-        # Evidence, not the response (decision I-3).
-        draft.detection_evidence = [
-            {
-                "path": "/",
-                "status": 200,
-                "signature": (
-                    "os_root_distribution"
-                    if draft.backend.get("type") == "opensearch"
-                    else "es_root_version"
-                ),
-                "version": draft.detected_version,
-            }
-        ]
+        if "evidence" in probe:
+            # Root refused (no ``monitor``): the indices answered (I-2).
+            draft.detected_version = None
+            draft.detection_evidence = list(probe["evidence"])
+        else:
+            version_info = probe.get("version", {}) if isinstance(probe, dict) else {}
+            draft.detected_version = str(version_info.get("number") or "") or None
+            # Evidence, not the response (decision I-3): the registry's own
+            # detectors judge the root document the probe returned.
+            draft.detection_evidence = root_evidence(probe)
         svc.save(key_id, draft, "backend")
         return _render_wizard(
             request,
@@ -1225,7 +1258,14 @@ async def setup_backend_submit(request: Request) -> Response:
             draft=draft,
             current_step="backend",
             message="Connection successful.",
-            probe_result={"version": draft.detected_version or "(unknown)"},
+            probe_result={
+                "version": draft.detected_version
+                or (
+                    "(not readable: the account has no cluster monitor privilege)"
+                    if "evidence" in probe
+                    else "(unknown)"
+                )
+            },
         )
 
     # action == "next"

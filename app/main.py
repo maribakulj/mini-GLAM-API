@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
 import structlog
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
@@ -502,7 +502,9 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
 
 
 @app.get("/v1/openapi.json")
-def openapi_json() -> dict[str, object]:
+def openapi_json(
+    request: Request, x_api_key: str | None = Header(default=None)
+) -> dict[str, object]:
     """Return the OpenAPI schema restricted to public surfaces.
 
     ``/admin/*`` paths are stripped so anonymous callers cannot fingerprint
@@ -515,9 +517,13 @@ def openapi_json() -> dict[str, object]:
     paths, and orphan schemas are cosmetic — they expose shape, not
     routes.
 
-    The search, facet and suggestion parameters are this instance's: what
-    the publication approves and the source can serve (CON-06).
+    A caller who passes the publication gate (the same as ``/v1/schema``)
+    gets this instance's contract: the parameters the publication approves
+    and the source can serve (CON-06). Anyone else gets the generic
+    document: no collection, field or capability of this instance, and no
+    call to its backend.
     """
+    from app.auth.dependencies import authorize_public_caller
     from app.public_api import instance_contract
 
     schema = app.openapi()
@@ -528,10 +534,14 @@ def openapi_json() -> dict[str, object]:
     filtered["paths"] = public_paths
     if "tags" in filtered:
         filtered["tags"] = [t for t in filtered["tags"] if t.get("name") != "admin"]
+    try:
+        authorize_public_caller(request, x_api_key, "search")
+    except AppError:
+        return filtered
     # The instance's own contract: the parameters its publication approves,
     # minus what its source cannot serve (CON-06).
-    return instance_contract.instance_openapi(
-        filtered,
-        container.config_manager.config,
-        instance_contract.absent_capabilities(),
+    contract = instance_contract.instance_openapi(
+        filtered, container.config, instance_contract.absent_capabilities()
     )
+    container.revalidate()
+    return contract

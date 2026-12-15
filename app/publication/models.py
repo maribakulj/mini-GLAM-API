@@ -184,6 +184,11 @@ class LevelOverride(BaseModel):
     level: Literal["C"] = "C"
     reason: str = Field(min_length=10, max_length=1000)
     acknowledged_at: datetime
+    # Set by the server when the acknowledgement is accepted: a digest of
+    # the source (type, URL, index, version) and of the level C reasons it
+    # covers. Another source or other reasons need a new acknowledgement
+    # (submit it without ``source``).
+    source: str | None = Field(default=None, pattern=r"^[0-9a-f]{16}$")
 
 
 def _default_anonymous() -> list[Capability]:

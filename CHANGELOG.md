@@ -26,7 +26,7 @@ proposal under review; `SPECS.md` stays the specification in force.
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L2; arbitrations in
 [docs/decisions-v1.md](./docs/decisions-v1.md). Tests:
 `tests/security/test_v1_l2_contracts.py`, `tests/security/test_v1_l2_0.py`,
-`tests/security/test_v1_l2_levels.py`, `tests/security/test_v1_l2_capabilities.py`, `tests/security/test_v1_l2_aliases.py`, `tests/security/test_v1_l2_snapshot.py`,
+`tests/security/test_v1_l2_levels.py`, `tests/security/test_v1_l2_capabilities.py`, `tests/security/test_v1_l2_aliases.py`, `tests/security/test_v1_l2_snapshot.py`, `tests/security/test_v1_l2_review.py`,
 and typed contracts on real Elasticsearch and OpenSearch.
 
 - **Typed connector contracts (L2-a).** Adapters return `SearchPage`
@@ -75,7 +75,8 @@ and typed contracts on real Elasticsearch and OpenSearch.
 - **Missing capability refused, never answered empty (L2-e, CON-06).**
   Capabilities are measured on the source once per adapter (retried
   after 30 s when it cannot be asked), only once the caller is authorized
-  and the request valid, and never while nothing is published. A
+  (the instance OpenAPI included) and the request valid, and never while
+  nothing is published. A
   capability the source lacks disappears from `/v1/schema` (new
   `unavailable` list) and from `/v1/openapi.json`, which now documents
   this instance's query parameters (sorts, facets, filters, collections
@@ -91,6 +92,21 @@ and typed contracts on real Elasticsearch and OpenSearch.
   emitting and answer `503 publication_changed` (`Retry-After: 1`). A
   request leases its adapter; a retired adapter closes when drained, and
   at the latest 30 s after the reload.
+- **L2 review fixes.** A least-privilege engine account (no cluster
+  `monitor`: 403 on the root) is identified from its indices'
+  `index.version.created` (product proven, version a floor) and graded B
+  with the version unverified, C past every supported range; a 401 or a
+  refused index is D, so revoked credentials suspend a publication
+  (decision I-2). A state and its publication epoch are pinned together.
+  `/v1/openapi.json` gives the instance contract only past the
+  publication gate and never calls the backend for anyone else. A level
+  C acknowledgement is stamped with the source and reasons it covers
+  (`level_override.source`). An unqualified connector is level C.
+  `reassess` suspends only the configuration it assessed (`409
+  conflict` otherwise) and runs off the event loop. The wizard refuses
+  credentials over clear HTTP before probing, and records the registry
+  detectors' verdict as evidence. A fractional discovery budget is
+  refused.
 - **Aliases over several indices (L2-f, decision DP-10).** The
   publication check reads `GET <index>/_alias` (administration only) and
   returns non-blocking warnings: the alias covers several indices

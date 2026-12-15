@@ -105,20 +105,24 @@ def apply_config(
                 status_code=400,
             )
         assessment = (assess or assess_backend)(candidate, previous=previous, issues=issues)
-        level_check.enforce(candidate.publication, assessment)
+        publication = level_check.enforce(candidate, assessment)
+        if publication is not candidate.publication:
+            candidate = candidate.model_copy(update={"publication": publication})
     container.reload(candidate, expected=previous)
     if assessment is not None:
         container.support_assessment = level_check.record(assessment)
     return [i for i in issues if not i.blocking]
 
 
-def suspend(reason: str | None = None) -> AppConfig:
+def suspend(reason: str | None = None, *, base: AppConfig | None = None) -> AppConfig:
     """Emergency unpublication (SEC-05): every public surface answers 503.
 
     Idempotent. The status to restore is kept in ``resume_status``;
-    ``reason`` says why when Silene suspends on its own (level D).
+    ``reason`` says why when Silene suspends on its own (level D). With
+    ``base``, the suspension applies only if the live configuration is
+    still ``base`` (``409 conflict`` otherwise).
     """
-    live = container.config_manager.config
+    live = base if base is not None else container.config_manager.config
     if live.publication.status == "suspended":
         return live
     resume_status: PublicationStatus = live.publication.status
@@ -156,15 +160,19 @@ def resume() -> tuple[AppConfig, list[CapabilityIssue]]:
 def reassess() -> LevelAssessment:
     """Measure the live source's level again; suspend a publication at D.
 
-    The periodic control of MAP-05 and the dashboard's "check now" button
-    call it. Only D suspends (decision I-2); an unreachable source raises
-    and changes nothing: an outage is not a reason to unpublish.
+    The dashboard's "Check the source now" button and ``POST
+    /admin/v1/support-level/check`` call it. The periodic control of
+    MAP-05 needs the job executor of lot L3 (I-4): until then nothing
+    calls it on a schedule. Only D suspends (decision I-2); an
+    unreachable source raises and changes nothing, since an outage is not
+    a reason to unpublish. The suspension applies to the configuration
+    that was assessed: if it changed meanwhile, ``409 conflict``.
     """
     live = container.config_manager.config
     assessment = level_check.assess(live, container.adapter)
     container.support_assessment = level_check.record(assessment)
     if assessment.level == "D" and live.publication.status in SERVING_STATUSES:
-        suspend(reason="Support level D: " + "; ".join(assessment.reasons))
+        suspend(reason="Support level D: " + "; ".join(assessment.reasons), base=live)
     return assessment
 
 

@@ -192,6 +192,16 @@ Credentials are only sent over HTTPS, or to this machine (`localhost`,
 network (CON-05): enable TLS on the cluster, or give Silene anonymous
 read access to the published index.
 
+The account needs `read` and `view_index_metadata` on the published
+index or alias, nothing on the cluster. Without the cluster `monitor`
+privilege the root answers 403: Silene then identifies the engine from
+the indices' `index.version.created` and grades it B with the version
+unverified (wizard: "not readable"). `monitor` is optional on
+Elasticsearch, where it opens the whole cluster state; on OpenSearch,
+grant the single action `cluster:monitor/main` so the version is checked
+against the supported range. The wizard's *Test connection* refuses
+credentials over plain `http://` to a remote host before sending them.
+
 ### Multi-worker deployments
 
 The default rate limiter is **per-process**. Running with more than one

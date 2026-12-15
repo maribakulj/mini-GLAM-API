@@ -21,7 +21,12 @@ visibility:
 mapping_profile: null
 source_configuration: >-
   One index or alias; a read-only account with read and view_index_metadata
-  on it. Sorted and faceted fields need a keyword or date type.
+  on it. Sorted and faceted fields need a keyword or date type. The cluster
+  monitor privilege is optional: without it the root answers 403 and Silene
+  reads the indices' index.version.created instead (product proven, version
+  a floor, level B with the version unverified); with it Silene checks the
+  version against the supported ranges, but monitor also opens the cluster
+  state (every index's names, settings and mappings).
 authentication: Anonymous, Basic or Bearer (password_env/token_env); HTTPS for any credentials.
 formats: [JSON]
 limits: >-
