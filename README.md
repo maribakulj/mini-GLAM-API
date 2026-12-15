@@ -1147,8 +1147,10 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     the database answers anonymously, so the source is created only with
     `"acknowledge": true` (the imports page: a checkbox), whose text
     names the index servers that serve records their catalogue hides
-    (Koha with Zebra, bug 42952) and points to OAI-PMH instead
-    (`400 acknowledgement_required` otherwise). A run reads the explain
+    (Koha with Zebra, bug 42952: suppressed records and non-public item
+    notes, shown by the qualification workflow) and sends Koha to its
+    OAI-PMH provider, 25.11.05 or later (`400 acknowledgement_required`
+    otherwise); the Koha profile never reads SRU (decision I-41). A run reads the explain
     (SRU 1.2 asked, 1.1 accepted; 2.0 is outside the range), asks for
     the record schema the explain announces for the format under its
     standard identifier (never a guessed name) and lists the database
@@ -1170,6 +1172,13 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     (`409 id_index_unusable` otherwise). Direct mode (searching the SRU
     server live) is deferred after V1.
   - **OAI-PMH — Dublin Core** (S22): universal SIGB/OAI protocol.
+    Generic mode (decision I-6): Silene publishes what the repository
+    serves anonymously, on the operator's acknowledgement, which names
+    library systems that serve over OAI-PMH records their OPAC hides
+    (for example Koha before 25.11.05, decision I-42). Its mapping
+    proposal starts from the `oai-dc-v1` profile (lot L5-c). The
+    connector is qualified by `tests/qualification/oai_generic` against
+    Koha 25.11.11's repository (lot L5-c).
   - **OAI-PMH — LIDO** (S24): same protocol with the LIDO museum
     metadata prefix. Maps into the museum schema profile.
   - **OAI-PMH — MARCXML** (S25): for catalogues that expose
@@ -1341,7 +1350,19 @@ start Koha 25.11.11 with koha-testing-docker, load the synthetic dataset
 and check that every canary is in Koha's database
 (`tests/qualification/koha`, skipped without
 `SILENE_QUAL_KOHA_OAI_URL`); their recorded answers are in
-`tests/fixtures/koha-25.11.11/`. The Koha profile itself is lot L5-d.
+`tests/fixtures/koha-25.11.11/`. The same jobs run the SRU sentinel
+(lot L5-e, `tests/qualification/koha/test_sru_sentinel_koha.py`): Koha's
+Zebra serves every record suppressed from the OPAC and every non-public
+item note (bug 42952), which is why Koha is read through OAI-PMH only.
+They then run the generic OAI-PMH suite on Koha's repository (lot L5-c,
+`tests/qualification/oai_generic`, skipped without
+`SILENE_QUAL_OAI_REPOSITORY`; destructive tests need
+`SILENE_QUAL_DESTRUCTIVE=1`): every answer validated by the OAI-PMH and
+Dublin Core XSDs, resumption tokens followed to the end, full and
+incremental harvests (`from`/`until`) on real changes the harness makes
+at the source, hidden records received as deleted, no tombstone for a
+record never served, no canary on any public surface or in the store.
+The Koha profile itself is lot L5-d.
 Without Playwright or a Chromium it can launch, the suite is skipped;
 `SILENE_TEST_BROWSER=required` (the CI `browser` job, a release gate)
 turns that into a failure.

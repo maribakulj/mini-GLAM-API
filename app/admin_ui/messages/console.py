@@ -135,8 +135,10 @@ EN: dict[str, str] = {
     ),
     "imports.add.url": "OAI-PMH endpoint URL, Omeka S address or SRU database address",
     "imports.add.url_help": (
-        "For OAI-PMH, the base URL that answers ?verb=Identify. A file source needs none: its "
-        "file is uploaded to POST /admin/v1/imports/upload?source_id=…"
+        "For OAI-PMH, the base URL that answers ?verb=Identify: Silene publishes what it "
+        "serves anonymously (some library systems serve records their OPAC hides, for "
+        "example Koha before 25.11.05). A file source needs none: its file is uploaded to "
+        "POST /admin/v1/imports/upload?source_id=…"
     ),
     "imports.add.prefix": "Metadata prefix",
     "imports.add.prefix_scope": "(OAI-PMH Dublin Core only)",
@@ -190,9 +192,10 @@ EN: dict[str, str] = {
     ),
     "imports.add.sru_acknowledge": (
         "I understand: SRU knows neither public nor private, Silene publishes every record "
-        "this database answers anonymously. Some index servers answer records their "
-        "catalogue hides (Koha with Zebra: bug 42952). I checked what the server answers, "
-        "or I use the catalogue's OAI-PMH provider instead."
+        "this database answers anonymously, including what the catalogue hides from its "
+        "OPAC. Some index servers serve hidden records and internal notes (Koha with Zebra: "
+        "bug 42952; for Koha, use its OAI-PMH provider, 25.11.05 or later). I checked what "
+        "the server answers."
     ),
     "imports.prefix.oai_dc": "oai_dc (Dublin Core, universal)",
     "imports.prefix.lido": "lido (LIDO, museums)",
@@ -512,8 +515,10 @@ FR: dict[str, str] = {
     ),
     "imports.add.url": "URL du point d'accès OAI-PMH, adresse Omeka S ou adresse d'une base SRU",
     "imports.add.url_help": (
-        "Pour l'OAI-PMH, l'URL de base qui répond à ?verb=Identify. Une source fichier n'en a "
-        "pas besoin : son fichier est envoyé à POST /admin/v1/imports/upload?source_id=…"
+        "Pour l'OAI-PMH, l'URL de base qui répond à ?verb=Identify : Silene publie ce qu'elle "
+        "sert anonymement (certains SIGB servent en OAI les notices masquées à l'OPAC, par "
+        "exemple Koha avant 25.11.05). Une source fichier n'en a pas besoin : son fichier "
+        "est envoyé à POST /admin/v1/imports/upload?source_id=…"
     ),
     "imports.add.prefix": "Préfixe de métadonnées",
     "imports.add.prefix_scope": "(OAI-PMH Dublin Core seulement)",
@@ -569,9 +574,10 @@ FR: dict[str, str] = {
     ),
     "imports.add.sru_acknowledge": (
         "J'ai compris : SRU ne connaît ni public ni privé, Silene publie chaque notice que "
-        "cette base répond anonymement. Certains serveurs d'index répondent des notices que "
-        "leur catalogue masque (Koha avec Zebra : bogue 42952). J'ai vérifié ce que le "
-        "serveur répond, ou j'utilise plutôt l'entrepôt OAI-PMH du catalogue."
+        "cette base répond anonymement, y compris ce que le catalogue masque à son OPAC. "
+        "Certains serveurs d'index servent notices masquées et notes internes (Koha avec "
+        "Zebra : bogue 42952 ; pour Koha, utilisez son entrepôt OAI-PMH, 25.11.05 ou plus). "
+        "J'ai vérifié ce que le serveur répond."
     ),
     "imports.prefix.oai_dc": "oai_dc (Dublin Core, universel)",
     "imports.prefix.lido": "lido (LIDO, musées)",

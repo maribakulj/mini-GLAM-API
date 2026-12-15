@@ -1514,6 +1514,36 @@ acquittement (décision I-40) ; l'assistant simple l'explique et renvoie
 et 1.2 qualifiées sur Zebra 2.2.7 ; niveau B au plus (protocole). Le mode
 direct est reporté après la V1.
 
+Koha ne se lit jamais en SRU (décision I-41, lot L5-e) : son serveur
+Zebra sert les notices supprimées de l'OPAC et les notes internes
+d'exemplaire (bogue 42952). Le profil Koha n'a que l'interface OAI-PMH ;
+Silene ne reconnaissant pas Koha derrière une URL SRU, c'est
+l'acquittement SRU générique qui nomme ce cas et renvoie à l'OAI-PMH de
+Koha (25.11.05 ou plus), et la fiche d'assistance d'une source Koha
+explique comment l'activer. Une sentinelle de la CI
+(`tests/qualification/koha/test_sru_sentinel_koha.py`) montre la fuite
+sur Koha 25.11.11 ; si elle échoue sur une ligne testée, I-41 est à
+réviser.
+
+### 25.4 bis OAI-PMH 2.0 générique *(miroir, lot L5-c)*
+
+- Détection par `?verb=Identify` : classe `protocol_recognized`, version
+  `protocolVersion` ; le logiciel n'est pas nommé.
+- Visibilité `verified_public_surface` (décision I-6) : ce que le dépôt
+  sert anonymement, restreint aux sets choisis, sur acquittement de
+  l'opérateur. L'acquittement nomme le cas des SIGB qui servent en OAI
+  les notices masquées à l'OPAC, par exemple Koha avant 25.11.05
+  (décision I-42).
+- Profil de correspondance `oai-dc-v1` (Dublin Core simple).
+- La suite `tests/qualification/oai_generic` qualifie le connecteur sur
+  tout dépôt réel décrit par son harnais (décision I-48) : réponses
+  validées par les XSD OAI-PMH et Dublin Core, jetons de reprise suivis
+  jusqu'au bout, fenêtres `from`/`until` et moisson incrémentale sur des
+  changements réels faits par le harnais à la source (jamais par
+  Silene), notices masquées reçues en `deleted`, aucune pierre tombale
+  pour une notice jamais servie (I-7), aucun canari sur une surface
+  publique ni dans le magasin.
+
 ### 25.5 Règles
 
 - si plusieurs détections réussissent, proposer un classement de confiance ;

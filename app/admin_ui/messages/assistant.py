@@ -114,10 +114,13 @@ EN: dict[str, str] = {
     "assistant.found.oai.reads": (
         "In generic mode, Silene reads what the catalogue serves to everyone, without a "
         "password. It cannot tell an internal record from a public one by itself: you say "
-        "that what it serves is public."
+        "that what it serves is public. Some library systems serve over OAI-PMH records "
+        "their OPAC hides, for example Koha before 25.11.05."
     ),
     "assistant.found.oai.acknowledge": (
-        "What this catalogue serves without a password is public and may be published."
+        "What this catalogue serves without a password is public and may be published. "
+        "Some library systems serve over OAI-PMH records their OPAC hides, for example "
+        "Koha before 25.11.05: I checked that this one does not."
     ),
     "assistant.found.next": "Continue with this source",
     "assistant.found.expert": (
@@ -130,7 +133,9 @@ EN: dict[str, str] = {
         "This address answers the SRU protocol (version {version}). SRU knows neither public "
         "nor private: Silene publishes every record it answers anonymously, so an SRU source "
         "is set up on the expert Data imports page, one database at a time, with an explicit "
-        "acknowledgement. If the catalogue also has an OAI-PMH provider, prefer it."
+        "acknowledgement. Some servers answer what the catalogue hides (Koha's Zebra "
+        "serves suppressed records and internal item notes, bug 42952): if the catalogue "
+        "has an OAI-PMH provider, prefer it (for Koha, 25.11.05 or later)."
     ),
     "assistant.found.expert_sru.link": "Open the Data imports page",
     "assistant.found.sheet.unknown": (
@@ -176,6 +181,14 @@ EN: dict[str, str] = {
     "assistant.sheet.interface.oai_pmh": (
         "The OAI-PMH interface of the software (Dublin Core records), open to everyone "
         "for the public records."
+    ),
+    "assistant.sheet.interface.koha": (
+        "Koha's OAI-PMH server, Koha 25.11.05 or later (earlier versions serve over OAI-PMH "
+        "the records hidden from the OPAC, bug 37713). In the staff interface: "
+        "Administration, System preferences, Web services: set OAI-PMH to Enable and "
+        "OAI-PMH:DeletedRecord to persistent, then send back the address "
+        "https://<your OPAC>/cgi-bin/koha/oai.pl. Not SRU (Zebra): it serves the records "
+        "hidden from the OPAC and the non-public item notes (bug 42952)."
     ),
     "assistant.sheet.interface.rest_json": "The public REST API of the software.",
     "assistant.sheet.interface.sru": "The SRU interface of the software, open for reading.",
@@ -521,10 +534,13 @@ FR: dict[str, str] = {
     "assistant.found.oai.reads": (
         "En mode générique, Silene lit ce que le catalogue sert à tout le monde, sans mot "
         "de passe. Il ne sait pas distinguer seul une notice interne d'une notice "
-        "publique : c'est vous qui dites que ce qu'il sert est public."
+        "publique : c'est vous qui dites que ce qu'il sert est public. Certains SIGB "
+        "servent en OAI les notices masquées à l'OPAC, par exemple Koha avant 25.11.05."
     ),
     "assistant.found.oai.acknowledge": (
-        "Ce que ce catalogue sert sans mot de passe est public et peut être publié."
+        "Ce que ce catalogue sert sans mot de passe est public et peut être publié. "
+        "Certains SIGB servent en OAI les notices masquées à l'OPAC, par exemple Koha "
+        "avant 25.11.05 : j'ai vérifié que ce n'est pas le cas de celui-ci."
     ),
     "assistant.found.next": "Continuer avec cette source",
     "assistant.found.expert": (
@@ -537,7 +553,10 @@ FR: dict[str, str] = {
         "Cette adresse répond au protocole SRU (version {version}). SRU ne connaît ni public "
         "ni privé : Silene publie chaque notice qu'il répond anonymement, donc une source SRU "
         "se règle dans la page experte Imports de données, une base à la fois, avec une "
-        "confirmation explicite. Si le catalogue a aussi un entrepôt OAI-PMH, préférez-le."
+        "confirmation explicite. Certains serveurs répondent ce que le catalogue masque "
+        "(le Zebra de Koha sert les notices supprimées et les notes internes d'exemplaire, "
+        "bogue 42952) : si le catalogue a un entrepôt OAI-PMH, préférez-le (pour Koha, "
+        "25.11.05 ou plus)."
     ),
     "assistant.found.expert_sru.link": "Ouvrir la page Imports de données",
     "assistant.found.sheet.unknown": (
@@ -585,6 +604,14 @@ FR: dict[str, str] = {
     "assistant.sheet.interface.oai_pmh": (
         "L'interface OAI-PMH du logiciel (notices Dublin Core), ouverte à tous pour les "
         "notices publiques."
+    ),
+    "assistant.sheet.interface.koha": (
+        "Le serveur OAI-PMH de Koha, Koha 25.11.05 ou plus (les versions antérieures "
+        "servent en OAI les notices masquées à l'OPAC, bogue 37713). Dans l'interface "
+        "professionnelle : Administration, Préférences système, Services web : mettre "
+        "OAI-PMH à Activer et OAI-PMH:DeletedRecord à persistent, puis renvoyer "
+        "l'adresse https://<votre OPAC>/cgi-bin/koha/oai.pl. Pas le SRU (Zebra) : il sert "
+        "les notices masquées à l'OPAC et les notes internes d'exemplaire (bogue 42952)."
     ),
     "assistant.sheet.interface.rest_json": "L'API REST publique du logiciel.",
     "assistant.sheet.interface.sru": "L'interface SRU du logiciel, ouverte en lecture.",

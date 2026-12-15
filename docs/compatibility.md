@@ -17,7 +17,7 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 | PMB | application | Not available yet | — | — | oai_pmh (mirror) | harvest_scope |
 | CSV, Dublin Core XML, MARC, LIDO and EAD files | file | Experimental | — | — | file (mirror) | file_scope |
 | Silene local store (SQLite FTS5) | local_store | Experimental | — | — | sqlite_fts5 (mirror) | harvest_scope |
-| OAI-PMH 2.0 repository (generic) | protocol | Experimental | — | — | oai_pmh (mirror) | harvest_scope |
+| OAI-PMH 2.0 repository (generic) | protocol | Experimental | — | — | oai_pmh (mirror) | verified_public_surface |
 | SRU 1.1 / 1.2 (generic) | protocol | Qualified in CI | 1.2 (2026-12-15)<br>1.1 (2026-12-15) | 1.1 ≤ v < 1.3 | sru (mirror) | verified_public_surface |
 | Elasticsearch | search_engine | Qualified in CI | 7.17.29 (2026-12-14)<br>8.15.3 (2026-12-14) | 7.17 ≤ v < 8<br>8.15 ≤ v < 9 | es_rest (direct) | field_predicate |
 | OpenSearch | search_engine | Qualified in CI | 1.3.20 (2026-12-14)<br>2.19.8 (2026-12-14) | 1.3 ≤ v < 2<br>2.19 ≤ v < 3 | es_rest (direct) | field_predicate |
@@ -50,9 +50,9 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 ### Koha
 
 - **Status:** Not available yet. Target Koha 25.11 (decision D-5); profile written and qualified in lot L5.
-- **Source configuration:** A Koha OPAC with the OAI-PMH server enabled (system preference OAI-PMH).
+- **Source configuration:** A Koha OPAC, 25.11.05 or later, with its OAI-PMH server enabled (Administration, System preferences, Web services: OAI-PMH set to Enable, OAI-PMH:DeletedRecord set to persistent), read at /cgi-bin/koha/oai.pl. Never through SRU: Koha's Zebra server answers records suppressed from the OPAC and non-public item notes (bug 42952), so Silene reads Koha through OAI-PMH only (decision I-41).
 - **Authentication:** Anonymous preferred; never the source's administrator password.
-- **Formats:** OAI-PMH (oai_dc, MARCXML); SRU if enabled
+- **Formats:** OAI-PMH (oai_dc, MARCXML)
 - **Limits:** Bounded harvest; Retry-After honoured.
 - **Visibility:** harvest_scope — Public records only; item policy and hidden records verified; no patron data. Unknown visibility blocks publication.
 - **Synchronisation and deletions:** Incremental where the interface allows it; otherwise full re-extraction.
@@ -108,7 +108,7 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 - **Authentication:** Anonymous preferred.
 - **Formats:** oai_dc, MARCXML, LIDO, EAD
 - **Limits:** Resumption tokens with cycle detection; Retry-After honoured.
-- **Visibility:** harvest_scope — What the repository serves anonymously, restricted to the selected sets; rechecked in full every 24 hours or the publication suspends (decision I-6). Unknown visibility blocks publication.
+- **Visibility:** verified_public_surface — What the repository serves anonymously, restricted to the selected sets, once the operator acknowledges it is public (decision I-6); a record it stops serving, or serves as deleted, is withdrawn, with a tombstone only if Silene served it (I-7). Some library systems serve over OAI-PMH records their OPAC hides, for example Koha before 25.11.05 (bug 37713): the acknowledgement names that case (I-42). Rechecked in full every 24 hours or the publication suspends. Unknown visibility blocks publication.
 - **Synchronisation and deletions:** Incremental harvest from the last datestamp; deletions only when the repository declares deletedRecord.
 
 ### SRU 1.1 / 1.2 (generic)

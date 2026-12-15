@@ -53,7 +53,21 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
             _RESULTS[report.nodeid] = outcome
 
 
+def _oai_repository() -> str | None:
+    path = env_str("QUAL_OAI_REPOSITORY")
+    try:
+        name = json.loads(Path(path).read_text(encoding="utf-8")).get("name") if path else None
+    except (OSError, ValueError):
+        return None
+    return name if isinstance(name, str) else None
+
+
 def _profile() -> tuple[str | None, str | None]:
+    if _RESULTS and all("/oai_generic/" in nodeid for nodeid in _RESULTS):
+        # The generic OAI-PMH suite qualifies the protocol (I-48); the
+        # repository it ran against is a fact, as Zebra is for SRU.
+        _FACTS.setdefault("server", _oai_repository())
+        return "oai-pmh", "2.0"
     if env_str("QUAL_OMEKA_URL"):
         return "omeka-s", env_str("QUAL_OMEKA_VERSION") or None
     if env_str("QUAL_KOHA_OAI_URL"):

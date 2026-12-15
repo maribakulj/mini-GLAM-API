@@ -327,6 +327,9 @@ answers from that copy: the Omeka S site is only read, never changed.
       - Omeka S 4.1 or 4.2: the assistant goes on.
       - An OAI-PMH repository: you confirm that what it shows without a
         password is meant for publication, then the assistant goes on.
+        Some library systems serve over OAI-PMH records their OPAC
+        hides, for example Koha before 25.11.05: check yours, or update
+        it, before you confirm.
       - Elasticsearch, OpenSearch or Solr: the page explains that this
         source is set up in the expert configuration and links to it.
       - An SRU server (1.1 or 1.2): the page explains that an SRU source
@@ -336,7 +339,8 @@ answers from that copy: the Omeka S site is only read, never changed.
         version not tested): a plain message and a **support sheet** for
         the person who runs the source, to print or to download as text
         (`/admin/ui/setup/support-sheet`, `…/support-sheet.txt`). It
-        names the software found, the interface to enable and the
+        names the software found, the interface to enable (for Koha:
+        how to turn on its OAI-PMH server, never its SRU server) and the
         minimal access to grant, and never holds a password, a key or
         the query part of the address.
       - A file: you confirm it is meant for publication; it is kept in
@@ -416,9 +420,15 @@ API (lot L5-a, decision I-40). It is never on the simple path.
 
 1. **Prefer OAI-PMH when the catalogue has it.** SRU knows neither public
    nor private: Silene publishes every record the database answers
-   without a password. Some index servers answer records their catalogue
-   hides: Koha's Zebra serves suppressed records and internal notes
-   (Koha bug 42952). A catalogue's OAI-PMH provider can leave them out.
+   without a password, including what the catalogue hides from its
+   OPAC. Some index servers answer records their catalogue hides: Koha's
+   Zebra serves suppressed records and non-public item notes (Koha bug
+   42952, shown on Koha 25.11.11 by the qualification workflow). A
+   catalogue's OAI-PMH provider can leave them out. **Never read Koha
+   through SRU**: enable its OAI-PMH server instead (Koha 25.11.05 or
+   later; staff interface, *Administration › System preferences › Web
+   services*: `OAI-PMH` set to *Enable*, `OAI-PMH:DeletedRecord` set to
+   *persistent*) and give Silene `https://<OPAC>/cgi-bin/koha/oai.pl`.
 2. **Check what the server answers**, anonymously, in a browser:
    `http://server:port/database?operation=explain&version=1.2` must show
    the server's description (its record schemas and indexes);

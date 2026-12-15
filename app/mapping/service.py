@@ -41,8 +41,8 @@ _REGISTRY_BY_KIND = {"omeka_s": "omeka-s", "oaipmh": "oai-pmh", "sru": "sru"}
 def mapping_profile(kind: str) -> tuple[str | None, dict[str, FieldMapping]]:
     """``(profile id, rules)`` of the registry profile for ``kind``; ``(None, {})``.
 
-    A profile the registry names but Silene does not ship yet (``oai-dc-v1``)
-    gives nothing: heuristics alone then propose.
+    A profile the registry names but Silene does not ship gives nothing:
+    heuristics alone then propose.
     """
     from app.connectors.registry import load_mapping_profile, load_registry
 

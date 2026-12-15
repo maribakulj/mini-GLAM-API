@@ -46,7 +46,9 @@ EVIDENCE: dict[str, str] = {
     ),
     OAI_KIND: (
         "OAI-PMH repository read anonymously by Silene in generic mode; the operator "
-        "confirmed in the assistant that what it serves without a password is public (I-6)"
+        "confirmed in the assistant that what it serves without a password is public, "
+        "knowing that some library systems serve hidden records over OAI-PMH, for example "
+        "Koha before 25.11.05 (I-6, I-42)"
     ),
     "file": (
         "File given by an administrator of Silene, who confirmed in the assistant that every "

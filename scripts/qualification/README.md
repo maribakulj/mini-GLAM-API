@@ -183,6 +183,10 @@ export SILENE_QUAL_REPORT=/tmp/qualification-report-koha-25.11.11-marc21.json
 pytest -m qualification --no-cov -p no:randomly tests/qualification/koha
 python scripts/qualification/koha/record_fixtures.py \
     --instance-env "$SILENE_QUAL_WORKDIR/koha-marc21/instance.env"   # optional
+# The generic OAI-PMH suite (lot L5-c) last: its incremental tests change
+# records at the source (koha.sh mutate).
+SILENE_QUAL_DESTRUCTIVE=1 SILENE_QUAL_REPORT=/tmp/qualification-report-oai-generic-koha-25.11.11-marc21.json \
+    pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic
 scripts/qualification/koha/koha.sh logs marc21         # into $DIR/logs
 scripts/qualification/koha/stop.sh marc21
 ```
@@ -272,3 +276,42 @@ answers `Identify` with `deletedRecord` `persistent`, that the OPAC
 carries the version's asset suffix (`_25.1111000`) on at least two
 assets, and that SRU answers `explain`. What `GetRecord` answers for a
 suppressed and a deleted record goes to the report as facts.
+
+The SRU sentinel (lot L5-e, `tests/qualification/koha/test_sru_sentinel_koha.py`,
+decision I-41) runs with the preflight and qualifies nothing either: it
+asks Zebra's public server, anonymously, for each suppressed record by
+`rec.id` and finds it, canaries included, and finds every item's
+non-public note (952$x, 995$z) (bug 42952); the OPAC-hidden subfield and
+hidden items go to the report as facts. Should it fail on a tested line
+(bug 42952 fixed there), decision I-41 is to be revised.
+
+## The generic OAI-PMH suite (lot L5-c)
+
+`tests/qualification/oai_generic` qualifies Silene's generic OAI-PMH
+connector against any real repository a harness describes in a JSON
+descriptor named by `SILENE_QUAL_OAI_REPOSITORY` (decision I-48: Koha
+here; AtoM and CollectiveAccess's provider later). `koha.sh install`
+writes it (`koha/oai_repository.py`, `$DIR/oai-repository.json`): the
+base URL, the OAI identifier of every dataset record and whether it is
+public, hidden or deleted, the sets, the titles, every canary, the plain
+public records the suite may change and the command that changes them,
+and the repository's known departures from the OAI-PMH schemas, each
+with its reason (Koha 25.11.11: a text `setDescription` in ListSets, and
+on KTD's sample records a `dc:relation` with a `type` attribute and
+`INVALID_METADATA` in `about`).
+
+- An independent harvester validates every answer against the OAI-PMH,
+  oai_dc and Dublin Core XSDs (`tests/fixtures/xsd`), Silene's own
+  requests included; an error that no declared departure explains fails
+  the suite. Metadata in a namespace whose schema is not shipped (the
+  MARC formats, read only by the formats control) has its envelope
+  checked, not its record, and the report says so.
+- `koha.sh mutate FLAVOUR modify|hide|show|delete` (dataset ids on stdin)
+  runs `koha/container/mutate.pl` in the Koha container: a title suffix,
+  942$n set or removed, a deletion (items first). It is the harness
+  changing its own instance: Silene only reads Koha. Tests that change
+  the source run only with `SILENE_QUAL_DESTRUCTIVE=1`, last in the job.
+- Silene harvests in mirror mode with the `oaipmh` kind and the
+  `oai-dc-v1` profile, one collection per set; its report
+  (`qualification-report-oai-generic-…json`) names the profile
+  `oai-pmh`, line `2.0`, and the repository it ran against.

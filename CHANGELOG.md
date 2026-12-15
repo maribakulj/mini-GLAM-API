@@ -24,7 +24,7 @@ proposal under review; `SPECS.md` stays the specification in force.
 ### V1 conformity, lot L5: remaining profiles
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L5; decisions I-1 to I-8, I-36,
-I-40, I-49.
+I-40 to I-42, I-48, I-49.
 
 - **Generic SRU client and Zebra harness (L5-a).** Spec V1 §2.3, §6.3,
   CON-04, CON-06, TST-03, TST-14, TST-16. Tests:
@@ -138,6 +138,88 @@ I-40, I-49.
     `qualified: false`. `record_fixtures.py` records OAI-PMH, OPAC and
     SRU answers that name only dataset records (KTD's sample records
     are refused), committed in `tests/fixtures/koha-25.11.11/`.
+- **Generic OAI-PMH suite on Koha's repository (L5-c).** Spec V1 §2.3,
+  §15.1, TST-14, TST-15, TST-16; decisions I-6, I-7, I-42, I-48. Tests:
+  `tests/qualification/oai_generic` (in both Koha jobs, its own report
+  `qualification-report-oai-generic-koha-25.11.11-<flavour>.json`),
+  `tests/security/test_v1_l5c_oai_generic.py`.
+  - *Mapping profile.* `oai-dc-v1` ships
+    (`app/connectors/registry/mappings/oai-dc-v1.yaml`): id and type
+    required, title recommended, description, creators, subjects,
+    languages, date, rights and the IIIF manifest link, from the fields
+    the Dublin Core reader gives. An OAI-PMH source's mapping proposal now
+    starts from it.
+  - *Registry.* `oai-pmh` names its adapter (`oai_pmh_v1`) and its
+    visibility is `verified_public_surface` (I-6): what the repository
+    serves anonymously, once the operator acknowledges it, the notes
+    naming library systems that serve hidden records over OAI-PMH, for
+    example Koha before 25.11.05 (I-42).
+  - *Acknowledgement.* The assistant's generic OAI-PMH acknowledgement,
+    its explanation, the visibility evidence it records and the imports
+    page's address help name that case, in English and French
+    (« certains SIGB servent en OAI les notices masquées à l'OPAC, par
+    exemple Koha avant 25.11.05 »).
+  - *Suite.* Parametrised by a repository descriptor
+    (`SILENE_QUAL_OAI_REPOSITORY`, version 1: base URL, the OAI identifier
+    of every dataset record, which are public, hidden or deleted, sets,
+    titles, canaries, records the suite may change and the command that
+    changes them, known schema departures with their reasons), so that
+    AtoM and CollectiveAccess jobs can run it unchanged (I-48). An
+    independent harvester validates every answer, Silene's own requests
+    included, against the OAI-PMH, oai_dc and Dublin Core XSDs
+    (`tests/fixtures/xsd`); an error not explained by a declared
+    departure fails the suite, and each departure met is reported. It
+    checks: detection (`protocol_recognized`, 2.0); a full harvest that
+    follows every resumption token to the end, ListIdentifiers and
+    ListRecords agreeing; Silene's store holding exactly the public
+    dataset records, hidden ones arriving as `deleted`, titles intact,
+    one collection per set; no canary on any public surface (search in
+    every format, facets, records, suggestions, outbound OAI-PMH, headers
+    included) or in the store; every format the repository announces
+    harvested as a control, the canaries each carries recorded, and none
+    reaching Silene by any path its generic connectors offer (an
+    `oaipmh` source asking for a leaking prefix, the MARCXML kind, which
+    always asks for `marcxml`); `from`/`until` windows that hold exactly
+    the changes made at the source, and an incremental harvest that reads
+    only them (titles changed, records hidden and deleted withdrawn with a
+    tombstone, 410 and an outbound `deleted` header; shown again, back);
+    a record hidden or deleted before it was ever served leaving no
+    tombstone and no trace (I-7).
+  - *Harness.* `koha.sh mutate FLAVOUR modify|hide|show|delete` changes
+    the records named on stdin inside the Koha container
+    (`container/mutate.pl`: title suffix, 942$n, deletion with items),
+    only for the suite: Silene never writes to Koha. `oai_repository.py`
+    writes the descriptor at install; `project.py` sets
+    `KohaAdminEmailAddress` so that `Identify` is schema-valid. Koha's
+    declared departures: a text `setDescription` in ListSets, and on
+    koha-testing-docker's sample records a `dc:relation` with a `type`
+    attribute and `INVALID_METADATA` in `about`.
+  - *Test client.* `tests/qualification/_surfaces.py` holds the canary
+    crawl of every public surface, shared with later suites, and a test
+    client that keeps one event loop: one per request opened a read
+    connection to the store per worker thread and ran out of file
+    descriptors on a crawl of thousands of requests.
+- **Koha's SRU, a sentinel (L5-e).** Spec V1 §2.1, §2.2, TST-04;
+  decisions I-40, I-41. Tests: `tests/qualification/koha/test_sru_sentinel_koha.py`
+  (step « Preflight and SRU sentinel » of both Koha jobs),
+  `tests/security/test_v1_l5e_koha_sru.py`.
+  - *Sentinel.* On the L5-b instance, Zebra's public server answers an
+    anonymous `rec.id` search with every record suppressed from the OPAC
+    (942$n), their canaries included, and every item's non-public note
+    (952$x, 995$z) (bug 42952); the OPAC-hidden subfield and hidden
+    items are recorded as facts. If it fails on a tested line, I-41 is
+    to be revised.
+  - *Registry.* The Koha profile reads OAI-PMH only: `formats` no longer
+    names SRU, and `source_configuration` says why (bug 42952) and how to
+    enable OAI-PMH (25.11.05 or later, `OAI-PMH` and
+    `OAI-PMH:DeletedRecord`).
+  - *Acknowledgement and support sheet.* The generic SRU acknowledgement
+    (API, imports page) and the assistant's SRU explanation say that
+    everything answered anonymously is published, hidden records
+    included, that Koha's Zebra serves hidden records and internal notes,
+    and that Koha is read through OAI-PMH, 25.11.05 or later. The support
+    sheet of a Koha source explains how to enable OAI-PMH, and why not
+    SRU (`assistant.sheet.interface.koha`, English and French).
 
 ### V1 conformity, lot L6: assistant and operations
 

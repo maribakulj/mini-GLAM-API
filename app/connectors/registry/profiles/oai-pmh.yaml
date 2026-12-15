@@ -10,12 +10,17 @@ interfaces:
     modes: [mirror]
     mode_preferred: mirror
     credentials: anonymous_preferred
-    adapter: null
+    adapter: oai_pmh_v1
 visibility:
-  strategy: harvest_scope
+  strategy: verified_public_surface
   notes: >-
-    What the repository serves anonymously, restricted to the selected sets;
-    rechecked in full every 24 hours or the publication suspends (decision I-6).
+    What the repository serves anonymously, restricted to the selected sets,
+    once the operator acknowledges it is public (decision I-6); a record it
+    stops serving, or serves as deleted, is withdrawn, with a tombstone only if
+    Silene served it (I-7). Some library systems serve over OAI-PMH records
+    their OPAC hides, for example Koha before 25.11.05 (bug 37713): the
+    acknowledgement names that case (I-42). Rechecked in full every 24 hours or
+    the publication suspends.
 mapping_profile: oai-dc-v1
 source_configuration: A base URL that answers Identify; oai_dc at least.
 authentication: Anonymous preferred.

@@ -12,9 +12,15 @@ visibility:
   strategy: harvest_scope
   notes: "Public records only; item policy and hidden records verified; no patron data."
 mapping_profile: null
-source_configuration: "A Koha OPAC with the OAI-PMH server enabled (system preference OAI-PMH)."
+source_configuration: >-
+  A Koha OPAC, 25.11.05 or later, with its OAI-PMH server enabled
+  (Administration, System preferences, Web services: OAI-PMH set to Enable,
+  OAI-PMH:DeletedRecord set to persistent), read at /cgi-bin/koha/oai.pl.
+  Never through SRU: Koha's Zebra server answers records suppressed from the
+  OPAC and non-public item notes (bug 42952), so Silene reads Koha through
+  OAI-PMH only (decision I-41).
 authentication: Anonymous preferred; never the source's administrator password.
-formats: ["OAI-PMH (oai_dc, MARCXML); SRU if enabled"]
+formats: ["OAI-PMH (oai_dc, MARCXML)"]
 limits: Bounded harvest; Retry-After honoured.
 sync_and_deletions: Incremental where the interface allows it; otherwise full re-extraction.
 qualification:

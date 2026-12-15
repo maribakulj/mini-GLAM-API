@@ -200,10 +200,11 @@ def create_source(payload: CreateImportSourceRequest) -> ImportSourceResponse:
 
 SRU_ACKNOWLEDGEMENT = (
     "SRU knows neither public nor private: Silene publishes every record this "
-    "database answers anonymously. Some index servers answer records their "
-    "catalogue hides (Koha with Zebra: bug 42952, suppressed records served by "
-    "SRU). Check what the server answers, or use the catalogue's OAI-PMH "
-    "provider, which can leave hidden records out."
+    "database answers anonymously, including what the catalogue hides from its "
+    "OPAC. Some index servers serve hidden records and internal notes (Koha with "
+    "Zebra: bug 42952, suppressed records and non-public item notes served by "
+    "SRU). Check what the server answers; for Koha, use its OAI-PMH provider "
+    "(Koha 25.11.05 or later), which leaves hidden records out."
 )
 
 

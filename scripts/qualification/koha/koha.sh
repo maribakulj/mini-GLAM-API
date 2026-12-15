@@ -3,9 +3,14 @@
 # I-49): Koha 25.11.11 run by koha-testing-docker (KTD), populated with
 # the Koha projection of silene-synthetic-v1.
 #
-# Usage: scripts/qualification/koha/koha.sh COMMAND marc21|unimarc
+# Usage: scripts/qualification/koha/koha.sh COMMAND marc21|unimarc [ACTION]
 #   install  start an instance and populate it (install.sh)
 #   pull     pull the images by digest (part of install)
+#   mutate   change records of the running instance (lot L5-c): ACTION is
+#            modify, hide, show or delete, the dataset ids come on stdin,
+#            one per line (container/mutate.pl); the generic OAI-PMH
+#            suite's incremental harvests need real changes. Only the
+#            harness changes Koha: Silene never writes to it
 #   logs     collect the instance's logs into DIR/logs
 #   stop     remove the instance: containers, volumes, network (stop.sh)
 #
@@ -27,7 +32,9 @@
 #   5. waits for KTD's /ktd_ready (SILENE_QUAL_KOHA_TIMEOUT seconds,
 #      default 1800), then runs container/setup.sh in the container;
 #   6. maps dataset ids to biblionumbers (koha-ids.json), waits for
-#      OAI-PMH, the OPAC and SRU, and writes instance.env.
+#      OAI-PMH, the OPAC and SRU, writes the descriptor of the OAI-PMH
+#      repository for the generic suite (oai_repository.py,
+#      oai-repository.json) and instance.env.
 #
 # pull: each image by digest, three attempts with a growing wait: Docker
 # Hub, mirror.gcr.io (the same digest, so the same content), Docker Hub
@@ -87,11 +94,13 @@ PYTHON="${PYTHON:-python3}"
 
 usage() {
     printf 'usage: %s install|pull|logs|stop marc21|unimarc\n' "$0" >&2
+    printf '       %s mutate marc21|unimarc modify|hide|show|delete < ids\n' "$0" >&2
     exit 2
 }
 
 COMMAND="${1:-}"
 FLAVOUR="${2:-}"
+ACTION="${3:-}"
 case "$FLAVOUR" in
     marc21 | unimarc) ;;
     *) usage ;;
@@ -322,7 +331,7 @@ cmd_install() {
     rm -rf "$DIR/share"
     "$PYTHON" "$HERE/project.py" --dataset "$dataset" --flavour "$FLAVOUR" --out "$DIR/share"
     cp "$HERE/container/setup.sh" "$HERE/container/delete_biblios.pl" "$HERE/container/ids.sql" \
-        "$DIR/share/"
+        "$HERE/container/mutate.pl" "$DIR/share/"
 
     # 4. KTD's templates with Zebra's public server, its .env, the start.
     rm -rf "$DIR/templates"
@@ -396,6 +405,12 @@ cmd_install() {
     wait_for "the OPAC" "$opac_url/cgi-bin/koha/opac-main.pl" "$KOHA_ASSET_SUFFIX"
     wait_for "SRU" "$sru_url?version=1.1&operation=explain" "explainResponse"
 
+    # What the generic OAI-PMH suite (lot L5-c) needs to know of this
+    # repository, and how it changes a record here.
+    "$PYTHON" "$HERE/oai_repository.py" --dataset "$dataset" \
+        --projection "$DIR/share/projection.json" --ids "$DIR/koha-ids.json" \
+        --oai-url "$oai_url" --mutate "$HERE/koha.sh" --out "$DIR/oai-repository.json"
+
     cat > "$DIR/instance.env" <<EOF
 SILENE_QUAL_KOHA_OPAC_URL=$opac_url
 SILENE_QUAL_KOHA_OAI_URL=$oai_url
@@ -410,14 +425,31 @@ SILENE_QUAL_KOHA_DIR=$DIR
 SILENE_QUAL_KOHA_PROJECTION=$DIR/share/projection.json
 SILENE_QUAL_KOHA_IDS=$DIR/koha-ids.json
 SILENE_QUAL_DATASET=$dataset
+SILENE_QUAL_OAI_REPOSITORY=$DIR/oai-repository.json
 EOF
     log "ready: $oai_url (instance.env in $DIR)"
     echo "$oai_url"
 }
 
+# The harness's own changes to the instance's records (container/mutate.pl).
+cmd_mutate() {
+    local cid
+    case "$ACTION" in
+        modify | hide | show | delete) ;;
+        *) usage ;;
+    esac
+    cid="$(koha_container)"
+    if [ -z "$cid" ]; then
+        log "no running Koha instance in project $PROJECT"
+        return 1
+    fi
+    docker exec -i "$cid" koha-shell "$KOHA_INSTANCE" -c "perl /silene/mutate.pl $ACTION"
+}
+
 case "$COMMAND" in
     install) cmd_install ;;
     pull) cmd_pull ;;
+    mutate) cmd_mutate ;;
     logs) cmd_logs ;;
     stop) cmd_stop ;;
     *) usage ;;

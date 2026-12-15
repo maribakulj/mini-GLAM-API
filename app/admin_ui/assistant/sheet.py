@@ -24,6 +24,9 @@ from app.admin_ui.assistant.state import Found
 
 PROTOCOLS = ("es_rest", "solr_rest", "oai_pmh", "sru", "rest_json", "file", "sqlite_fts5")
 CREDENTIALS = ("anonymous_preferred", "anonymous_only", "basic_or_bearer", "none")
+# Profiles whose interface needs more than the protocol's text: how to
+# turn it on in that software, and what not to use instead.
+PRODUCT_INTERFACES = frozenset({"koha"})
 REASONS = (
     "unknown",
     "auth_required",
@@ -86,6 +89,9 @@ def build(found: Found, *, today: date | None = None) -> Sheet:
     if entry is not None:
         interface = entry.interfaces[0]
         protocol = interface.protocol if interface.protocol in PROTOCOLS else "unknown"
+        if entry.id in PRODUCT_INTERFACES:
+            # Koha: how to enable OAI-PMH, and why not SRU (I-41).
+            protocol = entry.id
         credentials = interface.credentials if interface.credentials in CREDENTIALS else "unknown"
         lines = sorted({v.line for v in entry.qualification.tested_versions})
         tested = ", ".join(lines) or None

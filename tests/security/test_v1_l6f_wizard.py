@@ -776,7 +776,8 @@ def test_the_sheet_names_the_registry_interface_and_access() -> None:
     koha = sheet.build(
         Found("https://k.example.org", "sheet", "koha", "probable", None, "not_supported")
     )
-    assert koha.interface_key == "assistant.sheet.interface.oai_pmh"
+    # Koha's own text: how to enable OAI-PMH, and why not SRU (L5-e, I-41).
+    assert koha.interface_key == "assistant.sheet.interface.koha"
     assert koha.access_key == "assistant.sheet.access.anonymous_preferred"
     solr = sheet.build(Found("https://s.example.org", "expert", "solr", "confirmed", "9.11.0"))
     assert solr.access_key == "assistant.sheet.access.basic_or_bearer"

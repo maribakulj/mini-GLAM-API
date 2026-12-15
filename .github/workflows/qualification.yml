@@ -12,6 +12,8 @@ name: Qualification
 # Koha 25.11.11 (lot L5-b, decisions I-46, I-48, I-49) runs with
 # koha-testing-docker, one instance per MARC flavour: images by digest,
 # KTD, koha-misc4dev and Koha pinned in scripts/qualification/koha/koha.sh.
+# Each Koha job also runs the SRU sentinel (lot L5-e, I-41) and the generic
+# OAI-PMH suite on Koha's repository (lot L5-c, I-48).
 
 on:
   pull_request:
@@ -268,13 +270,24 @@ jobs:
           scripts/qualification/koha/install.sh "${{ matrix.flavour }}"
           cat "$SILENE_QUAL_WORKDIR/koha-${{ matrix.flavour }}/instance.env" >> "$GITHUB_ENV"
 
-      - name: Preflight (every canary in Koha's database)
+      # Lot L5-e: the SRU sentinel (bug 42952, I-41) runs with the preflight.
+      - name: Preflight (every canary in Koha's database) and SRU sentinel
         run: pytest -m qualification --no-cov -p no:randomly tests/qualification/koha
 
       - name: Record fixtures (dataset records only)
         run: |
           python scripts/qualification/koha/record_fixtures.py \
             --instance-env "$SILENE_QUAL_KOHA_DIR/instance.env" --out "$SILENE_QUAL_KOHA_FIXTURES"
+
+      # Lot L5-c (I-48): the generic OAI-PMH suite on Koha's repository, its
+      # own report. Last: its incremental tests change records at the source
+      # (koha.sh mutate), the fixtures above are recorded before.
+      - name: Generic OAI-PMH suite (tests/qualification/oai_generic)
+        env:
+          SILENE_QUAL_DESTRUCTIVE: "1"
+        run: >-
+          SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-oai-generic-koha-25.11.11-${{ matrix.flavour }}.json"
+          pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic
 
       - name: Collect logs
         if: always()
@@ -287,6 +300,8 @@ jobs:
           name: qualification-koha-25.11.11-${{ matrix.flavour }}
           path: |
             ${{ runner.temp }}/qualification-report-koha-25.11.11-${{ matrix.flavour }}.json
+            ${{ runner.temp }}/qualification-report-oai-generic-koha-25.11.11-${{ matrix.flavour }}.json
+            ${{ runner.temp }}/silene-qualification/koha-${{ matrix.flavour }}/oai-repository.json
             ${{ runner.temp }}/koha-fixtures/${{ matrix.flavour }}
             ${{ runner.temp }}/silene-qualification/koha-${{ matrix.flavour }}/logs
             ${{ runner.temp }}/silene-qualification/koha-${{ matrix.flavour }}/koha-ids.json

@@ -359,7 +359,7 @@ def _sql_str(value: str) -> str:
 
 
 def preferences(flavour: str) -> dict[str, str]:
-    """The system preferences the harness sets (plan L5-b)."""
+    """The system preferences the harness sets (plans L5-b and L5-c)."""
     return {
         "OAI-PMH": "1",
         # Koha's default, written so that the harness knows the identifiers
@@ -370,6 +370,9 @@ def preferences(flavour: str) -> dict[str, str]:
         "OpacSuppression": "1",
         "OpacHiddenItems": OPAC_HIDDEN_ITEMS_RULE,
         "OpacHiddenItemsHidesRecord": "1",
+        # Identify's adminEmail: KTD's root@localhost is not an address the
+        # OAI-PMH schema accepts (lot L5-c validates every answer).
+        "KohaAdminEmailAddress": "koha@qualification.silene.invalid",
     }
 
 

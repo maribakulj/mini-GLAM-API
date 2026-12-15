@@ -31,3 +31,10 @@ what is *still* deliberately deferred.
   mode only (lot L5-a): searching an SRU server live, with CQL built by
   Silene from public queries, waits until after V1. Also deferred: the
   `scan` operation, and SRU 2.0 (outside the supported range).
+- TODO: Generic OAI-PMH beyond Dublin Core (lot L5-c, decision I-48).
+  The generic connector is qualified on `oai_dc` with the `oai-dc-v1`
+  profile; the MARCXML, LIDO and EAD kinds over OAI-PMH use the same
+  harvester but are not qualified on a real repository, and the suite
+  checks only the OAI-PMH envelope of a MARC answer (no MARC21slim
+  schema in `tests/fixtures/xsd`). AtoM and CollectiveAccess jobs (lots
+  L5-f, L5-h) are to run the same suite and add their lines.
