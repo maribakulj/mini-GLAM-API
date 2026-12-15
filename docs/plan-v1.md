@@ -389,7 +389,7 @@ Sous-lots :
   - la découverte sonde `localhost:8983` à `/solr/admin/info/system` (le port seul décide : une entrée `hôte:8983` de `SILENE_DISCOVERY_HOSTS` est sondée en Solr) et dépense désormais le budget CON-03 (requêtes, parallélisme, délai, échéance), ce qu'elle ne faisait pas ;
   - `silene check-backend` affiche aussi le produit et la version (`engine`) et échoue sur une version hors 9.x et 10.x ; un 403 sur la racine ES/OS (sans `monitor`) n'y est pas un échec ;
   - suites réelles : Solr 9.11.0 et 10.1.0, 79 réussis et 10 sautés chacune (plus de xfail) ; ES 8.15 et OS 2.19, 74 réussis et 15 sautés.
-- [ ] **L2-S-c** Fuzzing TST-11 / SEC-12 propre à Solr (local params, syntaxe Lucene, paramètres) ; revue indépendante et corrections.
+- [x] **L2-S-c** (f3be5ec, 2de64da) Fuzzing TST-11 / SEC-12 propre à Solr (local params, syntaxe Lucene, paramètres) ; revue indépendante et corrections.
 - Écarts L2-S-c (fuzzing) :
   - le fuzzing est un générateur aléatoire à graine fixe et un corpus choisi (`tests/_fuzz.py`), pas `hypothesis`, absent des dépendances de développement ; il est déterministe, et un cas en échec se rejoue tel quel ;
   - deux défauts trouvés et corrigés dans `app/adapters/solr/adapter.py` : (1) Solr développe les macros `${nom}` et `${nom:défaut}` dans tout paramètre avant de l'analyser, valeurs du parseur `term` comprises : `/v1/records/${x:pub-0}` rendait `pub-0` sous un identifiant qui n'est pas le sien, et une valeur de filtre `${silene_q0}` faisait boucler Solr jusqu'au refus (502) ; Silene envoie désormais `expandMacros=false`, ce que D-7 ne listait pas ; (2) une chaîne de requête au-delà des 8 Kio de Jetty (beaucoup de longues valeurs de filtre, dans les limites de Silene) était un `502 backend_rejected_request` ; un `414` ou `431` de Solr est désormais un `400 unsupported_operation` pour l'appelant ;
@@ -410,6 +410,19 @@ Sous-lots :
   - (9) noms de champ, bornes de moissonnage, bornes de date et `cursorMark` sont comparés en entier (`fullmatch`) : un saut de ligne final est refusé ;
   - (10) les collections lues dans `LISTALIASES` sont vérifiées comme noms Solr avant d'entrer dans une URL ; un nom invalide rend l'alias « non vérifié » sans rien lire derrière ;
   - tests : `tests/security/test_v1_l2s_review.py`, l'invariant `tests/_solr_wire.py` ; suites réelles : Solr 9.11.0 et 10.1.0, 93 réussis et 10 sautés chacune ; ES 8.15 et OS 2.19, 83 réussis et 20 sautés.
+
+**Bilan L2-S.** Suite complète verte (ruff, format, mypy, pytest : 1861 réussis, 109 sautés, couverture 91,15 %) ; suites sur moteurs réels vertes sur Solr 9.11.0 et 10.1.0 (93 réussis, 10 réservés à ES/OS avec leur raison) et sur Elasticsearch 8.15 et OpenSearch 2.19 (83 réussis) ; CI GitHub avec Solr 9.11 et 10.1 en conteneur ; registre : Solr certifié `9.11 ≤ v < 10` et `10.1 ≤ v < 11`. Critères d'acceptation :
+- contrats testés sur Solr 9.11 et 10.1 réels, par la suite commune aux moteurs ;
+- détection : 0 faux positif sur le corpus, enrichi de huit leurres Solr ;
+- fuzzing TST-11 / SEC-12 : aucun paramètre Solr transmis, aucun *local param* ni macro interprété, aucune notice privée atteinte, aucun 5xx, sur requêtes rejouées et sur les deux Solr réels (`debug=query`).
+
+Défauts trouvés en route : Solr développait les macros `${…}` même dans une valeur `{!term}` (une notice répondait sous n'importe quel identifiant ; `expandMacros=false`, précision datée de D-7) ; ce réglage vidait ensuite en silence les facettes `json.facet` (envoyées par `json`).
+
+Revue indépendante (Opus, plage `fe0cd9c..cab7ce1`) : aucune faille d'échappement ni de périmètre ; 1 constat important, 9 secondaires, tous corrigés (2de64da) :
+- important : toutes les requêtes passaient en GET, et un périmètre large ou des valeurs longues dépassaient la ligne de requête de Jetty (414 sur chaque requête d'une publication pourtant validée) : `/select` en POST de formulaire (lecture, permission `read`), et la vérification de publication exécute une requête bornée au périmètre (`scope_too_large` bloquant, par exemple au-delà de `maxBooleanClauses`) ;
+- secondaires : curseurs de plus de 1024 caractères (identifiants longs) qui cassaient l'OAI ; contrôle de niveau moins strict que la détection ; abandon du contrôle sans `config-read` ; libellés de facettes faux ; suggestion différente d'ES sur un champ chaîne ; facettes SolrCloud approchées (`refine`) ; ancres `$` acceptant un saut de ligne ; noms de collections d'alias non vérifiés.
+
+Écarts assumés : pas de recherche par phrase sur Solr (guillemets échappés) ; Solr ne refuse pas un tri multivalué, Silene le bloque ; les `invariants` d'un gestionnaire `/select` qui forceraient `defType`, `qf` ou `expandMacros` l'emporteraient sur Silene (documenté dans INSTALL, non détecté) ; une erreur `maxClauseCount` est réessayée une fois par la couche HTTP avant d'être classée.
 
 ## L5 — Profils restants
 
