@@ -390,6 +390,13 @@ Sous-lots :
   - `silene check-backend` affiche aussi le produit et la version (`engine`) et échoue sur une version hors 9.x et 10.x ; un 403 sur la racine ES/OS (sans `monitor`) n'y est pas un échec ;
   - suites réelles : Solr 9.11.0 et 10.1.0, 79 réussis et 10 sautés chacune (plus de xfail) ; ES 8.15 et OS 2.19, 74 réussis et 15 sautés.
 - [ ] **L2-S-c** Fuzzing TST-11 / SEC-12 propre à Solr (local params, syntaxe Lucene, paramètres) ; revue indépendante et corrections.
+- Écarts L2-S-c (fuzzing) :
+  - le fuzzing est un générateur aléatoire à graine fixe et un corpus choisi (`tests/_fuzz.py`), pas `hypothesis`, absent des dépendances de développement ; il est déterministe, et un cas en échec se rejoue tel quel ;
+  - deux défauts trouvés et corrigés dans `app/adapters/solr/adapter.py` : (1) Solr développe les macros `${nom}` et `${nom:défaut}` dans tout paramètre avant de l'analyser, valeurs du parseur `term` comprises : `/v1/records/${x:pub-0}` rendait `pub-0` sous un identifiant qui n'est pas le sien, et une valeur de filtre `${silene_q0}` faisait boucler Solr jusqu'au refus (502) ; Silene envoie désormais `expandMacros=false`, ce que D-7 ne listait pas ; (2) une chaîne de requête au-delà des 8 Kio de Jetty (beaucoup de longues valeurs de filtre, dans les limites de Silene) était un `502 backend_rejected_request` ; un `414` ou `431` de Solr est désormais un `400 unsupported_operation` pour l'appelant ;
+  - conséquence de (1) : avec `expandMacros=false`, Solr 9.11 et 10.1 ignorent sans erreur le raccourci `json.facet` (toutes les facettes revenaient vides) ; les facettes passent par le paramètre `json` (`{"facet": …}`) de l'API JSON Request ;
+  - une limite de taille côté Silene n'a pas été ajoutée : le seuil est celui du serveur Solr (`solr.jetty.request.header.size`), qu'une institution peut relever ; un gestionnaire `/select` qui force `expandMacros`, `defType`, `qf`, `q.op`, `mm` ou `uf` dans ses `invariants` passerait outre Silene : INSTALL le signale, aucune sonde ne le détecte ;
+  - le `TestClient` de Starlette décode deux fois le chemin (`unquote` d'un chemin déjà décodé) : les tests d'identifiants l'admettent ; l'essai sous Uvicorn réel et derrière un proxy inverse demandé par TST-11 reste hors de ce sous-lot ;
+  - suites réelles : Solr 9.11.0 et 10.1.0, 86 réussis et 10 sautés chacune ; ES 8.15 et OS 2.19, 79 réussis et 17 sautés (les deux tests propres à Solr de `test_fuzz.py` en plus) ; la revue indépendante reste à faire.
 
 ## L5 — Profils restants
 

@@ -237,9 +237,10 @@ _ALLOWED_PARAMS = {
     "start",
     "rows",
     "fl",
-    "json.facet",
+    "json",
     "wt",
     "cursorMark",
+    "expandMacros",
 }
 
 
@@ -336,7 +337,7 @@ def test_filters_flags_dates_sort_and_facets_are_built_from_config_names() -> No
     assert '{!lucene}date_start:[* TO "1920-05-31T23:59:59.999Z"]' in fqs
     assert '{!lucene}date_end:["1900-01-01T00:00:00Z" TO *]' in fqs
     assert named["sort"] == "title_sort desc,id asc"
-    facet = json.loads(named["json.facet"])
+    facet = json.loads(named["json"])["facet"]
     assert facet["type"] == {
         "type": "terms",
         "field": "type_s",

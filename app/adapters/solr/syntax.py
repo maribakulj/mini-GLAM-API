@@ -10,7 +10,9 @@ Nothing the public sends reaches Solr as syntax:
 - every restriction (publication scope, filters, flags) is a filter query
   using the ``term`` parser, one value per query: the value follows the
   local params block and is taken literally by that parser, so it never
-  needs escaping and cannot open a new block. Several values are ORed by
+  needs escaping and cannot open a new block (the adapter turns Solr's
+  ``${...}`` macro expansion off, which would otherwise rewrite it before
+  any parser runs). Several values are ORed by
   a ``bool`` query whose clauses are dereferenced parameters (``$name``),
   never spliced into a query string;
 - the only Lucene-syntax filters (date ranges, existence) are written by

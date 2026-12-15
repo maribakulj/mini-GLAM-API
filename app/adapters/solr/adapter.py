@@ -12,8 +12,9 @@ never to ``/update`` or any API that changes a core (decisions D-1, D-2).
 
 What reaches Solr is built by Silene (see :mod:`app.adapters.solr.syntax`):
 no Solr parameter is ever taken from the public, ``defType=edismax``,
-``q.op=AND``, ``mm``, ``qf`` and ``uf`` are fixed on every query, the user
-text is escaped, and every restriction is a ``term`` filter query.
+``q.op=AND``, ``mm``, ``qf`` and ``uf`` are fixed on every query, macro
+expansion is off (``expandMacros=false``), the user text is escaped, and
+every restriction is a ``term`` filter query.
 
 Solr has no ``index.max_result_window``: Silene applies its own,
 :attr:`SolrAdapter.MAX_RESULT_WINDOW`, reported as ``max_depth`` and
@@ -88,6 +89,8 @@ SUPPORTED_MAJOR_VERSIONS = frozenset({9, 10})
 _INTERNAL_FIELDS = frozenset({"_version_", "_root_", "_nest_path_", "_nest_parent_"})
 # A cursorMark is base64 (Solr's "totem"); anything else is refused.
 _CURSOR_RE = re.compile(r"^(\*|[A-Za-z0-9+/=_-]{1,1024})$")
+# Statuses of a request line too long for Solr's Jetty (URI, header size).
+_TOO_LARGE = frozenset({414, 431})
 
 
 def _wire(payload: Any, *path: str) -> Any:
@@ -176,6 +179,17 @@ class SolrAdapter(HttpEngineAdapter):
         response = self._request(
             "GET", url, params=[*params, ("wt", "json")], headers=self._outgoing_headers()
         )
+        if response.status_code in _TOO_LARGE:
+            # Jetty refuses a request line over its header size (8 KiB by
+            # default): many long filter values fit Silene's limits but not
+            # Solr's URL. The query is too large, not the source broken.
+            raise ConnectorError(
+                "unsupported",
+                "This query is too large for this source: use fewer or shorter values",
+                {"status_code": response.status_code},
+                code="unsupported_operation",
+                status_code=400,
+            )
         self._ensure_ok(response, message)
         body = self._json(response)
         if not isinstance(body, dict):
@@ -502,6 +516,11 @@ class SolrAdapter(HttpEngineAdapter):
                 # Only whitespace: nothing to search for, nothing matches.
                 params.add("fq", MATCH_NOTHING)
         params.add("echoParams", "none")
+        # Solr expands ``${name}`` and ``${name:default}`` in every request
+        # parameter before parsing it (macro expansion, on by default): a
+        # filter value or a record id such as ``${x:other-id}`` would be
+        # rewritten by Solr, not taken literally (lot L2-S-c).
+        params.add("expandMacros", "false")
 
     def _search_fields(self) -> list[str]:
         if not self.search_fields:
@@ -578,22 +597,20 @@ class SolrAdapter(HttpEngineAdapter):
         params.add("fl", "*")
         if facets and query.facets:
             limit = self.max_buckets_per_facet
-            params.add(
-                "json.facet",
-                json.dumps(
-                    {
-                        facet: {
-                            "type": "terms",
-                            "field": self._field(facet),
-                            "limit": max(1, int(limit)),
-                            "mincount": 1,
-                            "sort": {"count": "desc"},
-                        }
-                        for facet in query.facets
-                    },
-                    separators=(",", ":"),
-                ),
-            )
+            facet_block = {
+                facet: {
+                    "type": "terms",
+                    "field": self._field(facet),
+                    "limit": max(1, int(limit)),
+                    "mincount": 1,
+                    "sort": {"count": "desc"},
+                }
+                for facet in query.facets
+            }
+            # The JSON Request API's ``json`` parameter, not ``json.facet``:
+            # Solr reads the ``json.*`` shorthands only with macro
+            # expansion on, and ignores them silently with it off.
+            params.add("json", json.dumps({"facet": facet_block}, separators=(",", ":")))
         return params
 
     def translate_query(self, query: AuthorizedQuery) -> dict[str, Any]:

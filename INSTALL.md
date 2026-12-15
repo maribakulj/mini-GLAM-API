@@ -269,6 +269,12 @@ field on its smallest or largest value, so Silene refuses it before
 publishing.
 Results stop at 10 000 records deep (Silene's own window, Solr having
 none) and the security profile's `max_depth` stays the public limit.
+Silene fixes the parser settings of every query (`defType`, `qf`,
+`q.op`, `mm`, `uf`) and turns Solr's `${...}` macro expansion off
+(`expandMacros=false`): a `/select` handler whose `invariants` force one
+of these would override Silene, so keep them out of its invariants. A
+query longer than Solr's request header size (8 KiB by default) is
+refused to the caller as `400 unsupported_operation`.
 
 To run the integration suite against a local Solr, start it standalone
 (`bin/solr start --user-managed`, or the `solr` image with

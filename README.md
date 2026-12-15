@@ -320,18 +320,28 @@ outside (8.x, 9.10, 10.0, 11) it is C, and an account refused on
   protected Solr needs `backend.auth.mode` `basic` or `bearer`
   (`api_key` is refused) and an account that may read these paths.
 - **Queries.** Silene fixes `defType=edismax`, `qf` (the sources of the
-  fields published for `search`), `q.op=AND`, `mm=100%` and `uf=-*` on
-  every query; no Solr parameter is taken from the public. The user text
+  fields published for `search`), `q.op=AND`, `mm=100%`, `uf=-*` and
+  `expandMacros=false` (Solr would otherwise rewrite `${name}` in any
+  value) on every query; no Solr parameter is taken from the public. The user text
   is escaped word by word: Lucene operators, quotes, wildcards, `{!` and
   `field:` reach Solr as plain words (a phrase search is not supported).
   Without text the query is `*:*`. Publication scope, filters and flags
   are `fq` clauses with the `term` parser, one value per clause; date
-  filters are ranges built by Silene; facets use the JSON Facet API;
+  filters are ranges built by Silene; facets use the JSON Facet API
+  (in the `json` parameter);
   every sort ends on the tie-breaker.
 - **Depth.** Solr has no `max_result_window`: Silene applies its own,
   10 000 (`SolrAdapter.MAX_RESULT_WINDOW`), reported as `max_depth` and
   checked before a request leaves (`400 unsupported_operation`). The
-  profile's `max_depth` stays the public limit.
+  profile's `max_depth` stays the public limit. A query Solr's web server
+  refuses as too long (`414` or `431`, above 8 KiB of URL by default:
+  many long filter values) is the caller's `400 unsupported_operation`
+  too, not a source failure.
+- **Fuzzing (L2-S-c).** A seeded corpus of hostile inputs (TST-11,
+  SEC-12) checks every request sent to a mocked Solr
+  (`tests/security/test_v1_l2s_fuzz.py`) and runs against the real
+  engines with private canary records (`tests/real_backend/test_fuzz.py`;
+  on Solr, `debug=query` shows how Solr parsed each input).
 - **Identifiers.** A record is looked up by the source of the public
   `id`, then by the schema's uniqueKey for a document without that field.
   The schema needs a uniqueKey: the harvest sorts on it, and without one

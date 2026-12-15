@@ -24,7 +24,8 @@ proposal under review; `SPECS.md` stays the specification in force.
 ### V1 conformity, lot L2-S: Solr
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L2-S; decision D-7. Tests:
-`tests/security/test_v1_l2s_solr.py`, `tests/security/test_v1_l2_contracts.py`,
+`tests/security/test_v1_l2s_solr.py`, `tests/security/test_v1_l2s_fuzz.py`,
+`tests/real_backend/test_fuzz.py`, `tests/security/test_v1_l2_contracts.py`,
 `tests/security/test_v1_l2s_registry_wizard.py`,
 `tests/security/test_v1_l2_detection.py`, `tests/security/test_v1_l2_registry.py`,
 and the real-backend suite on Solr 9.11.0 and 10.1.0.
@@ -88,6 +89,33 @@ and the real-backend suite on Solr 9.11.0 and 10.1.0.
   `silene check-backend` prints the engine and version and fails on an
   unsupported one; the terminal hints name Solr. The strict expected
   failure of the real suite on the Solr level is gone.
+- **Fuzzing TST-11 / SEC-12 (L2-S-c).** A seeded corpus of hostile
+  inputs (`tests/_fuzz.py`: local params `{!`, macros `${`, `$param`
+  references, qualifiers, wildcards, operators in every case, `&`, `=`,
+  `#`, `%00`, `%26`, control characters, bidirectional marks, Unicode
+  spaces, astral characters, long strings) goes through search, facets,
+  suggestions, records, OAI-PMH arguments and request ids. Behind a
+  mocked Solr (`tests/security/test_v1_l2s_fuzz.py`) every request sent
+  is re-parsed independently: `GET` only, Silene's parameter names only,
+  fixed parameters once and unchanged, the user text in `q` only, fully
+  escaped and unchanged once unescaped, filter values only after a
+  `{!term f=...}` block, `$` references to `silene_q*` only, the scope
+  on every search, no 5xx. On the real engines
+  (`tests/real_backend/test_fuzz.py`, Solr 9.11 and 10.1, Elasticsearch
+  8.15, OpenSearch 2.19) no canary or private record comes out, a record
+  answers only under its own id, and no error is a 5xx or
+  `backend_rejected_request`; on Solr, `debug=query` shows user text
+  parsed as plain terms on the approved fields and every filter value as
+  one literal term. Two fixes: Solr expanded `${name}` and
+  `${name:default}` macros in every parameter, so `/v1/records/${x:pub-0}`
+  answered record `pub-0` under an id that is not its own and a filter
+  value `${silene_q0}` made Solr refuse the query (a 502): Silene now
+  sends `expandMacros=false`, and its facets travel in the `json`
+  parameter (`{"facet": ...}`), since Solr reads the `json.facet`
+  shorthand only with macro expansion on; a query string over Jetty's 8 KiB (many
+  long filter values, within Silene's limits) was a `502
+  backend_rejected_request` and is now the caller's `400
+  unsupported_operation`.
 
 ### V1 conformity, lot L4: Omeka S vertical slice
 
