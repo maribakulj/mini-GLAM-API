@@ -711,7 +711,7 @@ def test_declaration_is_saved_and_applied(client: TestClient, admin_ui_session: 
     assert "server_name collections.example.org;" in page.text
     assert "reverse_proxy 127.0.0.1:" in page.text
     dashboard = client.get("/admin/ui")
-    assert "Ready locally, external publication not validated." in dashboard.text
+    assert f"HTTPS is declared ({PUBLIC}) but was not checked" in dashboard.text
 
 
 def test_declaration_that_would_lock_the_console_out_is_refused(
@@ -797,7 +797,7 @@ def test_checks_run_from_the_page_and_mark_the_address_verified(
     assert page.status_code == 200
     assert page.text.count("Passed") == 5
     assert service.state(container.config_manager.config)["state"] == "external_verified"
-    assert "Public address checked from this server." in client.get("/admin/ui").text
+    assert f"HTTPS declared and checked from this server: {PUBLIC}." in client.get("/admin/ui").text
 
 
 def test_snippet_upstream_is_validated(client: TestClient, admin_ui_session: str) -> None:

@@ -475,8 +475,11 @@ def test_missing_credentials_are_named_and_refuse_the_publication(
     container.config_manager.save(config, note=RevisionNote(reason="t", origin="init"))
     status = client.get("/admin/v1/status", headers=admin_headers).json()
     assert status["credentials"]["missing"][0]["reason"] == "file_missing"
-    for lang, text in (("fr", "Identifiants à ressaisir"), ("en", "Credentials to re-enter")):
-        assert text in client.get(f"/admin/ui?lang={lang}").text
+    for lang, text, board in (
+        ("fr", "Identifiants à ressaisir", "ressaisissez-les"),
+        ("en", "Credentials to re-enter", "enter them again"),
+    ):
+        assert board in client.get(f"/admin/ui?lang={lang}").text
         assert text in client.get(f"/admin/ui/maintenance?lang={lang}").text
     published = config.model_copy(deep=True)
     published.publication = published.publication.model_validate({**PUBLIC_SURFACE})

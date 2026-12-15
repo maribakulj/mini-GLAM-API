@@ -28,7 +28,7 @@ Rules, in this order:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from app.connectors.contracts import Capabilities
@@ -84,6 +84,11 @@ class LevelAssessment:
     # A generic entry to continue with when a profile is not eligible for A.
     fallback: str | None = None
     notes: tuple[str, ...] = field(default=())
+    # What the live checks found wrong with the fields and capabilities
+    # Silene relies on (MAP-05: a field gone, a capability missing), and
+    # whether visibility is proven; shown by the dashboard (lot L6-d).
+    schema_alerts: tuple[str, ...] = field(default=())
+    visibility: VisibilityProof | None = None
 
     @property
     def label(self) -> str:
@@ -103,6 +108,8 @@ class LevelAssessment:
             "version": self.version,
             "fallback": self.fallback,
             "notes": list(self.notes),
+            "schema_alerts": list(self.schema_alerts),
+            "visibility": self.visibility,
         }
 
 
@@ -143,6 +150,16 @@ def support_level(
     """The level of a source for publication (decision I-2)."""
     version = _clean_version(detection.version)
     product = entry.id if entry is not None else detection.product
+    alerts = list(capabilities.failures)
+    if capabilities.capabilities is None:
+        alerts.append("the source's capabilities could not be measured")
+    if entry is not None:
+        alerts.extend(
+            f"capability '{name}' promised for {entry.label} is missing"
+            for name in _missing_promises(entry, capabilities)
+        )
+    if visibility == "failed":
+        alerts.append("the visibility proof fails on the source")
 
     def _result(level: SupportLevel, reasons: list[str]) -> LevelAssessment:
         fallback = None
@@ -160,7 +177,16 @@ def support_level(
                 f"{entry.label if entry else product}{shown} recognised but not certified: "
                 f"continue with the generic {fallback} connector"
             )
-        return LevelAssessment(level, tuple(reasons), product, version, fallback, tuple(notes))
+        return LevelAssessment(
+            level,
+            tuple(reasons),
+            product,
+            version,
+            fallback,
+            tuple(notes),
+            schema_alerts=tuple(alerts),
+            visibility=visibility,
+        )
 
     # D — never publishable.
     blocking: list[str] = []
@@ -239,13 +265,9 @@ def support_level(
                 "cluster version not verified: the account has no cluster monitor privilege" + shown
             )
             result = _result("B", reasons)
-            return LevelAssessment(
-                result.level,
-                result.reasons,
-                result.product,
-                result.version,
-                result.fallback,
-                (
+            return replace(
+                result,
+                notes=(
                     *result.notes,
                     "grant monitor (Elasticsearch) or cluster:monitor/main (OpenSearch) "
                     "to verify the version against the supported range",

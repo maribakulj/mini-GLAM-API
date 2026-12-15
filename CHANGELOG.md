@@ -224,6 +224,61 @@ Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decisions I-9, I-31 to I-34.
     Docker journey restores a container's backup into a fresh volume and
     applies a prepared restore through Docker's restart policy; the
     systemd journey does the same through `RestartForceExitStatus=75`.
+- **Dashboard (L6-d).** Spec V1 §13.1, §12.1, INS-07, MAP-05, OPS-05;
+  decisions D-8, I-2, I-6, I-31, I-34. Tests:
+  `tests/security/test_v1_l6d_dashboard.py`,
+  `tests/browser/test_l6d_dashboard.py`, the browser suite.
+  - *One service, two surfaces.* `app/dashboard/` reads every
+    measurement once (`readings.py`, the only I/O), turns it into seven
+    zones by pure functions (`zones.py`, `zones_ops.py`) and serves both
+    `/admin/ui` and `GET /admin/v1/dashboard`. The page's former
+    constant "service: running" is gone.
+  - *Four levels, dated.* Every indicator is `ok`, `conseil`,
+    `incident` or `inconnu`, carries the date of its measurement and an
+    action; an indicator other than `inconnu` without a date cannot be
+    built, so nothing is green without a check that ran. A zone's level
+    is its worst indicator. What Silene does not measure yet (the expiry
+    of secrets and certificates, the estimated total of a live source)
+    is shown as unknown.
+  - *Zones.* Publication: not published, local, checked from outside
+    (the network report of L7-b), suspended by hand (`conseil`) or by
+    Silene (`incident`), source or store failing (`incident`). Source:
+    a search on the engine at each view (`ready()`, its last success
+    remembered while Silene runs) or the mirror's last collection; level
+    A-D of the last check; the schema alert (MAP-05) from that check's
+    failed capabilities, missing promises and visibility proof;
+    credentials to re-enter. Collections: records served by the mirror,
+    exclusions counted by the last synchronisation (never a count of
+    private records), the active revision and a changed seed (I-31).
+    Synchronisation: direct or mirror; last success, delay against
+    `visibility_max_age_hours` (due at 75 %, I-6), progress, errors.
+    Usage: public requests (`/v1/*` without the probes) over a day and
+    a week from `usage_events`, 429 and 5xx apart (5xx at 5 % or more is
+    an incident), p50 and p95 latency, active keys by role. Security:
+    HTTPS declared and checked (plain HTTP is an incident once partners
+    or the public are served), access mode, visibility rule validated by
+    the last check, visibility freshness, expiry (unknown), the level C
+    acknowledgement. Maintenance: version, update check (D-8: disabled
+    is unknown), last backup (none is an incident, older than 30 days is
+    advice), the retention indicators of L6-c (I-34), a prepared
+    restore, the self-check (SQLite and FTS5, network share), data
+    locations (INS-07).
+  - *Level C acknowledgement (I-2, from L2).* The Security zone offers
+    it once *Check the source now* measured C: the reasons, a reason of
+    10 to 1000 characters and a confirmation, written as a new revision
+    through the single apply path; withdrawn the same way (refused while
+    a C source is served). API: `POST` and `DELETE
+    /admin/v1/support-level/acknowledgement` (`409
+    level_c_not_measured`).
+  - *Supporting changes.* `GET /admin/v1/support-level` adds
+    `schema_alerts` and `visibility` to the assessment; the release
+    check payload carries `checked_at`; the store gives the public usage
+    window (`public_usage_window`) and active keys by role. FR and EN
+    strings (`app/dashboard/messages.py`) join the `t()` catalogue,
+    checked for parity and for a message per state produced. axe and
+    keyboard runs cover the dashboard published from Omeka S, at level C
+    before and after the acknowledgement, and suspended by Silene
+    without a backup, in both languages.
 
 ### V1 conformity, lot L7: distribution
 

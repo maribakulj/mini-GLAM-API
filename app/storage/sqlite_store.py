@@ -78,6 +78,21 @@ class ImportSource:
     next_run_at: str | None = None
 
 
+# Public usage for the dashboard (lot L6-d): ``/v1/*`` without the probes.
+_PUBLIC_USAGE_COUNTS = (
+    "SELECT COUNT(*) AS total, COALESCE(SUM(status_code = 429), 0) AS limited, "
+    "COALESCE(SUM(status_code >= 500), 0) AS failed FROM usage_events "
+    "WHERE timestamp >= ? AND endpoint LIKE '/v1/%' "
+    "AND endpoint NOT IN ('/v1/livez', '/v1/readyz')"
+)
+_PUBLIC_USAGE_LATENCY = (
+    "SELECT latency_ms FROM usage_events "
+    "WHERE timestamp >= ? AND endpoint LIKE '/v1/%' "
+    "AND endpoint NOT IN ('/v1/livez', '/v1/readyz') "
+    "ORDER BY latency_ms LIMIT 1 OFFSET ?"
+)
+
+
 def _ensure_private_db(db_path: Path) -> None:
     """Create the state DB (and tighten its journals) as 0600.
 
@@ -861,6 +876,42 @@ class SQLiteStore:
                 "SELECT COUNT(*) AS c FROM api_keys WHERE status = 'active'"
             ).fetchone()["c"]
         return {"events": int(total), "errors": int(errors), "active_keys": int(keys)}
+
+    def public_usage_window(self, since: str) -> dict[str, int | None]:
+        """Public requests since ``since`` (ISO-8601, UTC): counts and latency (L6-d).
+
+        Public means a ``/v1/*`` route other than the probes: the console,
+        the admin API and unmatched paths are not usage. 429 and 5xx are
+        counted apart; p50 and p95 are nearest-rank percentiles of
+        ``latency_ms`` (``None`` without a request). Nothing about who
+        called is returned.
+        """
+        with self._connect() as conn:
+            row = conn.execute(_PUBLIC_USAGE_COUNTS, (since,)).fetchone()
+            total = int(row["total"])
+
+            def percentile(share: float) -> int | None:
+                if total == 0:
+                    return None
+                rank = max(1, -(-int(share * 100) * total // 100))  # ceil(share * total)
+                found = conn.execute(_PUBLIC_USAGE_LATENCY, (since, rank - 1)).fetchone()
+                return int(found["latency_ms"]) if found else None
+
+            return {
+                "total": total,
+                "status_429": int(row["limited"]),
+                "status_5xx": int(row["failed"]),
+                "p50_ms": percentile(0.50),
+                "p95_ms": percentile(0.95),
+            }
+
+    def active_key_counts(self) -> dict[str, int]:
+        """Active API keys by role (``admin``, ``public``…), no identifier."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT role, COUNT(*) AS c FROM api_keys WHERE status = 'active' GROUP BY role"
+            ).fetchall()
+        return {str(r["role"]): int(r["c"]) for r in rows}
 
     def storage_stats(self) -> dict[str, object]:
         """Aggregate row counts, schema version and on-disk size.

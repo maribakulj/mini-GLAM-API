@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from tests.browser._harness import LANGS, SIGNED_IN_PAGES
+from tests.browser._keyboard import assert_outlined as _assert_outlined, tab as _tab, walk
 
 pytestmark = pytest.mark.browser
 
@@ -37,48 +38,6 @@ NAVIGATION = (
     "/admin/logout-everywhere",
 )
 
-# Numbers what Tab should reach, in document order (``data-kb``), and
-# returns how many. A radio group is one stop: its checked button, or
-# its first one when none is checked.
-_TAG = """() => {
-  const selector = 'a[href], button:not([disabled]), select:not([disabled]),'
-    + ' textarea:not([disabled]), input:not([type=hidden]):not([disabled]),'
-    + ' summary, [tabindex]:not([tabindex="-1"])';
-  const groups = new Set();
-  let n = 0;
-  for (const el of document.querySelectorAll(selector)) {
-    const style = getComputedStyle(el);
-    const box = el.getBoundingClientRect();
-    if (style.visibility === 'hidden' || (box.width === 0 && box.height === 0)) continue;
-    if (el.type === 'radio' && el.name) {
-      if (groups.has(el.name)) continue;
-      const all = [...document.querySelectorAll(`input[type=radio][name="${el.name}"]`)];
-      groups.add(el.name);
-      (all.find((r) => r.checked) || all[0]).dataset.kb = String(n++);
-      continue;
-    }
-    el.dataset.kb = String(n++);
-  }
-  return n;
-}"""
-
-# The focused element: its number, what it points to, and its outline.
-_FOCUSED = """() => {
-  const el = document.activeElement;
-  if (!el || el === document.body || el === document.documentElement) return null;
-  const style = getComputedStyle(el);
-  const box = el.getBoundingClientRect();
-  return {
-    kb: el.dataset.kb === undefined ? null : Number(el.dataset.kb),
-    id: el.id,
-    tag: el.tagName.toLowerCase(),
-    target: el.getAttribute('href') || (el.form ? el.form.getAttribute('action') : null),
-    outlineStyle: style.outlineStyle,
-    outlineWidth: parseFloat(style.outlineWidth),
-    visible: box.width > 0 && box.height > 0 && box.bottom > 0 && box.right > 0,
-  };
-}"""
-
 
 def _open(page_for: Callable[..., Any], server: str, lang: str, path: str) -> Any:
     page = page_for(lang, signed_in=path != "/admin/login")
@@ -86,18 +45,6 @@ def _open(page_for: Callable[..., Any], server: str, lang: str, path: str) -> An
     assert response is not None and response.status == 200, path
     assert page.url == server + path, path
     return page
-
-
-def _tab(page: Any, key: str = "Tab") -> dict[str, Any] | None:
-    page.keyboard.press(key)
-    focused: dict[str, Any] | None = page.evaluate(_FOCUSED)
-    return focused
-
-
-def _assert_outlined(focused: dict[str, Any], where: str) -> None:
-    assert focused["visible"], (where, focused)
-    assert focused["outlineStyle"] != "none", (where, focused)
-    assert focused["outlineWidth"] > 0, (where, focused)
 
 
 @pytest.mark.parametrize("lang", LANGS)
@@ -141,26 +88,4 @@ def test_the_navigation_is_tabbed_in_reading_order(
 def test_tab_visits_everything_in_order_with_a_visible_focus_and_no_trap(
     page_for: Callable[..., Any], server: str, lang: str, path: str
 ) -> None:
-    page = _open(page_for, server, lang, path)
-    count = page.evaluate(_TAG)
-    assert count > 0
-    seen: list[int] = []
-    left = False
-    for _ in range(count + 1):
-        focused = _tab(page)
-        if focused is None or focused["kb"] is None:
-            # Past the last element: the focus left the page content.
-            left = True
-            break
-        _assert_outlined(focused, f"{path} #{focused['kb']}")
-        seen.append(focused["kb"])
-    assert seen == list(range(count)), f"{path}: tab order {seen}, expected 0..{count - 1}"
-    assert left, f"{path}: the focus never left the page after its last element"
-    # And back: Shift+Tab from the last element walks to the skip link.
-    page.locator(f"[data-kb='{count - 1}']").focus()
-    back = [count - 1]
-    for _ in range(count - 1):
-        focused = _tab(page, "Shift+Tab")
-        assert focused is not None and focused["kb"] is not None, path
-        back.append(focused["kb"])
-    assert back == list(range(count - 1, -1, -1)), f"{path}: shift+tab order {back}"
+    walk(_open(page_for, server, lang, path), path)

@@ -265,7 +265,13 @@ service that starts with the machine, install the archive as root
   level*): Elasticsearch and OpenSearch in a supported version are level
   B; a version outside the supported range is level C and needs
   `publication.level_override` (a reason and a date); no visibility
-  proof or refused credentials is level D and never publishes.
+  proof or refused credentials is level D and never publishes. A level
+  C source is acknowledged in the dashboard's Security zone once *Check
+  the source now* measured it (a reason and a confirmation).
+- The dashboard (`/admin/ui`, or `GET /admin/v1/dashboard`) gives each
+  zone's state: `ok`, `conseil` (advice), `incident` or `inconnu`
+  (unknown, never shown as green), with the date of each measurement
+  and the action to take.
 - Emergency stop: *Suspend publication* on the dashboard, or
   `POST /admin/v1/publication/suspend`; resume the same way.
 - Liveness: `GET /v1/livez`
@@ -880,9 +886,11 @@ public address.
    installation answers with what it saw); Silene saw the declared scheme
    and, behind a proxy, a request coming from the declared proxy. Every
    check says passed, failed (with the reason) or not run. Until all
-   pass the dashboard shows "Ready locally, external publication not
-   validated"; after, "Public address checked from this server". The last
-   report is kept in `SILENE_HOME/data/network_check.json`.
+   pass the dashboard's Security zone says HTTPS is declared but not
+   checked (and a served publication is "ready locally", its external
+   publication not validated); after, "HTTPS declared and checked from
+   this server", dated by the check. The last report is kept in
+   `SILENE_HOME/data/network_check.json`.
 
 ### What the declaration enforces
 

@@ -534,7 +534,9 @@ publication:
   the supported range, missing capability) is refused with `400
   support_level_refused` unless `publication.level_override` acknowledges
   it (`reason`, `acknowledged_at`; it moves the revision and shows in the
-  dashboard's Security zone). The server stamps an accepted
+  dashboard's Security zone, where an expert enters it: a reason of 10 to
+  1000 characters and a confirmation, offered only once a check measured
+  level C; also `POST /admin/v1/support-level/acknowledgement`). The server stamps an accepted
   acknowledgement with `source`, a digest of the backend type, URL, index,
   version and the C reasons: another source or other reasons need a new
   acknowledgement (submit it without `source`). **D** (no usable
@@ -853,6 +855,9 @@ All admin routes require `x-api-key: <admin-key>`.
 | `POST /admin/v1/restart` | "Restart now": `202`, the server drains and exits 75, started again by its supervisor; `409 restart_unavailable` unless `SILENE_SUPERVISOR` is set (`systemd`, `container`) or the desktop launcher runs it |
 | `POST /admin/v1/publication/suspend` | Emergency suspension of every public surface (idempotent) |
 | `POST /admin/v1/publication/resume` | Restore the status in force before the suspension (`409` if not suspended) |
+| `GET  /admin/v1/dashboard` | The dashboard (spec V1 §13.1): `generated_at` and seven `zones` (`publication`, `source`, `collections`, `sync`, `usage`, `security`, `maintenance`), each with its `level` (the worst of its indicators) and `indicators`: `id`, `level` (`ok`, `conseil`, `incident`, `inconnu`), `message` (`<id>.<state>`, translated by the console), `measured_at` (`null` only when `inconnu`), `value`, `action` and its `href` |
+| `POST /admin/v1/support-level/acknowledgement` | Acknowledge a measured level C, `{"reason"}` (10 to 1000 characters): a new revision with `publication.level_override`, stamped with the source; `409 level_c_not_measured` unless the last check measured C |
+| `DELETE /admin/v1/support-level/acknowledgement` | Withdraw it (a new revision); `409 conflict` when there is none, `400 support_level_refused` while a C source is served |
 | `GET  /admin/v1/support-level` | Last support-level assessment (A-D), the level C acknowledgement and any automatic suspension reason |
 | `POST /admin/v1/support-level/check` | Measure the source now; a serving publication at level D is suspended |
 | `GET  /admin/v1/jobs`, `GET /admin/v1/jobs/{id}` | Long operations (spec V1 §10.2): state (`queued`, `running`, `paused`, `validating`, `ready`, `activated`, `failed`, `cancelled`), counters, checkpoint, bounded errors, partial success, whether it can resume |
@@ -893,11 +898,24 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
 - `/admin/setup-otp/{token}` — one-time magic-link login minted by
   `silene start` (Sprint 16). Single-use, 5-minute TTL, hashed at
   rest. Use the CLI instead of hand-crafting URLs.
-- `/admin/ui` — dashboard (service + backend health, publication status
-  and revision with a *Suspend publication* / *Resume publication*
-  button, support level A-D with *Check the source now*, a Security zone
-  showing a level C acknowledgement or an automatic suspension, usage
-  summary).
+- `/admin/ui` — **dashboard** (lot L6-d, spec V1 §13.1), French and
+  English, in seven zones: *Publication* (not published, local, checked
+  from outside, suspended, error; *Suspend* / *Resume publication*),
+  *Source* (connection and last success, level A-D with *Check the
+  source now*, schema alert, credentials), *Collections* (records
+  published and excluded by the last synchronisation, configuration
+  revision), *Synchronisation* (direct or mirror, last success, delay
+  against `visibility_max_age_hours`, progress, errors), *Usage* (public
+  requests over a day and a week, 429 and 5xx apart, p50 and p95
+  latency, active keys), *Security* (HTTPS declared and checked, access
+  mode, visibility rule, visibility freshness, expiry of secrets and
+  certificates, the level C acknowledgement form) and *Maintenance*
+  (version, update check, last backup and its age, retention and free
+  space, prepared restore, self-check, data locations). Each indicator is
+  `ok`, `conseil` (advice), `incident` or `inconnu` (unknown) with the
+  date it was measured and an action; `ok` only after a check that ran,
+  and what was not measured says so. The same data is `GET
+  /admin/v1/dashboard`.
 - `/admin/ui/config/history` — **History** (expert mode): the
   configuration revisions kept, a *Roll back to this revision* button on
   each, the seed's state with an *Import the seed* button; a widening
@@ -1082,8 +1100,9 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   copy the Caddy, nginx or Apache configuration generated for that name;
   run the checks from the server (DNS, `/v1/livez` through the public
   address, the answer coming from this Silene, the proxy's headers seen
-  as declared). The dashboard shows "Ready locally, external
-  publication not validated" until they pass. See INSTALL.md.
+  as declared). Until they pass, the dashboard's Security zone says HTTPS
+  is declared but not checked, and a served publication reads "ready
+  locally; the external publication is not validated". See INSTALL.md.
 - `/admin/ui/mapping` — mapping and allowlists overview.
 - `/admin/ui/keys` — create / suspend / revoke API keys.
 - `/admin/ui/usage` — recent activity (latest 100 rows).

@@ -406,8 +406,8 @@ def test_dashboard_shows_the_level_and_the_security_zone(
     client: TestClient, admin_ui_session: str
 ) -> None:
     page = client.get("/admin/ui").text
-    assert "Not checked since Silene started." in page
-    assert "No level acknowledgement" in page
+    assert "Not checked since Silene started: check the source now." in page
+    assert 'id="ind-security-level_c"' not in page
     response = client.post(
         "/admin/ui/support-level/check",
         data={"csrf_token": admin_ui_session},
@@ -415,8 +415,7 @@ def test_dashboard_shows_the_level_and_the_security_zone(
     )
     assert response.status_code == 303
     page = client.get("/admin/ui").text
-    assert "Level B" in page
-    assert "Compatible under conditions" in page
+    assert "Level B, compatible under conditions" in page
 
 
 def test_dashboard_check_requires_csrf(client: TestClient, admin_ui_session: str) -> None:

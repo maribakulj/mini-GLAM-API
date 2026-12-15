@@ -20,6 +20,7 @@ from app.config.models import AppConfig
 from tests._uvicorn import running_app
 from tests.browser._axe import blocking, describe, run_axe, write_report
 from tests.browser._harness import LANGS, SIGNED_IN_PAGES, SIGNED_OUT_PAGES, new_context
+from tests.browser._keyboard import walk
 from tests.browser._omeka import fake_omeka
 
 pytestmark = pytest.mark.browser
@@ -87,7 +88,7 @@ def test_the_error_page_has_no_serious_violation(
 def test_the_omeka_assistant_has_no_serious_violation(
     chromium: Any, tmp_path_factory: pytest.TempPathFactory, lang: str
 ) -> None:
-    """Address, detection, information to show, copy, publication, published."""
+    """Address, detection, information to show, copy, publication, published, dashboard."""
     home = tmp_path_factory.mktemp(f"omeka-{lang}")
     found: dict[str, list[dict[str, Any]]] = {}
     with fake_omeka() as site, running_app(AppConfig(), home) as port:
@@ -133,8 +134,25 @@ def test_the_omeka_assistant_has_no_serious_violation(
             page.click("form[action$='/publish'] button[type=submit]")
             page.wait_for_selector(".success")
             check("published")
+
+            # The dashboard of the published mirror (lot L6-d): synchronised,
+            # served privately, the suspend button; then the keyboard.
+            page.goto(f"{base}/admin/ui")
+            assert page.get_attribute("#ind-sync-last_success", "data-level") == "ok"
+            assert page.locator("form[action$='/publication/suspend']").count() == 1
+            found["dashboard"] = _violations(page, f"{lang}/admin/ui#mirror-published")
+            page.reload()
+            walk(page, f"{lang}/admin/ui#mirror-published")
         finally:
             context.close()
     failing = {step: describe(v) for step, v in found.items() if v}
     assert not failing, failing
-    assert set(found) == {"detected", "fields", "copy", "copy-done", "publish", "published"}
+    assert set(found) == {
+        "detected",
+        "fields",
+        "copy",
+        "copy-done",
+        "publish",
+        "published",
+        "dashboard",
+    }

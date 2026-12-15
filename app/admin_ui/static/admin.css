@@ -50,3 +50,22 @@ pre { background: #f4f4f6; border: 1px solid #ddd; padding: 0.7rem; overflow-x: 
 .badge { padding: 0.1rem 0.4rem; }
 .spaced { margin-bottom: 1rem; }
 .spaced-top { margin-top: 1rem; }
+
+/* --- Dashboard (lot L6-d) -------------------------------------------------- */
+/* A level is always said in words; the colour only repeats it (WCAG 1.4.1). */
+.level { display: inline-block; font-weight: bold; font-size: 0.85rem; padding: 0.05rem 0.4rem; border: 1px solid; border-radius: 3px; }
+.level-ok { background: #e7f8e7; color: #1f5e1f; border-color: #5fae5f; }
+.level-conseil { background: #fff8dd; color: #5c4a00; border-color: #c9a93a; }
+.level-incident { background: #fdeaea; color: #8a1c1c; border-color: #d27070; }
+.level-inconnu { background: #eeeeee; color: #333333; border-color: #8a8a8a; }
+.zone { margin-bottom: 1rem; }
+.zone-summary { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; list-style: none; padding: 0; }
+.indicators { list-style: none; padding: 0; margin: 0; }
+.indicator { padding: 0.45rem 0; border-bottom: 1px solid #eee; line-height: 1.5; }
+.indicator:last-child { border-bottom: none; }
+.measured { color: #555; font-size: 0.85rem; }
+.paths { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.8rem; }
+.paths dd { margin: 0; }
+.level-c textarea { font: inherit; padding: 0.5rem; }
+.level-c .check { display: flex; gap: 0.5rem; align-items: flex-start; }
+.level-c .check label { display: inline; }

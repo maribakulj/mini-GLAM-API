@@ -746,6 +746,32 @@ Exporte la config en YAML ou JSON.
 
 Importe une config existante.
 
+### 13.17 `GET /admin/v1/dashboard`
+
+Rend le tableau de bord (spec V1 §13.1, lot L6-d), la même donnée que la
+page `/admin/ui` : `generated_at` et `zones`, sept zones dans cet ordre
+(`publication`, `source`, `collections`, `sync`, `usage`, `security`,
+`maintenance`). Chaque zone porte `id`, `level` (le plus grave de ses
+indicateurs, `inconnu` si elle n'en a aucun) et `indicators`. Chaque
+indicateur porte `id`, `level` (`ok`, `conseil`, `incident`, `inconnu`),
+`message` (`<id>.<état>`, clé stable traduite par l'interface),
+`measured_at` (date ISO 8601 de la mesure, `null` seulement pour
+`inconnu`), `value` (les grandeurs mesurées), `action` et `href` (l'action
+proposée, ou `null`). Un indicateur `ok` exige une mesure exécutée et
+datée ; ce qui n'est pas mesuré vaut `inconnu`. Aucun nombre de notices
+privées n'est déduit.
+
+### 13.18 `POST` et `DELETE /admin/v1/support-level/acknowledgement`
+
+`POST` acquitte un niveau C mesuré (décision I-2), corps
+`{"reason": "<10 à 1000 caractères>"}` : nouvelle révision portant
+`publication.level_override` (`reason`, `acknowledged_at`, `source`
+apposée par le serveur), par le seul chemin d'application ; `409
+level_c_not_measured` si la dernière vérification de la source n'a pas
+mesuré le niveau C. `DELETE` retire l'acquittement (nouvelle révision) ;
+`409 conflict` s'il n'y en a pas, `400 support_level_refused` tant qu'une
+source de niveau C est servie.
+
 ---
 
 ## 14. Politique de dérive de schéma et erreurs de mapping
@@ -1260,6 +1286,7 @@ Le système doit toujours répondre avec un code métier stable.
 - `publication_suspended` (suspension d'urgence)
 - `capability_check_failed` (l'index ne peut pas servir la configuration)
 - `support_level_refused` (niveau D, ou niveau C sans acquittement expert, décision I-2)
+- `level_c_not_measured` (acquittement demandé sans niveau C mesuré par la dernière vérification, lot L6-d)
 - `publication_changed` (la publication a été restreinte pendant la requête : réessayer, décision DP-12)
 - `conflict` (reprise sans suspension)
 - `imports_unavailable` (Silene lit un moteur : les imports exigent `backend.type: mirror`, décisions D-2 et I-15)
@@ -1328,7 +1355,7 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`
-- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`, `publication_in_service`, `other_sources_declared`, `sync_pending`
+- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`, `publication_in_service`, `other_sources_declared`, `sync_pending`, `level_c_not_measured`
 - `413` → `payload_too_large`
 - `422` → `empty_generation`, `mapping_invalid`, `not_omeka_s`
 - `429` → `quota_exceeded`

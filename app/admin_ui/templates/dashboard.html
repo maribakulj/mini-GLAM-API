@@ -1,104 +1,99 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>Dashboard</h2>
-{% if credentials_missing %}
-<div class="panel" id="dashboard-credentials">
-  <h3>{{ t('credentials.missing.title') }}</h3>
-  <p class="warning" role="status">{{ t('credentials.missing.lead') }}</p>
-  <p><a href="/admin/ui/setup">{{ t('credentials.missing.action') }}</a></p>
-</div>
-{% endif %}
-{% if restore and (restore.pending or restore.failed) %}
-<div class="panel" id="dashboard-restore">
-  <h3>{{ t('maintenance.restore.title') }}</h3>
-  {% if restore.failed %}<p class="error" role="alert">{{ t('maintenance.failed.lead').format(name=restore.failed.archive, date=restore.failed.failed_at) }}</p>{% endif %}
-  {% if restore.pending %}<p class="warning" role="status">{{ t('maintenance.restore.pending').format(name=restore.pending.archive, date=restore.pending.prepared_at) }}</p>{% endif %}
-  <p><a href="/admin/ui/maintenance">{{ t('admin.nav.maintenance') }}</a></p>
-</div>
-{% endif %}
-<div class="grid">
-  <div class="card"><h3>Service</h3><p>{{ status.service }}</p></div>
-  <div class="card"><h3>Backend connection</h3><p>{{ status.backend }}</p></div>
-  <div class="card"><h3>Active API keys</h3><p>{{ status.usage.active_keys }}</p></div>
-  <div class="card"><h3>Recent requests</h3><p>{{ status.usage.events }}</p></div>
-  <div class="card"><h3>Recent errors</h3><p>{{ status.usage.errors }}</p></div>
-  <div class="card"><h3>Source index</h3><p>{{ status.source }}</p></div>
-  <div class="card"><h3>Publication</h3><p>{{ status.publication }} (revision {{ status.revision }})</p></div>
-  <div class="card" id="dashboard-network"><h3>{{ t('admin.dashboard.network') }}</h3>
-    <p>{{ t('network.state.' ~ network.state) }}</p>
-    {% if network.public_base_url %}<p><code class="muted">{{ network.public_base_url }}</code></p>{% endif %}
-    <p><a href="/admin/ui/network">{{ t('admin.dashboard.network.link') }}</a></p>
-  </div>
-</div>
-<section class="card" aria-labelledby="support-title">
-  <h3 id="support-title">Support level</h3>
-  {% set a = support.assessment %}
-  {% if a %}
-  <p><strong class="level level-{{ a.level }}">Level {{ a.level }}</strong> &mdash; {{ a.label }}
-    ({{ a.product or 'unknown source' }}{% if a.version %} {{ a.version }}{% endif %}; checked {{ a.assessed_at }}).</p>
-  <ul>
-    {% for reason in a.reasons %}<li>{{ reason }}</li>{% endfor %}
-    {% for note in a.notes %}<li>{{ note }}</li>{% endfor %}
+{% set ctx = board.context %}
+<h2>{{ t('dashboard.title') }}</h2>
+<p class="help">{{ t('dashboard.lead') }} {{ t('dashboard.generated').format(date=show_date(board.generated_at, t)) }}</p>
+{% if notice %}<p class="success" role="status">{{ notice }}</p>{% endif %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+<h3 id="dashboard-summary">{{ t('dashboard.summary') }}</h3>
+<ul class="zone-summary" aria-labelledby="dashboard-summary">
+  {% for zone in board.zones %}
+  <li>{{ t('dashboard.zone.' ~ zone.id) }} <span class="level level-{{ zone.level }}">{{ t('dashboard.level.' ~ zone.level) }}</span></li>
+  {% endfor %}
+</ul>
+
+{% for zone in board.zones %}
+<section class="card zone" id="zone-{{ zone.id }}" data-level="{{ zone.level }}" aria-labelledby="zone-{{ zone.id }}-title">
+  <h3 id="zone-{{ zone.id }}-title">{{ t('dashboard.zone.' ~ zone.id) }}
+    <span class="level level-{{ zone.level }}">{{ t('dashboard.level.' ~ zone.level) }}</span></h3>
+  <ul class="indicators">
+    {% for ind in zone.indicators %}
+    <li class="indicator" id="ind-{{ ind.id|replace('.', '-') }}" data-level="{{ ind.level }}" data-message="{{ ind.message }}">
+      <span class="level level-{{ ind.level }}">{{ t('dashboard.level.' ~ ind.level) }}</span>
+      <strong>{{ t('dashboard.ind.' ~ ind.id) }}</strong>:
+      {{ say(ind, t) }}
+      <span class="measured">{{ when(ind, t) }}.</span>
+      {% if ind.href and not ind.href.startswith('/admin/ui#zone-' ~ zone.id) and not (zone.id == 'security' and ind.action == 'acknowledge_level_c') %}
+      <a href="{{ ind.href }}">{{ t('dashboard.action.' ~ ind.action) }}</a>
+      {% endif %}
+    </li>
+    {% endfor %}
   </ul>
-  {% if a.level == 'B' %}<p>Compatible under conditions: validate the mapping and the visibility rule before publishing.</p>{% endif %}
-  {% else %}
-  <p>Not checked since Silene started.</p>
+
+  {% if zone.id == 'publication' %}
+  {% if ctx.status == 'suspended' %}
+  <form method="post" action="/admin/ui/publication/resume" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <p>{{ t('dashboard.resume.lead') }}</p>
+    <button type="submit">{{ t('dashboard.resume.submit').format(status=t('dashboard.status.' ~ ctx.resume_status)) }}</button>
+  </form>
+  {% elif ctx.serving %}
+  <form method="post" action="/admin/ui/publication/suspend" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <p>{{ t('dashboard.suspend.lead') }}</p>
+    <button type="submit" class="danger">{{ t('dashboard.suspend.submit') }}</button>
+  </form>
   {% endif %}
+  {% endif %}
+
+  {% if zone.id == 'source' and ctx.can_check_source %}
   <form method="post" action="/admin/ui/support-level/check" class="inline-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-    <button type="submit">Check the source now</button>
+    <button type="submit">{{ t('dashboard.check.submit') }}</button>
   </form>
-</section>
-<section class="card" aria-labelledby="security-title">
-  <h3 id="security-title">Security</h3>
-  {% if support.override %}
-  <p>Level C acknowledged on {{ support.override.acknowledged_at }}: {{ support.override.reason }}</p>
-  {% else %}
-  <p>No level acknowledgement: a level C source is not published.</p>
   {% endif %}
-  {% if status.suspension_reason %}<p>Suspended by Silene: {{ status.suspension_reason }}</p>{% endif %}
-</section>
-{% if status.publication == 'suspended' %}
-<form method="post" action="/admin/ui/publication/resume" class="inline-form">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-  <p>Publication is suspended: every public surface answers "unavailable".</p>
-  <button type="submit">Resume publication ({{ status.resume_status }})</button>
-</form>
-{% elif status.publication in ['private', 'partners', 'public'] %}
-<form method="post" action="/admin/ui/publication/suspend" class="inline-form">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-  <p>Unpublish now: search, records, facets, suggestions, CSV and OAI-PMH stop at once.</p>
-  <button type="submit" class="danger">Suspend publication</button>
-</form>
-{% endif %}
-<section class="card" aria-labelledby="maintenance-title">
-  <h3 id="maintenance-title">Maintenance</h3>
-  {% if release.enabled %}
-  <p>Installed version: {{ release.current }}.
-    {% if release.latest is none %}Latest release: unknown (GitHub did not answer).
-    {% elif release.update_available %}Version {{ release.latest }} is available{% if release.html_url %} (<a href="{{ release.html_url }}" rel="noopener noreferrer">release notes</a>){% endif %}.
-    {% else %}Up to date.{% endif %}</p>
+
+  {% if zone.id == 'security' %}
+  {% if ctx.level_c_form %}
+  <form method="post" action="/admin/ui/support-level/acknowledge" class="stack level-c" id="level-c" aria-labelledby="level-c-title">
+    <h4 id="level-c-title">{{ t('dashboard.level_c.title') }}</h4>
+    <p>{{ t('dashboard.level_c.lead') }}</p>
+    <ul>{% for reason in ctx.level_c_reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <label for="level-c-reason">{{ t('dashboard.level_c.reason') }}</label>
+    <textarea id="level-c-reason" name="reason" rows="3" minlength="10" maxlength="1000" required></textarea>
+    <p class="check"><input type="checkbox" id="level-c-confirm" name="confirm" value="yes" required />
+      <label for="level-c-confirm">{{ t('dashboard.level_c.confirm') }}</label></p>
+    <p><button type="submit">{{ t('dashboard.level_c.submit') }}</button></p>
+  </form>
+  {% elif ctx.level_override %}
+  <form method="post" action="/admin/ui/support-level/withdraw" class="inline-form" id="level-c">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <button type="submit">{{ t('dashboard.level_c.withdraw') }}</button>
+  </form>
+  {% endif %}
+  {% endif %}
+
+  {% if zone.id == 'maintenance' %}
   <form method="post" action="/admin/ui/maintenance/release-check" class="inline-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    {% if ctx.release_check %}
     <input type="hidden" name="enabled" value="false" />
-    <button type="submit">Turn off the update check</button>
-  </form>
-  {% else %}
-  <p>Update check disabled: Silene does not contact GitHub, so whether a newer version exists is unknown.</p>
-  <form method="post" action="/admin/ui/maintenance/release-check" class="inline-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <button type="submit">{{ t('dashboard.release.disable') }}</button>
+    {% else %}
     <input type="hidden" name="enabled" value="true" />
-    <button type="submit">Check for updates once a day</button>
+    <button type="submit">{{ t('dashboard.release.enable') }}</button>
+    {% endif %}
   </form>
-  {% endif %}
-  {% if status.seed_changed %}
-  <p class="warning" role="status" id="dashboard-seed-changed">{{ t('admin.dashboard.seed_changed') }}
-    <a href="/admin/ui/config/history">{{ t('history.title') }}</a></p>
+  {% if ctx.html_url %}<p><a href="{{ ctx.html_url }}" rel="noopener noreferrer">{{ t('dashboard.release.notes') }}</a></p>{% endif %}
+  <h4>{{ t('dashboard.paths.title') }}</h4>
+  <dl class="paths">
+    {% for name, path in ctx.paths.items() %}
+    <dt>{{ t('dashboard.paths.' ~ name) }}</dt><dd><code class="muted">{{ path }}</code></dd>
+    {% endfor %}
+  </dl>
   {% endif %}
 </section>
-<ul>
-  <li><strong>Configuration revision:</strong> {{ status.config_revision or '-' }} (<a href="/admin/ui/config/history">{{ t('admin.nav.history') }}</a>)</li>
-  <li><strong>Config file:</strong> {{ status.config_path }}</li>
-  <li><strong>State database:</strong> {{ status.db_path }}</li>
-</ul>
+{% endfor %}
 {% endblock %}

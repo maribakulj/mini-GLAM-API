@@ -20,12 +20,14 @@ import app.connectors.registry as connector_registry
 from app import __version__
 from app.admin_api.backups import router as admin_backups_router
 from app.admin_api.config_history import router as admin_config_history_router
+from app.admin_api.dashboard import router as admin_dashboard_router
 from app.admin_api.imports import router as admin_imports_router, submit_source
 from app.admin_api.jobs import router as admin_jobs_router
 from app.admin_api.keys import router as admin_keys_router
 from app.admin_api.mapping import router as admin_mapping_router
 from app.admin_api.releases import router as admin_releases_router
 from app.admin_api.routes import router as admin_router
+from app.admin_ui.dashboard_routes import router as admin_ui_dashboard_router
 from app.admin_ui.history_routes import router as admin_ui_history_router
 from app.admin_ui.maintenance_routes import router as admin_ui_maintenance_router
 from app.admin_ui.network_routes import router as admin_ui_network_router
@@ -243,6 +245,8 @@ app.include_router(admin_router)
 app.include_router(admin_config_history_router)
 # /admin/v1/backups, /admin/v1/restore, /admin/v1/restart (lot L6-c, I-33, I-34).
 app.include_router(admin_backups_router)
+# /admin/v1/dashboard and the level C acknowledgement (lot L6-d, §13.1).
+app.include_router(admin_dashboard_router)
 # /admin/v1/keys lives in its own module (Sprint 13) to keep the CRUD
 # surface isolated from the setup/config routes.
 app.include_router(admin_keys_router)
@@ -254,6 +258,8 @@ app.include_router(admin_imports_router)
 app.include_router(admin_mapping_router)
 app.include_router(admin_jobs_router)
 app.include_router(admin_ui_router)
+# /admin/ui (lot L6-d): the dashboard's seven zones.
+app.include_router(admin_ui_dashboard_router)
 # /admin/ui/setup/omeka (lot L4-d): the simple Omeka S assistant.
 app.include_router(admin_ui_omeka_router)
 # /admin/ui/network (lot L7-b): public address, proxies, Host (spec V1 §4.2).

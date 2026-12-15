@@ -533,8 +533,6 @@ EN: dict[str, str] = {
     "network.snippets.caddy": "Caddy (certificate obtained automatically)",
     "network.snippets.nginx": "nginx",
     "network.snippets.apache": "Apache httpd",
-    "admin.dashboard.network": "Public address",
-    "admin.dashboard.network.link": "Network assistant",
     # Configuration history (lot L6-b, OPS-01, decisions I-31 and I-32)
     "admin.nav.history": "History",
     "admin.nav.maintenance": "Maintenance",
@@ -732,9 +730,6 @@ EN: dict[str, str] = {
         "them): enter them again before publishing from this source."
     ),
     "credentials.missing.action": "Enter the credentials again",
-    "admin.dashboard.seed_changed": (
-        "The declared configuration file has changed since it was last imported; it is not applied."
-    ),
 }
 
 FR: dict[str, str] = {
@@ -1244,8 +1239,6 @@ FR: dict[str, str] = {
     "network.snippets.caddy": "Caddy (certificat obtenu automatiquement)",
     "network.snippets.nginx": "nginx",
     "network.snippets.apache": "Apache httpd",
-    "admin.dashboard.network": "Adresse publique",
-    "admin.dashboard.network.link": "Assistant réseau",
     "admin.nav.history": "Historique",
     "admin.nav.maintenance": "Maintenance",
     "history.title": "Historique de la configuration",
@@ -1458,11 +1451,25 @@ FR: dict[str, str] = {
         "ne les contient jamais) : ressaisissez-les avant de publier depuis cette source."
     ),
     "credentials.missing.action": "Ressaisir les identifiants",
-    "admin.dashboard.seed_changed": (
-        "Le fichier de configuration déclaré a changé depuis son dernier import ; il "
-        "n'est pas appliqué."
-    ),
 }
+
+
+def _merge(catalogue: dict[str, str], extra: dict[str, str]) -> None:
+    clash = sorted(set(catalogue) & set(extra))
+    if clash:
+        raise RuntimeError(f"i18n keys defined twice: {clash}")
+    catalogue.update(extra)
+
+
+def _load_surfaces() -> None:
+    """Catalogues kept beside their surface: the dashboard (lot L6-d)."""
+    from app.dashboard import messages as dashboard
+
+    _merge(EN, dashboard.EN)
+    _merge(FR, dashboard.FR)
+
+
+_load_surfaces()
 
 _CATALOGUES: dict[str, dict[str, str]] = {"en": EN, "fr": FR}
 

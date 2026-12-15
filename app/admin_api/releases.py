@@ -26,6 +26,7 @@ from __future__ import annotations
 import platform
 import threading
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -115,6 +116,8 @@ def _build_payload(client: httpx.Client | None = None) -> dict[str, Any]:
         payload["update_available"] = None
         return payload
     remote = _fetch_latest_from_github(_default_repo(), client=client)
+    # When the check ran, answered or not: the dashboard dates it (L6-d).
+    payload["checked_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     if remote is None:
         return payload  # unreachable: still unknown
     payload.update(remote)
