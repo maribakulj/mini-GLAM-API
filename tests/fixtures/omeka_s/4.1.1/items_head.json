@@ -1,0 +1,9 @@
+{
+  "body": null,
+  "headers": {
+    "Content-Type": "text/html; charset=UTF-8"
+  },
+  "method": "HEAD",
+  "status": 405,
+  "url_path": "/api/items?per_page=5"
+}

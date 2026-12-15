@@ -1,0 +1,14 @@
+{
+  "body": {
+    "errors": {
+      "error": "Omeka\\Entity\\ItemSet entity with criteria {\"id\":\"3\"} not found"
+    }
+  },
+  "headers": {
+    "Content-Type": "application/ld+json",
+    "Omeka-S-Version": "4.1.1"
+  },
+  "method": "GET",
+  "status": 404,
+  "url_path": "/api/item_sets/3"
+}

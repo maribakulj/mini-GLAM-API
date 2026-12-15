@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": {
+      "error": "Omeka\\Entity\\Item entity with criteria {\"id\":\"265\"} not found"
+    }
+  },
+  "case": "private item, read anonymously",
+  "dataset_id": "silene-v1-0201",
+  "headers": {
+    "Content-Type": "application/ld+json",
+    "Omeka-S-Version": "4.2.1"
+  },
+  "method": "GET",
+  "status": 404,
+  "url_path": "/api/items/265"
+}
