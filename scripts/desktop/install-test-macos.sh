@@ -76,7 +76,7 @@ echo "== Install (sudo installer -pkg ... -target /)"
 sudo installer -pkg "$pkg" -target / -verbose | tee "$logs/installer.log"
 receipts=$(pkgutil --pkgs | grep -i 'silene' || true)
 [ "$(printf '%s\n' "$receipts" | grep -c .)" = 1 ] || fail "expected one receipt, got: $receipts"
-pkgutil --pkg-files "$receipts" > "$logs/pkg-files.txt"
+pkgutil --files "$receipts" > "$logs/pkg-files.txt"
 for file in "$binary" "$resources/silene/__main__.py" "$resources/app/desktop.py" \
   "$resources/app/main.py" "$resources/app/admin_ui/templates"; do
   [ -e "$file" ] || fail "not installed: $file"

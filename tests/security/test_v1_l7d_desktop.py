@@ -307,6 +307,7 @@ def test_macos_install_test_covers_install_selfcheck_launch_and_uninstall() -> N
     for fragment in (
         'sudo installer -pkg "$pkg" -target /',
         "pkgutil --forget",
+        'pkgutil --files "$receipts"',  # macOS has no --pkg-files (PR #43)
         'sudo rm -rf "$app"',
         "clean_path=/bin:/usr/sbin:/sbin",
         "env -u PYTHONHOME -u PYTHONPATH",
