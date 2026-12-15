@@ -21,7 +21,7 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 | SRU 1.1 / 1.2 (generic) | protocol | Not available yet | — | — | sru (direct/mirror) | public_api_scope |
 | Elasticsearch | search_engine | Qualified in CI | 7.17.29 (2026-12-14)<br>8.15.3 (2026-12-14) | 7.17 ≤ v < 8<br>8.15 ≤ v < 9 | es_rest (direct) | field_predicate |
 | OpenSearch | search_engine | Qualified in CI | 1.3.20 (2026-12-14)<br>2.19.8 (2026-12-14) | 1.3 ≤ v < 2<br>2.19 ≤ v < 3 | es_rest (direct) | field_predicate |
-| Apache Solr | search_engine | Not available yet | — | — | solr_rest (direct) | field_predicate |
+| Apache Solr | search_engine | Qualified in CI | 9.11.0 (2026-12-15)<br>10.1.0 (2026-12-15) | 9.11 ≤ v < 10<br>10.1 ≤ v < 11 | solr_rest (direct) | field_predicate |
 
 ## Details
 
@@ -147,10 +147,12 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 
 ### Apache Solr
 
-- **Status:** Not available yet. Adapter planned as lot L2-S (decision D-7), against Solr 9.11 and 10.1 in CI.
-- **Source configuration:** One core or collection; read access to /select and /schema.
-- **Authentication:** Anonymous or Basic; HTTPS for any credentials.
+- **Status:** Qualified in CI
+- **Source configuration:** One core (standalone) or collection or alias (SolrCloud), named in backend.index; backend.url is the Solr server without the /solr context path, such as http://localhost:8983. With Solr's rule-based authorization, a read-only account needs read and schema-read on the core, config-read for /solr/admin/info/system (detection and version: without it the level is D), and core-admin-read (standalone) or collection-admin-read (SolrCloud) to list cores and show their health. Sorted and faceted fields need docValues, or an indexed, uninvertible, non-tokenized field; a sorted field must be single-valued.
+- **Authentication:** Anonymous, Basic or Bearer (password_env/token_env); HTTPS for any credentials; no API key scheme.
 - **Formats:** JSON
-- **Limits:** edismax with fixed qf; OAI-PMH through cursorMark, never a deep start.
-- **Visibility:** field_predicate — Filter queries built from typed clauses (term parser), never Solr parameters. Unknown visibility blocks publication.
-- **Synchronisation and deletions:** Direct reads; deletions are not reported.
+- **Limits:** edismax with fixed qf, q.op=AND and mm; no Solr parameter from the public. Solr has no result window: Silene applies its own (10,000, reported as max_depth). OAI-PMH pages with cursorMark, never with a deep start.
+- **Visibility:** field_predicate — A field predicate compiled into every query as filter queries built from typed clauses (term parser, one value each), never from Solr parameters. The software that fills the core is unknown, so the level caps at B (decision I-2). Unknown visibility blocks publication.
+- **Synchronisation and deletions:** Direct reads: no synchronisation; a deleted document is simply gone, so OAI-PMH announces deletedRecord=no.
+- **Qualified:** 9.11.0 on 2026-12-15 — .github/workflows/ci.yml (integration, Solr 9.11); tests/real_backend (synthetic records and canaries).
+- **Qualified:** 10.1.0 on 2026-12-15 — .github/workflows/ci.yml (integration, Solr 10.1); tests/real_backend (synthetic records and canaries).

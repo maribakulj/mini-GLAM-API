@@ -50,11 +50,6 @@ def only_on(*engines: str, reason: str) -> pytest.MarkDecorator:
     )
 
 
-def pending_on_solr(reason: str) -> pytest.MarkDecorator:
-    """A contract Solr meets in a later sub-lot: a strict expected failure."""
-    return pytest.mark.xfail(BACKEND_TYPE == "solr", reason=reason, strict=True)
-
-
 def disposable_name(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:10]}"
 

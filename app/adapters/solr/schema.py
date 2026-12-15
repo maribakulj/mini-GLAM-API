@@ -34,6 +34,9 @@ _CLASS_TYPES: dict[str, str] = {
 }
 # Tokenized text: searchable, never a sort or facet key.
 _TOKENIZED = frozenset({"TextField"})
+# Analysed when searched: a term filter never matches the whole value
+# (a SortableTextField sorts and facets on its docValues copy only).
+_ANALYSED = frozenset({"TextField", "SortableTextField"})
 
 
 def class_name(raw: Any) -> str:
@@ -57,22 +60,26 @@ def field_types(payload: Any) -> dict[str, str]:
 
 
 def field_capability(entry: dict[str, Any], classes: dict[str, str]) -> dict[str, Any]:
-    """``{"types", "searchable", "aggregatable", "multi_valued"}`` of one field.
+    """``{"types", "searchable", "aggregatable", "exact", "multi_valued"}`` of one field.
 
     ``entry`` is a ``/schema/fields?showDefaults=true`` item: its
     properties are already resolved against its field type. A field sorts
     and facets on doc values, or on an uninverted index; tokenized text
-    does neither.
+    does neither. ``exact``: a ``term`` filter matches its whole value
+    (searchable and not analysed). Solr sorts on a single-valued field
+    only: ``multi_valued`` says which.
     """
     java_class = classes.get(str(entry.get("type")), "")
     tokenized = java_class in _TOKENIZED
     indexed = bool(entry.get("indexed"))
     doc_values = bool(entry.get("docValues"))
     uninvertible = bool(entry.get("uninvertible", True))
+    searchable = indexed or (doc_values and not tokenized)
     return {
         "types": [type_name(java_class)],
-        "searchable": indexed or (doc_values and not tokenized),
+        "searchable": searchable,
         "aggregatable": not tokenized and (doc_values or (indexed and uninvertible)),
+        "exact": searchable and java_class not in _ANALYSED,
         "multi_valued": bool(entry.get("multiValued")),
     }
 

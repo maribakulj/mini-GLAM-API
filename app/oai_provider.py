@@ -638,6 +638,10 @@ def _require_harvestable_fields(datestamp_field: str, tiebreaker: str) -> None:
         problems[tiebreaker] = "tie-breaker absent from the index mapping"
     elif not tie["aggregatable"]:
         problems[tiebreaker] = "tie-breaker is not sortable (a text field needs a keyword copy)"
+    elif tie.get("multi_valued"):
+        problems[tiebreaker] = "tie-breaker holds several values per record (no total order)"
+    if stamp is not None and stamp.get("multi_valued"):
+        problems[datestamp_field] = "datestamp holds several values per record (no single date)"
     if problems:
         raise AppError(
             "invalid_configuration",

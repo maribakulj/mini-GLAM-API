@@ -25,6 +25,8 @@ proposal under review; `SPECS.md` stays the specification in force.
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L2-S; decision D-7. Tests:
 `tests/security/test_v1_l2s_solr.py`, `tests/security/test_v1_l2_contracts.py`,
+`tests/security/test_v1_l2s_registry_wizard.py`,
+`tests/security/test_v1_l2_detection.py`, `tests/security/test_v1_l2_registry.py`,
 and the real-backend suite on Solr 9.11.0 and 10.1.0.
 
 - **Solr adapter (L2-S-a).** New `backend.type: solr`
@@ -59,6 +61,33 @@ and the real-backend suite on Solr 9.11.0 and 10.1.0.
   `--user-managed`) with the configset `tests/real_backend/solr/configset`.
   The registry profile (qualification and ranges), the support level
   (D until then) and the wizard are lot L2-S-b.
+- **Registry, detection, levels, checks and wizard (L2-S-b).** The Solr
+  profile names the `solr` adapter and is **certified** on 9.11.0 and
+  10.1.0 (CI jobs *Integration (Solr 9.11)* and *(Solr 10.1)*, synthetic
+  records and canaries, 2026-12-15), with closed ranges `9.11 ≤ v < 10`
+  and `10.1 ≤ v < 11`; a test ties the tested versions to the
+  `solr:X.Y.Z` images of `ci.yml`. A Solr in range is level B (an engine
+  caps at B); 8.x, 9.10, 10.0 or 11 is C; a refused system information is
+  D. Detection requires the whole shape of `/solr/admin/info/system`
+  (`responseHeader.status` 0, `mode`, `solr-spec-version` and
+  `lucene-spec-version`): the corpus gains recorded Solr 9.11 and 10.1
+  answers, Solr 8 (recognised, then `unsupported`) and eight negatives (a
+  search answer, a core list, the admin page, an error envelope, foreign
+  Lucene keys, lookalikes), still with zero false positives. The
+  capability check reads Solr's own terms: a sort, the tie-breaker or the
+  OAI datestamp on a multi-valued field is blocking (Solr 9 and 10 would
+  sort on min/max silently); sorts and facets need docValues or an
+  indexed, uninvertible, untokenized field (`solr_not_sortable`, with a
+  Solr message); filters and the visibility predicate need an exact
+  (untokenized) field, docValues or not. The engine wizard offers Solr,
+  refuses an address ending in `/solr` (with the corrected one) and an
+  API key in plain words, records the system information as registry
+  evidence, names the core or collection and lists the cores at the scan;
+  discovery probes `localhost:8983` at `/solr/admin/info/system` and now
+  spends the CON-03 budget (requests, concurrency, timeout, deadline).
+  `silene check-backend` prints the engine and version and fails on an
+  unsupported one; the terminal hints name Solr. The strict expected
+  failure of the real suite on the Solr level is gone.
 
 ### V1 conformity, lot L4: Omeka S vertical slice
 

@@ -129,14 +129,20 @@ def test_range_membership() -> None:
 def test_engine_qualifications_match_the_ci_matrix() -> None:
     """A version is called qualified only if CI really runs it."""
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    images = set(re.findall(r"(elasticsearch|opensearch):(\d+\.\d+\.\d+)", ci))
+    images = set(re.findall(r"\b(elasticsearch|opensearch|solr):(\d+\.\d+\.\d+)", ci))
     registry = load_registry()
     claimed = {
         (product, t.exact)
-        for product in ("elasticsearch", "opensearch")
+        for product in ("elasticsearch", "opensearch", "solr")
         for t in registry[product].qualification.tested_versions
     }
     assert claimed == images
+    # Each engine has its own integration job, named after the tested line.
+    for product, exact in claimed:
+        line = registry[product].qualification.tested_line(exact)
+        assert line is not None and f"{registry[product].label.split()[-1]} {line.line}" in ci
+    # Solr (lot L2-S-b) is certified on both lines D-7 names, no fewer.
+    assert {v for p, v in claimed if p == "solr"} == {"9.11.0", "10.1.0"}
 
 
 def test_omeka_s_qualification_matches_the_qualification_matrix() -> None:

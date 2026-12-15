@@ -378,8 +378,17 @@ Sous-lots :
   - Solr n'a pas de fenêtre de résultats : Silene applique la sienne (10 000), vérifiée avant tout envoi ;
   - `backend.url` est la racine du serveur, sans `/solr` ; une clé d'API (`auth.mode: api_key`) est refusée pour Solr ;
   - suite réelle : 77 réussis, 10 réservés à ES/OS avec leur raison (`_id`, `date_nanos`, `max_result_window`, alias…), 1 xfail strict jusqu'au profil de registre (L2-S-b), sur Solr 9.11.0 et 10.1.0 ; ES 8.15 et OS 2.19 : 74 réussis ;
-  - `capability_check` ne tient pas encore compte des champs multivalués pour les tris (Solr les refuse) : L2-S-b.
+  - `capability_check` ne tenait pas compte des champs multivalués pour les tris : traité en L2-S-b (Solr ne les refuse pas, il trie en silence sur la plus petite ou la plus grande valeur).
 - [ ] **L2-S-b** Détection `/solr/admin/info/system`, profil de registre (qualification et plages), niveaux, assistant et doc (README, INSTALL, CHANGELOG, compatibilité).
+- Écarts L2-S-b :
+  - plages fermées `9.11 ≤ v < 10` et `10.1 ≤ v < 11` : de la mineure testée à la majeure suivante, comme ES et OS ; 10.0, sous la mineure testée, est hors plage (C) ; preuve CI : *Integration (Solr 9.11)* et *(Solr 10.1)* vertes sur ba5e732 (77 réussis, 10 sautés, 1 xfail chacune), c032572 n'ayant pas été poussé seul ;
+  - détection : la forme entière de `/solr/admin/info/system` est exigée (`responseHeader.status` 0, `mode` `std` ou `solrcloud`, `solr-spec-version` et `lucene-spec-version`) ; un `solr-spec-version` illisible donne `probable` ; le corpus remplace la réponse Solr documentée par celles, enregistrées, de 9.11.0 et 10.1.0 ;
+  - un compte sans `config-read` (refus sur `/solr/admin/info/system`) est D, faute de version vérifiable : Solr n'a pas l'équivalent de `index.version.created` ; l'exigence est écrite dans le registre ;
+  - contrairement à ce que notait L2-S-a, Solr 9.11 et 10.1 **acceptent** un tri sur un champ multivalué (docValues ou index non inversé) et trient sur la plus petite valeur (croissant) ou la plus grande (décroissant), sans erreur ; Silene le refuse quand même (problème bloquant `multi_valued`) pour un tri, le départage et le datestamp OAI, plutôt qu'un ordre silencieux ; la suite réelle le constate ;
+  - Solr renvoie une facette vide, sans erreur, sur un champ sans docValues ni index inversible : le contrôle bloque (`solr_not_sortable`, message propre à Solr) ; un filtre ou le prédicat de visibilité ne demandent qu'un champ non tokenisé interrogeable (`exact`), docValues ou non ;
+  - la découverte sonde `localhost:8983` à `/solr/admin/info/system` (le port seul décide : une entrée `hôte:8983` de `SILENE_DISCOVERY_HOSTS` est sondée en Solr) et dépense désormais le budget CON-03 (requêtes, parallélisme, délai, échéance), ce qu'elle ne faisait pas ;
+  - `silene check-backend` affiche aussi le produit et la version (`engine`) et échoue sur une version hors 9.x et 10.x ; un 403 sur la racine ES/OS (sans `monitor`) n'y est pas un échec ;
+  - suites réelles : Solr 9.11.0 et 10.1.0, 79 réussis et 10 sautés chacune (plus de xfail) ; ES 8.15 et OS 2.19, 74 réussis et 15 sautés.
 - [ ] **L2-S-c** Fuzzing TST-11 / SEC-12 propre à Solr (local params, syntaxe Lucene, paramètres) ; revue indépendante et corrections.
 
 ## L5 — Profils restants

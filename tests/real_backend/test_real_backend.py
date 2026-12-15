@@ -47,7 +47,6 @@ from tests.real_backend._engines import (
     disposable,
     harness,
     only_on,
-    pending_on_solr,
 )
 
 EXPECTED_VERSION = os.getenv("SILENE_IT_EXPECT_VERSION", "")
@@ -467,12 +466,33 @@ def test_capability_check_against_real_mappings(es_index: str) -> None:
     cfg.mapping["description"] = FieldMapping(source="missing_text", mode="direct")
     cfg.publication.fields["languages"] = FieldUsage(display=True, filter=True, facet=True)
     found = {(i.field, i.problem) for i in check_capabilities(cfg, adapter) if i.blocking}
+    # Solr explains it in its own words (docValues, lot L2-S-b).
+    unsortable = "solr_not_sortable" if BACKEND_TYPE == "solr" else "not_sortable"
     assert found == {
-        ("title", "not_sortable"),
-        ("creator_csv", "not_sortable"),
+        ("title", unsortable),
+        ("creator_csv", unsortable),
         ("nowhere", "absent"),
         ("missing_text", "absent"),
     }
+
+
+@only_on("solr", reason="multi-valued fields are reported by Solr's schema only")
+def test_a_sort_on_a_multi_valued_solr_field_is_refused(es_index: str) -> None:
+    """Lot L2-S-b: refused, where the real Solr would order on min/max silently."""
+    from app.admin_ui.capability_check import check_capabilities
+
+    cfg = _config(es_index)
+    cfg.oai.enabled = False
+    cfg.publication.fields["subjects"] = FieldUsage(display=True, facet=True, sort=True)
+    adapter = build_adapter(cfg)
+    issues = [i for i in check_capabilities(cfg, adapter) if i.field == "subject"]
+    assert issues and {(i.problem, i.blocking) for i in issues} == {("multi_valued", True)}
+    # The facet on the same multi-valued field is fine.
+    assert not any(i.usage.startswith("Facet") for i in issues)
+    # Why: Solr itself accepts the sort, on each record's smallest value.
+    with httpx.Client(base_url=BACKEND_URL, timeout=30) as solr:
+        silent = solr.get(f"/solr/{es_index}/select", params={"q": "*:*", "sort": "subject asc"})
+    assert silent.status_code == 200
 
 
 @only_on(*SEARCH_ENGINES, reason=_ID_ONLY_IN_ENGINE)
@@ -707,9 +727,8 @@ def test_detection_confirms_the_real_engine() -> None:
         assert str(result.best.version).startswith(EXPECTED_VERSION + ".")
 
 
-@pending_on_solr("Solr's registry profile and support level are lot L2-S-b")
 def test_support_level_of_the_real_engine(es_index: str) -> None:
-    """Lot L2-d: a certified engine in its tested line is level B, never A."""
+    """Lots L2-d, L2-S-b: a certified engine in its tested line is level B, never A."""
     from app.adapters.factory import build_adapter
     from app.publication import level_check
 

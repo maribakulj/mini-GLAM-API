@@ -235,7 +235,7 @@ The first `silene init` on a fresh machine will either honour `SILENE_BOOTSTRAP_
 | `silene init [--force]` | Create a baseline config + state DB + bootstrap admin key |
 | `silene run [--host H] [--port P] [--reload]` | Start the service (default `127.0.0.1:8000`) |
 | `silene check-config` | Validate the on-disk config (cross-field rules included) |
-| `silene check-backend` | Probe the configured backend for reachability |
+| `silene check-backend` | Probe the configured backend: its health, product and version (fails on an unsupported version) |
 | `silene print-paths` | Show effective config / state-db / bootstrap-key paths |
 | `silene selfcheck --json` | Check what the mirror store needs: SQLite 3.37+ with FTS5, a local (not network-shared) `SILENE_HOME`, a free instance lock; exit 1 otherwise |
 
@@ -281,10 +281,36 @@ oai:              # enabled: false — opt-in OAI-PMH provider
 
 #### Solr
 
-Lot L2-S-a (decision D-7): Solr 9.x and 10.x, qualified on 9.11.0 and
-10.1.0, standalone or SolrCloud. The registry profile, the support level
-and the wizard's Solr steps come with lot L2-S-b: until then the wizard
-grades a Solr source D.
+Lots L2-S-a and L2-S-b (decision D-7): Solr 9.x and 10.x, standalone or
+SolrCloud, **certified** in the registry on 9.11.0 and 10.1.0 (the CI
+integration jobs *Integration (Solr 9.11)* and *(Solr 10.1)*), with the
+closed supported ranges `9.11 ≤ v < 10` and `10.1 ≤ v < 11` (a tested
+minor up to the next major: Solr removes deprecated APIs only at a
+major). A Solr in a range is **level B**, like Elasticsearch and
+OpenSearch (the software that fills the core is unknown, decision I-2);
+outside (8.x, 9.10, 10.0, 11) it is C, and an account refused on
+`/solr/admin/info/system` is D (the version cannot be checked).
+
+- **Detection.** `/solr/admin/info/system` only, by its whole shape:
+  `responseHeader.status` 0, `mode` `std` or `solrcloud`, and a `lucene`
+  block with `solr-spec-version` (the version) and
+  `lucene-spec-version`. A search answer, a core list, the admin page,
+  an error or another product's Lucene keys are not Solr.
+- **Wizard.** Step 1 offers *Apache Solr (9.x or 10.x)*; the address is
+  the server without `/solr` (`http://localhost:8983`): one ending in
+  `/solr` is refused with the corrected address, and an API key is
+  refused (basic or bearer). *Test connection* reads the system
+  information once and records the registry evidence; step 2 asks for the
+  core or collection and, left empty, *Scan the backend* lists the cores
+  (one is picked for you). *Detect a backend* probes `localhost:8983` at
+  `/solr/admin/info/system`, within the same budget as detection.
+- **Checks before publication.** Sorts and facets need docValues, or an
+  indexed, uninvertible field that is not tokenized text (Solr facets
+  anything else as empty, without an error); filters and the visibility
+  predicate need a field Solr matches exactly (not tokenized). A sort,
+  the tie-breaker or the OAI datestamp on a **multi-valued** field is
+  refused: Solr 9 and 10 would order records by the smallest (ascending)
+  or largest (descending) value, silently.
 
 - **What Silene sends.** `GET` only: `/select`, the schema API
   (`/schema/uniquekey`, `/schema/fields`, `/schema/fieldtypes`),
@@ -721,10 +747,13 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   status and visibility) → fields (one row per field, one checkbox per
   approved use) → first public key → live test → review & publish. Step 1 includes a
   *Detect a backend on this machine* button that probes loopback only
-  (decision I-3); list docker-compose or internal hostnames in
-  `SILENE_DISCOVERY_HOSTS` to probe them too. A cluster is recognised by
-  its structural signature (version and Lucene fields of the root
-  document), never by a tagline. Credentials are refused over plain
+  (decision I-3): ports 9200 and 9201, and Solr's 8983 at
+  `/solr/admin/info/system`; list docker-compose or internal hostnames in
+  `SILENE_DISCOVERY_HOSTS` to probe them too (a `host:8983` entry is
+  probed as Solr). Discovery spends the detection budget below. A cluster
+  is recognised by its structural signature (version and Lucene fields
+  of the root document, or Solr's system information), never by a
+  tagline. Credentials are refused over plain
   HTTP except to loopback (CON-05): use `https://` or anonymous access.
   `POST /admin/v1/setup/identify {"url": ...}` classifies any address
   (`confirmed`, `probable`, `protocol_recognized`, `auth_required`,
@@ -907,8 +936,8 @@ Environment overrides:
 | `SILENE_BOOTSTRAP_KEY_PATH` | Absolute override for the sidecar key file |
 | `SILENE_BOOTSTRAP_ADMIN_KEY` | Explicit bootstrap key (highest priority). Changing it and restarting replaces the stored `admin` key; an unchanged value never undoes a rotation or revocation made through the admin API |
 | `SILENE_SECRET_ENV_ALLOWLIST` | Comma-separated extra variable names that `password_env`/`token_env` may reference (besides `SILENE_BACKEND_*`) |
-| `SILENE_DISCOVERY_HOSTS` | Extra `host[:port]` entries the wizard's *Detect* button probes besides loopback |
-| `SILENE_DISCOVERY_MAX_REQUESTS` / `_CONCURRENCY` / `_TIMEOUT` / `_DEADLINE` | Detection probe budget (defaults 16, 4, 2 s, 10 s) |
+| `SILENE_DISCOVERY_HOSTS` | Extra `host[:port]` entries the wizard's *Detect* button probes besides loopback (port 8983: probed as Solr) |
+| `SILENE_DISCOVERY_MAX_REQUESTS` / `_CONCURRENCY` / `_TIMEOUT` / `_DEADLINE` | Detection and discovery probe budget (defaults 16, 4, 2 s, 10 s) |
 | `SILENE_OAI_TOKEN_KEY` | Hex HMAC key for OAI-PMH resumption tokens; set the same value on every node of a multi-node deployment |
 | `SILENE_ENV` | `development` (default) or `production` — toggles HSTS and stricter bootstrap rules |
 | `SILENE_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |

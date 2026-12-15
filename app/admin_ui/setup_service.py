@@ -31,8 +31,9 @@ from app.adapters.base import BackendAdapter
 from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.adapters.factory import build_adapter
 from app.adapters.opensearch.adapter import OpenSearchAdapter
+from app.adapters.solr.adapter import SUPPORTED_MAJOR_VERSIONS as SOLR_MAJORS, SolrAdapter
 from app.config.credential_binding import bind_backend_credentials
-from app.config.models import AppConfig, BackendAuthConfig
+from app.config.models import AppConfig, BackendAuthConfig, check_index_name, check_solr_name
 from app.connectors import detection
 from app.env import env_str
 from app.errors import AppError
@@ -346,6 +347,40 @@ class SetupDraftService:
 # Probe helpers — build a one-shot adapter from the draft.
 # ---------------------------------------------------------------------------
 
+# The engines the wizard's first step offers (read directly, never mirrored).
+ENGINE_TYPES: tuple[str, ...] = ("elasticsearch", "opensearch", "solr")
+# Solr's conventional port: discovery reads /solr/admin/info/system there.
+SOLR_PORT = 8983
+
+
+def engine_form_problem(backend_type: str, url: str, auth_mode: str) -> str | None:
+    """What is wrong with the engine step's answers, in plain words, or ``None``.
+
+    Solr's address is the server without its ``/solr`` context path (the
+    adapter adds it): the corrected address is suggested. Solr has no API
+    key scheme.
+    """
+    if backend_type not in ENGINE_TYPES:
+        return "Choose Elasticsearch, OpenSearch or Solr."
+    if backend_type != "solr":
+        return None
+    parts = urlparse(url)
+    path = parts.path.rstrip("/")
+    if path == "/solr" or path.endswith("/solr"):
+        server = f"{parts.scheme}://{parts.netloc}{path[: -len('/solr')]}"
+        return (
+            "For Solr, enter the server address without /solr: "
+            f"{server} (Silene adds /solr itself)."
+        )
+    if auth_mode == "api_key":
+        return "Solr has no API keys: choose basic or bearer, or no authentication."
+    return None
+
+
+def check_source_name(backend_type: str, name: str) -> str:
+    """The index (Elasticsearch, OpenSearch) or core/collection (Solr) name rule."""
+    return check_solr_name(name) if backend_type == "solr" else check_index_name(name)
+
 
 def build_probe_adapter(draft: SetupDraft, live: AppConfig) -> BackendAdapter:
     """Instantiate an adapter from the in-progress draft.
@@ -393,6 +428,8 @@ def build_probe_adapter(draft: SetupDraft, live: AppConfig) -> BackendAdapter:
     if problem is not None:
         raise AppError("invalid_parameter", problem, {"field": "backend.url"}, status_code=400)
     kwargs: dict[str, Any] = {"auth_config": auth_cfg}
+    if btype == "solr":
+        return SolrAdapter(url, str(index), **kwargs)
     if btype == "opensearch":
         return OpenSearchAdapter(url, str(index), **kwargs)
     return ElasticsearchAdapter(url, str(index), **kwargs)
@@ -643,15 +680,15 @@ def propose_mapping(
 
 # Conventional hosts we probe by default. Adjust sparingly: adding a
 # new entry here means *every* wizard user scans that host on every
-# discovery click. Docker-compose nicknames ("elasticsearch", "opensearch")
-# resolve only inside the compose network, so on a bare Mac they simply
-# fail fast with a DNS error.
+# discovery click.
 # Loopback only (decision I-3, CON-03): docker-compose names are probed
-# only when listed in SILENE_DISCOVERY_HOSTS.
+# only when listed in SILENE_DISCOVERY_HOSTS. Port 8983 is Solr's: there
+# the probe reads /solr/admin/info/system instead of the root (lot L2-S-b).
 _DEFAULT_DISCOVERY_HOSTS: tuple[tuple[str, int], ...] = (
     ("localhost", 9200),
     ("127.0.0.1", 9200),
     ("localhost", 9201),
+    ("localhost", SOLR_PORT),
 )
 
 
@@ -660,10 +697,13 @@ class DiscoveryCandidate:
     """One probe result reported to the wizard UI."""
 
     url: str
-    backend_type: str | None  # "elasticsearch", "opensearch", or None if unknown
+    backend_type: str | None  # "elasticsearch", "opensearch", "solr", or None if unknown
     version: str | None
     status: str  # "ok", "needs_auth", "unsupported_version", "unreachable"
     message: str | None = None
+    # The engine to pre-fill when the product is unproven (a protected
+    # Solr port answers 401 like any engine).
+    guess: str | None = None
 
 
 def _env_discovery_hosts() -> list[tuple[str, int]]:
@@ -698,9 +738,38 @@ def _candidate_urls() -> list[str]:
     return urls
 
 
-def _interpret_probe(url: str, resp: httpx.Response) -> DiscoveryCandidate:
-    """Map an HTTP response from ``GET <backend>/`` to a candidate row."""
+def _is_solr_port(url: str) -> bool:
+    try:
+        return urlparse(url).port == SOLR_PORT
+    except ValueError:
+        return False
+
+
+def _unsupported(btype: str, number: str) -> str | None:
+    """Why ``btype`` ``number`` cannot be used, mirroring the adapters' own checks."""
+    try:
+        major = int(number.split(".", 1)[0])
+    except ValueError:
+        major = 0
+    if btype == "elasticsearch" and major < 7:
+        return f"Elasticsearch {number} is too old (need 7+)."
+    if btype == "opensearch" and major < 1:
+        return f"OpenSearch {number} is too old (need 1+)."
+    if btype == "solr" and major not in SOLR_MAJORS:
+        return f"Solr {number} is not supported (need 9.x or 10.x)."
+    return None
+
+
+def _interpret_probe(url: str, resp: httpx.Response, *, solr: bool = False) -> DiscoveryCandidate:
+    """Map the answer of ``GET <backend>/`` (or Solr's system information) to a row.
+
+    ``solr``: the answer is ``/solr/admin/info/system``, judged by the Solr
+    signature only; an engine root is judged by the Elasticsearch and
+    OpenSearch signatures only. A body that only looks right at the wrong
+    path proves nothing.
+    """
     status = resp.status_code
+    guess = "solr" if solr else None
     if status in {401, 403}:
         return DiscoveryCandidate(
             url=url,
@@ -711,6 +780,7 @@ def _interpret_probe(url: str, resp: httpx.Response) -> DiscoveryCandidate:
                 "Backend responded but requires authentication. Use this URL and "
                 "fill in the credentials on the next step."
             ),
+            guess=guess,
         )
     if status != 200:
         return DiscoveryCandidate(
@@ -720,45 +790,34 @@ def _interpret_probe(url: str, resp: httpx.Response) -> DiscoveryCandidate:
             status="unreachable",
             message=f"Unexpected status {status}.",
         )
-    # The registry's structural signatures (lot L2-c): a tagline or a
-    # version string alone is not a cluster.
+    # The registry's structural signatures (lots L2-c, L2-S-b): a tagline
+    # or a version string alone is not a cluster.
     probe = detection.Response(status, {}, resp.content[:262144])
-    finding = detection.classify("os_root_distribution", probe) or detection.classify(
-        "es_root_version", probe
-    )
+    signatures = ("solr_system_info",) if solr else ("os_root_distribution", "es_root_version")
+    finding = None
+    for signature in signatures:
+        finding = detection.classify(signature, probe)
+        if finding is not None:
+            break
     btype: str | None = finding.product if finding is not None else None
     version_number = finding.version if finding is not None else None
 
-    # Minimum-version gate mirrors the adapters' own check: ES ≥ 7, OS ≥ 1.
-    if version_number:
-        try:
-            major = int(version_number.split(".", 1)[0])
-        except ValueError:
-            major = 0
-        if btype == "elasticsearch" and major < 7:
-            return DiscoveryCandidate(
-                url=url,
-                backend_type=btype,
-                version=version_number,
-                status="unsupported_version",
-                message=f"Elasticsearch {version_number} is too old (need 7+).",
-            )
-        if btype == "opensearch" and major < 1:
-            return DiscoveryCandidate(
-                url=url,
-                backend_type=btype,
-                version=version_number,
-                status="unsupported_version",
-                message=f"OpenSearch {version_number} is too old (need 1+).",
-            )
-
+    problem = _unsupported(btype, version_number) if btype and version_number else None
+    if problem is not None:
+        return DiscoveryCandidate(
+            url=url,
+            backend_type=btype,
+            version=version_number,
+            status="unsupported_version",
+            message=problem,
+        )
     if btype is None:
         return DiscoveryCandidate(
             url=url,
             backend_type=None,
             version=version_number,
             status="unreachable",
-            message=("Something answered but did not identify as Elasticsearch/OpenSearch."),
+            message="Something answered but did not identify as Elasticsearch, OpenSearch or Solr.",
         )
     return DiscoveryCandidate(url=url, backend_type=btype, version=version_number, status="ok")
 
@@ -775,12 +834,14 @@ def _probe_one(
             status="unreachable",
             message="Unsupported URL scheme",
         )
+    solr = _is_solr_port(url)
+    target = url.rstrip("/") + detection.SOLR_SYSTEM_INFO_PATH if solr else url
     close_after = False
     if client is None:
         client = httpx.Client(timeout=timeout_seconds, follow_redirects=False)
         close_after = True
     try:
-        resp = client.get(url)
+        resp = client.get(target, timeout=timeout_seconds)
     except Exception as exc:
         logger.info("discovery_probe_failed_soft", url=url, error=str(exc))
         return DiscoveryCandidate(
@@ -793,15 +854,16 @@ def _probe_one(
     finally:
         if close_after:
             client.close()
-    return _interpret_probe(url, resp)
+    return _interpret_probe(url, resp, solr=solr)
 
 
 def discover_backend_candidates(
     *,
     urls: list[str] | None = None,
-    timeout_seconds: float = 1.5,
-    max_workers: int = 6,
+    timeout_seconds: float | None = None,
+    max_workers: int | None = None,
     client: httpx.Client | None = None,
+    budget: detection.ProbeBudget | None = None,
 ) -> list[DiscoveryCandidate]:
     """Probe the allowlist in parallel and return every candidate.
 
@@ -811,17 +873,43 @@ def discover_backend_candidates(
     the wizard surfaces those with an "Use this" button. Unreachable
     entries are kept so the UI can explain why a well-known host did
     not answer.
+
+    The CON-03 budget bounds the probing (``SILENE_DISCOVERY_*``, as for
+    detection): at most ``max_requests`` hosts, ``concurrency`` at a time,
+    ``per_request_seconds`` each and ``total_seconds`` in all; a host
+    still unanswered at the deadline is reported unreachable.
     """
-    probe_urls = urls if urls is not None else _candidate_urls()
+    budget = budget or detection.ProbeBudget.from_env()
+    probe_urls = list(urls if urls is not None else _candidate_urls())[: budget.max_requests]
     if not probe_urls:
         return []
+    timeout = min(timeout_seconds or budget.per_request_seconds, budget.per_request_seconds)
+    workers = min(max_workers or budget.concurrency, budget.concurrency)
     results: list[DiscoveryCandidate | None] = [None] * len(probe_urls)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
+    try:
         futures = {
-            pool.submit(_probe_one, url, timeout_seconds=timeout_seconds, client=client): idx
+            pool.submit(_probe_one, url, timeout_seconds=timeout, client=client): idx
             for idx, url in enumerate(probe_urls)
         }
-        for fut in concurrent.futures.as_completed(futures):
-            idx = futures[fut]
-            results[idx] = fut.result()
-    return [r for r in results if r is not None]
+        try:
+            for fut in concurrent.futures.as_completed(futures, timeout=budget.total_seconds):
+                results[futures[fut]] = fut.result()
+        except concurrent.futures.TimeoutError:
+            logger.info("discovery_deadline_reached", probed=len(probe_urls))
+    finally:
+        # Never wait past the deadline: queued probes are cancelled, and
+        # running ones finish in the background, ignored.
+        pool.shutdown(wait=False, cancel_futures=True)
+    return [
+        result
+        if result is not None
+        else DiscoveryCandidate(
+            url=url,
+            backend_type=None,
+            version=None,
+            status="unreachable",
+            message="No answer before the probe deadline.",
+        )
+        for url, result in zip(probe_urls, results, strict=True)
+    ]

@@ -1,0 +1,10 @@
+{
+  "responseHeader": {
+    "status": 0
+  },
+  "service": "home-made search",
+  "lucene": {
+    "lucene-spec-version": "9.12.3",
+    "lucene-impl-version": "9.12.3"
+  }
+}

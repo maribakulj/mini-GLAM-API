@@ -820,6 +820,7 @@ def test_field_caps_are_read_from_the_schema() -> None:
         "types": ["keyword"],
         "searchable": True,
         "aggregatable": True,
+        "exact": True,
         "multi_valued": False,
     }
     assert caps["title"]["types"] == ["text"] and not caps["title"]["aggregatable"]

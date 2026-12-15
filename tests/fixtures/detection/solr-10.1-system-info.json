@@ -1,0 +1,22 @@
+{
+  "responseHeader": {
+    "status": 0,
+    "QTime": 2
+  },
+  "mode": "std",
+  "solr_home": "/var/solr/data",
+  "core_root": "/var/solr/data",
+  "lucene": {
+    "solr-spec-version": "10.1.0",
+    "solr-impl-version": "10.1.0 749712b71940c9f96d824c533f32f5c56dcd3924 - ab - 2026-10-22 11:05:50",
+    "lucene-spec-version": "10.4.0",
+    "lucene-impl-version": "10.4.0 9983b7ce7fdd04f4d357688fb85c14277c15ea8d - 2026-02-20 18:05:31"
+  },
+  "jvm": {
+    "version": "21.0.13.1 21.0.13.1+2-1-24.04.1-Ubuntu",
+    "name": "Ubuntu OpenJDK 64-Bit Server VM"
+  },
+  "security": {
+    "tls": false
+  }
+}

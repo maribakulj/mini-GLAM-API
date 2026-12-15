@@ -217,9 +217,23 @@ later copies the site again before the API answers.
 ## Silene in front of Apache Solr
 
 Silene reads a Solr 9.x or 10.x core (standalone) or collection
-(SolrCloud) directly, and never writes to it (lot L2-S-a, decision D-7;
-qualified on 9.11.0 and 10.1.0). Until lot L2-S-b adds Solr to the
-wizard and the registry, configure it in `config/silene.yaml`:
+(SolrCloud) directly, and never writes to it (lots L2-S-a and L2-S-b,
+decision D-7). Solr is certified on 9.11.0 and 10.1.0 in CI and supported
+from 9.11 up to 10 and from 10.1 up to 11 (see
+[docs/compatibility.md](./docs/compatibility.md)): such a source is
+**level B**, *compatible under conditions*, like Elasticsearch and
+OpenSearch, and publishes once its mapping and visibility are validated;
+another version is level C (publication refused without an expert
+acknowledgement).
+
+In the setup wizard (`/admin/ui/setup`), pick *Apache Solr (9.x or 10.x)*
+and enter the server address **without** `/solr` (`http://localhost:8983`;
+an address ending in `/solr` is refused with the corrected one), then
+*Test connection*: Silene reads `/solr/admin/info/system` once and shows
+the version. At the next step, enter the core or collection, or leave it
+empty and *Scan the backend* to list them. *Detect a backend on this
+machine* also tries `localhost:8983`. Or configure it in
+`config/silene.yaml`:
 
 ```yaml
 backend:
@@ -236,13 +250,23 @@ backend:
 core's `/select`, schema API (`/schema/uniquekey`, `/schema/fields`,
 `/schema/fieldtypes`) and `/admin/luke`, and to the server's
 `/solr/admin/info/system` and `/solr/admin/cores` (standalone) or
-`/solr/admin/collections` (SolrCloud); nothing that updates a core.
+`/solr/admin/collections` (SolrCloud); nothing that updates a core. With
+Solr's rule-based authorization these are the permissions `read` and
+`schema-read` on the core, `config-read` for `/solr/admin/info/system`
+(without it the version cannot be checked: level D), and
+`core-admin-read` or `collection-admin-read` for the core list and
+health.
 
 `silene check-config` validates the file and `silene check-backend`
-prints the core (or collection) status. The schema needs a uniqueKey
-(the OAI-PMH harvest pages with `cursorMark` on it); facets and sorts
-need untokenized fields with docValues (a `string` copy of a text field,
-say), never a `TextField`.
+prints the core (or collection) status with the Solr version, and fails
+on a version outside 9.x and 10.x. The schema needs a uniqueKey (the
+OAI-PMH harvest pages with `cursorMark` on it). Facets and sorts need
+untokenized fields with docValues, or indexed and uninvertible (a
+`string` copy of a text field, say), never a `TextField`; filters and the
+visibility field need an untokenized field. A sort, the tie-breaker and
+the OAI datestamp must be single-valued: Solr would sort a multi-valued
+field on its smallest or largest value, so Silene refuses it before
+publishing.
 Results stop at 10 000 records deep (Silene's own window, Solr having
 none) and the security profile's `max_depth` stays the public limit.
 

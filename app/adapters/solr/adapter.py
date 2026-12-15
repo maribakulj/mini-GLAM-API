@@ -293,8 +293,12 @@ class SolrAdapter(HttpEngineAdapter):
     # Identification and liveness
     # ------------------------------------------------------------------
 
-    def _system_info(self) -> dict[str, Any]:
-        """``/solr/admin/info/system``; a URL that is not Solr is ``unsupported_backend``."""
+    def system_info(self) -> dict[str, Any]:
+        """``/solr/admin/info/system``; a URL that is not Solr is ``unsupported_backend``.
+
+        The setup wizard reads it once and has the registry detector judge
+        it (decision I-3), then :meth:`describe` checks the version.
+        """
         response = self._request(
             "GET",
             f"{self.solr_url}/admin/info/system",
@@ -337,7 +341,11 @@ class SolrAdapter(HttpEngineAdapter):
         and 10.x lines is refused, as the Elasticsearch adapter refuses
         a version below its floor.
         """
-        body = self._system_info()
+        return self.describe(self.system_info())
+
+    @staticmethod
+    def describe(body: dict[str, Any]) -> dict[str, Any]:
+        """:meth:`detect` of a system information already read."""
         number = str(_wire(body, "lucene", "solr-spec-version"))
         major = _parse_major_version(number)
         if major not in SUPPORTED_MAJOR_VERSIONS:
@@ -361,7 +369,7 @@ class SolrAdapter(HttpEngineAdapter):
         }
 
     def _cloud(self) -> bool:
-        return self._system_info().get("mode") == "solrcloud"
+        return self.system_info().get("mode") == "solrcloud"
 
     def health(self) -> dict[str, Any]:
         """The configured core's (or collection's) status, administrators only."""
