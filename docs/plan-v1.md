@@ -265,6 +265,8 @@ Revue indépendante (Opus, plage `61527d4..b092639`) : 6 constats importants, 6 
 
 Mesures après correction, à 250 000 notices : la transaction d'activation dure environ 3 s ; la purge de l'ancienne génération (54 s) se fait par lots après la bascule, sans bloquer les lectures ; une page OAI reprise passe d'environ 0,45 s à environ 18 ms avec les deux index ajoutés. Choix fait pendant les corrections : un job interrompu peut être annulé, pour libérer sa source sans le reprendre.
 
+PR [#40](https://github.com/maribakulj/mini-GLAM-API/pull/40) vers `main` : CI GitHub verte sur ses 11 jobs (tests 3.10 à 3.13, lint et types, intégration ES 7.17, ES 8.15, OS 1.3, OS 2.19, Docker de bout en bout, verrous de dépendances) ; non fusionnée.
+
 ## L4 — Tranche verticale Omeka S
 
 **Objectif :** prouver toute la chaîne sur un vrai logiciel avant d'élargir (annexe A).
