@@ -31,6 +31,10 @@ from app.errors import AppError
 from app.importers import OAIPMH_KINDS, PULLED_KINDS
 from app.importers.oaipmh import identify as oai_identify
 
+# Windows opens a descriptor in text mode unless asked: bytes would be
+# rewritten (LF to CRLF), breaking digests and archives.
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
 router = APIRouter(
     prefix="/admin/v1/imports",
     tags=["admin", "imports"],
@@ -380,7 +384,7 @@ async def upload_file(
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / f"upload-{uuid.uuid4().hex}"
     size = 0
-    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, 0o600)
     try:
         with os.fdopen(fd, "wb") as out:
             async for chunk in request.stream():

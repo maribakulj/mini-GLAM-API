@@ -33,6 +33,10 @@ from app.errors import AppError
 from app.maintenance import backups
 from app.update import backup
 
+# Windows opens a descriptor in text mode unless asked: bytes would be
+# rewritten (LF to CRLF), breaking digests and archives.
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
 router = APIRouter(prefix="/admin/v1", tags=["admin", "backups"])
 _ADMIN = [Depends(require_admin_key)]
 
@@ -74,7 +78,7 @@ async def upload_backup(
 
     async def write_all(target: Path) -> int:
         size = 0
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, 0o600)
         with os.fdopen(fd, "wb") as out:
             async for chunk in chunks:
                 size += len(chunk)

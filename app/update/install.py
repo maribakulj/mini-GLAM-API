@@ -45,6 +45,10 @@ import httpx
 from app.env import silene_environment
 from app.errors import AppError
 
+# Windows opens a descriptor in text mode unless asked: bytes would be
+# rewritten (LF to CRLF), breaking digests and archives.
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
 # Exit codes of ``silene update apply`` (the contract with install.sh).
 EXIT_UPDATED = 0
 EXIT_MIGRATION_FAILED = 1  # data restored, previous version serving
@@ -178,7 +182,7 @@ class SystemRunner:
         with contextlib.suppress(FileNotFoundError):
             staging.unlink()
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(staging, flags, 0o644)
+        fd = os.open(staging, flags | _O_BINARY, 0o644)
         with os.fdopen(fd, "wb") as handle:
             os.fchmod(handle.fileno(), 0o644)
             handle.write(data)

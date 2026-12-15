@@ -27,6 +27,10 @@ from app.errors import AppError
 from app.store.environment import require_sqlite
 from app.store.schema import migrate
 
+# Windows opens a descriptor in text mode unless asked: bytes would be
+# rewritten (LF to CRLF), breaking digests and archives.
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
 GenerationState = Literal["building", "ready", "active", "retired", "failed"]
 PURGE_BATCH = 2_000
 
@@ -63,7 +67,9 @@ def _private_file(path: Path) -> None:
     with contextlib.suppress(OSError):
         os.chmod(path.parent, 0o700)
     if not path.exists():
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        fd = os.open(
+            path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | _O_BINARY, 0o600
+        )
         os.close(fd)
     with contextlib.suppress(OSError):
         os.chmod(path, 0o600)

@@ -61,6 +61,10 @@ import yaml
 
 from app.errors import AppError
 
+# Windows opens a descriptor in text mode unless asked: bytes would be
+# rewritten (LF to CRLF), breaking digests and archives.
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
 KEEP_REVISIONS = 20
 CONFIG_FILE = "silene.yaml"
 MANIFEST_FILE = "manifest.json"
@@ -218,7 +222,7 @@ def _fsync_dir(path: Path) -> None:
     """Make a rename in ``path`` durable (no directory handle on Windows)."""
     if sys.platform.startswith("win"):
         return
-    fd = os.open(path, os.O_RDONLY)
+    fd = os.open(path, os.O_RDONLY | _O_BINARY)
     try:
         os.fsync(fd)
     finally:
@@ -228,7 +232,7 @@ def _fsync_dir(path: Path) -> None:
 def _write_new_file(path: Path, data: bytes) -> None:
     """Create ``path`` (0600, never through a link, never an existing file)."""
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(path, flags, 0o600)
+    fd = os.open(path, flags | _O_BINARY, 0o600)
     try:
         view = memoryview(data)
         while view:
@@ -250,7 +254,7 @@ def _read_file(path: Path) -> bytes:
             f"{path} is a symbolic link: Silene does not follow links in its configuration store",
             {"path": str(path)},
         )
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | _O_BINARY)
     with os.fdopen(fd, "rb") as handle:
         return handle.read()
 
@@ -322,7 +326,7 @@ def _unlock(handle: IO[Any]) -> None:
 
 def _open_lock(path: Path) -> IO[Any]:
     _refuse_link(path)
-    fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | _O_BINARY, 0o600)
     return os.fdopen(fd, "r+b")
 
 

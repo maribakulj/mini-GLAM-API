@@ -9,6 +9,10 @@ from pathlib import Path
 
 from app.env import env, env_str, var_name
 
+# Windows opens a descriptor in text mode unless asked: bytes would be
+# rewritten (LF to CRLF), breaking digests and archives.
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
 DEFAULT_HOME_DIR = Path(".")
 DEFAULT_STATE_DB_RELATIVE = Path("data/silene_state.sqlite3")
 DEFAULT_MIRROR_DB_RELATIVE = Path("data/mirror.sqlite3")
@@ -97,7 +101,7 @@ def write_private_file(path: Path, text: str) -> None:
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(path, flags, 0o600)
+    fd = os.open(path, flags | _O_BINARY, 0o600)
     try:
         with contextlib.suppress(OSError, AttributeError):
             os.fchmod(fd, stat.S_IRUSR | stat.S_IWUSR)

@@ -65,6 +65,10 @@ import yaml
 from app import __version__
 from app.errors import AppError
 
+# Windows opens a descriptor in text mode unless asked: bytes would be
+# rewritten (LF to CRLF), breaking digests and archives.
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
 FORMAT_VERSION = 2
 READABLE_FORMATS: frozenset[int] = frozenset({1, 2})
 SUFFIX = ".silene-backup"
@@ -498,7 +502,7 @@ def create(
             manifest["secrets_omitted"] = secret_names(data if isinstance(data, dict) else {})
         manifest["members"] = members
         archive = work / "archive.zip"
-        fd = os.open(archive, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fd = os.open(archive, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, 0o600)
         with os.fdopen(fd, "wb") as handle, zipfile.ZipFile(handle, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr(MANIFEST_MEMBER, json.dumps(manifest, indent=2))
             for member in members:

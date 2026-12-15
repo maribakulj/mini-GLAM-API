@@ -66,6 +66,10 @@ import yaml
 from app.errors import AppError
 from app.update import backup
 
+# Windows opens a descriptor in text mode unless asked: bytes would be
+# rewritten (LF to CRLF), breaking digests and archives.
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
 RESTORE_DIR = "restore"
 PENDING_FILE = "pending.json"
 JOURNAL_FILE = "switch.json"
@@ -190,7 +194,11 @@ def _copy_member(z: zipfile.ZipFile, member: str, target: Path, expected: str) -
 
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     digest = hashlib.sha256()
-    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    fd = os.open(
+        target,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | _O_BINARY,
+        0o600,
+    )
     with os.fdopen(fd, "wb") as out, z.open(member) as src:
         while chunk := src.read(1 << 20):
             digest.update(chunk)

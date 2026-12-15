@@ -22,6 +22,10 @@ from pathlib import Path
 
 from app.errors import AppError
 
+# Windows opens a descriptor in text mode unless asked: bytes would be
+# rewritten (LF to CRLF), breaking digests and archives.
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
 # Room for the form's text fields and the part headers around the file.
 ENVELOPE_BYTES = 64 * 1024
 FIELD_BYTES = 4 * 1024
@@ -62,7 +66,7 @@ def boundary_of(content_type: str | None) -> bytes:
 def _private_file(directory: Path, prefix: str) -> tuple[int, Path]:
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{prefix}-{uuid.uuid4().hex}"
-    return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), path
+    return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, 0o600), path
 
 
 async def write_body(chunks: AsyncIterator[bytes], directory: Path, limit: int) -> Path:

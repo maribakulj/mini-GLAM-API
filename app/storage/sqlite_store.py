@@ -15,6 +15,10 @@ from pathlib import Path
 from app.env import env_str
 from app.storage.migrations import current_version as _schema_version, migrate
 
+# Windows opens a descriptor in text mode unless asked: bytes would be
+# rewritten (LF to CRLF), breaking digests and archives.
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
 # Hash variant tags stored in api_keys.hash_variant. Legacy rows remain on
 # plain SHA-256; new rows use HMAC-SHA256 keyed by the configured pepper.
 _VARIANT_SHA256 = "sha256"
@@ -104,7 +108,7 @@ def _ensure_private_db(db_path: Path) -> None:
     if str(db_path) == ":memory:":
         return
     try:
-        fd = os.open(db_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fd = os.open(db_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, 0o600)
     except FileExistsError:
         pass
     except OSError:
