@@ -21,7 +21,7 @@ format:
   `next(session, checkpoint) -> HarvestPage`; each item carries its
   document, datestamp and an opaque checkpoint to resume after it.
 - `BackendAdapter` adds the administration probes (`detect`, `health`,
-  `ready`, `scan_fields`, `field_caps`, `translate_query`).
+  `ready`, `scan_fields`, `field_caps`, `alias_layout` (DP-10), `translate_query`).
 - Direct engines are **read-only**: there is no write method (decision
   D-2). Only Silene's own store implements `OwnedIndexWriter`.
 

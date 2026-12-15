@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from app.adapters.base import AliasLayout
 from app.connectors.contracts import (
     Capabilities,
     Checkpoint,
@@ -77,6 +78,8 @@ class FakeAdapter:
         # Root version ``detect`` reports: in the tested 8.15 line, so a
         # serving configuration is level B (decision I-2). Tests change it.
         self.version_number = "8.15.3"
+        # Indices behind the configured name (``alias_layout``). Tests change it.
+        self.layout = AliasLayout(indices=("records",))
         # Every publication scope the fake was asked to enforce, in order.
         self.scopes: list[PublicationScope] = []
 
@@ -115,6 +118,10 @@ class FakeAdapter:
 
     def capabilities(self) -> Capabilities:
         return FULL_CAPABILITIES
+
+    def alias_layout(self, identifier_field: str | None) -> AliasLayout:
+        # One concrete index unless a test says otherwise (DP-10).
+        return self.layout
 
     def begin(
         self, scope: PublicationScope, window: SyncWindow, *, datestamp_field: str, page_size: int

@@ -932,9 +932,14 @@ from tests._fakes import FakeAdapter, PermissiveCapsAdapter  # noqa: E402
 
 
 def _caps_adapter(fields: dict[str, dict[str, Any]]) -> ElasticsearchAdapter:
-    """A real adapter whose ``_field_caps`` answer is ``fields``."""
+    """A real adapter whose ``_field_caps`` answer is ``fields``.
+
+    ``_alias`` answers one concrete index (DP-10 is tested elsewhere).
+    """
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/_alias"):
+            return httpx.Response(200, json={"idx": {"aliases": {}}})
         assert request.url.path.endswith("/_field_caps")
         return httpx.Response(200, json={"fields": fields})
 

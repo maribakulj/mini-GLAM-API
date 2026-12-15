@@ -25,6 +25,7 @@ from app.config.models import (
     check_backend_url,
     check_index_name,
 )
+from app.adapters.base import AliasLayout
 from app.connectors.contracts import (
     Capabilities,
     Checkpoint,
@@ -784,6 +785,42 @@ class ElasticsearchAdapter:
             "earliest": (aggs.get("earliest") or {}).get("value"),
             "missing": int((aggs.get("missing") or {}).get("doc_count", 0) or 0),
         }
+
+    def alias_layout(self, identifier_field: str | None) -> AliasLayout:
+        """Indices behind the configured name, and those lacking the identifier.
+
+        Decision DP-10: an alias or pattern over several indices is
+        reported at the publication check (administration only, never on a
+        public request). A 401/403 on ``_alias`` (an account without
+        ``view_index_metadata``) is "not verified", not an error.
+        """
+        response = self._request(
+            "GET", f"{self.base_url}/{self.index}/_alias", headers=self._outgoing_headers()
+        )
+        if response.status_code in {401, 403}:
+            return AliasLayout(indices=None)
+        self._ensure_ok(response, "Backend alias lookup failed")
+        body = self._json(response) or {}
+        indices = tuple(sorted(str(name) for name in body)) if isinstance(body, dict) else ()
+        if not identifier_field or len(indices) < 2:
+            return AliasLayout(indices=indices)
+        caps = self._request(
+            "GET",
+            f"{self.base_url}/{self.index}/_field_caps",
+            params={"fields": identifier_field, "include_unmapped": "true"},
+            headers=self._outgoing_headers(),
+        )
+        self._ensure_ok(caps, "Backend field capabilities lookup failed")
+        by_type = ((self._json(caps) or {}).get("fields") or {}).get(identifier_field)
+        if not isinstance(by_type, dict) or not by_type:
+            return AliasLayout(indices=indices, missing_identifier=indices)
+        unmapped = by_type.get("unmapped")
+        if not isinstance(unmapped, dict):
+            return AliasLayout(indices=indices)
+        listed = unmapped.get("indices")
+        # Without ``indices`` the field is unmapped everywhere.
+        missing = tuple(sorted(str(i) for i in listed)) if isinstance(listed, list) else indices
+        return AliasLayout(indices=indices, missing_identifier=missing)
 
     def field_caps(self, fields: list[str]) -> dict[str, dict[str, Any]]:
         """Effective capabilities of ``fields`` in the configured index.

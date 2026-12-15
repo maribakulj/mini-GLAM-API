@@ -20,10 +20,24 @@ which only the store Silene owns implements (lot L3).
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
 from app.connectors.contracts import HarvestAdapter, ReadAdapter
 from app.publication.scope import AuthorizedQuery
+
+
+@dataclass(frozen=True)
+class AliasLayout:
+    """The indices behind the configured name (decision DP-10).
+
+    ``indices`` is ``None`` when the account may not read alias metadata
+    (a 403 on ``_alias``): the layout is *not verified*, not an error.
+    ``missing_identifier`` lists the indices without the identifier field.
+    """
+
+    indices: tuple[str, ...] | None
+    missing_identifier: tuple[str, ...] = ()
 
 
 @runtime_checkable
@@ -53,6 +67,10 @@ class BackendAdapter(ReadAdapter, HarvestAdapter, Protocol):
 
     def field_caps(self, fields: list[str]) -> dict[str, dict[str, Any]]:
         """``{field: {"types", "searchable", "aggregatable"}}`` for ``fields``."""
+        ...
+
+    def alias_layout(self, identifier_field: str | None) -> AliasLayout:
+        """Indices behind the configured index, alias or pattern (DP-10, admin only)."""
         ...
 
     def translate_query(self, query: AuthorizedQuery) -> dict[str, Any]:

@@ -717,3 +717,35 @@ def test_instance_contract_on_the_real_engine(live: TestClient) -> None:
     too_deep = live.get("/v1/search?q=*&page=300&page_size=10")
     assert too_deep.status_code == 400
     assert too_deep.json()["error"]["code"] == "unsupported_operation"
+
+
+def test_alias_over_two_indices_is_reported(es_index: str) -> None:
+    """Lot L2-f (DP-10): an alias over several indices, one without the id field."""
+    from app.adapters.factory import build_adapter
+    from app.admin_ui.capability_check import alias_issues
+
+    other = f"{es_index}-noid"
+    alias = f"{es_index}-alias"
+    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
+        es.put(f"/{other}", json={"mappings": {"properties": {"title": {"type": "text"}}}})
+        es.post(
+            "/_aliases",
+            json={
+                "actions": [
+                    {"add": {"index": es_index, "alias": alias}},
+                    {"add": {"index": other, "alias": alias}},
+                ]
+            },
+        ).raise_for_status()
+        try:
+            single = build_adapter(_config(es_index))
+            assert single.alias_layout("id").indices == (es_index,)
+            cfg = _config(alias)
+            adapter = build_adapter(cfg)
+            layout = adapter.alias_layout("id")
+            assert layout.indices == tuple(sorted((es_index, other)))
+            assert layout.missing_identifier == (other,)
+            problems = [i.problem for i in alias_issues(cfg, adapter)]
+            assert problems == ["alias_spans", "alias_identifier_absent"]
+        finally:
+            es.delete(f"/{other}")

@@ -26,7 +26,7 @@ proposal under review; `SPECS.md` stays the specification in force.
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L2; arbitrations in
 [docs/decisions-v1.md](./docs/decisions-v1.md). Tests:
 `tests/security/test_v1_l2_contracts.py`, `tests/security/test_v1_l2_0.py`,
-`tests/security/test_v1_l2_levels.py`, `tests/security/test_v1_l2_capabilities.py`,
+`tests/security/test_v1_l2_levels.py`, `tests/security/test_v1_l2_capabilities.py`, `tests/security/test_v1_l2_aliases.py`,
 and typed contracts on real Elasticsearch and OpenSearch.
 
 - **Typed connector contracts (L2-a).** Adapters return `SearchPage`
@@ -82,6 +82,12 @@ and typed contracts on real Elasticsearch and OpenSearch.
   as enums); a request that needs it answers `400 unsupported_operation`
   with the capability. A page beyond the source's `max_result_window` is
   refused the same way.
+- **Aliases over several indices (L2-f, decision DP-10).** The
+  publication check reads `GET <index>/_alias` (administration only) and
+  returns non-blocking warnings: the alias covers several indices
+  (identifier uniqueness across them cannot be verified), some indices
+  lack the identifier field, or alias metadata is not readable (403: not
+  verified). New adapter probe `alias_layout`.
 - **Credentials only over TLS (CON-05).** A backend with credentials on a
   plain `http://` address other than loopback is refused at validation,
   including on a private Docker network. The wizard's *Detect* button

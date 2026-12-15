@@ -295,6 +295,12 @@ publication:
   `anonymous_capabilities`). `suspended` cuts every surface at once
   (`503 publication_suspended`); resuming restores the previous status.
   Any serving status needs a declared visibility.
+- **Aliases over several indices (DP-10).** When `backend.index` is an
+  alias or pattern covering several indices, the publication check warns
+  (never blocks): identifier uniqueness across indices cannot be
+  verified, and an index lacking the identifier field is named. An
+  account without `view_index_metadata` gets "not verified". Public
+  requests never read alias metadata.
 - **Support level (A-D).** Publishing measures the source: who answers
   (version, product), what it can do, and whether visibility is proven,
   against the connector registry. **A** is a certified application
