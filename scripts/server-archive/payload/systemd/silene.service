@@ -1,0 +1,54 @@
+# Silene systemd unit (Linux server archive, lot L7-a, decision D-6).
+# Installed as /etc/systemd/system/silene.service by install.sh.
+# Local changes belong in a drop-in (systemctl edit silene), which an
+# upgrade keeps; this file is replaced on every upgrade.
+[Unit]
+Description=Silene public API for GLAM collections
+Documentation=file:///opt/silene/current/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=silene
+Group=silene
+# Defaults; /etc/silene/silene.env overrides them.
+Environment=SILENE_HOME=/var/lib/silene SILENE_ENV=production
+Environment=SILENE_LISTEN_HOST=127.0.0.1 SILENE_LISTEN_PORT=8000
+EnvironmentFile=-/etc/silene/silene.env
+WorkingDirectory=/var/lib/silene
+ExecStart=/opt/silene/current/bin/silene run --host ${SILENE_LISTEN_HOST} --port ${SILENE_LISTEN_PORT}
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+UMask=0077
+
+# Hardening: the service writes to /var/lib/silene only.
+ReadWritePaths=/var/lib/silene
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

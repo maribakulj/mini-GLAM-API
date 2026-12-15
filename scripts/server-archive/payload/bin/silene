@@ -1,0 +1,38 @@
+#!/bin/sh
+# Silene launcher of the Linux server archive (lot L7-a).
+#
+# Runs the Python bundled in this archive, never the host's: the host
+# needs no Python at all (INS-01, TST-23). `-I` isolates it from
+# PYTHON* variables, the user site and the current directory; `-B` keeps
+# it from writing bytecode into the read-only install tree.
+#
+# When SILENE_HOME is not set, the service settings of
+# /etc/silene/silene.env apply, so that
+#   sudo -u silene /opt/silene/current/bin/silene <command>
+# works on the service's data. Running as root on a home owned by
+# another user is refused: files created as root there would lock the
+# service out.
+set -eu
+
+self=$(readlink -f -- "$0")
+root=$(dirname -- "$(dirname -- "$self")")
+
+if [ -z "${SILENE_HOME:-}" ] && [ -r /etc/silene/silene.env ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . /etc/silene/silene.env
+  set +a
+fi
+
+# `silene update apply` (install.sh, L7-b) runs as root on purpose: it
+# drives systemd and runs every data step as the service user.
+if [ "$(id -u)" = 0 ] && [ -n "${SILENE_HOME:-}" ] && [ -d "$SILENE_HOME" ] \
+  && [ "$(stat -c %u -- "$SILENE_HOME")" != 0 ] \
+  && ! { [ "${1:-}" = update ] && [ "${2:-}" = apply ]; }; then
+  owner=$(stat -c %U -- "$SILENE_HOME")
+  echo "silene: $SILENE_HOME belongs to '$owner'; run as that user:" >&2
+  echo "  sudo -u $owner $0 $*" >&2
+  exit 2
+fi
+
+exec "$root/python/bin/python3" -I -B -m app.cli "$@"

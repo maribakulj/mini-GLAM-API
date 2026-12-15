@@ -35,6 +35,18 @@ Prometheus cannot scrape `/metrics` for ≥ 2 min.
    silene check-config
    silene check-backend
    ```
+   On a server-archive install (systemd, INSTALL.md *Linux server*):
+   ```bash
+   sudo systemctl status silene
+   sudo journalctl -u silene -n 200 --no-pager
+   sudo systemctl stop silene
+   sudo -u silene /opt/silene/current/bin/silene selfcheck   # needs the lock: service stopped
+   sudo -u silene /opt/silene/current/bin/silene check-config
+   sudo systemctl start silene
+   ```
+   The unit restarts the process 5 s after a crash (`Restart=on-failure`).
+   If it broke right after an upgrade, go back to the previous version
+   and its data: `sudo /opt/silene/current/install.sh --rollback`.
 3. If the process is crash-looping at startup, the most common causes are:
    - `SILENE_ENV=production` without `SILENE_BOOTSTRAP_ADMIN_KEY` → refuses to start.
    - `config.yaml` failed validation → Pydantic error in the logs.

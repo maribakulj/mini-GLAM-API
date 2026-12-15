@@ -72,6 +72,16 @@ roadmap in early sprints are now in the codebase:
 3. **First-run UX** — ``silene start`` generates the admin key, opens
    the wizard via a one-time token, and persists runtime data under the
    OS-native user directory.
+4. **Linux server archive** (lot L7-a, decision D-6) —
+   ``silene-server-<version>-linux-<x86_64|aarch64>.tar.gz`` with a
+   ``SHA256SUMS`` file: its own Python runtime, frozen dependencies, a
+   hardened systemd unit and ``install.sh``, which asks before every
+   change, creates the ``silene`` account, ``/opt/silene/<version>`` and
+   ``/var/lib/silene``, installs offline, upgrades beside the installed
+   version and rolls back by switching ``/opt/silene/current``. Declared
+   for Ubuntu 22.04 and 24.04, Debian 12 and Rocky Linux 9; built and
+   tested by the ``server-archive`` workflow, not published yet (release:
+   L7-c). See [INSTALL.md](./INSTALL.md), *Linux server*.
 
 **Maturity honesty.** Silene is past prototype but not yet packaged as
 a shrink-wrapped appliance: the Python / Docker install path is
@@ -139,7 +149,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 | **Publication** | `unpublished` (fresh install: every public route answers `503 unpublished` without calling the backend) / `private` (keys with `preview`) / `partners` (any partner key) / `public` (anonymous callers get `anonymous_capabilities`) / `suspended` (emergency cut, one click) |
 | **Keys** | Admin keys never reach the public API; partner keys carry capabilities (`search`, `csv`, `oai`, `preview`) and an optional per-key quota, both editable on the admin *API keys* page (the wizard's first key gets `preview` when it publishes privately); an invalid key is always a `401`, `/v1/auth/whoami` included; optional HMAC pepper for stored hashes (`SILENE_API_KEY_PEPPER`) |
 | **Rate limiting** | Per-subject limiter for public traffic (in-memory by default, Redis opt-in via `SILENE_RATE_LIMIT_REDIS_URL`); dedicated per-IP limiter on `/admin/login` |
-| **Security headers** | `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` + CSP on `/admin`, HSTS in production, CORS off by default; `/docs` hidden in production |
+| **Security headers** | `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` + CSP on `/admin`, HSTS when the declared public address is https, `Host` checked against it (`400 invalid_host`), CORS off by default; `/docs` hidden in production |
 | **Admin UI** | Jinja2 autoescape, CSRF double-submit on every POST, rotate + revoke + sign-out-everywhere flows |
 | **Admin API** | Config CRUD, validation, test-query + `/admin/v1/debug/translate` (DSL preview), paginated `/admin/v1/usage`, `/admin/v1/storage/stats` |
 | **Observability** | Prometheus `/metrics` (always auth-gated: admin key or `SILENE_METRICS_TOKEN`), structured JSON logs with `request_id` / `key_id` / `trace_id` / `span_id` / `latency_ms`; opt-in OpenTelemetry via `SILENE_OTEL_ENDPOINT` |
@@ -238,6 +248,9 @@ The first `silene init` on a fresh machine will either honour `SILENE_BOOTSTRAP_
 | `silene check-backend` | Probe the configured backend: its health, product and version (fails on an unsupported version) |
 | `silene print-paths` | Show effective config / state-db / bootstrap-key paths |
 | `silene selfcheck --json` | Check what the mirror store needs: SQLite 3.37+ with FTS5, a local (not network-shared) `SILENE_HOME`, a free instance lock; exit 1 otherwise |
+| `silene update migrate [--label L] [--json]` | Back up (`SILENE_HOME/backups/auto-*.silene-backup`), then migrate the state database and mirror store; restore the backup on failure (decision I-12). `silene run`/`start` do the same at start. Service stopped |
+| `silene update restore --backup PATH [--json]` | Put a `.silene-backup` back (checksums verified, newer format refused). Service stopped |
+| `silene update apply --new VERSION [...]` | Server archive upgrade, run as root by `install.sh --upgrade`: stop, migrate as the service user, switch `/opt/silene/current`, check `/v1/livez`, roll back on failure (exit 0 updated, 1 migration failed, 2 rolled back, 3 needs a human, 4 refused). See INSTALL.md |
 
 Equivalent `make` targets (`make setup`, `make init`, `make dev` for the auto-reload loop, `make run` for a production-style local start, `make check-config`, `make check-backend`, `make print-paths`, `make test`) are provided for convenience.
 
@@ -259,6 +272,7 @@ auth:             # Admin bootstrap, cookie hardening, session TTL
 cors:             # off | allowlist | wide_open
 cache:            # Public response TTL + kill-switch
 rate_limit:       # Public + admin-login limits
+proxy:            # Public address, trusted reverse proxies, allowed Host names
 publication:      # What is public, to whom, and how each field may be used
 mapping:          # Public field → backend source rules
 query_fields:     # Public filter/sort/facet names → backend fields, date
@@ -554,7 +568,8 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 - **Admin session cookie** defaults to `Secure=true` + `SameSite=strict`, with a configurable TTL (default 12 h) enforced at the DB level and purged on read.
 - **Brute-force guard on `/admin/login`** — a dedicated per-IP rate limiter runs **before** credential verification (default 10 attempts / 5 min).
 - **SSRF hardening** — the backend `httpx.Client` is created with `follow_redirects=False`.
-- **Security headers** — `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` + CSP on `/admin`, HSTS when `SILENE_ENV=production`.
+- **Security headers** — `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` + CSP on `/admin`, HSTS when `proxy.public_base_url` is https.
+- **Host and forwarded headers** — once `proxy.public_base_url` is declared, any other `Host` (beyond `proxy.allowed_hosts` and the loopback) gets `400 invalid_host` and links are built on the declared address, never on `Host`; `X-Forwarded-For`/`-Proto` are believed only from `proxy.trusted_proxies` (IP addresses or networks), `Forwarded` never.
 - **CORS off by default** (`cors.mode: off`); enable via `allowlist` (explicit origins) or `wide_open` (`*`, credentials disabled).
 - **Admin UI is autoescaped Jinja2.** `templates.env.autoescape = True` is asserted explicitly, and no route builds HTML via string concatenation.
 - **Key labels are regex-validated** (`^[a-zA-Z0-9_.-]{1,64}$`) at creation and on status-action routes.
@@ -659,8 +674,8 @@ All responses are JSON. Errors follow SPECS §19:
 > harvested (DP-2). Enabling it also requires `oai.repository_identifier`
 > (a domain-like name, used in `oai:<repository_identifier>:<id>`
 > identifiers) and `oai.admin_email`; `oai.repository_name` defaults to
-> `collection.label`. Behind a reverse proxy, set `oai.base_url` so
-> `<baseURL>` does not depend on the `Host` header. Resumption tokens are HMAC-signed, expire after
+> `collection.label`. `<baseURL>` is `oai.base_url`, else
+> `proxy.public_base_url` + `/v1/oai`; never an unchecked `Host` header. Resumption tokens are HMAC-signed, expire after
 > 24 h (`expirationDate`) and only resume the list, verb and sort they
 > were issued for. Try
 > `GET /v1/oai?verb=Identify` or
@@ -941,6 +956,13 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
 - `/admin/ui/help` — glossary of the technical terms used across the
   console, written for non-technical operators.
 - `/admin/ui/config` — editable configuration form.
+- `/admin/ui/network` — **network assistant** (lot L7-b, spec V1 §4.2):
+  declare the public address, the reverse proxy and extra host names;
+  copy the Caddy, nginx or Apache configuration generated for that name;
+  run the checks from the server (DNS, `/v1/livez` through the public
+  address, the answer coming from this Silene, the proxy's headers seen
+  as declared). The dashboard shows "Ready locally, external
+  publication not validated" until they pass. See INSTALL.md.
 - `/admin/ui/mapping` — mapping and allowlists overview.
 - `/admin/ui/keys` — create / suspend / revoke API keys.
 - `/admin/ui/usage` — recent activity (latest 100 rows).
@@ -974,7 +996,7 @@ Environment overrides:
 | `SILENE_DISCOVERY_HOSTS` | Extra `host[:port]` entries the wizard's *Detect* button probes besides loopback (port 8983: probed as Solr) |
 | `SILENE_DISCOVERY_MAX_REQUESTS` / `_CONCURRENCY` / `_TIMEOUT` / `_DEADLINE` | Detection and discovery probe budget (defaults 16, 4, 2 s, 10 s) |
 | `SILENE_OAI_TOKEN_KEY` | Hex HMAC key for OAI-PMH resumption tokens; set the same value on every node of a multi-node deployment |
-| `SILENE_ENV` | `development` (default) or `production` — toggles HSTS and stricter bootstrap rules |
+| `SILENE_ENV` | `development` (default) or `production` — stricter bootstrap rules (HSTS follows `proxy.public_base_url`) |
 | `SILENE_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
 
 Run `silene print-paths` to inspect effective values.
@@ -1036,6 +1058,14 @@ public key, restart, and — with `PREVIOUS_REF=origin/main` — first start
 the previous release on the same state volume so the new image migrates
 it in place. CI runs it in the `docker-e2e` job.
 
+`scripts/server-archive/` builds and tests the Linux server archive:
+`build.sh` (also `make server-archive`), `test-install.sh` (offline
+install in a container: dry run, install, `selfcheck` without Python in
+`PATH`, `/v1/livez`, uninstall) and `test-systemd.sh` (install, upgrade,
+rollback and uninstall under systemd). The `server-archive` workflow runs
+them for x86_64 and aarch64; `tests/security/test_v1_l7a_server_archive.py`
+pins the unit's hardening and the installer's guarantees.
+
 The suite ships **~840 tests** (count grows with each sprint; run
 ``pytest`` locally for the current figure), organized as follows:
 
@@ -1080,11 +1110,13 @@ Silene/
 │   ├── logging/                     # structlog bootstrap + request_context
 │   ├── mappers/                     # SchemaMapper, defensive mode helpers
 │   ├── metrics/                     # Prometheus registry + counters/histograms
+│   ├── network/                     # public address, Host + forwarded-header edge, checks, proxy snippets
 │   ├── public_api/                  # /v1/* routes
 │   ├── query_policy/                # SecurityProfile enforcement + cache-key
 │   ├── rate_limit/                  # InMemoryRateLimiter (named constants)
 │   ├── schemas/                     # Pydantic response models (Record, SearchResponse)
 │   ├── storage/                     # SQLiteStore (keys, sessions, quotas, usage)
+│   ├── update/                      # backups, migration behind a backup, server-archive upgrade + rollback
 │   ├── cli.py                       # `silene` entry point
 │   ├── dependencies.py              # DI container with threadsafe reload()
 │   ├── errors.py                    # AppError + JSON renderer
@@ -1093,6 +1125,7 @@ Silene/
 │   └── runtime_paths.py             # path resolution + bootstrap-key precedence
 ├── examples/config.yaml             # annotated reference config
 ├── scripts/setup.sh                 # venv + editable install
+├── scripts/server-archive/          # Linux server archive: build, payload (install.sh, unit), tests
 ├── tests/                           # security + integration + unit (see above)
 ├── CHANGELOG.md
 ├── INSTALL.md

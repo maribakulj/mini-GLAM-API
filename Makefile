@@ -1,4 +1,4 @@
-.PHONY: setup install init dev run check-config check-backend print-paths test
+.PHONY: setup install init dev run check-config check-backend print-paths test server-archive
 
 setup:
 	./scripts/setup.sh
@@ -28,3 +28,8 @@ print-paths:
 
 test:
 	pytest
+
+# Linux server archive for this machine's architecture (lot L7-a):
+# dist/server-archive/silene-server-<version>-linux-<arch>.tar.gz + SHA256SUMS.
+server-archive:
+	./scripts/server-archive/build.sh

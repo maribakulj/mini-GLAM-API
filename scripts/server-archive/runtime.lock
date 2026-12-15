@@ -1,0 +1,16 @@
+# Python runtime of the Linux server archive (lot L7-a, decision D-6).
+#
+# A python-build-standalone release from
+# https://github.com/astral-sh/python-build-standalone/releases, the
+# "install_only_stripped" flavour for glibc (x86_64 and aarch64). The
+# SHA-256 values come from the release's SHA256SUMS file; build.sh refuses
+# a download that does not match. Python 3.12 is the version of the
+# Docker image and of the release workflow.
+#
+# To move to another release: update the three values below from the new
+# release's SHA256SUMS, then rebuild and rerun the server-archive workflow.
+# Sourced by build.sh: KEY=value lines only.
+PBS_RELEASE=20261211
+PBS_PYTHON=3.12.16
+PBS_SHA256_x86_64=cd332a11067f6b347839bc5f88a350b0bc00437a1e1db7629d66e03a7d4fba56
+PBS_SHA256_aarch64=f6ef16a71467610f47734e0621aaf4e7d3ea14e8000ca62999e43a02e25065a0

@@ -21,6 +21,100 @@ the old names are simply gone.
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
 
+### V1 conformity, lot L7: distribution
+
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13.
+
+- **Linux server archive (L7-a).** Decision D-6, I-12, INS-10, TST-23.
+  Tests: `tests/security/test_v1_l7a_server_archive.py`, the
+  `server-archive` workflow.
+  - *Build.* `scripts/server-archive/build.sh` (`make server-archive`)
+    writes `dist/server-archive/silene-server-<v>-linux-<x86_64|aarch64>.tar.gz`
+    and `SHA256SUMS`: CPython 3.12.16 from python-build-standalone
+    `20261211` (`install_only_stripped`, SHA-256 pinned per architecture
+    in `scripts/server-archive/runtime.lock`), `requirements.txt` with
+    `--require-hashes` and binary wheels only, the project wheel, pip
+    removed, hash-based bytecode; `BUILDINFO` and `MANIFEST.sha256`
+    inside; sorted entries, fixed owners and `SOURCE_DATE_EPOCH` dates.
+    Native builds only (aarch64 on an ARM runner).
+  - *Install.* `install.sh` (bash, root) shows the plan and asks
+    (`--yes`, `--dry-run`); checks the manifest; creates the `silene`
+    system account (`nologin`), `/opt/silene/<v>` (root, read-only),
+    `/var/lib/silene` (0750), `/etc/silene/silene.env` (root:silene
+    0640, kept by upgrades), a random admin key (0600, never printed)
+    and `/etc/systemd/system/silene.service`; runs `silene selfcheck`,
+    `init` and `migrate` as `silene`; starts only with `--enable`;
+    restores SELinux labels when enabled; never uses the network. The
+    unit runs `silene run` on `127.0.0.1:8000` as `silene` with
+    `ProtectSystem=strict`, `ReadWritePaths=/var/lib/silene`,
+    `NoNewPrivileges`, `PrivateTmp`, `ProtectHome`, `PrivateDevices`,
+    no capabilities, a `@system-service` syscall filter and
+    `Restart=on-failure` (`systemd-analyze security`: 1.4).
+    `bin/silene` runs the bundled Python only (`-I -B`), reads
+    `/etc/silene/silene.env` when `SILENE_HOME` is unset, and refuses to
+    run as root on the service's data (except `update apply`).
+  - *Upgrade and rollback.* With the service running and a new version
+    that has `silene update apply` (L7-b), `install.sh` copies it beside
+    the installed one and hands over to it, keeping its report in
+    `/var/lib/silene/backups/upgrade-*.json`; otherwise it copies the
+    data to `backups/pre-upgrade-*` (space checked, 7 kept), switches
+    `/opt/silene/current` (atomic rename; `previous` kept), runs
+    `selfcheck` and `migrate`, and puts everything back on failure.
+    `install.sh --rollback` switches back and restores the backup or
+    copy of that upgrade. `uninstall.sh` keeps `/var/lib/silene`,
+    `/etc/silene` and the account unless `--purge`.
+  - *CI.* `.github/workflows/server-archive.yml` (pull requests on the
+    relevant paths, `workflow_dispatch`; never publishes): build on
+    `ubuntu-24.04` and `ubuntu-24.04-arm`; offline install
+    (`--network none`) in `ubuntu:22.04`, `ubuntu:24.04`, `debian:12` and
+    `rockylinux:9` for both architectures (`test-install.sh`:
+    `selfcheck` with no Python in `PATH`, `/v1/livez`, uninstall); real
+    systemd on the runners (`test-systemd.sh`: enable, hardening,
+    upgrade, rollback, offline upgrade, uninstall and reinstall, purge).
+
+- **Network assistant and assisted update (L7-b).** Decisions I-12,
+  I-13, spec V1 §4.2. Tests: `tests/security/test_v1_l7b_network.py`,
+  `tests/security/test_v1_l7b_update.py`.
+  - *Network.* `proxy.public_base_url` (`scheme://host[:port]`, no
+    path) is the address links are built on: the OAI-PMH `baseURL`
+    (unless `oai.base_url`) and the console's links never reflect the
+    request's `Host` (with nothing declared: a checked `Host` or the
+    listening socket). Once declared, any `Host` but its host,
+    `proxy.allowed_hosts` and the loopback gets `400 invalid_host`
+    (new code; the value is neither echoed nor logged). A new edge
+    middleware (`app/network/`) reads `proxy` on every request, so
+    changes apply without a restart; it replaces Starlette's
+    `TrustedHostMiddleware` and uvicorn's `ProxyHeadersMiddleware`:
+    `X-Forwarded-For` (right to left) and `X-Forwarded-Proto` are
+    applied only from `proxy.trusted_proxies`, now IP addresses or
+    networks only (a name is refused at load); `Forwarded` is never
+    read; `silene run`/`start` pass `proxy_headers=False` to uvicorn,
+    which trusted `127.0.0.1` on its own. HSTS is sent when the
+    declared address is https, no longer on `SILENE_ENV=production`;
+    an https address requires `trusted_proxies` (Silene does not
+    terminate TLS) and `auth.admin_cookie_secure: true`, and the
+    language cookie becomes `Secure` too.
+  - *Assistant.* `/admin/ui/network` (FR/EN, CSRF): declaration
+    applied at once, refused if it would lock out the address in use;
+    Caddy, nginx and Apache configurations generated for the name, the
+    console kept off the public address; checks run from the server
+    (DNS, `GET <address>/v1/livez`, the answer from this Silene through
+    a signed probe token, the declared scheme and proxy seen), each
+    passed, failed with its reason, or not run. The dashboard shows
+    "Ready locally, external publication not validated" until they pass.
+  - *Update.* `silene run`/`start` (the systemd unit; the container,
+    whose command becomes `silene run`) back up, then migrate the state
+    database and the mirror store when a schema must change, and restore
+    the backup on failure; a newer schema is refused. Backups are
+    `SILENE_HOME/backups/auto-*.silene-backup` (I-10 format: manifest
+    with checksums, `contains_secrets: false`, databases copied with
+    SQLite's backup API, configuration redacted; 7 kept), refused when
+    space is short. New `silene update migrate|restore|apply`; `apply`
+    is what `install.sh --upgrade` runs: stop, migrate as the service
+    user, switch `/opt/silene/current`, check `/v1/livez`, and restore
+    plus switch back when the new version does not answer (exit codes
+    0 to 4, JSON report).
+
 ### V1 conformity, lot L2-S: Solr
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L2-S; decision D-7. Tests:

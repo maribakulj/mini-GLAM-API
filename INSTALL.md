@@ -315,39 +315,284 @@ python -m pip install --no-index --find-links /path/to/wheels -e .[dev]
 
 Then continue with `silene init` and `silene run`.
 
+## Linux server: archive and systemd service
+
+The server archive installs Silene as a permanent systemd service
+(decision D-6, lot L7-a). It holds its own Python runtime
+(python-build-standalone 3.12) and the frozen dependencies: the server
+needs neither Python nor network access, and nothing is downloaded at
+install time (INS-10, TST-23).
+
+- **Systems:** Ubuntu 22.04 and 24.04, Debian 12, Rocky Linux 9, on
+  x86_64 or aarch64 (glibc). Each is tested in CI by an install in a
+  container without network; Ubuntu 24.04 also under a real systemd
+  (install, upgrade, rollback, uninstall).
+- **Archive:** `silene-server-<version>-linux-<x86_64|aarch64>.tar.gz`,
+  with a `SHA256SUMS` file beside it. `.deb`, `.rpm`, Flatpak and Snap
+  are out of V1.
+- **Root access** is needed once, for the account, the directories and
+  the service. The service itself runs as the unprivileged `silene` user.
+
+### Install
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+tar -xzf silene-server-<version>-linux-x86_64.tar.gz
+cd silene-server-<version>-linux-x86_64
+sudo ./install.sh --dry-run        # the list of changes, nothing done
+sudo ./install.sh --enable         # asks, installs, enables and starts
+```
+
+`install.sh` prints every change it is about to make and asks before
+the first one (`--yes` accepts them for an unattended install; without
+a terminal and without `--yes`, it stops and changes nothing). It also
+checks every file of the archive against `MANIFEST.sha256`, then:
+
+| Path | Content |
+|---|---|
+| user and group `silene` | system account, no login shell (`nologin`) |
+| `/opt/silene/<version>/` | the archive, owned by root, read-only for the service |
+| `/opt/silene/current`, `/opt/silene/previous` | symlinks to the version in service and the one before it |
+| `/var/lib/silene/` | `SILENE_HOME`: configuration, keys, databases, backups (`silene`, 0750) |
+| `/etc/silene/silene.env` | service settings (root:silene, 0640), never overwritten by an upgrade |
+| `/etc/systemd/system/silene.service` | the unit, replaced on each upgrade |
+
+It generates the admin key in `/var/lib/silene/data/bootstrap_admin.key`
+(0600, never printed), runs `silene selfcheck`, `silene init` and
+`silene migrate` as `silene`, and starts the service only with
+`--enable`. Running it again with the same version is harmless.
+
+**First sign-in.** Silene listens on `127.0.0.1:8000` only. From your
+computer, open a tunnel (`ssh -L 8000:127.0.0.1:8000 <server>`), browse
+to `http://127.0.0.1:8000/admin/login` and sign in with the key shown by
+`sudo cat /var/lib/silene/data/bootstrap_admin.key`. The setup wizard
+follows; the public API stays unpublished until you publish. To serve a
+public name over HTTPS, see *Deploying behind a reverse proxy* below.
+
+**Service.**
+
+```bash
+sudo systemctl status silene
+sudo journalctl -u silene -f
+sudo systemctl restart silene               # after editing /etc/silene/silene.env
+sudo -u silene /opt/silene/current/bin/silene selfcheck   # service stopped: the lock is free
+```
+
+`/etc/silene/silene.env` holds `SILENE_HOME`, `SILENE_ENV=production`,
+`SILENE_LISTEN_HOST` and `SILENE_LISTEN_PORT` (read by the unit only)
+and any other `SILENE_*` variable. Keep `SILENE_HOME=/var/lib/silene`:
+the unit allows writes there only. Local changes to the unit go in a
+drop-in (`sudo systemctl edit silene`), which upgrades keep. The unit is
+hardened: `ProtectSystem=strict`, `ReadWritePaths=/var/lib/silene`,
+`ProtectHome`, `PrivateTmp`, `PrivateDevices`, `NoNewPrivileges`, no
+capabilities, a `@system-service` system call filter, and
+`Restart=on-failure`. `bin/silene` runs as root only for
+`update apply`; any other command must run as `silene`
+(`sudo -u silene …`), so that root never creates files the service
+cannot read.
+
+**Rocky Linux 9 and SELinux.** With SELinux enabled, `install.sh`
+restores the default labels of `/opt/silene`, `/var/lib/silene` and
+`/etc/silene` (`restorecon`). No policy module is shipped: the service
+is expected to run in the unconfined service domain, like other
+programs under `/opt`. This is not tested in CI (containers run without
+SELinux): check `ps -eZ | grep silene` and `ausearch -m avc` after the
+first start. The firewall is not touched: the port is on the loopback.
+
+### Upgrade and rollback
+
+Extract the new archive and run its `install.sh` (`--upgrade` makes it
+fail when nothing is installed yet):
+
+- **Service running:** the new version is copied beside the installed
+  one and its `silene update apply` takes over (see *Server archive:
+  `install.sh --upgrade`* below): backup, migration, switch of
+  `current`, start, health check, automatic return to the previous
+  version when the new one does not answer. Its JSON report is kept in
+  `/var/lib/silene/backups/upgrade-<time>-<from>-to-<to>.json`.
+- **Service stopped** (or an archive without `update apply`): the data
+  is copied to `/var/lib/silene/backups/pre-upgrade-<time>-<from>-to-<to>`
+  (the space is checked first; 7 copies kept), `current` is switched,
+  `silene selfcheck` and `silene migrate` run as `silene`; if they fail,
+  the copy is put back and `current` switched back.
+
+Going back on purpose is a symlink switch plus, when the upgrade copied
+or migrated the data, that copy put back:
+
+```bash
+sudo /opt/silene/current/install.sh --rollback
+```
+
+The plan says which copy comes back. Data written since the upgrade is
+lost with an `update apply` backup, or kept aside in
+`/var/lib/silene/backups/rolled-back-*` with a pre-upgrade copy.
+
+### Uninstall
+
+```bash
+sudo /opt/silene/current/uninstall.sh          # keeps /var/lib/silene, /etc/silene and the account
+sudo /opt/silene/current/uninstall.sh --purge  # deletes them too
+```
+
+Without `--purge`, the configuration, the admin and API keys, the mirror
+and the backups stay; installing the archive again reuses them. API
+keys stop working while Silene is removed. Before `--purge`, keep a copy
+if needed: `sudo tar -C / -czf silene-data.tar.gz var/lib/silene etc/silene`.
+
+### Build the archive
+
+```bash
+make server-archive        # = scripts/server-archive/build.sh
+```
+
+The build runs on the target architecture (x86_64, or aarch64 on an ARM
+machine), downloads the python-build-standalone release pinned with its
+SHA-256 in `scripts/server-archive/runtime.lock`, installs
+`requirements.txt` with `--require-hashes` (binary wheels only) and the
+project wheel, removes pip, and writes
+`dist/server-archive/silene-server-<version>-linux-<arch>.tar.gz` and
+`SHA256SUMS`. File order, owners and dates are fixed
+(`SOURCE_DATE_EPOCH`, last commit by default). The `server-archive`
+workflow builds both architectures and runs the install tests; it
+publishes nothing.
+
 ## Deploying behind a reverse proxy
 
-Silene is a plain ASGI app; put it behind nginx, Traefik, Caddy, or any TLS
-terminator. Two knobs must be aligned between the proxy and the app:
+Silene does not terminate TLS (decision I-13): Caddy, nginx or Apache
+httpd holds the certificate and forwards to Silene on the loopback
+(`127.0.0.1:8000` with the server archive). Silene never opens a port,
+obtains a certificate or changes the firewall itself (spec V1 §4.2).
 
-1. **Trusted-proxy list**: enables rewriting `request.client.host` and
-   `request.url.scheme` from `X-Forwarded-For` / `Forwarded` headers so that
-   rate limiting and audit logs attribute traffic to the real client, not
-   the proxy loopback.
-2. **HTTPS**: with `SILENE_ENV=production`, HSTS and secure cookies rely on the
-   request reaching the app as HTTPS. `ProxyHeadersMiddleware` needs to see
-   `X-Forwarded-Proto: https` from a trusted hop.
+### Network assistant
 
-### Config
+Console → **Network** (`/admin/ui/network`, FR/EN). Reach the console
+through an SSH tunnel (`ssh -L 8000:127.0.0.1:8000 server`, then
+`http://127.0.0.1:8000/admin`): the snippets below keep `/admin` off the
+public address.
 
-Add a `proxy` block to `config/silene.yaml`:
+1. **Declare** the public address (`https://collections.example.org`,
+   scheme and name only, no path), whether a reverse proxy sits in front
+   and its address as Silene sees it (`127.0.0.1` when it runs on the
+   same server, or its IP or network), and optional extra host names.
+   The declaration applies at once, without a restart. A declaration
+   that would refuse the address you are using to reach the console is
+   refused.
+2. **Copy** the proxy configuration generated for that name (Caddy,
+   nginx, Apache); the listening address it forwards to can be changed
+   on the page.
+3. **Run the checks**, from the server itself: the name resolves; `GET
+   <public address>/v1/livez` answers 200; the answer comes from this
+   Silene (the request carries a signed token valid 60 s, and only this
+   installation answers with what it saw); Silene saw the declared scheme
+   and, behind a proxy, a request coming from the declared proxy. Every
+   check says passed, failed (with the reason) or not run. Until all
+   pass the dashboard shows "Ready locally, external publication not
+   validated"; after, "Public address checked from this server". The last
+   report is kept in `SILENE_HOME/data/network_check.json`.
+
+### What the declaration enforces
 
 ```yaml
 proxy:
-  trusted_proxies:
-    - 127.0.0.1
-    - 10.0.0.0/8
-  allowed_hosts:
-    - silene.example.org
+  public_base_url: https://collections.example.org
+  trusted_proxies: [127.0.0.1]        # IP addresses or CIDR networks
+  allowed_hosts: []                   # optional extra names, *.example.org allowed
 ```
 
-- `trusted_proxies` gates the `X-Forwarded-*` rewrite. Use `["*"]`
-  only when the app is guaranteed unreachable except through the proxy.
-- `allowed_hosts` is applied by `TrustedHostMiddleware`: any request
-  whose `Host` header does not match is rejected with `400` before the
-  handler runs. Leave empty for local dev; pin it in production to the
-  names the service is actually advertised under (wildcards supported,
-  e.g. `*.example.org`).
+- **Host.** Once `public_base_url` is set, only its host, `allowed_hosts`
+  and the loopback (`localhost`, `127.0.0.1`, `::1`, for health checks and
+  SSH tunnels) are answered; any other `Host` gets `400 invalid_host`
+  (JSON error, the value is neither echoed nor logged). Without
+  `public_base_url`, a non-empty `allowed_hosts` alone is enforced; both
+  empty answer any Host (workstation only).
+- **Links.** The OAI-PMH `baseURL` and `<request>` (unless `oai.base_url`
+  is set) and the links the console shows are built on
+  `public_base_url`, never on the request's `Host`. With nothing
+  declared they use a checked `Host` or the listening socket.
+- **Forwarded headers.** `X-Forwarded-For` (read right to left: the
+  right-most address that is not a trusted proxy is the client) and
+  `X-Forwarded-Proto` are applied only when the TCP peer is in
+  `trusted_proxies`; from anyone else they are ignored. `Forwarded`
+  (RFC 7239) and `X-Forwarded-Host` are never read. `silene run` starts
+  uvicorn with `proxy_headers=False`, so uvicorn no longer trusts
+  `127.0.0.1` on its own; `["*"]` trusts every peer and is only safe when
+  nothing but the proxy can reach Silene. Entries that are not an IP
+  address or network (a host name) are refused at load.
+- **HTTPS.** An `https` public address requires `trusted_proxies` (the
+  proxy terminating TLS) and `auth.admin_cookie_secure: true`; Silene then
+  sends `Strict-Transport-Security: max-age=31536000` and marks its
+  language cookie `Secure` too. HSTS is no longer tied to
+  `SILENE_ENV=production`: a plain-HTTP address never gets it.
+
+### Example: Caddy (certificate obtained automatically)
+
+```caddyfile
+collections.example.org {
+    @console path /admin /admin/* /admin-static/*
+    respond @console 404
+    # Caddy sets X-Forwarded-For / X-Forwarded-Proto itself.
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+### Example: nginx
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name collections.example.org;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    ssl_certificate     /etc/ssl/certs/collections.example.org.pem;
+    ssl_certificate_key /etc/ssl/private/collections.example.org.key;
+    server_name collections.example.org;
+
+    location ^~ /admin { return 404; }
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        # Replace, never append: what the client sent proves nothing.
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Forwarded "";
+        proxy_set_header X-Forwarded-Host "";
+    }
+}
+```
+
+### Example: Apache httpd
+
+```apache
+# Modules: proxy, proxy_http, headers, ssl
+<VirtualHost *:80>
+    ServerName collections.example.org
+    Redirect permanent / https://collections.example.org/
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName collections.example.org
+    SSLEngine on
+    SSLCertificateFile    /etc/ssl/certs/collections.example.org.pem
+    SSLCertificateKeyFile /etc/ssl/private/collections.example.org.key
+    ProxyPreserveHost On
+    RequestHeader set X-Forwarded-Proto "https"
+    RequestHeader unset Forwarded
+    <LocationMatch "^/admin">
+        Require all denied
+    </LocationMatch>
+    ProxyPass        / http://127.0.0.1:8000/
+    ProxyPassReverse / http://127.0.0.1:8000/
+</VirtualHost>
+```
+
+The assistant generates the same three for the declared name and
+listening address.
 
 ### Backend authentication
 
@@ -398,40 +643,6 @@ public rate limit by the worker count. Silene therefore:
 Set `SILENE_RATE_LIMIT_REDIS_URL=redis://...` to share state across
 workers, or keep the default single-worker run.
 
-### Example: nginx
-
-```nginx
-upstream silene {
-  server 127.0.0.1:8000;
-}
-
-server {
-  listen 443 ssl http2;
-  server_name silene.example.org;
-
-  ssl_certificate     /etc/ssl/silene.crt;
-  ssl_certificate_key /etc/ssl/silene.key;
-
-  # Force HTTPS; Silene emits HSTS with SILENE_ENV=production.
-  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-
-  location / {
-    proxy_pass http://silene;
-    proxy_set_header Host              $host;
-    proxy_set_header X-Forwarded-Proto https;
-    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Host  $host;
-    proxy_read_timeout 30s;
-  }
-}
-
-server {
-  listen 80;
-  server_name silene.example.org;
-  return 301 https://$host$request_uri;
-}
-```
-
 ### Example: Traefik (static labels)
 
 ```yaml
@@ -441,7 +652,8 @@ labels:
   - traefik.http.routers.silene.entrypoints=websecure
   - traefik.http.routers.silene.tls=true
   - traefik.http.services.silene.loadbalancer.server.port=8000
-  # Ensure Traefik forwards the standard X-Forwarded-* headers (default on).
+  # Ensure Traefik forwards the standard X-Forwarded-* headers (default on),
+  # and list Traefik's address in proxy.trusted_proxies.
 ```
 
 ### Sanity check
@@ -451,6 +663,9 @@ After deploying, from an external client:
 ```bash
 # Public liveness should be reachable without a key.
 curl -sfI https://silene.example.org/v1/livez
+
+# Any other Host is refused.
+curl -s -H 'Host: evil.example' http://127.0.0.1:8000/v1/livez   # expect invalid_host
 
 # /metrics should refuse anonymous scrapes in prod.
 curl -sI https://silene.example.org/metrics               # expect 401
@@ -464,3 +679,77 @@ curl -sI https://silene.example.org/docs                  # expect 404
 Audit logs (look for `"route":"/v1/..."` entries) should carry the real
 client IP in their `subject` / rate-limit bucket. If they still report the
 proxy IP, `proxy.trusted_proxies` is not picking up the hop.
+
+## Updating and rolling back (decision I-12)
+
+Nothing is downloaded by Silene (no signed update channel in V1): you
+bring the new version. Whenever a database schema must change, the data
+is backed up first, then migrated, and the backup is restored if the
+migration fails.
+
+- **At start.** `silene run` and `silene start` (hence the systemd unit
+  and the container image, whose command is now `silene run`) check the
+  state database and the mirror store before serving. Nothing to
+  migrate: nothing is written. Otherwise: a backup, then the migrations;
+  on failure the backup is restored and the start stops with
+  `update_migration_failed` and the backup's path. A database newer than
+  the running version is refused (`update_schema_newer`): install the
+  newer version again, or restore a backup made by this one.
+- **Backups.** `SILENE_HOME/backups/auto-<time>-<label>.silene-backup`
+  (0600, directory 0700), the 7 most recent automatic ones kept. A zip
+  with `manifest.json` (format, Silene version, date, SHA-256 of each
+  member, `contains_secrets: false`, schema versions), the state
+  database and the mirror store (copied hot with SQLite's backup API)
+  and `config/silene.yaml` redacted (decision I-10). Secrets
+  (`SILENE_HOME/secrets`, the key files in `SILENE_HOME/data`) are never
+  in it and an update never touches them; keys survive as hashes in the
+  state database. Refused before anything is written when the disk lacks
+  room for twice the databases and configuration plus the largest
+  database and 16 MiB (`update_insufficient_space`).
+- **Commands** (service stopped; they hold the instance lock, and refuse
+  with `update_service_running` otherwise):
+
+  ```bash
+  silene update migrate [--label from-1.0] [--json]   # backup, migrate, restore on failure
+  silene update restore --backup <path> [--json]      # put a backup back
+  ```
+
+  `restore` checks every member's SHA-256 and refuses a newer format; it
+  replaces the databases, sets aside (never deletes) one the backup did
+  not hold as `<name>.rolled-back-<time>`, and rewrites the configuration
+  only if it changed since the backup (an unchanged file keeps any
+  secret written in it by hand). Exit codes: 0 done, 1 migration failed
+  and data restored, 3 restore failed too (restore by hand before
+  starting any version), 4 refused, nothing changed.
+
+### Server archive: `install.sh --upgrade`
+
+The server archive installs each version in `/opt/silene/<version>`,
+points `/opt/silene/current` at the one in service and keeps the data in
+`/var/lib/silene`. On upgrade, `install.sh` copies the new version beside
+the others and hands over, as root, to the new version's:
+
+```bash
+/opt/silene/<new>/bin/silene update apply --install-root /opt/silene --new <new> \
+    --home /var/lib/silene --service silene.service --user silene --group silene \
+    --health-url http://127.0.0.1:8000/v1/livez [--health-timeout 60]
+```
+
+1. `systemctl stop silene.service`;
+2. as `silene`, `silene update migrate` (backup, migrations, restore on
+   failure); on failure, the service is started again, still on the
+   previous version (exit 1);
+3. `current` is switched to the new version with one atomic rename,
+   the service started, and `/v1/livez` polled for `--health-timeout`
+   seconds;
+4. no answer: stop, `silene update restore` of that backup as `silene`,
+   `current` switched back, service started and checked (exit 2).
+
+It prints one JSON line (`status`, `previous`, `new`, `serving`, `backup`,
+`detail`). Exit codes: 0 updated, 1 migration failed (data restored,
+previous version serving), 2 rolled back (new version unhealthy,
+previous version serving), 3 the automatic rollback failed or the
+previous version does not answer (manual intervention), 4 refused,
+nothing changed. To go back later by hand: stop the service, run
+`sudo -u silene /opt/silene/current/bin/silene update restore --backup
+<path from the report>`, point `current` back, start the service.
