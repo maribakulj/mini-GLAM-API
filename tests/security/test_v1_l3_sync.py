@@ -726,3 +726,76 @@ def test_the_scheduler_queues_due_sources_as_jobs(enabled_store: JobExecutor) ->
         again = container.store.get_import_source(src.id)
         assert again is not None and again.next_run_at is not None
         assert again.next_run_at > "2001"
+
+
+# ---------------------------------------------------------------------------
+# A publication change after a synchronisation (I-15)
+# ---------------------------------------------------------------------------
+
+
+def test_an_incremental_refuses_a_generation_built_with_another_publication(
+    state: SQLiteStore, mirror: MirrorStore
+) -> None:
+    repo = Repository({None: _list_records([_record("oai:1", "Un")])})
+    h = Harness(state, mirror, _config(), repo)
+    assert h.oai("full").state == "activated"
+    h.config = _config(fields={"id": {"display": True}, "type": {"display": True}})
+    job = h.oai("incremental")
+    assert job.state == "failed"
+    assert job.error_code == "resync_required"
+
+
+def test_a_publication_change_during_a_job_fails_it(
+    state: SQLiteStore, mirror: MirrorStore
+) -> None:
+    repo = Repository(
+        {
+            None: _list_records([_record("oai:1", "Un")], token="p2"),
+            "p2": _list_records([_record("oai:2", "Deux")], token=""),
+        }
+    )
+    h = Harness(state, mirror, _config(), repo)
+    original = repo.handler
+
+    def change_on_second_page(request: httpx.Request) -> httpx.Response:
+        if dict(request.url.params).get("resumptionToken") == "p2":
+            h.config = _config(fields={"id": {"display": True}, "type": {"display": True}})
+        return original(request)
+
+    repo.handler = change_on_second_page  # type: ignore[method-assign]
+    job = h.oai("full")
+    assert job.state == "failed"
+    assert job.error_code == "projection_changed"
+    assert mirror.active_generation("source-1") is None
+
+
+def test_a_local_rebuild_applies_a_withdrawal_without_the_source(
+    state: SQLiteStore, mirror: MirrorStore
+) -> None:
+    repo = Repository({None: _list_records([_record("oai:1", "Un"), _record("oai:2", "Deux")])})
+    h = Harness(state, mirror, _config(), repo)
+    assert h.oai("full").state == "activated"
+    first = mirror.active_generation("source-1")
+    assert first is not None
+    before = len(repo.requests)
+    h.config = _config(fields={"id": {"display": True}, "type": {"display": True}})
+    job = h.run("source-1", mode="rebuild")
+    assert job.state == "activated", job.errors
+    assert len(repo.requests) == before  # nothing asked of the source
+    rebuilt = mirror.active_generation("source-1")
+    assert rebuilt is not None and rebuilt.gen_id != first.gen_id
+    from app.sync.projection import fingerprint
+
+    assert rebuilt.fingerprint == fingerprint(h.config)
+    # Visibility was checked by the full: the rebuild inherits the date.
+    assert rebuilt.visibility_checked_at == first.visibility_checked_at
+    stored = [
+        json.loads(r[0])
+        for r in mirror.reader().execute(
+            "SELECT record_json FROM documents WHERE gen_id = ?", (rebuilt.gen_id,)
+        )
+    ]
+    assert stored and all("title" not in r for r in stored)
+    # The withdrawn field is no longer searchable either.
+    hits = mirror.reader().execute("SELECT COUNT(*) FROM fts WHERE fts MATCH '\"Un\"'").fetchone()
+    assert hits[0] == 0

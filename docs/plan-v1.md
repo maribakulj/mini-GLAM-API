@@ -233,7 +233,7 @@ Sous-lots (boucle autonome) :
 - [ ] **L3-e** câblage du miroir : l'API publique sert le magasin, OAI sortant `deletedRecord=persistent` avec datestamps de commit (I-7, DP-9), fraîcheur de visibilité de 24 h et suspension au-delà (I-6).
   Arbitrage I-15 (sous-agent Opus). Étapes :
   - [x] lecture des notices stockées filtrée par la publication en vigueur, portée par `@collection`, datestamps stables et datés à l'activation ; requêtes OAI du magasin. — bcf3ac8, 98dc9ab
-  - [ ] **L3-e1** mode `backend.type: mirror` (bloc sans URL ni index ni identifiants, `mirror.enabled` supprimé, adaptateur miroir, `readyz` sans moteur, `409 mirror_empty`, réglages OAI du mode direct).
+  - [x] **L3-e1** mode `backend.type: mirror` (bloc sans URL ni index ni identifiants, `mirror.enabled` supprimé, adaptateur miroir, `readyz` sans moteur, `409 mirror_empty`, réglages OAI du mode direct). — bf8d886
   - [ ] **L3-e2** empreinte de projection par génération, garde de lecture (`503 publication_rebuilding`), reconstruction locale ou resynchronisation lancée d'office, `409 resync_required`.
   - [ ] **L3-e3** fraîcheur de visibilité (`visibility_checked_at`, `full` à 75 % du délai, suspension automatique, reprise refusée `409 visibility_stale`, fichiers exemptés).
   - [ ] **L3-e4** OAI sortant sur le magasin (`deletedRecord=persistent`, sets = collections, tombstones dans toutes les listes, borne `min(until, maintenant)` avec attente de la transaction ouverte).

@@ -103,9 +103,7 @@ def store(tmp_path: Path) -> Iterator[MirrorStore]:
 
 def _publish(store: MirrorStore, *docs: dict[str, Any], source: str = "s") -> Generation:
     writer = MirrorWriter(store, IndexSpec(search=("title",), values=()))
-    gen = Generation(
-        source, store.begin_generation(source, policy_revision=1, mapping_fingerprint="m")
-    )
+    gen = Generation(source, store.begin_generation(source, policy_revision=1, fingerprint="m"))
     writer.apply(gen, ChangeBatch(upserts=docs))
     writer.activate(gen)
     return gen
@@ -168,9 +166,7 @@ def test_oai_get_record_answers_a_deletion_and_never_a_private_id(store: MirrorS
     # Built but never activated, then replaced without it: never served,
     # so its identifier leaves no trace anywhere (I-7 canary).
     writer = MirrorWriter(store, IndexSpec(search=("title",), values=()))
-    hidden = Generation(
-        "t", store.begin_generation("t", policy_revision=1, mapping_fingerprint="m")
-    )
+    hidden = Generation("t", store.begin_generation("t", policy_revision=1, fingerprint="m"))
     writer.apply(hidden, ChangeBatch(upserts=(_doc("9"),)))
     store.fail(hidden.number)
     _publish(store, _doc("8"), source="t")
@@ -227,13 +223,20 @@ def mirror_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Mir
 
 
 def _sync(store: MirrorStore, *docs: dict[str, Any]) -> None:
+    """A generation built with the live publication, as a job would."""
     from app.dependencies import container
+    from app.sync.projection import canonical, fingerprint, projection_spec
     from app.sync.task import index_spec
 
-    writer = MirrorWriter(store, index_spec(container.config))
-    gen = Generation(
-        "source-1", store.begin_generation("source-1", policy_revision=1, mapping_fingerprint="m")
+    cfg = container.config
+    writer = MirrorWriter(store, index_spec(cfg))
+    number = store.begin_generation(
+        "source-1",
+        policy_revision=1,
+        fingerprint=fingerprint(cfg),
+        projection=canonical(projection_spec(cfg)),
     )
+    gen = Generation("source-1", number)
     writer.apply(gen, ChangeBatch(upserts=docs))
     writer.activate(gen)
 
@@ -295,3 +298,267 @@ def test_publishing_the_mirror_needs_something_synchronised(mirror_mode: MirrorS
     # No engine is asked: the store answers for itself.
     service.apply_config(publish())
     assert container.config_manager.config.publication.status == "public"
+
+
+# ---------------------------------------------------------------------------
+# Projection fingerprint, read guard and catch-up (I-15)
+# ---------------------------------------------------------------------------
+
+
+def test_the_fingerprint_follows_what_is_stored_only() -> None:
+    from app.sync.projection import fingerprint
+
+    base = published()
+    same = published(status="private")
+    same.publication.scope.collections[0].label = "Autre libellé"
+    assert fingerprint(base) == fingerprint(same)
+    narrower = published(fields={"id": {"display": True}, "type": {"display": True}})
+    assert fingerprint(narrower) != fingerprint(base)
+    other_visibility = published(
+        scope={"visibility": {"strategy": "field_predicate", "field": "rights", "values": ["x"]}}
+    )
+    assert fingerprint(other_visibility) != fingerprint(base)
+
+
+@pytest.mark.parametrize(
+    ("change", "kind"),
+    [
+        ({"fields": {"id": {"display": True}, "type": {"display": True}}}, "local"),
+        (
+            {
+                "fields": {
+                    "id": {"display": True},
+                    "type": {"display": True},
+                    "title": {"display": True, "search": True, "sort": True, "suggest": True},
+                    "description": {"display": True, "search": True},
+                    "creators": {"display": True, "search": True, "facet": True},
+                }
+            },
+            "local",
+        ),
+        (
+            {
+                "scope": {
+                    "visibility": {
+                        "strategy": "field_predicate",
+                        "field": "rights",
+                        "values": ["x"],
+                    }
+                }
+            },
+            "resync",
+        ),
+        (
+            {
+                "scope": {
+                    "visibility": {
+                        "strategy": "verified_public_surface",
+                        "evidence": "verified on the staging alias",
+                    },
+                    "collections": [
+                        {"id": "main", "label": "Main"},
+                        {"id": "maps", "label": "Maps"},
+                    ],
+                }
+            },
+            "resync",
+        ),
+    ],
+)
+def test_what_a_change_needs_to_catch_up(change: dict[str, Any], kind: str) -> None:
+    from app.sync.projection import canonical, projection_spec, rebuild_kind
+
+    built = canonical(projection_spec(published()))
+    assert rebuild_kind(built, projection_spec(published(**change))) == kind
+
+
+def test_a_new_displayed_field_needs_the_source() -> None:
+    from app.sync.projection import canonical, projection_spec, rebuild_kind
+
+    narrow = published(fields={"id": {"display": True}, "type": {"display": True}})
+    assert rebuild_kind(canonical(projection_spec(narrow)), projection_spec(published())) == (
+        "resync"
+    )
+    assert rebuild_kind("{}", projection_spec(published())) == "resync"
+
+
+@pytest.fixture
+def local_jobs(mirror_mode: MirrorStore, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """Jobs run when the test says so: no worker thread, even after a reload."""
+    import functools
+
+    import app.dependencies as deps
+    from app.dependencies import container
+    from app.jobs.executor import JobExecutor
+
+    monkeypatch.setattr(deps, "JobExecutor", functools.partial(JobExecutor, start_thread=False))
+    previous = container._jobs
+    container._jobs = None
+
+    class Live:
+        @property
+        def repository(self) -> Any:
+            return container.jobs.repository
+
+        def run_next(self) -> bool:
+            return container.jobs.run_next()
+
+    yield Live()
+    container._jobs = previous
+
+
+def test_a_withdrawal_stops_service_until_the_store_is_rebuilt(
+    mirror_mode: MirrorStore, local_jobs: Any
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.config.models import AppConfig
+    from app.dependencies import container
+    from app.main import app
+    from app.publication import service
+
+    _sync(mirror_mode, _stored("1", "Les Misérables", description="Roman de Hugo"))
+    client = TestClient(app)
+    assert client.get("/v1/search", params={"q": "roman"}).json()["total"] == 1
+
+    data = container.config_manager.config.model_dump(mode="python")
+    del data["publication"]["fields"]["description"]
+    service.apply_config(AppConfig.model_validate(data))
+    # Never the old projection, never a partial one: 503 until rebuilt.
+    blocked = client.get("/v1/search", params={"q": "roman"})
+    assert blocked.status_code == 503
+    assert blocked.json()["error"]["code"] == "publication_rebuilding"
+    assert blocked.headers["Retry-After"]
+    assert client.get("/v1/readyz").status_code == 503
+    # The apply queued a local rebuild.
+    assert [j.params["mode"] for j in local_jobs.repository.recent()] == ["rebuild"]
+    assert local_jobs.run_next()
+    assert client.get("/v1/search", params={"q": "roman"}).json()["total"] == 0
+    record = client.get("/v1/records/pub-1").json()
+    assert record.get("description") is None
+    from app.public_api import routes
+
+    routes._readiness["at"] = 0.0  # readiness answers are cached a few seconds
+    assert client.get("/v1/readyz").status_code == 200
+
+
+def test_a_file_source_built_with_another_publication_waits_for_an_upload(
+    mirror_mode: MirrorStore, local_jobs: Any
+) -> None:
+    from app.dependencies import container
+    from app.sync.maintenance import maintain_live, source_states
+
+    _sync(mirror_mode, _stored("1", "Un"))
+    container.config.publication.scope.visibility.evidence = "changed, not stored"
+    # Labels and evidence change nothing stored.
+    assert maintain_live() == []
+    container.config.mapping["title"].source = "titre"
+    assert maintain_live() == []  # a file: nothing can be fetched
+    states = source_states(container.config, mirror_mode.active_generations(), kinds={})
+    assert [s.state for s in states] == ["reupload_required"]
+
+
+# ---------------------------------------------------------------------------
+# Visibility freshness (I-6, I-15)
+# ---------------------------------------------------------------------------
+
+
+def _harvested(store: MirrorStore, checked_at: str) -> None:
+    from app.dependencies import container
+    from app.sync.projection import canonical, fingerprint, projection_spec
+
+    cfg = container.config
+    src = container.store.add_import_source(
+        label="oai", kind="oaipmh", url="https://oai.example.org/oai"
+    )
+    source = f"source-{src.id}"
+    writer = MirrorWriter(store, IndexSpec(search=("title",), values=()))
+    number = store.begin_generation(
+        source,
+        policy_revision=1,
+        fingerprint=fingerprint(cfg),
+        projection=canonical(projection_spec(cfg)),
+        visibility_checked_at=checked_at,
+    )
+    writer.apply(Generation(source, number), ChangeBatch(upserts=(_stored("1", "Un"),)))
+    writer.activate(Generation(source, number))
+
+
+def test_a_stale_visibility_check_suspends_the_publication(
+    mirror_mode: MirrorStore, local_jobs: Any
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.dependencies import container
+    from app.errors import AppError
+    from app.main import app
+    from app.publication import service
+    from app.sync.maintenance import maintain_live
+
+    _harvested(mirror_mode, "2000-01-01T00:00:00.000Z")
+    client = TestClient(app)
+    refused = client.get("/v1/search", params={"q": "un"})
+    assert refused.status_code == 503
+    assert refused.json()["error"]["code"] == "publication_suspended"
+    queued = maintain_live()
+    # A full is queued, and the publication is suspended with its reason.
+    assert [j.params["mode"] for j in local_jobs.repository.recent()] == ["full"]
+    assert len(queued) == 1
+    pub = container.config_manager.config.publication
+    assert pub.status == "suspended"
+    assert pub.suspension_reason is not None and "visibility_stale" in pub.suspension_reason
+    with pytest.raises(AppError) as exc:
+        service.resume()
+    assert exc.value.code == "visibility_stale"
+
+
+def test_a_full_is_queued_before_the_deadline(mirror_mode: MirrorStore, local_jobs: Any) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from app.dependencies import container
+    from app.sync.maintenance import maintain_live
+
+    checked = datetime.now(timezone.utc) - timedelta(minutes=50)
+    _harvested(mirror_mode, checked.isoformat(timespec="milliseconds").replace("+00:00", "Z"))
+    # 50 minutes of 24 hours: nothing to do yet.
+    assert maintain_live() == []
+    # 50 minutes of 1 hour: past 75 %, before the deadline.
+    container.config.mirror.visibility_max_age_hours = 1
+    assert len(maintain_live()) == 1
+    assert [j.params["mode"] for j in local_jobs.repository.recent()] == ["full"]
+    assert container.config_manager.config.publication.status == "public"
+    # Already queued: not twice.
+    assert maintain_live() == []
+
+
+def test_a_file_snapshot_never_expires(mirror_mode: MirrorStore, local_jobs: Any) -> None:
+    from app.dependencies import container
+    from app.sync.maintenance import maintain_live
+    from app.sync.projection import serving_problem
+
+    _sync(mirror_mode, _stored("1", "Un"))
+    assert serving_problem(container.config, mirror_mode.active_generations()) is None
+    assert maintain_live() == []
+    assert container.config_manager.config.publication.status == "public"
+
+
+def test_the_admin_status_tells_each_source_state(
+    mirror_mode: MirrorStore, local_jobs: Any
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.dependencies import container
+    from app.main import app
+
+    _sync(mirror_mode, _stored("1", "Un"))
+    headers = {"x-api-key": container.api_keys.default_admin_key}
+    body = TestClient(app).get("/admin/v1/status", headers=headers).json()
+    assert body["mirror"]["sources"] == [
+        {
+            "source_id": "source-1",
+            "state": "serving",
+            "records": 1,
+            "visibility_checked_at": None,
+            "visibility_deadline": None,
+        }
+    ]

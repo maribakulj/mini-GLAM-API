@@ -26,6 +26,16 @@ def _container_store() -> MirrorStore:
     return container.mirror_store
 
 
+def _container_guard() -> None:
+    """The live publication may be served from the store now (I-15)."""
+    from app.dependencies import container
+    from app.sync.projection import serving_problem
+
+    problem = serving_problem(container.config, container.mirror_store.active_generations())
+    if problem is not None:
+        raise problem
+
+
 def build_adapter(config: AppConfig) -> BackendAdapter:
     """Return a fully-configured adapter for the active backend type."""
     backend = config.backend
@@ -66,7 +76,11 @@ def build_adapter(config: AppConfig) -> BackendAdapter:
     if backend.type == "mirror":
         from app.adapters.mirror.adapter import MirrorAdapter
 
-        return MirrorAdapter(_container_store, max_buckets_per_facet=profile.max_buckets_per_facet)
+        return MirrorAdapter(
+            _container_store,
+            max_buckets_per_facet=profile.max_buckets_per_facet,
+            guard=_container_guard,
+        )
     # BackendType is a Literal, so this branch is unreachable at runtime;
     # keeping the raise makes the factory robust to future additions to
     # the Literal that forget to update this file.

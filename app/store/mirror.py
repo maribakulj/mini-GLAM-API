@@ -42,10 +42,12 @@ class Generation:
     source_id: str
     state: GenerationState
     policy_revision: int
-    mapping_fingerprint: str
+    fingerprint: str
     created_at: str
     activated_at: str | None
     record_count: int
+    projection: str = "{}"
+    visibility_checked_at: str | None = None
 
 
 def _private_file(path: Path) -> None:
@@ -154,10 +156,12 @@ class MirrorStore:
             source_id=str(row["source_id"]),
             state=row["state"],
             policy_revision=int(row["policy_revision"]),
-            mapping_fingerprint=str(row["mapping_fingerprint"]),
+            fingerprint=str(row["fingerprint"]),
             created_at=str(row["created_at"]),
             activated_at=row["activated_at"],
             record_count=int(row["record_count"]),
+            projection=str(row["projection"]),
+            visibility_checked_at=row["visibility_checked_at"],
         )
 
     def generation(self, gen_id: int) -> Generation:
@@ -183,16 +187,42 @@ class MirrorStore:
         return self._generation(row) if row is not None else None
 
     def begin_generation(
-        self, source_id: str, *, policy_revision: int, mapping_fingerprint: str
+        self,
+        source_id: str,
+        *,
+        policy_revision: int,
+        fingerprint: str,
+        projection: str = "{}",
+        visibility_checked_at: str | None = None,
     ) -> int:
-        """A new ``building`` generation; invisible until activated."""
+        """A new ``building`` generation; invisible until activated.
+
+        ``fingerprint`` and ``projection`` say which publication built it
+        (I-15); ``visibility_checked_at`` when visibility was last checked
+        at the source (I-6), ``None`` for a file snapshot.
+        """
         with self.write() as conn:
             cursor = conn.execute(
-                "INSERT INTO generations (source_id, state, policy_revision, "
-                "mapping_fingerprint, created_at) VALUES (?, 'building', ?, ?, ?)",
-                (source_id, policy_revision, mapping_fingerprint, now_iso()),
+                "INSERT INTO generations (source_id, state, policy_revision, fingerprint, "
+                "projection, visibility_checked_at, created_at) "
+                "VALUES (?, 'building', ?, ?, ?, ?, ?)",
+                (
+                    source_id,
+                    policy_revision,
+                    fingerprint,
+                    projection,
+                    visibility_checked_at,
+                    now_iso(),
+                ),
             )
             return int(cursor.lastrowid or 0)
+
+    def active_generations(self) -> list[Generation]:
+        rows = self.reader().execute(
+            "SELECT g.* FROM active_generation a JOIN generations g USING (gen_id) "
+            "ORDER BY a.source_id"
+        )
+        return [self._generation(r) for r in rows]
 
     def _transition(self, gen_id: int, allowed: set[str], target: GenerationState) -> None:
         with self.write() as conn:

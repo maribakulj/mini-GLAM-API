@@ -56,9 +56,7 @@ def writer(store: MirrorStore) -> MirrorWriter:
 
 
 def _generation(store: MirrorStore, source: str = "s") -> Generation:
-    return Generation(
-        source, store.begin_generation(source, policy_revision=1, mapping_fingerprint="m")
-    )
+    return Generation(source, store.begin_generation(source, policy_revision=1, fingerprint="m"))
 
 
 CORPUS = [

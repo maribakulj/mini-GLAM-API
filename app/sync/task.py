@@ -42,9 +42,12 @@ from app.store.mirror import MirrorStore
 from app.store.writer import IndexSpec, MirrorWriter
 from app.sync.files import iter_file
 from app.sync.harvest import harvest_pages, incremental_from
+from app.sync.projection import canonical, fingerprint, projection_spec
 
-NEW_GENERATION_MODES = frozenset({"full", "replace"})
-SYNC_MODES = frozenset({"full", "incremental", "replace", "upsert"})
+# ``rebuild``: a new generation from the active one's stored records, for a
+# publication change that needs nothing from the source (I-15).
+NEW_GENERATION_MODES = frozenset({"full", "replace", "rebuild"})
+SYNC_MODES = frozenset({"full", "incremental", "replace", "upsert", "rebuild"})
 
 
 def index_spec(config: AppConfig) -> IndexSpec:
@@ -181,6 +184,20 @@ class MirrorSyncTask:
 
     # -- generation --------------------------------------------------------
 
+    def _visibility_checked_at(self) -> str | None:
+        """When this job checks visibility at the source (I-6, I-15).
+
+        A full harvest checks every record: its start (the job's creation,
+        resumes included, so never later than the harvest). A file is a
+        snapshot (``None``); a local rebuild inherits the active date.
+        """
+        if self.mode == "full":
+            return self.job.created_at
+        if self.mode == "rebuild":
+            active = self.store.active_generation(self.job.source_id)
+            return active.visibility_checked_at if active is not None else None
+        return None
+
     def _generation(self, ctx: JobContext, config: AppConfig) -> Generation:
         source = self.job.source_id
         if self.mode in NEW_GENERATION_MODES:
@@ -189,10 +206,9 @@ class MirrorSyncTask:
                 number = self.store.begin_generation(
                     source,
                     policy_revision=config.publication.revision,
-                    mapping_fingerprint=json.dumps(
-                        {k: v.model_dump(mode="json") for k, v in config.mapping.items()},
-                        sort_keys=True,
-                    )[:4000],
+                    fingerprint=fingerprint(config),
+                    projection=canonical(projection_spec(config)),
+                    visibility_checked_at=self._visibility_checked_at(),
                 )
                 ctx.progress(generation=number)
             return Generation(source, number)
@@ -201,6 +217,15 @@ class MirrorSyncTask:
             raise AppError(
                 "no_active_generation",
                 "Nothing published from this source yet: run a full synchronisation first",
+                status_code=409,
+            )
+        if active.fingerprint != fingerprint(config):
+            # Rows projected now would join rows projected with another
+            # publication in one generation (I-15).
+            raise AppError(
+                "resync_required",
+                "The publication changed since this source was synchronised: "
+                "a full synchronisation (or a new upload) is needed",
                 status_code=409,
             )
         ctx.progress(generation=active.gen_id)
@@ -285,17 +310,30 @@ class MirrorSyncTask:
 
     # -- the task ----------------------------------------------------------
 
+    def _check_projection(self, built_with: str) -> None:
+        if fingerprint(self.config()) != built_with:
+            raise AppError(
+                "projection_changed",
+                "The publication changed during the synchronisation: it will run again",
+                status_code=409,
+            )
+
     def run(self, ctx: JobContext) -> None:
         config = self.config()
-        projector = Projector(config)
+        built_with = fingerprint(config)
         writer = MirrorWriter(self.store, index_spec(config))
         gen = self._generation(ctx, config)
+        if self.mode == "rebuild":
+            self._rebuild(ctx, config, writer, gen, built_with)
+            return
+        projector = Projector(config)
         resume = json.loads(ctx.job.checkpoint) if ctx.job.checkpoint else {}
         is_file = "file_path" in self.params
         pages = self._file_pages(resume) if is_file else self._oai_pages(gen, resume)
         started = resume.get("started")
         for page in pages:
             ctx.check()
+            self._check_projection(built_with)
             upserts: list[dict[str, Any]] = []
             deletions = list(page.deletions)
             excluded = invalid = 0
@@ -337,6 +375,85 @@ class MirrorSyncTask:
         done: dict[str, Any] = {"complete": True}
         if started:
             done["harvested_until"] = started
+        writer.apply(gen, ChangeBatch(), checkpoint=json.dumps(done, sort_keys=True))
+
+    def _rebuild(
+        self,
+        ctx: JobContext,
+        config: AppConfig,
+        writer: MirrorWriter,
+        gen: Generation,
+        built_with: str,
+    ) -> None:
+        """A new generation from the active one's records, with nothing fetched.
+
+        Each stored record is read back through the live display approval
+        and keeps only the live collections it belonged to; one in none of
+        them is left out (a deletion once activated).
+        """
+        from app.adapters.mirror.records import MirrorRecordView
+        from app.store.writer import COLLECTION_FIELD
+
+        active = self.store.active_generation(self.job.source_id)
+        if active is None:
+            raise AppError("no_active_generation", "Nothing to rebuild", status_code=409)
+        view = MirrorRecordView(config.publication)
+        wanted = [c.id for c in config.publication.scope.collections]
+        db = self.store.reader()
+        offset = int(json.loads(ctx.job.checkpoint).get("offset", 0)) if ctx.job.checkpoint else 0
+        size = config.mirror.page_size
+        while True:
+            ctx.check()
+            self._check_projection(built_with)
+            rows = db.execute(
+                "SELECT rowid, source_record_id, record_json FROM documents WHERE gen_id = ? "
+                "ORDER BY rowid LIMIT ? OFFSET ?",
+                (active.gen_id, size, offset),
+            ).fetchall()
+            if not rows:
+                break
+            upserts: list[dict[str, Any]] = []
+            excluded = 0
+            for rowid, source_record_id, record_json in rows:
+                held = {
+                    str(r[0])
+                    for r in db.execute(
+                        "SELECT value FROM doc_values WHERE rowid = ? AND field = ?",
+                        (rowid, COLLECTION_FIELD),
+                    )
+                }
+                collections = [c for c in wanted if c in held]
+                if not collections:
+                    excluded += 1
+                    continue
+                record = view.map_record(json.loads(record_json)).model_dump(
+                    mode="json", exclude_none=True
+                )
+                upserts.append(
+                    {
+                        "source_record_id": source_record_id,
+                        "record": record,
+                        "collections": collections,
+                    }
+                )
+            offset += len(rows)
+            checkpoint = json.dumps({"offset": offset}, sort_keys=True)
+            result = writer.apply(gen, ChangeBatch(upserts=tuple(upserts)), checkpoint=checkpoint)
+            ctx.progress(
+                checkpoint=checkpoint,
+                counters={
+                    "read": len(rows),
+                    "accepted": result.accepted,
+                    "excluded": excluded,
+                    "invalid": result.rejected,
+                    "deleted": 0,
+                },
+            )
+        # What the source harvest last reached carries over (incrementals).
+        previous = self._last_harvest(Generation(active.source_id, active.gen_id))
+        done: dict[str, Any] = {"complete": True}
+        if previous:
+            done["harvested_until"] = previous
         writer.apply(gen, ChangeBatch(), checkpoint=json.dumps(done, sort_keys=True))
 
     def _check_capacity(self, config: AppConfig, gen: Generation, adding: int) -> None:

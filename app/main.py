@@ -44,6 +44,7 @@ from app.public_api.routes import router as public_router
 from app.runtime_paths import check_rate_limit_worker_safety, is_production
 from app.scheduler import Scheduler
 from app.storage.sqlite_store import ImportSource
+from app.sync.maintenance import maintain_live
 from app.tracing import configure_tracing
 
 configure_logging()
@@ -122,6 +123,7 @@ def build_scheduler() -> Scheduler:
         store=lambda: container.store,
         submit=_scheduled_submit,
         is_enabled=lambda: container.config_manager.config.mirror_mode,
+        maintain=maintain_live,
     )
 
 

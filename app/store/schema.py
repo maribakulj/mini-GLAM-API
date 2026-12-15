@@ -40,7 +40,13 @@ def _v1(conn: sqlite3.Connection) -> None:
             state TEXT NOT NULL
                 CHECK (state IN ('building', 'ready', 'active', 'retired', 'failed')),
             policy_revision INTEGER NOT NULL,
-            mapping_fingerprint TEXT NOT NULL,
+            -- SHA-256 of the projection the generation was built with (I-15),
+            -- and that projection, to tell a local rebuild from a resync.
+            fingerprint TEXT NOT NULL,
+            projection TEXT NOT NULL DEFAULT '{}',
+            -- Start of the full job that last checked visibility at the
+            -- source (I-6, I-15); NULL for a file snapshot.
+            visibility_checked_at TEXT,
             created_at TEXT NOT NULL,
             activated_at TEXT,
             record_count INTEGER NOT NULL DEFAULT 0

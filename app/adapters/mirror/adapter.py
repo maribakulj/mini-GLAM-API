@@ -99,11 +99,19 @@ class MirrorAdapter:
         store: MirrorStore | Callable[[], MirrorStore],
         *,
         max_buckets_per_facet: int = MAX_BUCKETS,
+        guard: Callable[[], None] | None = None,
     ) -> None:
         # A callable opens the store on first use (the container's, with its
         # local-disk check and instance lock), not when the adapter is built.
         self._store_ref = store
         self.max_buckets_per_facet = max(1, int(max_buckets_per_facet))
+        # Raises when the store must not serve now (I-15): checked before
+        # every public read, so the publication is whole or not served.
+        self._guard = guard
+
+    def check_servable(self) -> None:
+        if self._guard is not None:
+            self._guard()
 
     @property
     def store(self) -> MirrorStore:
@@ -171,6 +179,7 @@ class MirrorAdapter:
     # -- reads -------------------------------------------------------------
 
     def search(self, query: AuthorizedQuery) -> SearchPage:
+        self.check_servable()
         where, match = self._where(query)
         q = query.query
         order, order_params = self._order(q.sort, match)
@@ -205,11 +214,13 @@ class MirrorAdapter:
         return out
 
     def get_facets(self, query: AuthorizedQuery) -> FacetCounts:
+        self.check_servable()
         where, _ = self._where(query)
         return self._facets(where, query.query.facets)
 
     def get_record(self, record_id: str, scope: PublicationScope) -> Document | None:
         """Out of scope and missing are the same ``None`` (SEC-03)."""
+        self.check_servable()
         where = _Where()
         where.parts.append("d.public_id = ?")
         where.params.append(record_id)
@@ -230,6 +241,7 @@ class MirrorAdapter:
 
         One minimal document ``{field: value}`` per distinct value (L2-a).
         """
+        self.check_servable()
         prefix = normalize(suggestion.prefix)
         if not prefix:
             return []
@@ -286,8 +298,9 @@ class MirrorAdapter:
         }
 
     def ready(self) -> bool:
-        """The store opens and publishes at least one source (no engine call)."""
+        """The store opens, publishes a source and may serve it (no engine call)."""
         try:
+            self.check_servable()
             return bool(self._active())
         except (AppError, sqlite3.Error):
             return False

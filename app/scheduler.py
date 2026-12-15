@@ -78,11 +78,14 @@ class Scheduler:
         submit: Callable[[ImportSource], int],
         tick_seconds: float = 60.0,
         is_enabled: Callable[[], bool] | None = None,
+        maintain: Callable[[], object] | None = None,
     ) -> None:
         # A callable follows the live store across configuration reloads.
         self._store_ref = store
         self._submit = submit
         self._is_enabled = is_enabled
+        # Each tick first keeps the store servable (rebuilds, freshness, I-15).
+        self._maintain = maintain
         self._tick_seconds = max(1.0, float(tick_seconds))
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -141,6 +144,11 @@ class Scheduler:
 
         if self._is_enabled is not None and not self._is_enabled():
             return []
+        if self._maintain is not None:
+            try:
+                self._maintain()
+            except Exception:
+                logger.exception("scheduler_maintenance_failed")
         current = now or datetime.now(timezone.utc)
         current_iso = current.isoformat()
         due = self._store.list_due_import_sources(now=current_iso)

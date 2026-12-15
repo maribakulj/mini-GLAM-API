@@ -122,7 +122,7 @@ def test_the_read_path_cannot_write(store: MirrorStore) -> None:
 
 
 def test_a_generation_is_invisible_until_activated(store: MirrorStore) -> None:
-    gen = store.begin_generation("s", policy_revision=1, mapping_fingerprint="m1")
+    gen = store.begin_generation("s", policy_revision=1, fingerprint="m1")
     _add(store, gen, "a")
     _add(store, gen, "b")
     assert _visible(store) == []
@@ -135,11 +135,11 @@ def test_a_generation_is_invisible_until_activated(store: MirrorStore) -> None:
 
 
 def test_activation_retires_and_purges_the_previous_generation(store: MirrorStore) -> None:
-    first = store.begin_generation("s", policy_revision=1, mapping_fingerprint="m1")
+    first = store.begin_generation("s", policy_revision=1, fingerprint="m1")
     _add(store, first, "a")
     store.mark_ready(first)
     store.activate(first)
-    second = store.begin_generation("s", policy_revision=2, mapping_fingerprint="m1")
+    second = store.begin_generation("s", policy_revision=2, fingerprint="m1")
     _add(store, second, "b")
     store.mark_ready(second)
     assert store.activate(second) == first
@@ -158,14 +158,14 @@ def test_activation_retires_and_purges_the_previous_generation(store: MirrorStor
 
 
 def test_only_a_ready_generation_activates(store: MirrorStore) -> None:
-    gen = store.begin_generation("s", policy_revision=1, mapping_fingerprint="m1")
+    gen = store.begin_generation("s", policy_revision=1, fingerprint="m1")
     with pytest.raises(AppError) as exc:
         store.activate(gen)
     assert exc.value.status_code == 409
 
 
 def test_a_failed_generation_is_purged_and_never_shown(store: MirrorStore) -> None:
-    gen = store.begin_generation("s", policy_revision=1, mapping_fingerprint="m1")
+    gen = store.begin_generation("s", policy_revision=1, fingerprint="m1")
     _add(store, gen, "a")
     store.fail(gen)
     assert store.generation(gen).state == "failed"
@@ -176,7 +176,7 @@ def test_a_failed_generation_is_purged_and_never_shown(store: MirrorStore) -> No
 
 
 def test_an_interrupted_write_leaves_nothing(store: MirrorStore) -> None:
-    gen = store.begin_generation("s", policy_revision=1, mapping_fingerprint="m1")
+    gen = store.begin_generation("s", policy_revision=1, fingerprint="m1")
     with pytest.raises(RuntimeError), store.write() as conn:
         conn.execute(
             "INSERT INTO documents (gen_id, source_id, source_record_id, public_id, "
@@ -188,7 +188,7 @@ def test_an_interrupted_write_leaves_nothing(store: MirrorStore) -> None:
 
 
 def test_identifiers_are_unique_per_generation(store: MirrorStore) -> None:
-    gen = store.begin_generation("s", policy_revision=1, mapping_fingerprint="m1")
+    gen = store.begin_generation("s", policy_revision=1, fingerprint="m1")
     _add(store, gen, "a")
     with pytest.raises(sqlite3.IntegrityError):
         _add(store, gen, "a")
