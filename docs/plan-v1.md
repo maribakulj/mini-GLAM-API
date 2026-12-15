@@ -379,7 +379,7 @@ Sous-lots :
   - `backend.url` est la racine du serveur, sans `/solr` ; une clé d'API (`auth.mode: api_key`) est refusée pour Solr ;
   - suite réelle : 77 réussis, 10 réservés à ES/OS avec leur raison (`_id`, `date_nanos`, `max_result_window`, alias…), 1 xfail strict jusqu'au profil de registre (L2-S-b), sur Solr 9.11.0 et 10.1.0 ; ES 8.15 et OS 2.19 : 74 réussis ;
   - `capability_check` ne tenait pas compte des champs multivalués pour les tris : traité en L2-S-b (Solr ne les refuse pas, il trie en silence sur la plus petite ou la plus grande valeur).
-- [ ] **L2-S-b** Détection `/solr/admin/info/system`, profil de registre (qualification et plages), niveaux, assistant et doc (README, INSTALL, CHANGELOG, compatibilité).
+- [x] **L2-S-b** (be07d86) Détection `/solr/admin/info/system`, profil de registre (qualification et plages), niveaux, assistant et doc (README, INSTALL, CHANGELOG, compatibilité).
 - Écarts L2-S-b :
   - plages fermées `9.11 ≤ v < 10` et `10.1 ≤ v < 11` : de la mineure testée à la majeure suivante, comme ES et OS ; 10.0, sous la mineure testée, est hors plage (C) ; preuve CI : *Integration (Solr 9.11)* et *(Solr 10.1)* vertes sur ba5e732 (77 réussis, 10 sautés, 1 xfail chacune), c032572 n'ayant pas été poussé seul ;
   - détection : la forme entière de `/solr/admin/info/system` est exigée (`responseHeader.status` 0, `mode` `std` ou `solrcloud`, `solr-spec-version` et `lucene-spec-version`) ; un `solr-spec-version` illisible donne `probable` ; le corpus remplace la réponse Solr documentée par celles, enregistrées, de 9.11.0 et 10.1.0 ;
