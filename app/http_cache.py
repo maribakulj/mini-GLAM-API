@@ -86,7 +86,7 @@ def _cache_control_directive(request: Request, max_age: int) -> str:
     # caches. A keyed request may have been allowed by the key's own
     # capabilities (csv, oai, search beyond ``anonymous_capabilities``): a
     # shared cache must never hand it to a caller without them.
-    status = container.config_manager.config.publication.status
+    status = container.config.publication.status
     anonymous = not request.headers.get("x-api-key")
     directive = "public" if status == "public" and anonymous else "private"
     return f"{directive}, max-age={max_age}"
@@ -105,14 +105,19 @@ def cacheable_response(
     media_type: str,
     headers: dict[str, str] | None = None,
 ) -> Response:
-    """Build the response for an already-rendered body; ``304`` if unchanged."""
+    """Build the response for an already-rendered body; ``304`` if unchanged.
+
+    Refuses (``503 publication_changed``) when the publication was
+    restricted while the body was being built (decision DP-12).
+    """
+    container.revalidate()
     response = Response(content=body, media_type=media_type, headers=headers)
-    cache_cfg = container.config_manager.config.cache
+    cache_cfg = container.config.cache
     if not cache_cfg.enabled:
         return response
     max_age = max(0, int(cache_cfg.public_max_age_seconds))
     response.headers["Cache-Control"] = _cache_control_directive(request, max_age)
-    etag = etag_for(kind, media_type, body, container.config_manager.config.publication.revision)
+    etag = etag_for(kind, media_type, body, container.config.publication.revision)
     response.headers["ETag"] = etag
     # The representation depends on content negotiation (JSON vs JSON-LD).
     response.headers["Vary"] = "Accept"

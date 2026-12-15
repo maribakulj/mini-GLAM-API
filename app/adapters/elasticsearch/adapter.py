@@ -253,14 +253,31 @@ class ElasticsearchAdapter:
     # between a handler reading ``container.adapter`` and entering
     # ``_request`` (which increments the in-flight counter).
     RETIRE_GRACE_SECONDS = 1.0
+    # Longest a retired adapter is kept for requests still holding it
+    # (decision DP-12): closed after this even if one is still running.
+    RETIRE_MAX_SECONDS = 30.0
+
+    def lease(self) -> None:
+        """A request holds this adapter for its whole duration (DP-12)."""
+        with self._inflight_lock:
+            self._inflight += 1
+
+    def release(self) -> None:
+        """The request that leased the adapter is done with it."""
+        with self._inflight_lock:
+            self._inflight = max(0, self._inflight - 1)
+        if self._retired_at is not None:
+            self._close_if_idle()
 
     def retire(self) -> None:
         """Stop being the live adapter; close once no request uses it.
 
         A config reload used to close the old ``httpx.Client`` at once,
         failing every request still waiting on the backend through it.
-        The client is now closed by the last in-flight request to finish,
-        or by a timer once the adapter has been idle for the grace period.
+        The client is now closed by the last in-flight request to finish
+        (a request leases its adapter for its whole duration, DP-12), or
+        by a timer once the adapter has been idle for the grace period,
+        and in any case :attr:`RETIRE_MAX_SECONDS` after retirement.
         """
         with self._inflight_lock:
             if self._retired_at is not None:
@@ -269,6 +286,21 @@ class ElasticsearchAdapter:
         timer = threading.Timer(self.RETIRE_GRACE_SECONDS, self._close_if_idle)
         timer.daemon = True
         timer.start()
+        deadline = threading.Timer(self.RETIRE_MAX_SECONDS, self._close_now)
+        deadline.daemon = True
+        deadline.start()
+
+    def _close_now(self) -> None:
+        """Close a retired adapter whatever still holds it (30 s at most)."""
+        with self._inflight_lock:
+            if self.client.is_closed:
+                return
+            if self._inflight > 0:
+                logger.warning("retired_adapter_closed_while_in_use", inflight=self._inflight)
+        try:
+            self.client.close()
+        except Exception:  # pragma: no cover - best effort
+            logger.exception("adapter_close_failed")
 
     def _close_if_idle(self) -> None:
         with self._inflight_lock:

@@ -118,7 +118,7 @@ def canary_index() -> Iterator[str]:
 
 
 def _serve(cfg: AppConfig) -> None:
-    container.config_manager._config = cfg
+    container.config = cfg
     container.adapter = build_adapter(cfg)
     container.mapper = SchemaMapper(cfg)
     container.policy = QueryPolicyEngine(cfg)

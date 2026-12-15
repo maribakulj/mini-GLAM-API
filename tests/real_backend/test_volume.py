@@ -80,7 +80,7 @@ def live(volume_index: str) -> Iterator[TestClient]:
     profile = cfg.profiles[cfg.security_profile]
     profile.page_size_max = 100
     profile.max_depth = 2_000
-    container.config_manager._config = cfg
+    container.config = cfg
     container.adapter = build_adapter(cfg)
     container.mapper = SchemaMapper(cfg)
     container.policy = QueryPolicyEngine(cfg)

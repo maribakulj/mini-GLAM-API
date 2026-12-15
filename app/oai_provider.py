@@ -190,7 +190,7 @@ def _list_context() -> str:
     would resume a different list (or one wider than what is published
     now), so they are refused instead (decision DP-7, lot L1).
     """
-    cfg = container.config_manager.config
+    cfg = container.config
     base_id, _ = _repository_identity()
     datestamp_field, tiebreaker = _harvest_fields()
     material = json.dumps(
@@ -410,7 +410,7 @@ def _repository_identity() -> tuple[str, str]:
     config mutated in memory: the validator requires the identifier once
     OAI is enabled.
     """
-    cfg = container.config_manager.config
+    cfg = container.config
     name = cfg.oai.repository_name or cfg.publication.scope.collections[0].label
     return cfg.oai.repository_identifier or "silene.invalid", name
 
@@ -421,7 +421,7 @@ def _harvest_fields() -> tuple[str, str]:
     The config validator refuses ``oai.enabled`` without a datestamp
     field; this guard covers configs mutated in memory.
     """
-    cfg = container.config_manager.config
+    cfg = container.config
     field = cfg.effective_oai_datestamp_field()
     if not field:
         raise AppError(
@@ -584,7 +584,7 @@ def _verb_identify(request_url: str, params: dict[str, str]) -> str:
         f"<repositoryName>{_esc(repo_name)}</repositoryName>"
         f"<baseURL>{_esc(request_url.split('?', 1)[0])}</baseURL>"
         "<protocolVersion>2.0</protocolVersion>"
-        f"<adminEmail>{_esc(container.config_manager.config.oai.admin_email or '')}</adminEmail>"
+        f"<adminEmail>{_esc(container.config.oai.admin_email or '')}</adminEmail>"
         f"<earliestDatestamp>{_esc(earliest)}</earliestDatestamp>"
         "<deletedRecord>no</deletedRecord>"
         "<granularity>YYYY-MM-DDThh:mm:ssZ</granularity>"

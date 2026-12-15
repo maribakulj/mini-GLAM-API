@@ -324,7 +324,7 @@ def suggest(
     prefix, limit = container.policy.parse_suggest(request)
     _source_can("suggest")
     authorized = container.publication.authorize_suggestion(prefix, limit)
-    source = container.config_manager.config.suggest_source()
+    source = container.config.suggest_source()
     public_field = source[0] if source else ""
     wanted = prefix.lower()
     seen: list[str] = []
@@ -336,6 +336,7 @@ def suggest(
             )
             if matches and value not in seen:
                 seen.append(value)
+    container.revalidate()
     return {"q": prefix, "suggestions": seen[:limit]}
 
 
@@ -354,7 +355,7 @@ def whoami(
     The raw secret is never echoed back.
     """
     identity = authorize_public_caller(request, x_api_key, None)
-    publication = container.config_manager.config.publication
+    publication = container.config.publication
     if identity is None:
         client_ip = request.client.host if request.client else "anonymous"
         return {
@@ -389,7 +390,8 @@ def collections(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
     Published from config, never from the backend: the raw index name is
     an internal detail (audit 2026-12, P3.4).
     """
-    scope = container.config_manager.config.publication.scope
+    scope = container.config.publication.scope
+    container.revalidate()
     return {"collections": [{"id": c.id, "label": c.label} for c in scope.collections]}
 
 
@@ -434,6 +436,7 @@ def iiif_manifest_redirect(
             {"record_id": record_id},
             status_code=404,
         )
+    container.revalidate()
     return RedirectResponse(url=target, status_code=302)
 
 
@@ -446,8 +449,10 @@ def public_schema(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
     cannot serve is not listed either; ``unavailable`` names the missing
     capabilities.
     """
-    cfg = container.config_manager.config
-    return instance_contract.schema_payload(cfg, instance_contract.absent_capabilities())
+    cfg = container.config
+    payload = instance_contract.schema_payload(cfg, instance_contract.absent_capabilities())
+    container.revalidate()
+    return payload
 
 
 # ---------------------------------------------------------------------------
@@ -470,7 +475,7 @@ def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=No
 
     from app.oai_provider import build_request_url, handle
 
-    if not container.config_manager.config.oai.enabled:
+    if not container.config.oai.enabled:
         # The publication gate first, so the answer is the same as on any
         # other public route (503 while unpublished, 401 for a bad key).
         authorize_public_caller(request, x_api_key, None)
@@ -480,7 +485,7 @@ def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=No
     # A harvest lists every record in scope: the source must enumerate.
     _source_can("enumeration")
 
-    configured = container.config_manager.config.oai.base_url
+    configured = container.config.oai.base_url
     if configured:
         request_url = configured
     else:
@@ -501,4 +506,5 @@ def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=No
             status_code=503,
             headers={"Retry-After": str(OAI_RETRY_AFTER_SECONDS)},
         )
+    container.revalidate()
     return Response(content=body, media_type="text/xml; charset=utf-8")

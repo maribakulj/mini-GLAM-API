@@ -57,7 +57,7 @@ def authorize_public_caller(
         # The window length bounds the wait for every limiter backend
         # (in-memory or Redis): clients get a usable hint instead of
         # guessing (review follow-up: 429 carried no Retry-After).
-        window = container.config_manager.config.rate_limit.public_window_seconds
+        window = container.config.rate_limit.public_window_seconds
         raise AppError(
             "quota_exceeded",
             "Rate limit exceeded",

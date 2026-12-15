@@ -299,7 +299,7 @@ def test_public_401_counter_bumps_real_failures(client: TestClient) -> None:
     container.public_lockout = PublicAuthLockout(threshold=99, window_seconds=60)
     from app import dependencies as deps
 
-    deps.container.config_manager._config = cfg  # type: ignore[attr-defined]
+    deps.container.config = cfg  # type: ignore[attr-defined]
     try:
         resp = client.get("/v1/search?q=test")
         assert resp.status_code in (401, 200)

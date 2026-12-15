@@ -10,6 +10,7 @@ every active UI session for the key_id" live in exactly one place.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from app.auth.api_keys import ApiKey, ApiKeyManager
@@ -39,9 +40,19 @@ class ApiKeyService:
     flash messages.
     """
 
-    def __init__(self, manager: ApiKeyManager, store: SQLiteStore) -> None:
+    def __init__(
+        self,
+        manager: ApiKeyManager,
+        store: SQLiteStore,
+        *,
+        on_access_change: Callable[[], None] | None = None,
+    ) -> None:
         self._manager = manager
         self._store = store
+        # Called after any change that may restrict what a key reaches
+        # (status, capabilities, rotation): requests already running are
+        # then not answered (decision DP-12).
+        self._on_access_change = on_access_change or (lambda: None)
 
     # -- Validation ----------------------------------------------------------
     @staticmethod
@@ -103,6 +114,7 @@ class ApiKeyService:
             raise AppError(
                 "not_found", f"Unknown key label: {key_id}", {"key_id": key_id}, status_code=404
             )
+        self._on_access_change()
         return self.get_key(key_id)
 
     def rotate(self, key_id: str) -> KeyRotationResult:
@@ -119,6 +131,7 @@ class ApiKeyService:
         # the previous secret is now on borrowed time, so we kick them
         # explicitly to avoid a window where the old cookie still works.
         self._store.invalidate_sessions_for_key_id(key_id)
+        self._on_access_change()
         return KeyRotationResult(key_id=key_id, key=new_secret)
 
     def set_status(self, key_id: str, action: str) -> ApiKeyRecord:
@@ -151,6 +164,7 @@ class ApiKeyService:
             )
         if action in {"suspend", "revoke"}:
             self._store.invalidate_sessions_for_key_id(key_id)
+            self._on_access_change()
         # Return the up-to-date record so the caller can display the new
         # status without re-querying the full list.
         return self.get_key(key_id)

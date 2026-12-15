@@ -95,7 +95,7 @@ def live(corpus_index: str) -> Iterator[TestClient]:
     from app.main import app
 
     cfg = _corpus_config(corpus_index)
-    container.config_manager._config = cfg
+    container.config = cfg
     container.adapter = build_adapter(cfg)
     container.mapper = SchemaMapper(cfg)
     container.policy = QueryPolicyEngine(cfg)

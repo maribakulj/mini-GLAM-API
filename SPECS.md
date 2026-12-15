@@ -1256,6 +1256,7 @@ Le système doit toujours répondre avec un code métier stable.
 - `publication_suspended` (suspension d'urgence)
 - `capability_check_failed` (l'index ne peut pas servir la configuration)
 - `support_level_refused` (niveau D, ou niveau C sans acquittement expert, décision I-2)
+- `publication_changed` (la publication a été restreinte pendant la requête : réessayer, décision DP-12)
 - `conflict` (reprise sans suspension)
 - `imports_unavailable` (imports gelés jusqu'au magasin local, décision D-2)
 - `backend_access_denied` (la source refuse nos identifiants)
@@ -1279,7 +1280,7 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 - `409` → `configuration_error`, `conflict`, `imports_unavailable`
 - `429` → `quota_exceeded`
 - `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`
-- `503` → `backend_unavailable`, `backend_quota_exceeded`, `security_undetermined`, `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
+- `503` → `publication_changed` (`Retry-After: 1`), `backend_unavailable`, `backend_quota_exceeded`, `security_undetermined`, `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
 - `500` → `internal_error`
 
 ---

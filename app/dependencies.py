@@ -4,7 +4,8 @@ import logging
 import sys
 import threading
 import time
-from dataclasses import dataclass, field
+from contextvars import ContextVar, Token
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Request
@@ -19,7 +20,7 @@ from app.connectors.contracts import Capabilities
 from app.errors import AppError
 from app.mappers.schema_mapper import MappingHealthService, SchemaMapper
 from app.publication.policy import PublicationPolicy
-from app.publication.revision import with_revision
+from app.publication.revision import publication_body, with_revision
 from app.query_policy.engine import QueryPolicyEngine
 from app.rate_limit.limiter import InMemoryRateLimiter
 from app.rate_limit.lockout import PublicAuthLockout
@@ -52,6 +53,10 @@ class ContainerState:
     """
 
     config_manager: ConfigManager
+    # The configuration this snapshot was built from (decision DP-12):
+    # request code reads it, never the shared manager, so a reload never
+    # shows a request a new configuration beside its old adapter.
+    config: AppConfig
     store: SQLiteStore
     api_keys: ApiKeyManager
     rate_limiter: _RateLimiter
@@ -113,6 +118,7 @@ def _build_state(
         _inherit_limiter(login_rate_limiter, previous.login_rate_limiter)
     return ContainerState(
         config_manager=config_manager,
+        config=config,
         store=store,
         api_keys=ApiKeyManager(store, bootstrap_key),
         rate_limiter=rate_limiter,
@@ -132,6 +138,23 @@ def _build_state(
             "errors": 0,
         },
     )
+
+
+# The state a request was given when it started (decision DP-12), and the
+# publication epoch at that moment. Set by :meth:`Container.pin`.
+_pinned: ContextVar[tuple[ContainerState, int] | None] = ContextVar("silene_pinned", default=None)
+
+
+class PublicationChanged(AppError):
+    """The publication was restricted while this request ran (DP-12, OPS-02)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "publication_changed",
+            "The publication changed while this request was served; retry",
+            status_code=503,
+            headers={"Retry-After": "1"},
+        )
 
 
 class Container:
@@ -156,6 +179,10 @@ class Container:
         self.support_assessment: AssessmentRecord | None = None
         # (adapter, capabilities, retry-after deadline) — see source_capabilities.
         self._capabilities: tuple[object, Capabilities | None, float] | None = None
+        # Moves on every change that may restrict what is published
+        # (publication block, key status or capabilities): a request that
+        # started before it is not answered (decision DP-12).
+        self.publication_epoch = 0
 
     @staticmethod
     def refuse_imports() -> None:
@@ -185,157 +212,126 @@ class Container:
     # --- Atomic reference to the current state -------------------------
     @property
     def state(self) -> ContainerState:
-        return self._state
+        """The request's pinned snapshot, else the live one (DP-12)."""
+        pinned = _pinned.get()
+        return pinned[0] if pinned is not None else self._state
+
+    @property
+    def config(self) -> AppConfig:
+        """The configuration of :attr:`state` (what request code reads)."""
+        return self.state.config
+
+    @config.setter
+    def config(self, value: AppConfig) -> None:
+        """Make ``value`` live without a reload (tests, bootstrap)."""
+        self.state.config_manager._config = value
+        self._state = replace(self._state, config=value)
+
+    def bump_publication_epoch(self) -> None:
+        """Something that may restrict publication changed (DP-12)."""
+        with self._reload_lock:
+            self.publication_epoch += 1
+
+    def pin(self) -> Token[tuple[ContainerState, int] | None]:
+        """Freeze the state for the current request (decision DP-12).
+
+        Every ``container`` read in this context (config, policy, adapter,
+        mapper, publication) then comes from one snapshot. The adapter is
+        leased so a reload drains it before closing it.
+        """
+        state = self._state
+        lease = getattr(state.adapter, "lease", None)
+        if callable(lease):
+            lease()
+        return _pinned.set((state, self.publication_epoch))
+
+    def unpin(self, token: Token[tuple[ContainerState, int] | None]) -> None:
+        pinned = _pinned.get()
+        _pinned.reset(token)
+        if pinned is not None:
+            release = getattr(pinned[0].adapter, "release", None)
+            if callable(release):
+                release()
+
+    def revalidate(self) -> None:
+        """Refuse to answer when publication was restricted since :meth:`pin`.
+
+        Called by data routes right before they emit a body (OPS-02):
+        ``503 publication_changed`` with ``Retry-After: 1``.
+        """
+        pinned = _pinned.get()
+        if pinned is not None and pinned[1] != self.publication_epoch:
+            raise PublicationChanged()
 
     # --- Pass-through attribute access for back-compat -----------------
     @property
     def config_manager(self) -> ConfigManager:
-        return self._state.config_manager
+        return self.state.config_manager
 
     @property
     def store(self) -> SQLiteStore:
-        return self._state.store
+        return self.state.store
 
     @store.setter
     def store(self, value: SQLiteStore) -> None:
-        self._state = ContainerState(
-            config_manager=self._state.config_manager,
-            store=value,
-            api_keys=self._state.api_keys,
-            rate_limiter=self._state.rate_limiter,
-            login_rate_limiter=self._state.login_rate_limiter,
-            mapper=self._state.mapper,
-            mapping_health=self._state.mapping_health,
-            policy=self._state.policy,
-            adapter=self._state.adapter,
-            last_purge_state=self._state.last_purge_state,
-        )
+        self._state = replace(self._state, store=value)
 
     @property
     def api_keys(self) -> ApiKeyManager:
-        return self._state.api_keys
+        return self.state.api_keys
 
     @api_keys.setter
     def api_keys(self, value: ApiKeyManager) -> None:
-        self._state = ContainerState(
-            config_manager=self._state.config_manager,
-            store=self._state.store,
-            api_keys=value,
-            rate_limiter=self._state.rate_limiter,
-            login_rate_limiter=self._state.login_rate_limiter,
-            mapper=self._state.mapper,
-            mapping_health=self._state.mapping_health,
-            policy=self._state.policy,
-            adapter=self._state.adapter,
-            last_purge_state=self._state.last_purge_state,
-        )
+        self._state = replace(self._state, api_keys=value)
 
     @property
     def rate_limiter(self) -> _RateLimiter:
-        return self._state.rate_limiter
+        return self.state.rate_limiter
 
     @rate_limiter.setter
     def rate_limiter(self, value: _RateLimiter) -> None:
-        # Tests swap the limiter directly via container.rate_limiter =
-        # InMemoryRateLimiter(...). Keep that affordance working; it
-        # mutates the current snapshot rather than building a new one.
-        self._state = ContainerState(
-            config_manager=self._state.config_manager,
-            store=self._state.store,
-            api_keys=self._state.api_keys,
-            rate_limiter=value,
-            login_rate_limiter=self._state.login_rate_limiter,
-            mapper=self._state.mapper,
-            mapping_health=self._state.mapping_health,
-            policy=self._state.policy,
-            adapter=self._state.adapter,
-            last_purge_state=self._state.last_purge_state,
-        )
+        self._state = replace(self._state, rate_limiter=value)
 
     @property
     def login_rate_limiter(self) -> _RateLimiter:
-        return self._state.login_rate_limiter
+        return self.state.login_rate_limiter
 
     @login_rate_limiter.setter
     def login_rate_limiter(self, value: _RateLimiter) -> None:
-        self._state = ContainerState(
-            config_manager=self._state.config_manager,
-            store=self._state.store,
-            api_keys=self._state.api_keys,
-            rate_limiter=self._state.rate_limiter,
-            login_rate_limiter=value,
-            mapper=self._state.mapper,
-            mapping_health=self._state.mapping_health,
-            policy=self._state.policy,
-            adapter=self._state.adapter,
-            last_purge_state=self._state.last_purge_state,
-        )
+        self._state = replace(self._state, login_rate_limiter=value)
 
     @property
     def mapper(self) -> SchemaMapper:
-        return self._state.mapper
+        return self.state.mapper
 
     @mapper.setter
     def mapper(self, value: SchemaMapper) -> None:
-        self._state = ContainerState(
-            config_manager=self._state.config_manager,
-            store=self._state.store,
-            api_keys=self._state.api_keys,
-            rate_limiter=self._state.rate_limiter,
-            login_rate_limiter=self._state.login_rate_limiter,
-            mapper=value,
-            mapping_health=self._state.mapping_health,
-            policy=self._state.policy,
-            adapter=self._state.adapter,
-            last_purge_state=self._state.last_purge_state,
-        )
+        self._state = replace(self._state, mapper=value)
 
     @property
     def mapping_health(self) -> MappingHealthService:
-        return self._state.mapping_health
+        return self.state.mapping_health
 
     @property
     def policy(self) -> QueryPolicyEngine:
-        return self._state.policy
+        return self.state.policy
 
     @policy.setter
     def policy(self, value: QueryPolicyEngine) -> None:
-        self._state = ContainerState(
-            config_manager=self._state.config_manager,
-            store=self._state.store,
-            api_keys=self._state.api_keys,
-            rate_limiter=self._state.rate_limiter,
-            login_rate_limiter=self._state.login_rate_limiter,
-            mapper=self._state.mapper,
-            mapping_health=self._state.mapping_health,
-            policy=value,
-            adapter=self._state.adapter,
-            last_purge_state=self._state.last_purge_state,
-        )
+        self._state = replace(self._state, policy=value)
 
     @property
     def publication(self) -> PublicationPolicy:
         """The publication boundary for the live configuration (lot L1)."""
-        return PublicationPolicy(self._state.config_manager.config)
+        return PublicationPolicy(self.state.config)
 
     @property
     def adapter(self) -> BackendAdapter:
-        return self._state.adapter
+        return self.state.adapter
 
     @adapter.setter
     def adapter(self, value: BackendAdapter) -> None:
-        self._state = ContainerState(
-            config_manager=self._state.config_manager,
-            store=self._state.store,
-            api_keys=self._state.api_keys,
-            rate_limiter=self._state.rate_limiter,
-            login_rate_limiter=self._state.login_rate_limiter,
-            mapper=self._state.mapper,
-            mapping_health=self._state.mapping_health,
-            policy=self._state.policy,
-            adapter=value,
-            last_purge_state=self._state.last_purge_state,
-        )
+        self._state = replace(self._state, adapter=value)
 
     # Seconds before asking a source whose capabilities were unknown again.
     CAPABILITIES_RETRY_SECONDS = 30.0
@@ -365,7 +361,7 @@ class Container:
 
     @property
     def last_purge_state(self) -> dict[str, Any]:
-        return self._state.last_purge_state
+        return self.state.last_purge_state
 
     # --- Atomic reload -------------------------------------------------
     def reload(self, config: AppConfig, *, expected: AppConfig | None = None) -> None:
@@ -401,6 +397,13 @@ class Container:
             except Exception:
                 _close_adapter(new_state.adapter)
                 raise
+            # The snapshot holds the configuration as saved (secrets moved
+            # to their sidecars), the same object the manager now serves.
+            new_state = replace(new_state, config=previous.config_manager.config)
+            if publication_body(previous.config) != publication_body(new_state.config):
+                # Any publication change may restrict it: requests already
+                # running are not answered under the old policy (DP-12).
+                self.publication_epoch += 1
             # Single assignment: readers see either ``previous`` or
             # ``new_state`` — nothing in between.
             self._state = new_state

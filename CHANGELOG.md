@@ -26,7 +26,7 @@ proposal under review; `SPECS.md` stays the specification in force.
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L2; arbitrations in
 [docs/decisions-v1.md](./docs/decisions-v1.md). Tests:
 `tests/security/test_v1_l2_contracts.py`, `tests/security/test_v1_l2_0.py`,
-`tests/security/test_v1_l2_levels.py`, `tests/security/test_v1_l2_capabilities.py`, `tests/security/test_v1_l2_aliases.py`,
+`tests/security/test_v1_l2_levels.py`, `tests/security/test_v1_l2_capabilities.py`, `tests/security/test_v1_l2_aliases.py`, `tests/security/test_v1_l2_snapshot.py`,
 and typed contracts on real Elasticsearch and OpenSearch.
 
 - **Typed connector contracts (L2-a).** Adapters return `SearchPage`
@@ -82,6 +82,15 @@ and typed contracts on real Elasticsearch and OpenSearch.
   as enums); a request that needs it answers `400 unsupported_operation`
   with the capability. A page beyond the source's `max_result_window` is
   refused the same way.
+- **One frozen state per request (L2-g, decision DP-12, OPS-02).** A
+  middleware pins the container's state for every `/v1/*` request;
+  `ContainerState` carries its own configuration (`container.config`),
+  which request code reads instead of the shared manager. A
+  `publication_epoch` moves with any publication change and any key
+  status, capability or rotation change; data routes revalidate before
+  emitting and answer `503 publication_changed` (`Retry-After: 1`). A
+  request leases its adapter; a retired adapter closes when drained, and
+  at the latest 30 s after the reload.
 - **Aliases over several indices (L2-f, decision DP-10).** The
   publication check reads `GET <index>/_alias` (administration only) and
   returns non-blocking warnings: the alias covers several indices

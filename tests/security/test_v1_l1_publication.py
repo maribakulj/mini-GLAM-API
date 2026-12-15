@@ -715,7 +715,7 @@ def test_sec05_dashboard_offers_resume_when_suspended(
     cfg = container.config_manager.config.model_copy(deep=True)
     cfg.publication.status = "suspended"
     cfg.publication.resume_status = "partners"
-    container.config_manager._config = cfg
+    container.config = cfg
     page = client.get("/admin/ui").text
     assert "Resume publication" in page
     assert "Suspend publication" not in page

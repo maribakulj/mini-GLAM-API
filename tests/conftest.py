@@ -78,7 +78,7 @@ def reset_container(tmp_path, monkeypatch) -> None:
     # A reload rebuilds the store from this path: keep it the test's own
     # database so sessions and keys survive a configuration change.
     cfg.storage.sqlite_path = str(tmp_path / "state.sqlite3")
-    container.config_manager._config = cfg
+    container.config = cfg
     container.store = SQLiteStore(tmp_path / "state.sqlite3")
     container.store.initialize()
     container.api_keys = ApiKeyManager(container.store, cfg.auth.bootstrap_admin_key)

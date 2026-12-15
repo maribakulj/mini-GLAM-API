@@ -295,6 +295,14 @@ publication:
   `anonymous_capabilities`). `suspended` cuts every surface at once
   (`503 publication_suspended`); resuming restores the previous status.
   Any serving status needs a declared visibility.
+- **One policy per request (DP-12).** Each public request reads the
+  configuration, policy, adapter and mapper of the snapshot taken when it
+  started. A change that may restrict publication (the publication block,
+  a key suspended, revoked, rotated or narrowed) moves a publication
+  epoch; a request that started before it answers `503
+  publication_changed` with `Retry-After: 1` instead of a body built
+  under the old policy. A replaced backend connection is closed once its
+  requests finish, and at the latest 30 s after the change.
 - **Aliases over several indices (DP-10).** When `backend.index` is an
   alias or pattern covering several indices, the publication check warns
   (never blocks): identifier uniqueness across indices cannot be

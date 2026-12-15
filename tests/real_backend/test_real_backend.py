@@ -180,7 +180,7 @@ def live(es_index: str) -> Iterator[TestClient]:
     from app.main import app
 
     cfg = _config(es_index)
-    container.config_manager._config = cfg
+    container.config = cfg
     container.adapter = build_adapter(cfg)
     container.mapper = SchemaMapper(cfg)
     container.policy = QueryPolicyEngine(cfg)
@@ -416,7 +416,7 @@ def id_only(es_index: str) -> Iterator[TestClient]:
         es.post(f"/{index}/_refresh").raise_for_status()
         cfg = _config(index)
         cfg.query_fields.fields = {}
-        container.config_manager._config = cfg
+        container.config = cfg
         container.adapter = build_adapter(cfg)
         container.mapper = SchemaMapper(cfg)
         container.policy = QueryPolicyEngine(cfg)
@@ -518,7 +518,7 @@ def _live_index(
             es.post(f"/{index}/_refresh").raise_for_status()
             cfg = _config(index)
             cfg.profiles[cfg.security_profile].page_size_max = 1
-            container.config_manager._config = cfg
+            container.config = cfg
             container.adapter = build_adapter(cfg)
             container.mapper = SchemaMapper(cfg)
             container.policy = QueryPolicyEngine(cfg)

@@ -223,7 +223,7 @@ def _unpublished_start(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(dependencies, "build_adapter", lambda _cfg: container.adapter)
     live = container.config_manager.config.model_copy(deep=True)
     live.publication.status = "unpublished"
-    container.config_manager._config = live
+    container.config = live
 
 
 def _publish(**publication: Any) -> AppConfig:
@@ -397,7 +397,7 @@ def test_undeclared_visibility_is_d_and_nothing_to_suspend() -> None:
     live = container.config_manager.config.model_copy(deep=True)
     live.publication.scope.visibility.strategy = "undeclared"
     live.publication.scope.visibility.evidence = None
-    container.config_manager._config = live
+    container.config = live
     assert service.reassess().level == "D"
     assert container.config_manager.config.publication.status == "unpublished"
 

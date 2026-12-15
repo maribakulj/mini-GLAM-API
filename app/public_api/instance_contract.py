@@ -33,7 +33,7 @@ _USE_CAPABILITY: dict[str, str] = {
 
 def absent_capabilities() -> frozenset[str]:
     """Capabilities the live source lacks; empty while nothing is served."""
-    cfg = container.config_manager.config
+    cfg = container.config
     if cfg.publication.status not in SERVING_STATUSES:
         return frozenset()
     return unavailable(container.source_capabilities())

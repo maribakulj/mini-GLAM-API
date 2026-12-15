@@ -253,6 +253,26 @@ def _method_label(method: str) -> str:
 
 
 @app.middleware("http")
+async def request_snapshot_middleware(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """One frozen state per public request (decision DP-12).
+
+    Configuration, policy, adapter and mapper all come from the snapshot
+    taken here, and the publication epoch is noted: a data route that
+    finds it moved answers ``503 publication_changed`` instead of a body
+    built under a policy that no longer holds.
+    """
+    if not request.url.path.startswith("/v1/"):
+        return await call_next(request)
+    token = container.pin()
+    try:
+        return await call_next(request)
+    finally:
+        container.unpin(token)
+
+
+@app.middleware("http")
 async def public_auth_lockout_middleware(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:

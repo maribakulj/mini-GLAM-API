@@ -88,7 +88,11 @@ templates.env.autoescape = True
 
 def _key_service() -> ApiKeyService:
     # Resolve per request so Container.reload() hot-swaps take effect.
-    return ApiKeyService(container.api_keys, container.store)
+    return ApiKeyService(
+        container.api_keys,
+        container.store,
+        on_access_change=container.bump_publication_epoch,
+    )
 
 
 def _setup_service() -> SetupDraftService:
