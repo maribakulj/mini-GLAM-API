@@ -4,8 +4,10 @@ The store holds the public projection already mapped and filtered, so a
 document read here *is* the published Record. Every query:
 
 * joins ``active_generation``: a generation half written is never read;
-* applies the publication scope as exact-value clauses on ``doc_values``
-  (an unknown field matches nothing: fail closed);
+* applies the publication scope as the published collections the record
+  carries (``@collection``; none in scope matches nothing: fail closed),
+  query parameters reading their public field (``language`` →
+  ``languages``);
 * matches text through :func:`~app.store.writer.fts_query` (words only,
   quoted, ANDed), ranks with ``bm25(fts, 3.0, 1.0)`` and breaks ties on
   ``(source_id, source_record_id)``;
@@ -21,6 +23,7 @@ from typing import Any
 
 from app.connectors.contracts import Capabilities, Document, FacetCounts, SearchPage
 from app.errors import AppError
+from app.publication.models import FILTER_PARAM_FIELDS, FLAG_PARAM_FIELDS
 from app.publication.scope import AuthorizedQuery, AuthorizedSuggestion, PublicationScope
 from app.store.mirror import MirrorStore
 from app.store.writer import COLLECTION_FIELD, fts_query, normalize
@@ -61,18 +64,18 @@ def _text(value: Any) -> str:
 
 
 def _scope(where: _Where, scope: PublicationScope) -> None:
-    for clause in scope.required:
-        where.values(clause.field, clause.values)
-    if scope.unrestricted_collection:
-        return
-    groups: list[str] = []
-    for group in scope.any_of:
-        inner = _Where()
-        for clause in group:
-            inner.values(clause.field, clause.values)
-        groups.append(f"({inner.sql()})")
-        where.params.extend(inner.params)
-    where.parts.append("(" + " OR ".join(groups) + ")")
+    """The scope on the store: the published collections, by id (D-1, D-3).
+
+    Visibility and collection predicates were applied before storage
+    (I-6): a stored record carries the collections it matched. No
+    collection in scope matches nothing (fail closed).
+    """
+    where.values(COLLECTION_FIELD, scope.collections)
+
+
+def _field(param: str) -> str:
+    """The public field a query parameter reads (``language`` → ``languages``)."""
+    return FILTER_PARAM_FIELDS.get(param) or FLAG_PARAM_FIELDS.get(param) or param
 
 
 class MirrorAdapter:
@@ -99,10 +102,10 @@ class MirrorAdapter:
             where.parts.append("d.rowid IN (SELECT rowid FROM fts WHERE fts MATCH ?)")
             where.params.append(match)
         for name, values in sorted(query.filters.items()):
-            where.values(name, values)
+            where.values(_field(name), values)
         for flag, value in (("has_digital", query.has_digital), ("has_iiif", query.has_iiif)):
             if value is not None:
-                where.values(flag, [value])
+                where.values(_field(flag), [value])
         # Interval overlap on the record's own [start, end] (as engines do).
         if query.date_to:
             where.parts.append("d.date_start IS NOT NULL AND d.date_start <= ?")
@@ -166,11 +169,12 @@ class MirrorAdapter:
     def _facets(self, where: _Where, names: list[str]) -> FacetCounts:
         out: FacetCounts = {}
         for name in names:
+            field = _field(name)
             rows = self._db.execute(
                 f"SELECT v.value, COUNT(DISTINCT v.rowid) AS n FROM doc_values v "  # noqa: S608
                 f"WHERE v.field = ? AND v.rowid IN (SELECT d.rowid FROM {_ACTIVE} "
                 f"WHERE {where.sql()}) GROUP BY v.value ORDER BY n DESC, v.value LIMIT ?",
-                [name, *where.params, self.max_buckets_per_facet],
+                [field, *where.params, self.max_buckets_per_facet],
             ).fetchall()
             out[name] = {str(r[0]): int(r[1]) for r in rows}
         return out
@@ -204,7 +208,7 @@ class MirrorAdapter:
         prefix = normalize(suggestion.prefix)
         if not prefix:
             return []
-        field = suggestion.backend_field
+        field = suggestion.public_field
         where = _Where()
         _scope(where, suggestion.scope)
         rows = self._db.execute(

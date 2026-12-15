@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -30,14 +31,16 @@ from tests._publication import authorized, open_scope, published, suggestion
 
 SPEC = IndexSpec(
     search=("title", "description", "creators"),
-    values=("type", "creators", "subjects", "has_digital", "languages"),
+    values=("type", "creators", "subjects", "availability.digital", "languages"),
 )
 
 
 def _record(rid: str, title: str, **extra: Any) -> dict[str, Any]:
     record: dict[str, Any] = {"id": f"rec-{rid}", "type": extra.pop("type", "book"), "title": title}
     record.update(extra)
-    return {"source_record_id": rid, "record": record, "collections": ["main"]}
+    # The collections a record matched at synchronisation (I-6).
+    collections = ["main", "books"] if record["type"] == "book" else ["main"]
+    return {"source_record_id": rid, "record": record, "collections": collections}
 
 
 @pytest.fixture
@@ -193,12 +196,25 @@ def test_lookup_and_scope(mirror: MirrorAdapter) -> None:
     assert set(_ids(_search(mirror, books))) == {"rec-1", "rec-2"}
 
 
-def test_a_scope_on_an_unknown_field_matches_nothing(mirror: MirrorAdapter) -> None:
+def test_a_scope_naming_no_stored_collection_matches_nothing(mirror: MirrorAdapter) -> None:
+    maps = published(
+        scope={
+            "visibility": {"strategy": "verified_public_surface", "evidence": "test corpus"},
+            "collections": [{"id": "maps", "label": "Maps"}],
+        }
+    )
+    assert _search(mirror, maps).total == 0
+    assert mirror.get_record("rec-1", open_scope(maps)) is None
+
+
+def test_the_visibility_predicate_is_not_reapplied_on_stored_records(
+    mirror: MirrorAdapter,
+) -> None:
+    # Applied before storage (I-6): the source field is not in the store.
     hidden = published(
         scope={"visibility": {"strategy": "field_predicate", "field": "access", "values": ["open"]}}
     )
-    assert _search(mirror, hidden).total == 0
-    assert mirror.get_record("rec-1", open_scope(hidden)) is None
+    assert mirror.get_record("rec-1", open_scope(hidden)) is not None
 
 
 def test_suggestions_by_prefix_and_frequency(mirror: MirrorAdapter) -> None:
@@ -206,8 +222,9 @@ def test_suggestions_by_prefix_and_frequency(mirror: MirrorAdapter) -> None:
     auth = type(auth)(
         prefix=auth.prefix,
         limit=5,
-        backend_field="creators",
+        backend_field="creator_csv",
         scope=auth.scope,
+        public_field="creators",
         _token=auth._token,
     )
     assert mirror.suggest(auth) == [{"creators": "Hugo, Victor"}]
@@ -259,10 +276,72 @@ def test_a_page_and_its_checkpoint_commit_together(
 
 def test_records_are_dated_with_their_transaction(store: MirrorStore, writer: MirrorWriter) -> None:
     gen = _generation(store)
-    writer.apply(gen, ChangeBatch(upserts=(CORPUS[0], CORPUS[1])))
-    stamps = {r[0] for r in store.reader().execute("SELECT datestamp FROM documents")}
+    writer.apply(gen, ChangeBatch(upserts=(CORPUS[0],)))
+    writer.activate(gen)
+    writer.apply(gen, ChangeBatch(upserts=(CORPUS[1], CORPUS[2])))
+    stamps = {
+        r[0]
+        for r in store.reader().execute(
+            "SELECT datestamp FROM documents WHERE source_record_id IN ('2', '3')"
+        )
+    }
     assert len(stamps) == 1
     assert store.low_watermark() is None  # nothing in progress
+
+
+def _stamp(store: MirrorStore, rid: str) -> str:
+    row = (
+        store.reader()
+        .execute(
+            "SELECT d.datestamp FROM documents d JOIN active_generation a USING (gen_id) "
+            "WHERE d.source_record_id = ?",
+            (rid,),
+        )
+        .fetchone()
+    )
+    return str(row[0])
+
+
+def test_what_an_activation_reveals_is_dated_at_the_activation(
+    store: MirrorStore, writer: MirrorWriter
+) -> None:
+    first = _generation(store)
+    writer.apply(first, ChangeBatch(upserts=(CORPUS[0], CORPUS[1])))
+    store.mark_ready(first.number)
+    writer.activate(first)
+    activated = store.generation(first.number).activated_at
+    assert _stamp(store, "1") == activated
+
+    # A new full generation: record 1 unchanged, record 2 edited, 3 new.
+    second = _generation(store)
+    edited = _record("2", "Notre-Dame de Paris (édition revue)")
+    time.sleep(0.002)  # a later transaction
+    writer.apply(second, ChangeBatch(upserts=(CORPUS[0], edited, CORPUS[2])))
+    store.mark_ready(second.number)
+    writer.activate(second)
+    revealed = store.generation(second.number).activated_at
+    assert revealed is not None and activated is not None and revealed > activated
+    # Unchanged: harvesters need not fetch it again.
+    assert _stamp(store, "1") == activated
+    # Changed or new: dated when it became visible, never before (DP-9).
+    assert _stamp(store, "2") == revealed
+    assert _stamp(store, "3") == revealed
+
+
+def test_an_unchanged_record_rewritten_in_place_keeps_its_datestamp(
+    store: MirrorStore, writer: MirrorWriter
+) -> None:
+    gen = _generation(store)
+    writer.apply(gen, ChangeBatch(upserts=(CORPUS[0], CORPUS[1])))
+    store.mark_ready(gen.number)
+    writer.activate(gen)
+    before = _stamp(store, "1")
+    time.sleep(0.002)  # a later transaction
+    moved = dict(CORPUS[1], collections=["main", "other"])
+    writer.apply(gen, ChangeBatch(upserts=(CORPUS[0], moved)))
+    assert _stamp(store, "1") == before
+    # Another collection is a change of its public content (sets).
+    assert _stamp(store, "2") > before
 
 
 def test_invalid_records_and_collisions_go_to_quarantine(

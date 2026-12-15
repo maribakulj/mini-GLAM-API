@@ -255,6 +255,15 @@ class MirrorStore:
                 "UPDATE generations SET state = 'active', activated_at = ? WHERE gen_id = ?",
                 (self.transaction_time, gen_id),
             )
+            # What becomes visible now is dated now (DP-9): a harvester that
+            # listed before the switch would otherwise never see records
+            # written while the generation was built. Records carried over
+            # unchanged kept their earlier datestamp; the others wait with
+            # an empty one (the writer's PENDING_DATESTAMP).
+            conn.execute(
+                "UPDATE documents SET datestamp = ? WHERE gen_id = ? AND datestamp = ''",
+                (self.transaction_time, gen_id),
+            )
             # Served before, absent now: deleted (I-7). Only identifiers an
             # activated generation served can leave a tombstone; an earlier
             # tombstone keeps its date.

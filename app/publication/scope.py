@@ -47,6 +47,9 @@ class PublicationScope:
     revision: int
     required: tuple[Clause, ...]
     any_of: tuple[tuple[Clause, ...], ...]
+    # The published collections in scope, by id: what Silene's own store
+    # filters on (``@collection``), its records being projected already.
+    collections: tuple[str, ...]
     _token: object = field(repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -74,6 +77,8 @@ class AuthorizedSuggestion:
     # Backend field read for completion: the source of the approved field.
     backend_field: str
     scope: PublicationScope
+    # The approved public field itself (what Silene's own store indexes).
+    public_field: str
     _token: object = field(repr=False, compare=False)
 
     def __post_init__(self) -> None:

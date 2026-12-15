@@ -98,7 +98,8 @@ def _date_bound(record: Mapping[str, Any], key: str) -> str | None:
     return str(value) if isinstance(value, (str, int)) and str(value).strip() else None
 
 
-_FLAGS = {"has_digital": "availability.digital", "has_iiif": "availability.iiif"}
+# The datestamp of a record not yet visible: set at activation (DP-9).
+PENDING_DATESTAMP = ""
 
 
 class MirrorWriter:
@@ -123,6 +124,37 @@ class MirrorWriter:
         if not isinstance(record.get("type"), str) or not record["type"]:
             return (source_record_id, "invalid_record", "type")
         return None
+
+    @staticmethod
+    def _unchanged_since(
+        conn: sqlite3.Connection, gen_id: int | None, source: str, doc: Document
+    ) -> str | None:
+        """The datestamp of the same public content in ``gen_id``, if unchanged.
+
+        A record keeps its datestamp until its public content (the record
+        and the collections it belongs to) changes: an overlapping
+        incremental or a daily full re-check does not make OAI harvesters
+        download it again (DP-9, I-7).
+        """
+        if gen_id is None:
+            return None
+        row = conn.execute(
+            "SELECT rowid, record_json, datestamp FROM documents "
+            "WHERE gen_id = ? AND source_id = ? AND source_record_id = ?",
+            (gen_id, source, doc["source_record_id"]),
+        ).fetchone()
+        if row is None or row[1] != json.dumps(doc["record"], ensure_ascii=False, sort_keys=True):
+            return None
+        stored = {
+            str(r[0])
+            for r in conn.execute(
+                "SELECT value FROM doc_values WHERE rowid = ? AND field = ?",
+                (row[0], COLLECTION_FIELD),
+            )
+        }
+        if stored != set(_strings(doc.get("collections"))):
+            return None
+        return str(row[2])
 
     def _insert(self, conn: sqlite3.Connection, gen: Generation, doc: Document, stamp: str) -> int:
         record: Mapping[str, Any] = doc["record"]
@@ -157,8 +189,7 @@ class MirrorWriter:
         )
         values: list[tuple[int, str, str, str]] = []
         for name in self.spec.values:
-            source = _FLAGS.get(name, name)
-            for value in dict.fromkeys(_strings(_lookup(record, source))):
+            for value in dict.fromkeys(_strings(_lookup(record, name))):
                 values.append((rowid, name, value, normalize(value)))
         for collection in dict.fromkeys(_strings(doc.get("collections"))):
             values.append((rowid, COLLECTION_FIELD, collection, normalize(collection)))
@@ -200,9 +231,18 @@ class MirrorWriter:
                 status_code=409,
             )
         in_place = state.state == "active"
+        # What a record is compared with to keep its datestamp: its own row
+        # in place, the active generation's while a new one is built.
+        reference = generation.number if in_place else None
+        if not in_place:
+            active = self.store.active_generation(generation.source)
+            reference = active.gen_id if active is not None else None
         result = Counters()
         with self.store.write() as conn:
             stamp = self.store.transaction_time or ""
+            # In a generation being built, new or changed content is dated
+            # when the activation reveals it (PENDING_DATESTAMP, DP-9).
+            new_stamp = stamp if in_place else PENDING_DATESTAMP
             for doc in changes.upserts:
                 problem = self._problem(doc)
                 if problem is None:
@@ -219,8 +259,9 @@ class MirrorWriter:
                     result.rejected += 1
                     result.quarantined.append(problem)
                     continue
+                kept = self._unchanged_since(conn, reference, generation.source, doc)
                 self._remove(conn, generation, doc["source_record_id"])
-                self._insert(conn, generation, doc, stamp)
+                self._insert(conn, generation, doc, kept or new_stamp)
                 result.accepted += 1
                 if in_place:
                     self._served(conn, generation, doc["source_record_id"], doc["record"]["id"])

@@ -269,7 +269,7 @@ def test_key_access_is_managed_through_the_admin_api(
 
 def test_scope_types_cannot_be_forged() -> None:
     with pytest.raises(UnauthorizedScopeError):
-        PublicationScope(revision=1, required=(), any_of=(), _token=object())
+        PublicationScope(revision=1, required=(), any_of=(), collections=(), _token=object())
     scope = PublicationPolicy(published()).scope()
     with pytest.raises(UnauthorizedScopeError):
         AuthorizedQuery(query=NormalizedQuery(q="x"), scope=scope, _token=None)
@@ -411,7 +411,7 @@ def test_sec03_out_of_scope_record_is_indistinguishable_from_a_missing_one(
     # Without the scope the lookup would find it: the mock is not inert.
     from app.publication.scope import _ISSUER as issuer, PublicationScope as Scope
 
-    unscoped = Scope(revision=1, required=(), any_of=(), _token=issuer)
+    unscoped = Scope(revision=1, required=(), any_of=(), collections=(), _token=issuer)
     assert container.adapter.get_record("private-1", unscoped) is not None
     hidden = client.get("/v1/records/private-1")
     missing = client.get("/v1/records/never-existed")
