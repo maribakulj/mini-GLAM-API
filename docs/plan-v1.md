@@ -351,6 +351,27 @@ Revue indépendante (Opus, plage `origin/claude/v1-l3...claude/v1-l4`) : aucune 
 
 PR [#41](https://github.com/maribakulj/mini-GLAM-API/pull/41) vers `main` : CI GitHub verte sur ses 13 jobs (les 11 de la CI et la qualification Omeka S 4.2.1 et 4.1.1) ; non fusionnée.
 
+## L2-S — Solr en adaptateur direct
+
+**Objectif :** Solr 9.11 et 10.1 en lecture directe, aux mêmes contrats que Elasticsearch et OpenSearch (D-7, §2.3, §15.1).
+
+Contenu (D-7) :
+- lecture directe seulement, parseur `edismax` avec `qf`, `q.op=AND` et `defType` fixés par Silene ; aucun paramètre Solr transmis ; *local params* (`{!`) neutralisés par échappement ;
+- périmètre par des `fq` construits depuis les `Clause` typées, parseur `term`, une valeur par clause ;
+- OAI sur Solr par `cursorMark`, jamais par un `start` profond ;
+- détection par `/solr/admin/info/system` ;
+- versions 9.11.0 et 10.1.0 en matrice CI (images `solr` officielles) ; dans le bac à sable, archive Apache et Java locaux.
+
+**Critères d'acceptation :**
+- contrats testés sur Solr 9.11 et 10.1 réels (suite `tests/real_backend` commune aux moteurs) ;
+- 0 faux positif de détection sur le corpus ;
+- fuzzing TST-11 et SEC-12 sans paramètre Solr transmis ni *local param* interprété.
+
+Sous-lots :
+- [ ] **L2-S-a** Solr 9.11.0 et 10.1.0 dans le bac à sable (archives Apache, Java local) et en CI (images officielles) ; jeu de la suite réelle indexé dans Solr par le harnais de test (jamais par Silene) ; adaptateur `solr` : recherche, notice, facettes, tris, suggestions, plages de dates, `fq` typés, OAI par `cursorMark`, capacités, erreurs classées ; suite `tests/real_backend` verte sur les deux versions.
+- [ ] **L2-S-b** Détection `/solr/admin/info/system`, profil de registre (qualification et plages), niveaux, assistant et doc (README, INSTALL, CHANGELOG, compatibilité).
+- [ ] **L2-S-c** Fuzzing TST-11 / SEC-12 propre à Solr (local params, syntaxe Lucene, paramètres) ; revue indépendante et corrections.
+
 ## L5 — Profils restants
 
 Koha (OAI-PMH, SRU), PMB (entrepôt OAI), AtoM (OAI DC, EAD en option), CollectiveAccess (API Providence), SRU générique. Chaque profil est qualifié au niveau A sur une instance réelle, visibilité comprise.
