@@ -161,6 +161,34 @@ Sous-lots (boucle autonome) :
 - [x] **L2-f** DP-10 : avertissement d'alias multi-index à la vérification de publication. — 7d7a3ce
 - [x] **L2-g** DP-12 : `RequestContext` figé par requête, `publication_epoch` et revalidation finale (`503 publication_changed`). — 012cd5b
 - Solr passe en **L2-S**, après L4 (D-7).
+- [x] **Correctifs de la revue indépendante L2** (13 constats, tous traités). — 921c331
+
+**Bilan L2.** Suite complète verte (ruff, format, mypy, pytest : 1293 réussis, 66 sautés) ; doc de compatibilité à jour (`python -m app.connectors.registry --check`) ; suites sur moteurs réels vertes sur Elasticsearch 8.15.3 et OpenSearch 2.19.8 (66 tests chacune). Écarts assumés :
+- le `RequestContext` de DP-12 est un `ContainerState` figé (configuration, politique, adaptateur, mapper, époque) posé par un middleware sur `/v1/*`, et non un objet passé de route en route ;
+- l'époque de publication bouge à tout changement du bloc de publication et à toute suspension, révocation, rotation ou restriction de clé, pas seulement quand l'effet restreint réellement ce qu'un appelant voit (prudence : un `503 publication_changed` de trop plutôt qu'une réponse sous l'ancienne politique) ;
+- le contrôle périodique du niveau (MAP-05) attend l'exécuteur de travaux de L3 (I-4) : en L2, seuls le bouton *Vérifier la source* et `POST /admin/v1/support-level/check` le déclenchent ;
+- l'acquittement expert d'un niveau C passe par la configuration (`publication.level_override`) ; son écran relève de L6 ;
+- le niveau A n'est atteignable par aucune source livrée : aucun profil applicatif n'est encore certifié (L4 pour Omeka S) ;
+- les capacités sont mesurées une fois par adaptateur (nouvel essai 30 s après un échec), pas à chaque requête ;
+- une capacité absente répond `400 unsupported_operation`, comme les autres refus du moteur de politique ;
+- Solr passe en L2-S, après L4 (D-7) ;
+- compte sans `monitor` (arbitrage I-2 du 2026-12-15) : la lecture de `index.version.created` est une requête `_settings` à part, et non fusionnée avec celle de `max_result_window` ; même privilège, mais une sonde de plus, et seulement quand la racine répond 403 ;
+- aucune suite réelle n'active la sécurité des moteurs : le compte au moindre privilège est testé sur des doubles (403 sur la racine) et le décodage de `index.version.created` sur les deux moteurs réels.
+
+Revue indépendante (Opus) : 5 constats importants et 8 mineurs, tous corrigés dans 921c331 :
+1. compte au moindre privilège noté D, et identifiants révoqués jamais suspendus ; arbitré (I-2) ;
+2. course entre l'état figé et l'époque ;
+3. l'OpenAPI exposait le contrat et sondait le backend pour tout appelant ;
+4. la sonde de l'assistant envoyait des identifiants en HTTP clair ;
+5. l'acquittement C n'était pas lié à la source ;
+6. un connecteur non qualifié était noté B ;
+7. `reassess` pouvait suspendre une configuration changée entre-temps ;
+8. la vérification du tableau de bord bloquait la boucle d'événements ;
+9. un budget de sondes fractionnaire faisait échouer la détection ;
+10. les preuves de l'assistant étaient synthétisées sans passer par les détecteurs ;
+11. des tests manquaient ;
+12. la docstring de `reassess` était fausse ;
+13. la documentation était en retard.
 
 ## L3 — Magasin détenu par Silene
 
