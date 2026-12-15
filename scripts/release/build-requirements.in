@@ -1,0 +1,3 @@
+# The version of build the wheel and sdist are made with (release.yml, job
+# `wheel`). Hash-pinned with its dependencies in build-requirements.txt.
+build==1.6.1

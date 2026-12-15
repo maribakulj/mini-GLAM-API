@@ -382,8 +382,10 @@ jobs:
 
       - name: Build distributions
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install build==1.6.1
+          # build and its dependencies pinned by SHA-256 (no unpinned pip
+          # upgrade): the published wheel and sdist come from exactly these.
+          python -m pip install --require-hashes --only-binary=:all: \
+            -r scripts/release/build-requirements.txt
           python -m build
 
       # I-27: the wheel declares the license LICENSE grants (PEP 639) and

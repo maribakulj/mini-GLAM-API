@@ -537,7 +537,9 @@ Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13, I-19, I
     Every action of `release.yml` is pinned by commit; Briefcase and its
     dependencies are installed by hash
     (`scripts/desktop/briefcase-requirements.txt`), the proxy-tools sdist
-    built by hash without build isolation. `docs/signing.md`: the tag
+    built by hash without build isolation. The `wheel` job installs `build` and its
+    dependencies by hash (`scripts/release/build-requirements.txt`), without
+    an unpinned `pip` upgrade. `docs/signing.md`: the tag
     ruleset and the protection of `main` the maintainer must set.
   - *Kubernetes.* `deploy/k8s/silene.yaml` runs
     `ghcr.io/maribakulj/silene:<this version>`, not

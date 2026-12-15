@@ -178,6 +178,24 @@ def test_briefcase_is_installed_by_hash(job: str) -> None:
             assert "--hash=sha256:" in block, block.splitlines()[0]
 
 
+def test_build_is_installed_by_hash_in_the_wheel_job() -> None:
+    """The published wheel and sdist are built by hash-pinned tools only."""
+    runs = [str(s.get("run", "")) for s in JOBS["wheel"]["steps"]]
+    installs = [r for r in runs if "pip install" in r]
+    assert installs
+    for run in installs:
+        assert "--require-hashes" in run and "-r scripts/release/build-requirements.txt" in run
+        assert "--upgrade pip" not in run
+    pinned = (ROOT / "scripts" / "release" / "build-requirements.txt").read_text()
+    assert re.search(r"^build==1\.6\.1 ", pinned, re.MULTILINE)
+    blocks = re.split(r"\n(?=[a-z0-9])", pinned.split("\n\n", 1)[-1])
+    packages = [b for b in blocks if re.match(r"^[a-z0-9]", b)]
+    assert {b.split("==")[0] for b in packages} >= {"build", "packaging", "pyproject-hooks"}
+    for block in packages:
+        assert re.match(r"^[a-z0-9._-]+==[^ ;]+", block), block.splitlines()[0]
+        assert "--hash=sha256:" in block, block.splitlines()[0]
+
+
 @pytest.mark.parametrize(
     "job",
     [
