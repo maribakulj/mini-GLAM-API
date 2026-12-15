@@ -111,6 +111,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 - [Quickstart](#quickstart)
 - [Operator CLI](#operator-cli)
 - [Configuration](#configuration)
+  - [Backend types](#backend-types)
 - [Security model](#security-model)
 - [Observability](#observability)
 - [Public API](#public-api)
@@ -143,7 +144,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 | **Admin API** | Config CRUD, validation, test-query + `/admin/v1/debug/translate` (DSL preview), paginated `/admin/v1/usage`, `/admin/v1/storage/stats` |
 | **Observability** | Prometheus `/metrics` (always auth-gated: admin key or `SILENE_METRICS_TOKEN`), structured JSON logs with `request_id` / `key_id` / `trace_id` / `span_id` / `latency_ms`; opt-in OpenTelemetry via `SILENE_OTEL_ENDPOINT` |
 | **Storage** | SQLite state DB with hot-path indexes; versioned migrations (`silene migrate`); background retention purge. The mirror store (`data/mirror.sqlite3`, SQLite FTS5, lot L3) is the only place Silene writes records |
-| **Backends** | Elasticsearch 7.17 and 8.15, OpenSearch 1.3 and 2.19 (the versions the CI matrix runs against; others are untested) via `backend.type`; `BackendAdapter` Protocol for adding new backends (see `docs/backends.md`). Solr is planned (`app/TODO.md`). |
+| **Backends** | Elasticsearch 7.17 and 8.15, OpenSearch 1.3 and 2.19, Apache Solr 9.11 and 10.1 (the versions the CI matrix runs against; others are untested) via `backend.type` (see [Backend types](#backend-types)); `BackendAdapter` Protocol for adding new backends (see `docs/backends.md`). |
 
 ---
 
@@ -194,7 +195,7 @@ features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 ## Requirements
 
 - **Python 3.10+** (3.12 recommended).
-- Read-only access to an Elasticsearch (**7.17** or **8.15**) or OpenSearch (**1.3** or **2.19**) cluster for real queries; these are the versions tested in CI. The full, generated matrix (tested versions, closed supported ranges, interfaces, visibility) is [docs/compatibility.md](./docs/compatibility.md). Silene never writes to it (decision D-2).
+- Read-only access to an Elasticsearch (**7.17** or **8.15**) or OpenSearch (**1.3** or **2.19**) cluster, or to an Apache Solr (**9.11** or **10.1**) core or collection, for real queries; these are the versions tested in CI. The full, generated matrix (tested versions, closed supported ranges, interfaces, visibility) is [docs/compatibility.md](./docs/compatibility.md). Silene never writes to it (decision D-2).
 - POSIX filesystem for the SQLite state DB and the bootstrap admin key sidecar file (0600 perms).
 
 The test suite runs fully offline with an in-memory fake adapter and `httpx.MockTransport` — no backend is required to develop or CI.
@@ -265,6 +266,53 @@ query_fields:     # Public filter/sort/facet names → backend fields, date
 imports:          # enabled: false — the only write path (see Security model)
 oai:              # enabled: false — opt-in OAI-PMH provider
 ```
+
+### Backend types
+
+`backend.type` names what Silene reads; Silene never writes to it
+(decision D-2).
+
+| `backend.type` | `backend.url` | `backend.index` |
+| --- | --- | --- |
+| `elasticsearch` | the cluster, `https://es.internal:9200` | an index or alias |
+| `opensearch` | the cluster, `https://os.internal:9200` | an index or alias |
+| `solr` | the Solr server **without** `/solr`, `http://localhost:8983` | a core (standalone) or a collection or alias (SolrCloud) |
+| `mirror` | none | none: Silene's own store, filled by imports |
+
+#### Solr
+
+Lot L2-S-a (decision D-7): Solr 9.x and 10.x, qualified on 9.11.0 and
+10.1.0, standalone or SolrCloud. The registry profile, the support level
+and the wizard's Solr steps come with lot L2-S-b: until then the wizard
+grades a Solr source D.
+
+- **What Silene sends.** `GET` only: `/select`, the schema API
+  (`/schema/uniquekey`, `/schema/fields`, `/schema/fieldtypes`),
+  `/admin/luke`, and the server's `/solr/admin/info/system`,
+  `/solr/admin/cores` (standalone) or `/solr/admin/collections`
+  (SolrCloud). Never `/update` nor a request that changes a core. A
+  protected Solr needs `backend.auth.mode` `basic` or `bearer`
+  (`api_key` is refused) and an account that may read these paths.
+- **Queries.** Silene fixes `defType=edismax`, `qf` (the sources of the
+  fields published for `search`), `q.op=AND`, `mm=100%` and `uf=-*` on
+  every query; no Solr parameter is taken from the public. The user text
+  is escaped word by word: Lucene operators, quotes, wildcards, `{!` and
+  `field:` reach Solr as plain words (a phrase search is not supported).
+  Without text the query is `*:*`. Publication scope, filters and flags
+  are `fq` clauses with the `term` parser, one value per clause; date
+  filters are ranges built by Silene; facets use the JSON Facet API;
+  every sort ends on the tie-breaker.
+- **Depth.** Solr has no `max_result_window`: Silene applies its own,
+  10 000 (`SolrAdapter.MAX_RESULT_WINDOW`), reported as `max_depth` and
+  checked before a request leaves (`400 unsupported_operation`). The
+  profile's `max_depth` stays the public limit.
+- **Identifiers.** A record is looked up by the source of the public
+  `id`, then by the schema's uniqueKey for a document without that field.
+  The schema needs a uniqueKey: the harvest sorts on it, and without one
+  the source declares no enumeration.
+- **OAI-PMH.** The harvest pages with `cursorMark` on (datestamp,
+  tie-breaker, uniqueKey), never with a deep `start`; a resumption
+  token carries the cursor.
 
 ### Publication
 
@@ -886,14 +934,23 @@ pytest tests/security/     # run just the security regression suites
 SILENE_IT_BACKEND_URL=http://localhost:9200 SILENE_IT_BACKEND_TYPE=elasticsearch \
   pytest -m integration --no-cov tests/real_backend
                            # against a real, disposable cluster
+SILENE_IT_BACKEND_URL=http://localhost:8983 SILENE_IT_BACKEND_TYPE=solr \
+  pytest -m integration --no-cov tests/real_backend
+                           # against a real, standalone Solr
 ```
 
 The `tests/real_backend` suite is skipped unless `SILENE_IT_BACKEND_URL` is
-set (`SILENE_IT_BACKEND_TYPE` is `elasticsearch` or `opensearch`). It creates
-and drops its own `silene-it-*` indices. CI runs it once per announced
-version — Elasticsearch 7.17.29 and 8.15.3, OpenSearch 1.3.20 and
-2.19.8 — and `SILENE_IT_EXPECT_VERSION` fails the job if the container is
-not that version.
+set (`SILENE_IT_BACKEND_TYPE` is `elasticsearch`, `opensearch` or `solr`).
+It creates and drops its own `silene-it-*` indices or cores, through a
+per-engine test harness (`tests/real_backend/_engines.py`; Silene itself
+never writes to an engine); a test that only makes sense on some engines
+says so in its skip reason. On Solr the suite needs a standalone server
+(`--user-managed`) whose Solr home holds the configset
+`tests/real_backend/solr/configset` under `configsets/silene-it`
+(`SILENE_IT_SOLR_CONFIGSET` names another). CI runs it once per
+announced version — Elasticsearch 7.17.29 and 8.15.3, OpenSearch 1.3.20
+and 2.19.8, Solr 9.11.0 and 10.1.0 — and `SILENE_IT_EXPECT_VERSION` fails
+the job if the container is not that version.
 
 **Performance of Silene's own store (decision I-14).** `python -m app.perf`
 generates a deterministic synthetic catalogue (250 000 records by
@@ -949,7 +1006,9 @@ Any change to a public behavior ships with a regression test — see [CHANGELOG.
 ```
 Silene/
 ├── app/
+│   ├── adapters/http_engine.py      # shared HTTP layer: retries, auth, client lease
 │   ├── adapters/elasticsearch/      # httpx-based adapter with retries + version gate
+│   ├── adapters/solr/               # Solr adapter: escaping, term fq, cursorMark harvest
 │   ├── admin_api/                   # /admin/v1/* routes
 │   ├── admin_ui/                    # Jinja2 templates + routes for /admin/*
 │   ├── auth/                        # API key manager, admin & public dependencies
@@ -987,7 +1046,7 @@ Silene/
 
 ### V1 (shipped)
 
-- Elasticsearch **and OpenSearch** adapters, read-only unless imports are explicitly enabled.
+- Elasticsearch, OpenSearch **and Apache Solr** adapters, read-only always; imports write only to Silene's own store.
 - Public `/v1/*` with query-policy enforcement, including `/v1/suggest`.
 - Admin `/admin/v1/*` and operator UI under `/admin/*`.
 - YAML configuration with cross-field validation.
@@ -1007,7 +1066,6 @@ Silene/
 
 ### Out of scope for V1
 
-- Solr adapter (planned, tracked in `app/TODO.md`).
 - Multi-tenant isolation.
 - Deep pagination in the public API (no cursor; see
   `docs/decisions-phase2.md`). Point-in-Time snapshots for OAI-PMH were

@@ -3,7 +3,7 @@
 Silene treats the backend as a pluggable read-only index. Every consumer
 route talks to the search store through :class:`app.adapters.base.BackendAdapter`,
 a runtime-checkable :class:`typing.Protocol`. Adding support for a new
-backend (Solr, Meilisearch, Typesense, a custom REST API) means
+backend (Meilisearch, Typesense, a custom REST API) means
 implementing that Protocol and registering a branch in the factory.
 
 ## 1) Understand the contract
@@ -49,10 +49,15 @@ subclasses `ElasticsearchAdapter` and only sets `_PRODUCT`, the version
 floor and `_is_expected_distribution()` (which `detect()` uses to refuse
 the other distribution). Total diff: ~20 lines.
 
-**From scratch** (different REST/GRPC surface). Build the retry loop, the
-`httpx.Client` with `follow_redirects=False`, and the `X-Opaque-Id`
-propagation yourself. Take `retry_backoff_*` + `retry_deadline_seconds`
-parameters so the operator can tune them via `backend.*` config.
+**From scratch** (different REST surface). Subclass
+`app.adapters.http_engine.HttpEngineAdapter`, which holds the retry loop,
+the `httpx.Client` with `follow_redirects=False`, the authentication
+headers, the `X-Opaque-Id` propagation and the client lease, and write
+the requests and their translation. `SolrAdapter` (`app/adapters/solr/`)
+is the example: its query syntax and escaping live in `syntax.py`, its
+schema reading in `schema.py`. Take `retry_backoff_*` +
+`retry_deadline_seconds` parameters so the operator can tune them via
+`backend.*` config.
 
 Either way, the adapter instance must expose a `client` attribute (the
 `httpx.Client`) so `Container.reload()` can close the old client when
@@ -70,7 +75,7 @@ if backend.type == "mynew":
 And extend the `BackendType` Literal in `app/config/models.py`:
 
 ```python
-BackendType = Literal["elasticsearch", "opensearch", "mynew"]
+BackendType = Literal["elasticsearch", "opensearch", "solr", "mirror", "mynew"]
 ```
 
 The Pydantic validator will now accept `type: mynew` in operator configs
@@ -93,7 +98,10 @@ Every new backend must ship:
   failure case per error kind the adapter can produce. Follow the
   pattern in `tests/security/test_v1_l2_contracts.py`.
 - **Real-engine tests** in `tests/real_backend`, run in the CI matrix for
-  every version the registry calls qualified.
+  every version the registry calls qualified. The suite is engine-neutral:
+  add a `Harness` for your engine in `tests/real_backend/_engines.py`
+  (create, seed and drop a test index: the test writes, never Silene),
+  and mark a test that cannot apply with `only_on(..., reason=...)`.
 
 - **Factory wiring**: a test that `build_adapter` returns your class
   when `backend.type == "mynew"`.

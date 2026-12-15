@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  Configset of the disposable test cores of the real-backend suite
+  (lot L2-S-a). Only the test harness writes to these cores (indexing,
+  explicit commits); Silene only reads them through /select and the
+  read-only schema and admin APIs. Works unchanged on Solr 9.11 and 10.1.
+-->
+<config>
+  <luceneMatchVersion>9.12</luceneMatchVersion>
+  <dataDir>${solr.data.dir:}</dataDir>
+  <directoryFactory name="DirectoryFactory"
+                    class="${solr.directoryFactory:solr.NRTCachingDirectoryFactory}"/>
+  <!-- A static schema: the Schema API stays read-only on the test cores. -->
+  <schemaFactory class="ClassicIndexSchemaFactory"/>
+
+  <updateHandler class="solr.DirectUpdateHandler2">
+    <updateLog>
+      <str name="dir">${solr.ulog.dir:}</str>
+    </updateLog>
+    <!-- No auto commit: the harness commits explicitly after each write. -->
+  </updateHandler>
+
+  <query>
+    <maxBooleanClauses>1024</maxBooleanClauses>
+  </query>
+
+  <requestDispatcher>
+    <requestParsers enableRemoteStreaming="false" multipartUploadLimitInKB="2048"
+                    formdataUploadLimitInKB="2048"/>
+  </requestDispatcher>
+
+  <!-- A plain handler, without defaults, appends or invariants. -->
+  <requestHandler name="/select" class="solr.SearchHandler"/>
+</config>

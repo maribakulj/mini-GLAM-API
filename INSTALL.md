@@ -214,6 +214,45 @@ too many items to check one by one) stops with an explicit error such as
 run it again (*Run the copy*). Changing the information to show
 later copies the site again before the API answers.
 
+## Silene in front of Apache Solr
+
+Silene reads a Solr 9.x or 10.x core (standalone) or collection
+(SolrCloud) directly, and never writes to it (lot L2-S-a, decision D-7;
+qualified on 9.11.0 and 10.1.0). Until lot L2-S-b adds Solr to the
+wizard and the registry, configure it in `config/silene.yaml`:
+
+```yaml
+backend:
+  type: solr
+  url: http://localhost:8983   # the Solr server, without /solr
+  index: catalogue              # the core, collection or collection alias
+```
+
+`backend.url` is the server address, not a core URL: Silene adds
+`/solr/<index>/select` itself and identifies Solr at
+`/solr/admin/info/system`. A URL ending in `/solr` is refused, as is
+`auth.mode: api_key` (use `basic` or `bearer`, with the rules of
+*Backend authentication* below). The account needs read access to the
+core's `/select`, schema API (`/schema/uniquekey`, `/schema/fields`,
+`/schema/fieldtypes`) and `/admin/luke`, and to the server's
+`/solr/admin/info/system` and `/solr/admin/cores` (standalone) or
+`/solr/admin/collections` (SolrCloud); nothing that updates a core.
+
+`silene check-config` validates the file and `silene check-backend`
+prints the core (or collection) status. The schema needs a uniqueKey
+(the OAI-PMH harvest pages with `cursorMark` on it); facets and sorts
+need untokenized fields with docValues (a `string` copy of a text field,
+say), never a `TextField`.
+Results stop at 10 000 records deep (Silene's own window, Solr having
+none) and the security profile's `max_depth` stays the public limit.
+
+To run the integration suite against a local Solr, start it standalone
+(`bin/solr start --user-managed`, or the `solr` image with
+`solr-foreground --user-managed`: Solr 10 starts in SolrCloud mode
+otherwise) and copy `tests/real_backend/solr/configset` to
+`<solr home>/configsets/silene-it`; the suite creates and unloads its own
+cores (see the *Development* section of the README).
+
 ## Runtime path variables
 
 - `SILENE_HOME`

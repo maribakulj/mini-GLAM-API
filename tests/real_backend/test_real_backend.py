@@ -11,15 +11,20 @@ not the version the matrix announces:
     SILENE_IT_BACKEND_URL=http://localhost:9200 SILENE_IT_BACKEND_TYPE=opensearch \
     SILENE_IT_EXPECT_VERSION=2.19 pytest -m integration --no-cov tests/real_backend
 
+    SILENE_IT_BACKEND_URL=http://localhost:8983 SILENE_IT_BACKEND_TYPE=solr \
+    SILENE_IT_EXPECT_VERSION=9.11 pytest -m integration --no-cov tests/real_backend
+
 ``SILENE_IT_ES_URL`` is accepted as an alias of ``SILENE_IT_BACKEND_URL``. Each
-run creates its own indices and deletes them afterwards.
+run creates its own indices (Solr: cores, from the configset in
+``tests/real_backend/solr``) through the per-engine harness of
+``_engines.py`` and deletes them afterwards. A test that exercises a
+behaviour one engine family lacks is marked so, with the reason.
 """
 
 from __future__ import annotations
 
 import contextlib
 import os
-import uuid
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from typing import Any
@@ -34,13 +39,17 @@ from app.dependencies import container
 from app.mappers.schema_mapper import SchemaMapper
 from app.publication.models import FieldUsage
 from app.query_policy.engine import QueryPolicyEngine
-from tests._seed import seed
 from tests._xsd import xsd_errors
-
-BACKEND_URL = (os.getenv("SILENE_IT_BACKEND_URL") or os.getenv("SILENE_IT_ES_URL") or "").rstrip(
-    "/"
+from tests.real_backend._engines import (
+    BACKEND_TYPE,
+    BACKEND_URL,
+    SEARCH_ENGINES,
+    disposable,
+    harness,
+    only_on,
+    pending_on_solr,
 )
-BACKEND_TYPE = os.getenv("SILENE_IT_BACKEND_TYPE", "elasticsearch")
+
 EXPECTED_VERSION = os.getenv("SILENE_IT_EXPECT_VERSION", "")
 
 pytestmark = [
@@ -104,14 +113,9 @@ def _docs() -> list[dict[str, Any]]:
 
 @pytest.fixture(scope="module")
 def es_index() -> Iterator[str]:
-    index = f"silene-it-{uuid.uuid4().hex[:10]}"
-    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
-        es.put(f"/{index}", json=_MAPPING).raise_for_status()
-        seed(es, index, _docs())
-        try:
-            yield index
-        finally:
-            es.delete(f"/{index}")
+    """The suite's index (Solr: core), seeded through the engine harness."""
+    with disposable("silene-it", _MAPPING, _docs()) as index:
+        yield index
 
 
 # The disposable index holds public test records only: it is declared a
@@ -213,7 +217,12 @@ def test_the_other_backend_type_is_refused(es_index: str) -> None:
     cfg.backend.type = "opensearch" if BACKEND_TYPE == "elasticsearch" else "elasticsearch"
     with pytest.raises(AppError) as excinfo:
         build_adapter(cfg).detect()
-    assert excinfo.value.code == "unsupported_backend"
+    if BACKEND_TYPE == "solr":
+        # An Elasticsearch adapter never accepts a Solr; naming the product
+        # it found is the registry detection's job (lot L2-S-b).
+        assert excinfo.value.code != "ok"
+    else:
+        assert excinfo.value.code == "unsupported_backend"
 
 
 def test_search_full_text_and_facets(live: TestClient) -> None:
@@ -332,24 +341,19 @@ def test_oai_incremental_harvest_returns_exactly_the_modified_record(
     assert len(full) == 30
     start = datetime.now(timezone.utc).replace(microsecond=0)
     original = next(d for d in _docs() if d["id"] == "rec-029")["modified"]
-    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
-        try:
-            es.post(
-                f"/{es_index}/_update/rec-029?refresh=true",
-                json={"doc": {"modified": start.isoformat()}},
-            ).raise_for_status()
-            time.sleep(1.1)  # the frozen upper bound is the start of the current second
-            since = start.strftime("%Y-%m-%dT%H:%M:%SZ")
-            assert _harvest_ids(live, **{"from": since}) == ["rec-029"]
-            day = start.strftime("%Y-%m-%d")
-            assert _harvest_ids(live, **{"from": day}) == ["rec-029"]
-            assert sorted(_harvest_ids(live, until="2024-12-31")) == sorted(
-                i for i in full if i != "rec-029"
-            )
-        finally:
-            es.post(
-                f"/{es_index}/_update/rec-029?refresh=true", json={"doc": {"modified": original}}
-            ).raise_for_status()
+    engine = harness()
+    try:
+        engine.update(es_index, "rec-029", {"modified": start.isoformat()})
+        time.sleep(1.1)  # the frozen upper bound is the start of the current second
+        since = start.strftime("%Y-%m-%dT%H:%M:%SZ")
+        assert _harvest_ids(live, **{"from": since}) == ["rec-029"]
+        day = start.strftime("%Y-%m-%d")
+        assert _harvest_ids(live, **{"from": day}) == ["rec-029"]
+        assert sorted(_harvest_ids(live, until="2024-12-31")) == sorted(
+            i for i in full if i != "rec-029"
+        )
+    finally:
+        engine.update(es_index, "rec-029", {"modified": original})
 
 
 def test_oai_identify_reports_the_real_earliest_datestamp(live: TestClient) -> None:
@@ -368,21 +372,21 @@ def test_external_write_is_visible_to_a_revalidating_client(
     etag = first.headers["ETag"]
     assert live.get(path, headers={"If-None-Match": etag}).status_code == 304
     original = first.json()["title"]
-    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
-        try:
-            es.post(
-                f"/{es_index}/_update/rec-007?refresh=true",
-                json={"doc": {"title": "Changed outside Silene"}},
-            ).raise_for_status()
-            after = live.get(path, headers={"If-None-Match": etag})
-            assert after.status_code == 200
-            assert after.json()["title"] == "Changed outside Silene"
-            search = live.get("/v1/search", params={"q": "Changed"})
-            assert [r["id"] for r in search.json()["results"]] == ["rec-007"]
-        finally:
-            es.post(
-                f"/{es_index}/_update/rec-007?refresh=true", json={"doc": {"title": original}}
-            ).raise_for_status()
+    engine = harness()
+    try:
+        engine.update(es_index, "rec-007", {"title": "Changed outside Silene"})
+        after = live.get(path, headers={"If-None-Match": etag})
+        assert after.status_code == 200
+        assert after.json()["title"] == "Changed outside Silene"
+        search = live.get("/v1/search", params={"q": "Changed"})
+        assert [r["id"] for r in search.json()["results"]] == ["rec-007"]
+    finally:
+        engine.update(es_index, "rec-007", {"title": original})
+
+
+# Solr's uniqueKey is a schema field every document stores: an identifier
+# that exists only in the engine's own ``_id`` has no Solr equivalent.
+_ID_ONLY_IN_ENGINE = "identifier only in the engine's _id (Solr stores its uniqueKey)"
 
 
 @pytest.fixture
@@ -401,32 +405,34 @@ def id_only(es_index: str) -> Iterator[TestClient]:
             }
         }
     }
-    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
-        es.put(f"/{index}", json=mapping).raise_for_status()
+    engine = harness()
+    engine.create(index, mapping)
+    try:
         for i in range(3):
-            es.put(
-                f"/{index}/_doc/ark:%2F12148%2Fbtv{i}",
-                json={
+            engine.put(
+                index,
+                f"ark:%2F12148%2Fbtv{i}",
+                {
                     "type": "map",
                     "title": f"Carte {i}",
                     "date": {"start": f"190{i}-01-01"},
                     "modified": "2024-03-01T00:00:00Z",
                 },
-            ).raise_for_status()
-        es.post(f"/{index}/_refresh").raise_for_status()
+            )
+        engine.refresh(index)
         cfg = _config(index)
         cfg.query_fields.fields = {}
         container.config = cfg
         container.adapter = build_adapter(cfg)
         container.mapper = SchemaMapper(cfg)
         container.policy = QueryPolicyEngine(cfg)
-        try:
-            with TestClient(app) as client:
-                yield client
-        finally:
-            es.delete(f"/{index}")
+        with TestClient(app) as client:
+            yield client
+    finally:
+        engine.delete(index)
 
 
+@only_on(*SEARCH_ENGINES, reason=_ID_ONLY_IN_ENGINE)
 def test_id_only_index_search_sort_and_lookup(id_only: TestClient) -> None:
     for sort in ("relevance", "date_desc"):
         resp = id_only.get("/v1/search", params={"q": "carte", "sort": sort})
@@ -438,6 +444,7 @@ def test_id_only_index_search_sort_and_lookup(id_only: TestClient) -> None:
     assert resp.json()["id"] == "ark:/12148/btv1"
 
 
+@only_on(*SEARCH_ENGINES, reason=_ID_ONLY_IN_ENGINE)
 def test_id_only_index_refuses_oai_explicitly(id_only: TestClient) -> None:
     resp = id_only.get("/v1/oai", params={"verb": "ListRecords", "metadataPrefix": "oai_dc"})
     assert resp.status_code == 500
@@ -468,6 +475,7 @@ def test_capability_check_against_real_mappings(es_index: str) -> None:
     }
 
 
+@only_on(*SEARCH_ENGINES, reason=_ID_ONLY_IN_ENGINE)
 def test_capability_check_on_id_only_index(id_only: TestClient) -> None:
     from app.admin_ui.capability_check import check_capabilities
 
@@ -510,25 +518,30 @@ def _live_index(
     from app.rate_limit.limiter import InMemoryRateLimiter
 
     index = f"{es_index}-{suffix}"
-    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
-        es.put(f"/{index}", json=mapping).raise_for_status()
-        try:
-            for doc_id, doc in docs.items():
-                es.put(f"/{index}/_doc/{doc_id}", json=doc).raise_for_status()
-            es.post(f"/{index}/_refresh").raise_for_status()
-            cfg = _config(index)
-            cfg.profiles[cfg.security_profile].page_size_max = 1
-            container.config = cfg
-            container.adapter = build_adapter(cfg)
-            container.mapper = SchemaMapper(cfg)
-            container.policy = QueryPolicyEngine(cfg)
-            container.rate_limiter = InMemoryRateLimiter(max_requests=1000, window_seconds=60)
-            with TestClient(app) as client:
-                yield client
-        finally:
-            es.delete(f"/{index}")
+    engine = harness()
+    engine.create(index, mapping)
+    try:
+        for doc_id, doc in docs.items():
+            engine.put(index, doc_id, doc)
+        engine.refresh(index)
+        cfg = _config(index)
+        cfg.profiles[cfg.security_profile].page_size_max = 1
+        container.config = cfg
+        container.adapter = build_adapter(cfg)
+        container.mapper = SchemaMapper(cfg)
+        container.policy = QueryPolicyEngine(cfg)
+        container.rate_limiter = InMemoryRateLimiter(max_requests=1000, window_seconds=60)
+        with TestClient(app) as client:
+            yield client
+    finally:
+        engine.delete(index)
 
 
+@only_on(
+    *SEARCH_ENGINES,
+    reason="documents without the tie-breaker field; Solr requires its uniqueKey (id), "
+    "the tie-breaker here, on every document",
+)
 def test_records_without_a_tiebreaker_value_never_break_the_harvest(es_index: str) -> None:
     """Review finding 2: 4 of 6 records lack the tie-breaker value."""
     docs: dict[str, dict[str, Any]] = {}
@@ -540,6 +553,7 @@ def test_records_without_a_tiebreaker_value_never_break_the_harvest(es_index: st
         assert _harvest_ids(client) == ["k0", "k1"]
 
 
+@only_on(*SEARCH_ENGINES, reason="the date_nanos field type")
 def test_date_nanos_datestamp_is_refused_instead_of_listing_nothing(es_index: str) -> None:
     """Review finding 3: a date_nanos datestamp used to give noRecordsMatch."""
     mapping = {
@@ -567,6 +581,7 @@ def test_date_nanos_datestamp_is_refused_instead_of_listing_nothing(es_index: st
         assert response.json()["error"]["code"] == "invalid_configuration"
 
 
+@only_on(*SEARCH_ENGINES, reason="an _id generated by the engine, apart from the id field")
 def test_record_with_a_generated_underscore_id_is_found_by_its_published_id(
     es_index: str,
 ) -> None:
@@ -589,6 +604,7 @@ def test_record_with_a_generated_underscore_id_is_found_by_its_published_id(
         assert got.status_code == 200 and "idDoesNotExist" not in got.text
 
 
+@only_on(*SEARCH_ENGINES, reason="epoch_second date formats (Solr dates are ISO instants)")
 def test_get_record_announces_the_datestamp_the_lists_do(es_index: str) -> None:
     """Review finding 8: an ``epoch_second`` datestamp, as number and string."""
     mapping = {
@@ -631,6 +647,7 @@ def test_get_record_announces_the_datestamp_the_lists_do(es_index: str) -> None:
 # ---------------------------------------------------------------------------
 
 
+@only_on(*SEARCH_ENGINES, reason="index.max_result_window (Solr has none)")
 def test_capabilities_are_measured_on_the_real_index(es_index: str) -> None:
     caps = build_adapter(_config(es_index)).capabilities()
     assert caps.max_depth == 10_000  # the engine default, read from the index settings
@@ -690,6 +707,7 @@ def test_detection_confirms_the_real_engine() -> None:
         assert str(result.best.version).startswith(EXPECTED_VERSION + ".")
 
 
+@pending_on_solr("Solr's registry profile and support level are lot L2-S-b")
 def test_support_level_of_the_real_engine(es_index: str) -> None:
     """Lot L2-d: a certified engine in its tested line is level B, never A."""
     from app.adapters.factory import build_adapter
@@ -707,6 +725,7 @@ def test_support_level_of_the_real_engine(es_index: str) -> None:
         assert str(assessment.version).startswith(EXPECTED_VERSION + ".")
 
 
+@only_on(*SEARCH_ENGINES, reason="index.version.created and the monitor privilege")
 def test_indices_prove_the_real_engine_without_monitor(es_index: str) -> None:
     """Decision I-2: ``index.version.created`` proves the product and a floor.
 
@@ -744,6 +763,7 @@ def test_instance_contract_on_the_real_engine(live: TestClient) -> None:
     assert too_deep.json()["error"]["code"] == "unsupported_operation"
 
 
+@only_on(*SEARCH_ENGINES, reason="index aliases (a standalone Solr core has none)")
 def test_alias_over_two_indices_is_reported(es_index: str) -> None:
     """Lot L2-f (DP-10): an alias over several indices, one without the id field."""
     from app.adapters.factory import build_adapter
@@ -774,3 +794,79 @@ def test_alias_over_two_indices_is_reported(es_index: str) -> None:
             assert problems == ["alias_spans", "alias_identifier_absent"]
         finally:
             es.delete(f"/{other}")
+
+
+# ---------------------------------------------------------------------------
+# Lot L2-S-a: what only Solr has
+# ---------------------------------------------------------------------------
+
+
+@only_on("solr", reason="Solr's own result window, uniqueKey, cores and schema")
+def test_solr_capabilities_and_administration_on_the_real_core(es_index: str) -> None:
+    from app.adapters.solr.adapter import SolrAdapter
+
+    adapter = build_adapter(_config(es_index))
+    caps = adapter.capabilities()
+    # Solr has no max_result_window: Silene's own limit is announced.
+    assert caps.max_depth == SolrAdapter.MAX_RESULT_WINDOW
+    assert caps.enumeration and caps.exact_totals and not caps.deletions
+    assert "unique_key=id" in caps.evidence
+    # A standalone core is one index: no alias to report (DP-10).
+    assert adapter.alias_layout("id").indices == (es_index,)
+    assert es_index in adapter.list_sources()
+    fields = adapter.scan_fields()[es_index]["mappings"]["properties"]
+    assert fields["modified"] == {"type": "date"}
+    assert fields["title"] == {"type": "text"}
+    assert fields["title.keyword"] == {"type": "keyword"}
+    assert "_version_" not in fields
+    health = adapter.health()
+    assert health["loaded"] and health["num_docs"] == len(_docs())
+
+
+@only_on("solr", reason="Silene's own result window on Solr")
+def test_solr_deep_page_is_refused_before_reaching_the_core(es_index: str) -> None:
+    from app.adapters.solr.adapter import SolrAdapter
+    from app.connectors.errors import ConnectorError
+    from app.schemas.query import NormalizedQuery
+
+    cfg = _config(es_index)
+    adapter = build_adapter(cfg)
+    deep = NormalizedQuery(page=SolrAdapter.MAX_RESULT_WINDOW // 10 + 1, page_size=10)
+    with pytest.raises(ConnectorError) as excinfo:
+        adapter.search(_scope_query(cfg, deep))
+    assert excinfo.value.code == "unsupported_operation"
+
+
+def _scope_query(cfg: AppConfig, query: Any) -> Any:
+    from app.publication.policy import PublicationPolicy
+
+    return PublicationPolicy(cfg).authorize(query)
+
+
+@only_on("solr", reason="D-7 escaping (simple_query_string has its own, intended syntax)")
+@pytest.mark.parametrize(
+    ("q", "expected"),
+    [
+        ("{!lucene}*:*", 0),
+        ("*:*", 0),
+        ("id:rec-001", 0),
+        ("title:Tricky OR atlas", 0),
+        ("atlas AND NOT coast", 0),
+        ("atlas OR nothing", 0),
+        ('"atlas', 10),
+        ("atl* ~ ^2 [a TO z] (x", 0),
+        ("{!term f=id}rec-001", 0),
+        ("_query_:{!lucene}*:*", 0),
+        ("Atlas coast", 10),
+    ],
+)
+def test_query_syntax_reaches_solr_as_plain_words(live: TestClient, q: str, expected: int) -> None:
+    """D-7 / SEC-12: no query syntax from the public is interpreted.
+
+    Every character is literal and every word is required (``q.op=AND``):
+    a would-be operator, field, wildcard or local param is a word the
+    records do not hold.
+    """
+    response = live.get("/v1/search", params={"q": q, "page_size": 10})
+    assert response.status_code == 200, response.text
+    assert response.json()["total"] == expected, q

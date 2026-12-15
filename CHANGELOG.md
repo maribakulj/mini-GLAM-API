@@ -21,6 +21,45 @@ the old names are simply gone.
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
 
+### V1 conformity, lot L2-S: Solr
+
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L2-S; decision D-7. Tests:
+`tests/security/test_v1_l2s_solr.py`, `tests/security/test_v1_l2_contracts.py`,
+and the real-backend suite on Solr 9.11.0 and 10.1.0.
+
+- **Solr adapter (L2-S-a).** New `backend.type: solr`
+  (`app/adapters/solr/`): `backend.url` is the Solr server without
+  `/solr`, `backend.index` the core (standalone) or collection
+  (SolrCloud); Solr 9.x and 10.x. Read-only, `GET` only. Silene fixes
+  `defType=edismax`, `qf`, `q.op=AND`, `mm=100%` and `uf=-*`; the public
+  text is escaped word by word (operators, quotes, wildcards, local
+  params `{!` and `field:` reach Solr as plain words; phrase search is
+  not supported) and no Solr parameter is ever taken from a request.
+  Publication scope, filters and flags are `fq` clauses with the `term`
+  parser, one value per clause (several values: a `bool` of `term`
+  clauses by parameter reference); date filters are ranges Silene
+  builds; facets use the JSON Facet API; every sort ends on the
+  tie-breaker. Solr has no result window: Silene applies its own,
+  10 000, reported as `max_depth` and refused before sending
+  (`400 unsupported_operation`). The OAI-PMH harvest pages with
+  `cursorMark` on (datestamp, tie-breaker, uniqueKey), never with a deep
+  `start`. Capabilities and field scan come from the schema API and
+  Luke; detection, health, readiness, sources and alias layout from the
+  admin APIs; errors are classified into the seven connector kinds, and
+  a `partialResults` answer is `unavailable`, never a short page. A URL
+  ending in `/solr`, an unsafe core name and `auth.mode: api_key` are
+  refused at configuration time. The shared HTTP layer (retries,
+  timeouts, auth, client lease) moved from the Elasticsearch adapter to
+  `app/adapters/http_engine.py`, unchanged.
+  The real-backend suite is engine-neutral: a per-engine harness
+  (`tests/real_backend/_engines.py`) creates, seeds and drops the test
+  indices or cores (Silene never writes to an engine), and every test
+  either runs on every engine or names why it is engine-specific. CI
+  runs it on `solr:9.11.0` and `solr:10.1.0` (standalone,
+  `--user-managed`) with the configset `tests/real_backend/solr/configset`.
+  The registry profile (qualification and ranges), the support level
+  (D until then) and the wizard are lot L2-S-b.
+
 ### V1 conformity, lot L4: Omeka S vertical slice
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L4; spec V1 §7.1-7.2 (MAP-01,

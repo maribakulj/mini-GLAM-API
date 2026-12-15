@@ -10,12 +10,10 @@ exist either.
 
 from __future__ import annotations
 
-import uuid
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from typing import Any
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -24,6 +22,7 @@ from app.config.models import AppConfig, FieldMapping
 from app.dependencies import container
 from app.mappers.schema_mapper import SchemaMapper
 from app.query_policy.engine import QueryPolicyEngine
+from tests.real_backend._engines import BACKEND_TYPE, disposable, harness
 from tests.real_backend.test_real_backend import BACKEND_URL, _config, pytestmark  # noqa: F401
 
 _OAI = "{http://www.openarchives.org/OAI/2.0/}"
@@ -105,16 +104,8 @@ def _canary_config(index: str, **publication: Any) -> AppConfig:
 
 @pytest.fixture(scope="module")
 def canary_index() -> Iterator[str]:
-    index = f"silene-it-canary-{uuid.uuid4().hex[:10]}"
-    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
-        es.put(f"/{index}", json=_MAPPING).raise_for_status()
-        for doc in _docs():
-            es.put(f"/{index}/_doc/{doc['id']}", json=doc).raise_for_status()
-        es.post(f"/{index}/_refresh").raise_for_status()
-        try:
-            yield index
-        finally:
-            es.delete(f"/{index}")
+    with disposable("silene-it-canary", _MAPPING, _docs()) as index:
+        yield index
 
 
 def _serve(cfg: AppConfig) -> None:
@@ -273,26 +264,15 @@ def test_tst08_record_made_internal_is_gone_at_the_next_request(
     first = live.get(f"/v1/records/{target}")
     assert first.status_code == 200
     etag = first.headers["ETag"]
-    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
-        try:
-            es.post(
-                f"/{canary_index}/_update/{target}?refresh=true",
-                json={"doc": {"visibility": "internal"}},
-            ).raise_for_status()
-            assert (
-                live.get(f"/v1/records/{target}", headers={"If-None-Match": etag}).status_code
-                == 404
-            )
-            ids = [
-                r["id"] for r in live.get("/v1/search", params={"page_size": 10}).json()["results"]
-            ]
-            assert target not in ids
-            assert target not in _oai_ids(live, "ListIdentifiers")
-        finally:
-            es.post(
-                f"/{canary_index}/_update/{target}?refresh=true",
-                json={"doc": {"visibility": "public"}},
-            ).raise_for_status()
+    engine = harness()
+    try:
+        engine.update(canary_index, target, {"visibility": "internal"})
+        assert live.get(f"/v1/records/{target}", headers={"If-None-Match": etag}).status_code == 404
+        ids = [r["id"] for r in live.get("/v1/search", params={"page_size": 10}).json()["results"]]
+        assert target not in ids
+        assert target not in _oai_ids(live, "ListIdentifiers")
+    finally:
+        engine.update(canary_index, target, {"visibility": "public"})
 
 
 def test_tst08_policy_change_invalidates_etags(live: TestClient, canary_index: str) -> None:
@@ -329,9 +309,7 @@ def test_tst08_widening_the_predicate_publishes_at_the_next_request(
 
 
 def _query_total(index: str) -> int:
-    with httpx.Client(base_url=BACKEND_URL, timeout=30) as es:
-        stats = es.get(f"/{index}/_stats/search").json()
-    return int(stats["indices"][index]["total"]["search"]["query_total"])
+    return harness().query_count(index)
 
 
 def test_ins05_unpublished_install_never_queries_the_index(canary_index: str) -> None:
@@ -352,3 +330,40 @@ def test_ins05_unpublished_install_never_queries_the_index(canary_index: str) ->
             assert response.status_code == 503, (path, response.text)
             assert response.json()["error"]["code"] == "unpublished"
     assert _query_total(canary_index) == before
+
+
+# ---------------------------------------------------------------------------
+# SEC-12 / D-7 — query syntax never widens the scope
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"q": "*:*"},
+        {"q": "{!lucene}*:*"},
+        {"q": "visibility:internal"},
+        {"q": f"{CANARY_TITLE} OR atlas"},
+        {"q": "{!lucene}visibility:internal"},
+        {"q": "atlas", "type": "{!lucene}*:*"},
+        {"q": "atlas", "type": CANARY_TYPE},
+        {"q": "atlas", "subject": f"{CANARY_SUBJECT}) OR (*:*"},
+    ],
+)
+def test_sec12_query_syntax_never_reaches_a_private_record(
+    live: TestClient, params: dict[str, str]
+) -> None:
+    response = live.get("/v1/search", params={**params, "page_size": "10"})
+    assert response.status_code in {200, 400, 403}, response.text
+    _no_canary(response.text)
+    if response.status_code == 200:
+        assert response.json()["total"] <= len(PUBLIC_IDS)
+
+
+@pytest.mark.skipif(BACKEND_TYPE != "solr", reason="solr only: the local params of D-7")
+def test_sec12_suggest_prefix_is_plain_text_on_solr(live: TestClient) -> None:
+    for prefix in ("{!lucene}*", "*:*", "visibility:int", f"{CANARY_TITLE[:4]} OR atl"):
+        response = live.get("/v1/suggest", params={"q": prefix})
+        assert response.status_code == 200, response.text
+        _no_canary(response.text)
+        assert response.json()["suggestions"] == []
