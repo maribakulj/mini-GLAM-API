@@ -431,7 +431,11 @@ def _config(repo: Repository, status: str = "public") -> AppConfig:
                     "page_size_max": PAGE_SIZE,
                     "max_facets": len(FACETS),
                     "max_buckets_per_facet": 200,
-                    "max_depth": 2000,
+                    # The operator's bound on search depth, set here above the
+                    # repository's size so that the crawl reaches every record
+                    # (KTD's UNIMARC sample records take Koha past 2,000);
+                    # the bound itself is still enforced.
+                    "max_depth": 20_000,
                 }
             },
             "oai": {
@@ -838,7 +842,7 @@ def test_incremental_harvests_follow_real_changes(
 
 
 def test_a_record_hidden_before_it_was_served_leaves_no_trace(
-    silene: Silene, repo: Repository, qual_facts: dict[str, Any]
+    silene: Silene, repo: Repository, source: Source, qual_facts: dict[str, Any]
 ) -> None:
     _destructive(qual_facts)
     # Harvested while the publication is closed: nothing was served.
@@ -848,9 +852,24 @@ def test_a_record_hidden_before_it_was_served_leaves_no_trace(
     time.sleep(1.5)
     repo.mutate("hide", hidden)
     repo.mutate("delete", deleted)
+    asked = len(silene.recorder.requests)
     job = silene.synced("incremental")
-    assert job.counters.get("read") == 0
     identifiers = {repo.identifier(i) for i in hidden + deleted}
+    # Silene reads what the repository lists live in its window, no more:
+    # the withdrawn records arrive deleted. (After the previous test, Koha
+    # may still list there the records it showed again.)
+    [first] = [
+        p
+        for p in silene.recorder.requests[asked:]
+        if p.get("verb") == "ListRecords" and "from" in p
+    ]
+    window = source.list("ListIdentifiers", **{"from": first["from"]}).by_status()
+    live = sorted(i for i, status in window.items() if status != "deleted")
+    qual_facts["never_served_window_live"] = live
+    assert {i for i, status in window.items() if status == "deleted"} >= identifiers
+    assert not identifiers & set(live)
+    assert job.counters.get("read") == len(live)
+    assert job.counters.get("deleted") == len(window) - len(live)
     assert not identifiers & set(silene.stored())
     assert silene.tombstones() == set()
     dump = silene.dump()
