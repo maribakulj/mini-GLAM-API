@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import dataclass
 from typing import Any
 
 from app.connectors.contracts import Capabilities, Document, FacetCounts, SearchPage
@@ -236,3 +237,131 @@ class MirrorAdapter:
             visibility="public_surface",
             evidence=("product=silene-mirror", f"collection_field={COLLECTION_FIELD}"),
         )
+
+
+@dataclass(frozen=True)
+class OaiEntry:
+    """One line of an OAI list: a published record, or a deletion (I-7)."""
+
+    public_id: str
+    datestamp: str
+    # ``None`` for a deleted record.
+    record: Document | None
+    collections: tuple[str, ...]
+
+    @property
+    def cursor(self) -> tuple[str, str, int]:
+        return (self.datestamp, self.public_id, 0 if self.record is not None else 1)
+
+
+@dataclass(frozen=True)
+class OaiWindow:
+    """``[from_inclusive, until_exclusive)`` on the commit datestamp (DP-9)."""
+
+    until_exclusive: str
+    from_inclusive: str | None = None
+    collection: str | None = None
+
+
+def oai_entries(
+    adapter: MirrorAdapter,
+    scope: PublicationScope,
+    window: OaiWindow,
+    *,
+    after: tuple[str, str, int] | None,
+    limit: int,
+) -> tuple[list[OaiEntry], int]:
+    """Records and tombstones of ``window``, in ``(datestamp, id)`` order.
+
+    Returns one page after the ``after`` cursor and the size of the whole
+    list. Tombstones are listed only without a set: a deletion carries no
+    collection (I-7 keeps the identifier and the date only).
+    """
+    live = _Where()
+    _scope(live, scope)
+    if window.collection is not None:
+        live.values(COLLECTION_FIELD, [window.collection])
+    live.parts.append("d.datestamp < ?")
+    live.params.append(window.until_exclusive)
+    gone_parts = ["t.deleted_at < ?"]
+    gone_params: list[Any] = [window.until_exclusive]
+    if window.from_inclusive is not None:
+        live.parts.append("d.datestamp >= ?")
+        live.params.append(window.from_inclusive)
+        gone_parts.append("t.deleted_at >= ?")
+        gone_params.append(window.from_inclusive)
+    if window.collection is not None:
+        gone_parts.append("0")
+    union = (
+        "SELECT d.public_id AS pid, d.datestamp AS stamp, 0 AS gone, d.rowid AS rid "  # noqa: S608
+        f"FROM {_ACTIVE} WHERE {live.sql()} "
+        "UNION ALL SELECT t.public_id, t.deleted_at, 1, NULL FROM tombstones t "
+        f"WHERE {' AND '.join(gone_parts)}"
+    )
+    params = [*live.params, *gone_params]
+    db = adapter._db
+    total = int(db.execute(f"SELECT COUNT(*) FROM ({union})", params).fetchone()[0])  # noqa: S608
+    page_where = ""
+    page_params: list[Any] = []
+    if after is not None:
+        page_where = "WHERE (stamp, pid, gone) > (?, ?, ?)"
+        page_params = list(after)
+    rows = db.execute(
+        f"SELECT pid, stamp, gone, rid FROM ({union}) {page_where} "  # noqa: S608
+        "ORDER BY stamp, pid, gone LIMIT ?",
+        [*params, *page_params, max(1, int(limit))],
+    ).fetchall()
+    entries: list[OaiEntry] = []
+    for pid, stamp, gone, rid in rows:
+        if gone:
+            entries.append(OaiEntry(str(pid), str(stamp), None, ()))
+            continue
+        doc = db.execute("SELECT record_json FROM documents WHERE rowid = ?", (rid,)).fetchone()
+        collections = tuple(
+            str(r[0])
+            for r in db.execute(
+                "SELECT value FROM doc_values WHERE rowid = ? AND field = ? ORDER BY value",
+                (rid, COLLECTION_FIELD),
+            )
+        )
+        entries.append(OaiEntry(str(pid), str(stamp), json.loads(doc[0]), collections))
+    return entries, total
+
+
+def oai_entry(adapter: MirrorAdapter, scope: PublicationScope, public_id: str) -> OaiEntry | None:
+    """GetRecord: the published record, else its tombstone, else ``None``."""
+    where = _Where()
+    where.parts.append("d.public_id = ?")
+    where.params.append(public_id)
+    _scope(where, scope)
+    db = adapter._db
+    rows = db.execute(
+        f"SELECT d.rowid, d.datestamp, d.record_json FROM {_ACTIVE} "  # noqa: S608
+        f"WHERE {where.sql()} LIMIT 2",
+        where.params,
+    ).fetchall()
+    if len(rows) > 1:
+        raise AppError("bad_gateway", "Several published records share this id", status_code=502)
+    if rows:
+        rid, stamp, record_json = rows[0]
+        collections = tuple(
+            str(r[0])
+            for r in db.execute(
+                "SELECT value FROM doc_values WHERE rowid = ? AND field = ? ORDER BY value",
+                (rid, COLLECTION_FIELD),
+            )
+        )
+        return OaiEntry(public_id, str(stamp), json.loads(record_json), collections)
+    gone = db.execute(
+        "SELECT deleted_at FROM tombstones WHERE public_id = ? ORDER BY deleted_at DESC LIMIT 1",
+        (public_id,),
+    ).fetchone()
+    return OaiEntry(public_id, str(gone[0]), None, ()) if gone is not None else None
+
+
+def oai_earliest(adapter: MirrorAdapter) -> str | None:
+    row = adapter._db.execute(
+        f"SELECT MIN(stamp) FROM (SELECT MIN(d.datestamp) AS stamp FROM {_ACTIVE} "  # noqa: S608
+        "UNION ALL SELECT MIN(deleted_at) FROM tombstones)"
+    ).fetchone()
+    return str(row[0]) if row and row[0] else None
