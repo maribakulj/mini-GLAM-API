@@ -236,7 +236,7 @@ Sous-lots (boucle autonome) :
   - [x] **L3-e1** mode `backend.type: mirror` (bloc sans URL ni index ni identifiants, `mirror.enabled` supprimé, adaptateur miroir, `readyz` sans moteur, `409 mirror_empty`, réglages OAI du mode direct). — bf8d886
   - [x] **L3-e2** empreinte de projection par génération, garde de lecture (`503 publication_rebuilding`), reconstruction locale ou resynchronisation lancée d'office, `409 resync_required`. — 5e09135
   - [x] **L3-e3** fraîcheur de visibilité (`visibility_checked_at`, `full` à 75 % du délai, suspension automatique, reprise refusée `409 visibility_stale`, fichiers exemptés). — 5e09135
-  - [ ] **L3-e4** OAI sortant sur le magasin (`deletedRecord=persistent`, sets = collections, tombstones dans toutes les listes, borne `min(until, maintenant)` avec attente de la transaction ouverte).
+  - [x] **L3-e4** OAI sortant sur le magasin (`deletedRecord=persistent`, sets = collections, tombstones dans toutes les listes, borne `min(until, maintenant)` avec attente de la transaction ouverte). — 0f05d31
   - [ ] **L3-e5** sources : téléversement vers une source déclarée, suppression qui retire sa génération, collision de `public_id` entre sources en quarantaine.
 - [ ] **L3-f** AGENTS.md réaligné (seule écriture : le magasin de Silene) ; générateur de 250 000 notices, rapport de performance et job CI de nuit (I-14) ; TST-16.
 
