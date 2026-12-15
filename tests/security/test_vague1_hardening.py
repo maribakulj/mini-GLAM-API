@@ -175,14 +175,13 @@ def test_c3_invalid_key_falls_back_to_client_host(client) -> None:
 
 
 def test_c4_save_does_not_persist_bootstrap_admin_key(tmp_path: Path) -> None:
-    cfg_path = tmp_path / "silene.yaml"
-    manager = ConfigManager(path=cfg_path)
+    manager = ConfigManager(tmp_path)
 
     cfg = AppConfig()
     cfg.auth.bootstrap_admin_key = "super-secret-admin-key"
     manager.save(cfg)
 
-    raw = cfg_path.read_text()
+    raw = manager.path.read_text()
     assert "super-secret-admin-key" not in raw
     # Round-trip: the key is absent from YAML; reload gets the default (empty).
     parsed = yaml.safe_load(raw)
@@ -190,8 +189,7 @@ def test_c4_save_does_not_persist_bootstrap_admin_key(tmp_path: Path) -> None:
 
 
 def test_c4_in_memory_config_keeps_the_key(tmp_path: Path) -> None:
-    cfg_path = tmp_path / "silene.yaml"
-    manager = ConfigManager(path=cfg_path)
+    manager = ConfigManager(tmp_path)
     cfg = AppConfig()
     cfg.auth.bootstrap_admin_key = "keep-me-in-memory"
     manager.save(cfg)

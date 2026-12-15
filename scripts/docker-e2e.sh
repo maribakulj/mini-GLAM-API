@@ -8,18 +8,21 @@
 #    cosign signature by digest before anything else (decision I-23).
 # 1. Starts (or reuses) an Elasticsearch and seeds a small heritage index.
 # 2. With PREVIOUS_IMAGE or PREVIOUS_REF set: starts that version on a fresh
-#    state volume and creates a public API key, then stops it.
+#    state volume, creates a public API key and saves a configuration
+#    naming the test index, then stops it.
 # 3. Starts the current image on the SAME volume with its own command,
 #    `silene run` (decision I-12): when the previous version left an older
 #    state schema, the data must be backed up before the migration, so the
 #    script checks the automatic backup (I-10 manifest, checksums, the
 #    schema it holds) and the "Data migrated" line; with no schema change,
-#    that nothing was backed up.
+#    that nothing was backed up. The previous version's configuration
+#    must be the active configuration revision (decision I-31: its
+#    config/silene.yaml imported as revision 1, then set aside).
 # 4. Configures and publishes through the Admin API, searches and fetches
 #    a record with the public key (created by the previous version when
 #    there is one), checks that key is not an admin key.
-# 5. Restarts the container and checks configuration, key and search
-#    survive.
+# 5. Restarts the container and checks configuration (the same active
+#    revision), key and search survive.
 #
 # Every container uses the host network. Variables:
 #   BACKEND_URL     Elasticsearch to use (default http://127.0.0.1:9200);
@@ -132,9 +135,12 @@ if not path.exists():
 else:
     c = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
     print(c.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] or 0)"
+# Backups taken before a migration (the first start of a version older
+# than the configuration revisions also takes a "pre-revisions" one, I-31).
+PRE_UPDATE_GLOB="auto-*-pre-update-*.silene-backup"
 COUNT_BACKUPS_PY="
 from app.update.backup import Layout
-print(len(list(Layout.current().backups_dir.glob('auto-*.silene-backup'))))"
+print(len(list(Layout.current().backups_dir.glob('$PRE_UPDATE_GLOB'))))"
 
 admin() {  # method, path, [json body]
   if [ $# -ge 3 ]; then
@@ -244,6 +250,16 @@ if [ -n "$PREVIOUS" ]; then
   # Started as every earlier version can be: the lifespan creates the state.
   start_api "${RUN_ID}-prev" "$PREVIOUS" uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT"
   PUBLIC_KEY="$(admin POST /admin/v1/keys '{"key_id": "partner"}' | json 'd["key"]')"
+  # A configuration of its own (still unpublished): the current version
+  # must carry it over as its active revision.
+  PREV_CONFIG="$(admin GET /admin/v1/config | python3 -c "
+import json, sys
+cfg = json.load(sys.stdin)
+cfg['backend'].update(url='$BACKEND_URL', index='$INDEX')
+cfg['auth'].pop('bootstrap_admin_key', None)
+print(json.dumps(cfg))
+")"
+  admin PUT /admin/v1/config "$PREV_CONFIG" >/dev/null || fail "previous version: config rejected"
   docker rm -f "${RUN_ID}-prev" >/dev/null
 fi
 
@@ -282,7 +298,7 @@ if [ "$BEFORE_SCHEMA" -gt 0 ] && [ "$BEFORE_SCHEMA" -lt "$EXPECTED" ]; then
   docker exec "${RUN_ID}-api" python -c "
 import sys
 from app.update.backup import STATE_MEMBER, Layout, verify
-backups = sorted(Layout.current().backups_dir.glob('auto-*.silene-backup'))
+backups = sorted(Layout.current().backups_dir.glob('$PRE_UPDATE_GLOB'))
 if len(backups) != $BEFORE_BACKUPS + 1:
     sys.exit(f'expected one new automatic backup, found {len(backups)} (before: $BEFORE_BACKUPS)')
 manifest = verify(backups[-1])  # every member against its SHA-256
@@ -294,6 +310,30 @@ else
   [ "$(in_volume "$CURRENT" "$COUNT_BACKUPS_PY")" = "$BEFORE_BACKUPS" ] \
     || fail "a backup was written although no schema changed"
   log "no schema to migrate: no backup written, as expected"
+fi
+
+# I-31: the previous version's configuration is the active revision.
+if [ -n "$PREVIOUS" ]; then
+  log "previous configuration carried over as a revision"
+  docker exec "${RUN_ID}-api" python -c "
+from app.config.revisions import IMPORTED_SUFFIX, RevisionStore
+from app.runtime_paths import get_home_dir
+store = RevisionStore(get_home_dir())
+active = store.active_number()
+assert active is not None, 'no configuration revision'
+data = store.load_data(active)
+assert data['backend']['index'] == '$INDEX', data['backend']
+first = store.info(store.numbers()[0])
+if first.origin == 'legacy':  # an installation older than the revisions
+    legacy = store.legacy_path
+    assert not legacy.exists(), legacy
+    assert legacy.with_name(legacy.name + IMPORTED_SUFFIX).exists()
+    # Backed up before revision 1 (I-12, I-31).
+    from app.update.backup import Layout, verify
+    taken = sorted(Layout.current().backups_dir.glob('auto-*-pre-revisions.silene-backup'))
+    assert len(taken) == 1, taken
+    assert verify(taken[0]).get('reason') == 'pre-revisions'
+print('active revision', active, 'first', first.origin)" || fail "previous configuration not carried over"
 fi
 
 # --- 4. configure, publish, search --------------------------------------
@@ -340,16 +380,21 @@ check_public
 
 # --- 5. restart ---------------------------------------------------------
 log "restart"
+ACTIVE_REVISION="$(admin GET /admin/v1/config/revisions | json 'd["active"]')"
+[ "$ACTIVE_REVISION" != "None" ] || fail "no configuration revision after publishing"
 docker restart "${RUN_ID}-api" >/dev/null
 wait_for "$API/v1/livez" 60
 [ "$(admin GET /admin/v1/config | json 'd["backend"]["index"]')" = "$INDEX" ] || fail "config lost"
+[ "$(admin GET /admin/v1/config/revisions | json 'd["active"]')" = "$ACTIVE_REVISION" ] \
+  || fail "the active configuration revision changed across a restart"
+log "active configuration revision $ACTIVE_REVISION kept"
 check_public
 
 SCHEMA="$(docker exec "${RUN_ID}-api" python -c "
 import sqlite3
 from app.config.manager import ConfigManager
 from app.runtime_paths import get_state_db_path
-path = get_state_db_path(ConfigManager().load().storage.sqlite_path)
+path = get_state_db_path(ConfigManager(require_existing=True).load().storage.sqlite_path)
 print(path, file=__import__('sys').stderr)
 c = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
 print(c.execute('SELECT MAX(version) FROM schema_version').fetchone()[0])")"

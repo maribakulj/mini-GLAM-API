@@ -439,7 +439,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("SILENE_DESKTOP_CONSOLE", "1")  # keep stdio for capsys
     for name in (
         "SILENE_STATE_DB_PATH",
-        "SILENE_CONFIG_PATH",
+        "SILENE_CONFIG_SEED",
         "SILENE_MIRROR_DB_PATH",
         "SILENE_BOOTSTRAP_ADMIN_KEY",
         "SILENE_DESKTOP_HEADLESS",
@@ -749,7 +749,13 @@ def test_headless_bundle_entry_serves_the_assistant_and_honours_a_restore(
             assert 'action="/admin/ui/setup/start"' in wizard.text
         # The lifespan applied the marker before serving (I-19).
         assert not marker.exists()
-        config = yaml.safe_load((home / "config" / "silene.yaml").read_text())
+        # The legacy file became revision 1 (I-31), the suspension revision 2.
+        from app.config.revisions import current_config_file
+
+        assert (home / "config" / "silene.yaml.imported").exists()
+        assert not (home / "config" / "silene.yaml").exists()
+        config = yaml.safe_load(current_config_file(home).read_text())
+        assert current_config_file(home).parent.name == "2"
         assert config["publication"]["status"] == "suspended"
         assert config["publication"]["suspension_reason"] == (
             "restored_from_backup: auto-x-t.silene-backup"

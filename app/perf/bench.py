@@ -40,9 +40,10 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-import yaml
 
+from app.config.manager import ConfigManager
 from app.config.models import AppConfig
+from app.config.revisions import RevisionNote
 from app.perf.corpus import query_words, records
 from app.storage.sqlite_store import SQLiteStore
 from app.store.mirror import MirrorStore
@@ -154,7 +155,6 @@ def bench_config(rate: float) -> dict[str, Any]:
 
 def paths(home: Path) -> dict[str, Path]:
     return {
-        "config": home / "config" / "silene.yaml",
         "state": home / "data" / "silene_state.sqlite3",
         "mirror": home / "data" / "mirror.sqlite3",
     }
@@ -166,7 +166,6 @@ def server_env(home: Path) -> dict[str, str]:
     env.update(
         {
             "SILENE_HOME": str(home),
-            "SILENE_CONFIG_PATH": str(where["config"]),
             "SILENE_STATE_DB_PATH": str(where["state"]),
             "SILENE_MIRROR_DB_PATH": str(where["mirror"]),
             "SILENE_ENV": "development",
@@ -182,7 +181,10 @@ def load(settings: BenchSettings) -> dict[str, Any]:
         path.parent.mkdir(parents=True, exist_ok=True)
     raw = bench_config(settings.rate)
     config = AppConfig.model_validate(raw)
-    where["config"].write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    # The active revision is the configuration (decision I-31).
+    ConfigManager(settings.home).save(
+        config, note=RevisionNote(reason="performance bench", origin="init")
+    )
     state = SQLiteStore(where["state"])
     state.initialize()
     source = state.add_import_source(label="Performance corpus", kind="csv_file")

@@ -47,7 +47,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home = tmp_path / "home"
     (home / "config").mkdir(parents=True)
     monkeypatch.setenv("SILENE_HOME", str(home))
-    for name in ("SILENE_STATE_DB_PATH", "SILENE_CONFIG_PATH", "SILENE_MIRROR_DB_PATH"):
+    for name in ("SILENE_STATE_DB_PATH", "SILENE_CONFIG_SEED", "SILENE_MIRROR_DB_PATH"):
         monkeypatch.delenv(name, raising=False)
     return home
 

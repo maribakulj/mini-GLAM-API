@@ -23,7 +23,7 @@ from app.errors import AppError
 _HINTS: dict[tuple[str, str | None], tuple[str, str]] = {
     ("invalid_parameter", "field"): (
         "A value in your configuration was rejected.",
-        "Re-open the wizard or edit config/silene.yaml and fix the field named in the details.",
+        "Re-open the wizard or the admin console and fix the field named in the details.",
     ),
     ("invalid_parameter", "key_id"): (
         "The key label is not valid.",
@@ -115,8 +115,9 @@ def translate_validation_error(exc: ValidationError) -> str:
         msg = str(err.get("msg", "invalid value"))
         lines.append(f"  - {loc}: {msg}")
     lines.append(
-        "Fix these in config/silene.yaml (or re-run the setup wizard at "
-        "/admin/ui/setup) and try again."
+        "Fix these in the admin console (or re-run the setup wizard at "
+        "/admin/ui/setup), or in the file you import with `silene config import`, "
+        "and try again."
     )
     return "\n".join(lines)
 

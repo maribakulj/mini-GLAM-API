@@ -10,7 +10,6 @@ from pathlib import Path
 from app.env import env, env_str, var_name
 
 DEFAULT_HOME_DIR = Path(".")
-DEFAULT_CONFIG_RELATIVE = Path("config/silene.yaml")
 DEFAULT_STATE_DB_RELATIVE = Path("data/silene_state.sqlite3")
 DEFAULT_MIRROR_DB_RELATIVE = Path("data/mirror.sqlite3")
 DEFAULT_BOOTSTRAP_KEY_FILE = Path("data/bootstrap_admin.key")
@@ -58,13 +57,6 @@ def get_env() -> str:
 
 def is_production() -> bool:
     return get_env() == "production"
-
-
-def get_config_path() -> Path:
-    override = env("CONFIG_PATH")
-    if override:
-        return Path(override).expanduser()
-    return get_home_dir() / DEFAULT_CONFIG_RELATIVE
 
 
 def get_state_db_path(config_db_path: str | None = None) -> Path:

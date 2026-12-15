@@ -369,12 +369,16 @@ def dashboard(request: Request) -> Response:
 
     usage = container.store.usage_summary()
     cfg = container.config_manager.config
+    manager = container.config_manager
     status = {
         "service": "running",
         "backend": backend_status,
         "usage": usage,
         "source": cfg.backend.index,
-        "config_path": str(container.config_manager.path),
+        "config_path": str(manager.path),
+        "config_revision": manager.revision,
+        # A seed changed since its last import: reported, not applied (I-31).
+        "seed_changed": _seed_changed(manager),
         "db_path": str(container.store.db_path),
         "publication": cfg.publication.status,
         "revision": cfg.publication.revision,
@@ -396,6 +400,16 @@ def dashboard(request: Request) -> Response:
         support=support,
         network=network_service.state(cfg),
     )
+
+
+def _seed_changed(manager: Any) -> bool:
+    from app.config.seed import seed_state
+
+    try:
+        pointer = manager.store.pointer()
+    except AppError:
+        return False
+    return seed_state(pointer.seed_sha256 if pointer is not None else None).changed
 
 
 def _release_state() -> dict[str, Any]:
@@ -985,7 +999,7 @@ async def imports_delete(request: Request, source_id: int) -> Response:
 # with the product. Every screen is a server-rendered form with one
 # clear action; progress is persisted in ``setup_drafts`` scoped by the
 # signed-in admin ``key_id`` so a refresh or tab close never loses work.
-# Nothing written here reaches ``silene.yaml`` — Sprint 15 adds the final
+# Nothing written here reaches the configuration (a revision) — Sprint 15 adds the final
 # "Publish" step.
 # ---------------------------------------------------------------------------
 

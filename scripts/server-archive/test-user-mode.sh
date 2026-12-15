@@ -152,7 +152,10 @@ server_pid=""
 wait "$runner_pid" 2>/dev/null || true
 grep -q 'Application shutdown complete' "$log" || fail "no graceful shutdown"
 if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then fail "port $port still open"; fi
-[ -f "$data/config/silene.yaml" ] || fail "no configuration in $data"
+# The configuration is a revision (decision I-31): pointer and revision 1.
+if [ ! -f "$data/config/active.json" ] || [ ! -f "$data/config/revisions/1/silene.yaml" ]; then
+  fail "no configuration revision in $data"
+fi
 
 step "nothing written under /etc, /opt or /var/lib; the archive is unchanged"
 snapshot >"$work/after"

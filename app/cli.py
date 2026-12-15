@@ -10,14 +10,14 @@ import webbrowser
 
 import uvicorn
 
+from app.cli_config import add_config_parser
 from app.config.manager import ConfigManager
-from app.config.models import AppConfig
+from app.config.seed import refuse_renamed_variable
 from app.env import env_is_set
 from app.errors import AppError
 from app.runtime_paths import (
     describe_bootstrap_key_source,
     get_bootstrap_admin_key,
-    get_config_path,
     get_home_dir,
     get_state_db_path,
 )
@@ -25,19 +25,31 @@ from app.storage.sqlite_store import SQLiteStore
 from app.user_errors import format_for_terminal
 
 
+def _initialize(force: bool) -> str:
+    """Revision 1 if there is none (decision I-31): what happened, in words."""
+    from app.publication import history
+
+    outcome = history.initialize(force=force)
+    manager = history.container.config_manager
+    if outcome == "exists":
+        return (
+            f"Configuration already initialised (revision {manager.revision}). "
+            "Use --force to write a new revision with the defaults."
+        )
+    if outcome == "imported":
+        return f"Imported {manager.path} as revision {manager.revision}."
+    return f"Wrote configuration revision {manager.revision}: {manager.path}"
+
+
 def cmd_init(args: argparse.Namespace) -> int:
-    config_path = get_config_path()
-    manager = ConfigManager(config_path, require_existing=False)
+    try:
+        print(_initialize(args.force))
+    except AppError as exc:
+        print(f"Silene init failed: {exc.message}\n(code: {exc.code})", file=sys.stderr)
+        return 2
+    from app.dependencies import container
 
-    if config_path.exists() and not args.force:
-        print(f"Config already exists at {config_path}. Use --force to overwrite.")
-    else:
-        cfg = AppConfig()
-        cfg.storage.sqlite_path = str(get_state_db_path(cfg.storage.sqlite_path))
-        manager.save(cfg)
-        print(f"Wrote config: {config_path}")
-
-    cfg = manager.load() if config_path.exists() else AppConfig()
+    cfg = container.config_manager.config
     db_path = get_state_db_path(cfg.storage.sqlite_path)
     store = SQLiteStore(db_path)
     store.initialize()
@@ -51,16 +63,14 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 
 def cmd_print_paths(_: argparse.Namespace) -> int:
-    cfg_path = get_config_path()
-    cfg_exists = cfg_path.exists()
-    cfg = AppConfig()
-    if cfg_exists:
-        cfg = ConfigManager(cfg_path, require_existing=True).config
-
+    manager = ConfigManager(require_existing=False)
+    cfg = manager.config
     output = {
         "home_dir": str(get_home_dir()),
-        "config_path": str(cfg_path),
-        "config_exists": cfg_exists,
+        "config_path": str(manager.path),
+        "config_exists": manager.revision is not None,
+        "config_revision": manager.revision,
+        "config_pending_import": manager.pending.origin if manager.pending else None,
         "state_db_path": str(get_state_db_path(cfg.storage.sqlite_path)),
         "bootstrap_admin_key_source": "env:SILENE_BOOTSTRAP_ADMIN_KEY"
         if env_is_set("BOOTSTRAP_ADMIN_KEY")
@@ -71,10 +81,15 @@ def cmd_print_paths(_: argparse.Namespace) -> int:
 
 
 def cmd_check_config(_: argparse.Namespace) -> int:
-    cfg_path = get_config_path()
     try:
-        manager = ConfigManager(cfg_path, require_existing=True)
-        print(f"Configuration is valid: {manager.path}")
+        manager = ConfigManager(require_existing=True)
+        if manager.revision is None and manager.pending is not None:
+            print(
+                f"Configuration is valid: {manager.path} (imported as revision 1 at the "
+                "first start)"
+            )
+        else:
+            print(f"Configuration is valid: revision {manager.revision} ({manager.path})")
         return 0
     except Exception as exc:
         print(
@@ -125,11 +140,9 @@ def cmd_check_backend(_: argparse.Namespace) -> int:
 
 
 def cmd_migrate(_: argparse.Namespace) -> int:
-    cfg_path = get_config_path()
-    cfg = AppConfig()
-    if cfg_path.exists():
-        cfg = ConfigManager(cfg_path, require_existing=True).config
-    db_path = get_state_db_path(cfg.storage.sqlite_path)
+    from app.update.backup import Layout
+
+    db_path = Layout.current().state_db
     store = SQLiteStore(db_path)
     with store._connect() as conn:
         from app.storage.migrations import current_version, migrate
@@ -149,16 +162,11 @@ def cmd_migrate(_: argparse.Namespace) -> int:
 
 def cmd_selfcheck(args: argparse.Namespace) -> int:
     """SQLite, FTS5, paths and the instance lock (decision D-1, INS-01)."""
-    from app.runtime_paths import get_mirror_db_path
     from app.store.environment import selfcheck
+    from app.update.backup import Layout
 
-    cfg_path = get_config_path()
-    cfg = AppConfig()
-    if cfg_path.exists():
-        cfg = ConfigManager(cfg_path, require_existing=True).config
-    report = selfcheck(
-        get_home_dir(), get_mirror_db_path(), get_state_db_path(cfg.storage.sqlite_path)
-    )
+    layout = Layout.current()
+    report = selfcheck(layout.home, layout.mirror_db, layout.state_db)
     if args.json:
         print(json.dumps(report, indent=2))
     else:
@@ -224,17 +232,17 @@ def cmd_start(args: argparse.Namespace) -> int:
     bootstrap key or overwrite the config file. Prints the magic link
     on a terminal only: captured stdout (systemd, Docker) is a log.
     """
-    # 1. Make sure config + state DB exist (migrated behind a backup, I-12).
-    config_path = get_config_path()
-    if config_path.exists():
-        prepare_storage()
-    manager = ConfigManager(config_path, require_existing=False)
-    if not config_path.exists():
-        cfg = AppConfig()
-        cfg.storage.sqlite_path = str(get_state_db_path(cfg.storage.sqlite_path))
-        manager.save(cfg)
+    # 1. Migrate behind a backup (I-12), then make sure revision 1 and the
+    #    state DB exist (decision I-31).
+    prepare_storage()
+    try:
+        _initialize(force=False)
+    except AppError as exc:
+        print(f"Silene cannot start: {exc.message}\n(code: {exc.code})", file=sys.stderr)
+        return 1
+    from app.dependencies import container
 
-    cfg = manager.load() if config_path.exists() else AppConfig()
+    cfg = container.config_manager.config
     db_path = get_state_db_path(cfg.storage.sqlite_path)
     store = SQLiteStore(db_path)
     store.initialize()
@@ -439,6 +447,7 @@ def cmd_update_apply(args: argparse.Namespace) -> int:
     """Upgrade a server-archive install: run by ``install.sh --upgrade`` as root."""
     from pathlib import Path
 
+    from app.config.revisions import current_config_file
     from app.update.install import (
         EXIT_REFUSED,
         EXIT_ROLLBACK_FAILED,
@@ -455,9 +464,9 @@ def cmd_update_apply(args: argparse.Namespace) -> int:
         user=args.user or None,
         group=args.group or None,
         unit_path=Path(args.unit_path),
-        # The service's configuration: SILENE_HOME/config/silene.yaml, as
-        # ``update migrate`` (run with SILENE_HOME alone) reads it.
-        health_host=health_host_header(home / "config" / "silene.yaml"),
+        # The service's configuration: its active revision under
+        # SILENE_HOME (decision I-31), as ``update migrate`` reads it.
+        health_host=health_host_header(current_config_file(home)),
     )
     try:
         report = upgrade(
@@ -599,6 +608,7 @@ def build_parser() -> argparse.ArgumentParser:
     migrate.set_defaults(func=cmd_migrate)
 
     _add_update_parser(sub)
+    add_config_parser(sub)
     return parser
 
 
@@ -672,6 +682,11 @@ def _add_update_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
+    try:
+        refuse_renamed_variable()
+    except AppError as exc:
+        print(f"Silene cannot start: {exc.message}\n(code: {exc.code})", file=sys.stderr)
+        return 2
     return int(args.func(args))
 
 

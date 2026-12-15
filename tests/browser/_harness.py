@@ -21,6 +21,7 @@ FIELDS = {"id": "keyword", "title": "text", "creator": "keyword", "description":
 SIGNED_IN_PAGES = (
     "/admin/ui",
     "/admin/ui/config",
+    "/admin/ui/config/history",
     "/admin/ui/network",
     "/admin/ui/mapping",
     "/admin/ui/keys",

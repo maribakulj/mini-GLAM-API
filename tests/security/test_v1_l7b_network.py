@@ -141,10 +141,11 @@ def test_a_proxy_block_is_refused_with_a_message_naming_network() -> None:
 def test_a_proxy_block_stops_the_config_from_loading(tmp_path: Any) -> None:
     from app.config.manager import ConfigManager
 
-    path = tmp_path / "silene.yaml"
+    path = tmp_path / "config" / "silene.yaml"  # a legacy file (lot L6-b)
+    path.parent.mkdir()
     path.write_text("proxy:\n  trusted_proxies: ['127.0.0.1']\n")
     with pytest.raises(Exception, match="network"):
-        ConfigManager(path, require_existing=True)
+        ConfigManager(tmp_path, require_existing=True)
 
 
 def test_shipped_configs_use_the_network_block() -> None:

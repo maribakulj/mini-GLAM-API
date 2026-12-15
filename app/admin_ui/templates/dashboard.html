@@ -76,8 +76,13 @@
     <button type="submit">Check for updates once a day</button>
   </form>
   {% endif %}
+  {% if status.seed_changed %}
+  <p class="warning" role="status" id="dashboard-seed-changed">{{ t('admin.dashboard.seed_changed') }}
+    <a href="/admin/ui/config/history">{{ t('history.title') }}</a></p>
+  {% endif %}
 </section>
 <ul>
+  <li><strong>Configuration revision:</strong> {{ status.config_revision or '-' }} (<a href="/admin/ui/config/history">{{ t('admin.nav.history') }}</a>)</li>
   <li><strong>Config file:</strong> {{ status.config_path }}</li>
   <li><strong>State database:</strong> {{ status.db_path }}</li>
 </ul>

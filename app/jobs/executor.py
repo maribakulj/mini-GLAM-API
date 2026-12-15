@@ -92,6 +92,8 @@ class Job:
     errors: list[dict[str, str]]
     error_code: str | None
     partial: bool
+    # The configuration revision live when the job was submitted (OPS-02).
+    config_revision: int | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -101,6 +103,7 @@ class Job:
             "state": self.state,
             "generation": self.generation,
             "policy_revision": self.policy_revision,
+            "config_revision": self.config_revision,
             "auto_activate": self.auto_activate,
             "created_at": self.created_at,
             "started_at": self.started_at,
@@ -159,6 +162,7 @@ class JobRepository:
             errors=json.loads(row["errors"] or "[]"),
             error_code=row["error_code"],
             partial=bool(row["partial"]),
+            config_revision=row["config_revision"],
         )
 
     def create(
@@ -169,11 +173,12 @@ class JobRepository:
         *,
         policy_revision: int | None,
         auto_activate: bool,
+        config_revision: int | None = None,
     ) -> Job:
         conn = self.store._connect()
         cursor = conn.execute(
             "INSERT INTO jobs (kind, source_id, state, params, policy_revision, auto_activate, "
-            "created_at) VALUES (?, ?, 'queued', ?, ?, ?, ?)",
+            "created_at, config_revision) VALUES (?, ?, 'queued', ?, ?, ?, ?, ?)",
             (
                 kind,
                 source_id,
@@ -181,6 +186,7 @@ class JobRepository:
                 policy_revision,
                 int(auto_activate),
                 _now(),
+                config_revision,
             ),
         )
         conn.commit()
@@ -423,8 +429,11 @@ class JobExecutor:
         *,
         start_thread: bool = True,
         factories: Mapping[str, TaskFactory] | None = None,
+        config_revision: Callable[[], int | None] | None = None,
     ) -> None:
         self.repository = repository
+        # The live configuration revision, recorded on each job (OPS-02).
+        self._config_revision = config_revision or (lambda: None)
         self._factories: dict[str, TaskFactory] = dict(factories or {})
         self._requests: dict[int, str] = {}
         self._wake = threading.Event()
@@ -473,6 +482,7 @@ class JobExecutor:
             params or {},
             policy_revision=policy_revision,
             auto_activate=auto_activate,
+            config_revision=self._config_revision(),
         )
         self._kick()
         return job

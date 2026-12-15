@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.auth.api_keys import ApiKeyManager
+from app.config.revisions import RevisionStore
 from app.dependencies import container
 from app.mappers.schema_mapper import SchemaMapper
 from app.query_policy.engine import QueryPolicyEngine
@@ -55,6 +56,17 @@ def reset_container(tmp_path, monkeypatch) -> None:
     # database to this test's own file: a reload must never reach a store
     # shared with other tests or xdist workers.
     monkeypatch.setenv("SILENE_STATE_DB_PATH", str(tmp_path / "state.sqlite3"))
+    # Each test has its own home, so its configuration revisions (and the
+    # secrets they cite, read under SILENE_HOME/secrets) are its own: a
+    # reload writes a revision there, never in a store shared with other
+    # tests (lot L6-b).
+    home = tmp_path / "home"
+    monkeypatch.setenv("SILENE_HOME", str(home))
+    manager = container.config_manager
+    monkeypatch.setattr(manager, "home", home)
+    monkeypatch.setattr(manager, "store", RevisionStore(home))
+    monkeypatch.setattr(manager, "revision", None)
+    monkeypatch.setattr(manager, "pending", None)
 
     # Reset the tracing singleton. Pre-Sprint-10 this was only possible
     # via ``sys.modules.pop("app.tracing")``, which re-ran every module

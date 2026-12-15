@@ -28,14 +28,6 @@ from app.schemas.query import NormalizedQuery
 from tests._fakes import FakeAdapter
 from tests._publication import approve
 
-
-@pytest.fixture(autouse=True)
-def _private_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Secrets sidecars and config writes stay in this test's directory."""
-    monkeypatch.setenv("SILENE_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(container.config_manager, "path", tmp_path / "silene.yaml")
-
-
 # ---------------------------------------------------------------------------
 # 1. CSV export neutralises spreadsheet formulas
 # ---------------------------------------------------------------------------
@@ -404,7 +396,6 @@ def test_silene_start_does_not_print_the_admin_key(
     from app import cli
     from app.runtime_paths import get_bootstrap_admin_key
 
-    monkeypatch.setenv("SILENE_CONFIG_PATH", str(tmp_path / "home" / "silene.yaml"))
     monkeypatch.setattr(cli.uvicorn, "run", lambda *a, **k: None)
     args = argparse.Namespace(host="127.0.0.1", port=8000, no_browser=True)
     assert cli.cmd_start(args) in (0, None)
@@ -580,7 +571,6 @@ def test_review_silene_start_keeps_the_link_off_captured_stdout(
 
     from app import cli
 
-    monkeypatch.setenv("SILENE_CONFIG_PATH", str(tmp_path / "home" / "silene.yaml"))
     monkeypatch.setattr(cli.uvicorn, "run", lambda *a, **k: None)
     cli.cmd_start(argparse.Namespace(host="127.0.0.1", port=8000, no_browser=True))
     assert "/admin/setup-otp/" not in capsys.readouterr().out

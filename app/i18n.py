@@ -535,6 +535,75 @@ EN: dict[str, str] = {
     "network.snippets.apache": "Apache httpd",
     "admin.dashboard.network": "Public address",
     "admin.dashboard.network.link": "Network assistant",
+    # Configuration history (lot L6-b, OPS-01, decisions I-31 and I-32)
+    "admin.nav.history": "History",
+    "history.title": "Configuration history",
+    "history.lead": (
+        "Each change of the configuration is a revision, kept with its date, its "
+        "author and its reason. Going back to a revision writes a new one with its "
+        "content: the publication stays as it is now (published, suspended or "
+        "unpublished), and a revision that would expose more asks you to confirm it."
+    ),
+    "history.applied": "Revision {revision} is now active.",
+    "history.active": "active",
+    "history.reason": "Reason (optional)",
+    "history.rollback": "Go back to it",
+    "history.rollback.label": "Go back to the content of revision {revision}",
+    "history.revisions.title": "Revisions",
+    "history.revisions.caption": "Configuration revisions, newest first",
+    "history.revisions.none": "No revision yet: the first change of the configuration writes one.",
+    "history.revisions.keep": "The last {keep} revisions are kept.",
+    "history.col.revision": "Revision",
+    "history.col.date": "Date (UTC)",
+    "history.col.origin": "Origin",
+    "history.col.publication": "Publication",
+    "history.col.key": "Key",
+    "history.col.reason": "Reason",
+    "history.col.action": "Action",
+    "history.origin.init": "Initial configuration",
+    "history.origin.legacy": "Configuration file of an earlier version",
+    "history.origin.seed": "Declared configuration file",
+    "history.origin.import": "Import",
+    "history.origin.change": "Change",
+    "history.origin.rollback": "Back to revision",
+    "history.origin.restore": "Restore",
+    "history.seed.title": "Declared configuration file",
+    "history.seed.short": "the declared file",
+    "history.seed.none": "No configuration file is declared for this installation.",
+    "history.seed.imported": "The declared configuration file is the one last imported:",
+    "history.seed.changed": (
+        "The declared configuration file has changed since it was last imported. It is "
+        "not applied until you import it:"
+    ),
+    "history.seed.unreadable": "The declared configuration file cannot be read:",
+    "history.seed.import": "Import the declared file",
+    "history.confirm.title": "Confirm a wider exposure",
+    "history.confirm.lead": (
+        "This configuration exposes more than the active one on these points. Apply it "
+        "only if that is intended."
+    ),
+    "history.confirm.pair": "From the active revision {active} to {target}.",
+    "history.confirm.submit": "Apply it anyway",
+    "history.confirm.cancel": "Cancel",
+    "history.axis.access_mode": "Access mode (who may read)",
+    "history.axis.scope": "Published collections or visibility",
+    "history.axis.fields": "Published fields and their uses",
+    "history.axis.anonymous_capabilities": "What anonymous callers may do",
+    "history.axis.oai": "OAI-PMH harvesting",
+    "history.axis.source": "Source (connector, address, index or credentials)",
+    "history.axis.other": "Other settings",
+    "history.error.conflict": (
+        "The configuration changed meanwhile: check the revisions again and retry."
+    ),
+    "history.error.seed_not_declared": "No configuration file is declared.",
+    "history.error.target_unservable": (
+        "This revision cannot be served as the publication is now: suspend or unpublish first."
+    ),
+    "history.error.revision_unreadable": "This revision is not valid for this version.",
+    "history.error.invalid": "The confirmation sent is not valid: try again.",
+    "admin.dashboard.seed_changed": (
+        "The declared configuration file has changed since it was last imported; it is not applied."
+    ),
 }
 
 FR: dict[str, str] = {
@@ -1046,6 +1115,78 @@ FR: dict[str, str] = {
     "network.snippets.apache": "Apache httpd",
     "admin.dashboard.network": "Adresse publique",
     "admin.dashboard.network.link": "Assistant réseau",
+    "admin.nav.history": "Historique",
+    "history.title": "Historique de la configuration",
+    "history.lead": (
+        "Chaque changement de la configuration est une révision, gardée avec sa date, "
+        "son auteur et son motif. Revenir à une révision en écrit une nouvelle avec son "
+        "contenu : la publication reste dans son état actuel (publiée, suspendue ou "
+        "dépubliée), et une révision qui exposerait davantage demande votre confirmation."
+    ),
+    "history.applied": "La révision {revision} est maintenant active.",
+    "history.active": "active",
+    "history.reason": "Motif (facultatif)",
+    "history.rollback": "Y revenir",
+    "history.rollback.label": "Revenir au contenu de la révision {revision}",
+    "history.revisions.title": "Révisions",
+    "history.revisions.caption": "Révisions de la configuration, la plus récente en premier",
+    "history.revisions.none": (
+        "Aucune révision pour l'instant : le premier changement de la configuration en écrit une."
+    ),
+    "history.revisions.keep": "Les {keep} dernières révisions sont gardées.",
+    "history.col.revision": "Révision",
+    "history.col.date": "Date (UTC)",
+    "history.col.origin": "Origine",
+    "history.col.publication": "Publication",
+    "history.col.key": "Clé",
+    "history.col.reason": "Motif",
+    "history.col.action": "Action",
+    "history.origin.init": "Configuration initiale",
+    "history.origin.legacy": "Fichier de configuration d'une version antérieure",
+    "history.origin.seed": "Fichier de configuration déclaré",
+    "history.origin.import": "Import",
+    "history.origin.change": "Changement",
+    "history.origin.rollback": "Retour à la révision",
+    "history.origin.restore": "Restauration",
+    "history.seed.title": "Fichier de configuration déclaré",
+    "history.seed.short": "le fichier déclaré",
+    "history.seed.none": "Aucun fichier de configuration n'est déclaré pour cette installation.",
+    "history.seed.imported": "Le fichier de configuration déclaré est celui importé en dernier :",
+    "history.seed.changed": (
+        "Le fichier de configuration déclaré a changé depuis son dernier import. Il "
+        "n'est pas appliqué tant que vous ne l'importez pas :"
+    ),
+    "history.seed.unreadable": "Le fichier de configuration déclaré ne peut pas être lu :",
+    "history.seed.import": "Importer le fichier déclaré",
+    "history.confirm.title": "Confirmer une exposition plus large",
+    "history.confirm.lead": (
+        "Cette configuration expose davantage que l'active sur ces points. Ne "
+        "l'appliquez que si c'est voulu."
+    ),
+    "history.confirm.pair": "De la révision active {active} vers {target}.",
+    "history.confirm.submit": "L'appliquer quand même",
+    "history.confirm.cancel": "Annuler",
+    "history.axis.access_mode": "Mode d'accès (qui peut lire)",
+    "history.axis.scope": "Collections publiées ou visibilité",
+    "history.axis.fields": "Champs publiés et leurs usages",
+    "history.axis.anonymous_capabilities": "Ce que peuvent faire les appels anonymes",
+    "history.axis.oai": "Moissonnage OAI-PMH",
+    "history.axis.source": "Source (connecteur, adresse, index ou identifiants)",
+    "history.axis.other": "Autres réglages",
+    "history.error.conflict": (
+        "La configuration a changé entre-temps : vérifiez de nouveau les révisions et réessayez."
+    ),
+    "history.error.seed_not_declared": "Aucun fichier de configuration n'est déclaré.",
+    "history.error.target_unservable": (
+        "Cette révision ne peut pas être servie dans l'état actuel de la publication : "
+        "suspendez ou dépubliez d'abord."
+    ),
+    "history.error.revision_unreadable": "Cette révision n'est pas valable pour cette version.",
+    "history.error.invalid": "La confirmation envoyée n'est pas valable : réessayez.",
+    "admin.dashboard.seed_changed": (
+        "Le fichier de configuration déclaré a changé depuis son dernier import ; il "
+        "n'est pas appliqué."
+    ),
 }
 
 _CATALOGUES: dict[str, dict[str, str]] = {"en": EN, "fr": FR}

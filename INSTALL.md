@@ -10,7 +10,8 @@ silene start
 `silene start` is the first-run-friendly launcher introduced in
 Sprint 16. It:
 
-1. creates `config/silene.yaml` + the state DB if they do not exist;
+1. writes configuration revision 1 (see *Configuration revisions*
+   below) + the state DB if they do not exist;
 2. generates the bootstrap admin key and **prints it to the terminal**
    (and also stores it in `data/bootstrap_admin.key`, 0600);
 3. mints a one-time magic link
@@ -27,8 +28,8 @@ The magic link is single-use and expires after 5 minutes. A subsequent
 
 ```bash
 ./scripts/setup.sh          # venv + editable install
-silene init                # scaffold config + state DB
-silene check-config        # validate silene.yaml
+silene init                # configuration revision 1 + state DB
+silene check-config        # validate the active configuration
 silene run                 # production-style (no --reload)
 # or: make dev              # auto-reload for development
 ```
@@ -375,8 +376,9 @@ an address ending in `/solr` is refused with the corrected one), then
 *Test connection*: Silene reads `/solr/admin/info/system` once and shows
 the version. At the next step, enter the core or collection, or leave it
 empty and *Scan the backend* to list them. *Detect a backend on this
-machine* also tries `localhost:8983`. Or configure it in
-`config/silene.yaml`:
+machine* also tries `localhost:8983`. Or write it in a YAML file and
+import it as a new configuration revision (`silene config import
+<file>`, service stopped):
 
 ```yaml
 backend:
@@ -438,10 +440,75 @@ cores (see the *Development* section of the README).
 ## Runtime path variables
 
 - `SILENE_HOME`
-- `SILENE_CONFIG_PATH`
+- `SILENE_CONFIG_SEED` — a YAML file that only creates configuration
+  revision 1 (see below). `SILENE_CONFIG_PATH` was renamed: a start with
+  it set is refused, with a message naming `SILENE_CONFIG_SEED`
 - `SILENE_STATE_DB_PATH`
 - `SILENE_BOOTSTRAP_ADMIN_KEY`
 - `SILENE_METRICS_TOKEN` — bearer token for scraping `/metrics`; without it only the admin key opens `/metrics`, in every environment (example scrape job: `ops/prometheus/prometheus.yml`)
+
+## Configuration revisions, seed and rollback
+
+The configuration is kept as immutable revisions (decisions I-31, I-32):
+
+```text
+SILENE_HOME/config/active.json             # the active revision
+SILENE_HOME/config/revisions/<n>/silene.yaml
+SILENE_HOME/config/revisions/<n>/manifest.json   # date, admin key, reason, digest, publication revision
+SILENE_HOME/secrets/backend_password.<n>   # written with revision n, never overwritten
+```
+
+- **First start.** An existing `config/silene.yaml` (an installation
+  older than the revisions) becomes revision 1, unchanged, and is renamed
+  `config/silene.yaml.imported`. Otherwise the seed named by
+  `SILENE_CONFIG_SEED` becomes revision 1, unpublished (publish from the
+  console, after the index check). Otherwise `silene init`, `silene
+  start` or the first change writes it. A backup (`pre-revisions`) is
+  taken first when a database exists. A seed that cannot be read or
+  validated stops the start with its reason; nothing is written.
+- **Later starts read the active revision only.** An edited seed is
+  reported (dashboard, `silene config status`, `GET
+  /admin/v1/config/revisions` with `"seed": {"changed": true}`, a
+  `config_seed_changed` warning in the log), never applied on its own: a
+  restart cannot undo a suspension or an unpublication made in the
+  console. Import it explicitly: the *History* page (*Import the seed*),
+  `POST /admin/v1/config/import` (the declared seed only, never a path
+  sent in the request) or, service stopped, `silene config import`.
+- **Rollback.** The *History* page, `POST
+  /admin/v1/config/revisions/<k>/rollback` or, service stopped, `silene
+  config rollback <k>` writes revision n+1 with the content of k: its
+  configuration and the secret files it cites, together. The service
+  state stays (unpublished stays unpublished; suspended stays suspended,
+  with its reason, and resumes later in the access mode of k). A
+  revision that exposes more than the active one is refused (`409
+  rollback_widens`, `409 import_widens`, exit 3 for the CLI) with the
+  axes that widen, until you confirm that exact pair: `{"confirm":
+  {"active": n, "target": "k"}}`, `--confirm-widening n:k`, or the
+  confirmation button of the page. If another change lands meanwhile,
+  the confirmation no longer holds (`409 conflict`): check again.
+- **CLI and a running service.** `silene config rollback` and `import`
+  refuse to run while a server holds the home (`config_service_running`):
+  use the console or the API, which apply the change to the running
+  service. `silene config status` and `revisions` only read.
+- **Retention.** The 20 latest revisions are kept; a secret file goes
+  when no kept revision cites it (files you manage yourself, under other
+  names, are never touched). An interrupted write (crash, power cut)
+  leaves the previous revision active; the next start removes what it
+  left. Files are `0600`, directories `0700`; a symbolic link inside the
+  store is refused (the seed may be one).
+
+**Docker Compose.** `docker-compose.yml` keeps the whole `SILENE_HOME`
+(`/var/lib/silene`) on the named volume `silene-home` and mounts
+`examples/config.docker.yaml` read-only as the seed
+(`SILENE_CONFIG_SEED=/etc/silene/seed.yaml`). Editing that file after the
+first start changes nothing until you import it.
+
+**Kubernetes.** `deploy/k8s/silene.yaml` mounts a persistent volume on
+the whole `SILENE_HOME` (`/var/lib/silene`: databases, revisions,
+secrets, backups, logs) and the `silene-seed` ConfigMap read-only under
+`/etc/silene/seed/` (`SILENE_CONFIG_SEED=/etc/silene/seed/silene.yaml`);
+the root filesystem stays read-only. Updating the ConfigMap is reported,
+then imported from the console or the API.
 
 ## Stop/restart
 
@@ -1053,7 +1120,8 @@ migration fails.
   with `manifest.json` (format, Silene version, date, SHA-256 of each
   member, `contains_secrets: false`, schema versions), the state
   database and the mirror store (copied hot with SQLite's backup API)
-  and `config/silene.yaml` redacted (decision I-10). Secrets
+  and the active configuration revision (member `config/silene.yaml`,
+  its number in the manifest) redacted (decision I-10). Secrets
   (`SILENE_HOME/secrets`, the key files in `SILENE_HOME/data`) are never
   in it and an update never touches them; keys survive as hashes in the
   state database. Refused before anything is written when the disk lacks
@@ -1080,9 +1148,14 @@ migration fails.
 
   `restore` checks every member's SHA-256 and refuses a newer format; it
   replaces the databases, sets aside (never deletes) one the backup did
-  not hold as `<name>.rolled-back-<time>`, and rewrites the configuration
-  only if it changed since the backup (an unchanged file keeps any
-  secret written in it by hand). A file that cannot be put back (disk
+  not hold as `<name>.rolled-back-<time>`. The archived configuration
+  comes back as a new revision (origin `restore`; its publication
+  revision moves forward, never back). A backup taken before the
+  revisions existed (by an older version, or just before the first start
+  of this one) puts `config/silene.yaml` back for the version that reads
+  it and sets the revisions aside as `.rolled-back-<time>` (the
+  `.imported` file itself when unchanged, which keeps any secret written
+  in it by hand). A file that cannot be put back (disk
   full, permissions) is reported as `update_restore_failed` with its
   cause, never a traceback. Exit codes: 0 done, 1 migration failed and
   data restored, 3 restore failed too (restore by hand before starting

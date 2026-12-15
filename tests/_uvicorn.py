@@ -21,15 +21,15 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from app.config.manager import ConfigManager
 from app.config.models import AppConfig
+from tests._config import write_active_config
 
 ROOT = Path(__file__).resolve().parents[1]
 # The bootstrap admin key of every server started here.
 UVICORN_ADMIN_KEY = "uvicorn-test-admin-key-abcdefgh"
 # Paths a test may have pointed elsewhere: the server keeps its state in
 # its own home.
-_HOME_PATH_VARS = ("SILENE_STATE_DB_PATH", "SILENE_MIRROR_DB_PATH")
+_HOME_PATH_VARS = ("SILENE_STATE_DB_PATH", "SILENE_MIRROR_DB_PATH", "SILENE_CONFIG_SEED")
 
 
 def free_port() -> int:
@@ -58,13 +58,12 @@ def raw_get(port: int, raw_path: str) -> tuple[int, Any]:
 def running_app(config: AppConfig, home: Path) -> Iterator[int]:
     """Start ``uvicorn app.main:app`` on ``config``; yield its port."""
     home.mkdir(parents=True, exist_ok=True)
-    config_path = home / "config" / "silene.yaml"
-    ConfigManager(config_path).save(config)
+    # The active revision is the configuration (decision I-31).
+    write_active_config(home, config)
     port = free_port()
     env = {
         **{k: v for k, v in os.environ.items() if k not in _HOME_PATH_VARS},
         "SILENE_HOME": str(home),
-        "SILENE_CONFIG_PATH": str(config_path),
         "SILENE_ENV": "development",
         "SILENE_BOOTSTRAP_ADMIN_KEY": UVICORN_ADMIN_KEY,
         "NO_PROXY": "127.0.0.1,localhost",

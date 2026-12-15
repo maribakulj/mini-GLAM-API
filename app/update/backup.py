@@ -7,7 +7,9 @@ A zip holding:
   the SHA-256 of the configuration file as it was on disk;
 * ``state.sqlite3``: the state database (keys as hashes, sessions, jobs);
 * ``mirror.sqlite3``: the mirror store, when there is one;
-* ``config/silene.yaml``: the configuration, redacted.
+* ``config/silene.yaml``: the configuration, redacted: the active
+  revision (decision I-31), or the configuration file of an installation
+  older than the revisions (lot L6-b).
 
 Databases are copied hot with SQLite's ``backup()`` API. Secrets are
 never included (source credentials, OAI HMAC key, signing keys stay in
@@ -61,6 +63,9 @@ class Layout:
     config: Path
     state_db: Path
     mirror_db: Path
+    # The active configuration revision ``config`` is; ``None`` for the
+    # configuration file of an installation older than L6-b (or none).
+    config_revision: int | None = None
 
     @classmethod
     def current(cls) -> Layout:
@@ -73,21 +78,23 @@ class Layout:
         or not a string. A file that is not YAML, or not a mapping, is an
         :class:`AppError` (``update_config_unreadable``), never a
         traceback.
-        """
-        from app.runtime_paths import (
-            get_config_path,
-            get_home_dir,
-            get_mirror_db_path,
-            get_state_db_path,
-        )
 
-        config = get_config_path()
+        The configuration is the active revision (decision I-31), else the
+        ``config/silene.yaml`` of an installation older than the revisions.
+        """
+        from app.config.revisions import RevisionStore, current_config_file
+        from app.runtime_paths import get_home_dir, get_mirror_db_path, get_state_db_path
+
+        home = get_home_dir()
+        revision = RevisionStore(home).active_number()
+        config = current_config_file(home)
         sqlite_path = _raw_sqlite_path(config) if config.exists() else None
         return cls(
-            home=get_home_dir(),
+            home=home,
             config=config,
             state_db=get_state_db_path(sqlite_path),
             mirror_db=get_mirror_db_path(),
+            config_revision=revision,
         )
 
     @property
@@ -242,6 +249,9 @@ def create(
         "schema_versions": {},
         "config_sha256": None,
         "config_redacted": False,
+        # The active revision the configuration is (lot L6-b); ``None``:
+        # the configuration file of an installation older than revisions.
+        "config_revision": layout.config_revision,
         **(extra or {}),
     }
     with tempfile.TemporaryDirectory(dir=layout.backups_dir, prefix=".tmp-") as tmp:
@@ -357,10 +367,64 @@ def restore(path: Path, layout: Layout) -> RestoreReport:
         if CONFIG_MEMBER in members and manifest.get("config_sha256"):
             current = _sha256_file(layout.config) if layout.config.exists() else None
             if current != manifest["config_sha256"]:
-                _place(z.read(CONFIG_MEMBER), layout.config)
-                report.config_restored = True
-                report.config_redacted = bool(manifest.get("config_redacted"))
+                _restore_config(path, z.read(CONFIG_MEMBER), manifest, layout, report, stamp)
     return report
+
+
+def _restore_config(
+    archive: Path,
+    data: bytes,
+    manifest: dict[str, Any],
+    layout: Layout,
+    report: RestoreReport,
+    stamp: str,
+) -> None:
+    """Put the archived configuration back without changing a revision (I-31).
+
+    * A backup of an installation older than the revisions (the one an
+      update takes before its first start): the revisions written since
+      are set aside, and its ``config/silene.yaml`` goes back (the
+      ``.imported`` file itself when unchanged, which keeps a secret written
+      in it by hand), for the version that reads it.
+    * Otherwise the archived configuration becomes a new revision; its
+      publication revision moves past both (it never goes back, I-32).
+    """
+    from app.config.revisions import IMPORTED_SUFFIX, RevisionNote, RevisionStore
+
+    store = RevisionStore(layout.home)
+    active = store.active_number()
+    if manifest.get("config_revision") is None:
+        if active is not None or store.pointer_path.exists():
+            for item in (store.revisions_dir, store.pointer_path):
+                if item.exists():
+                    aside = item.with_name(f"{item.name}.rolled-back-{stamp}")
+                    os.replace(item, aside)
+                    report.set_aside.append(str(aside))
+        imported = store.legacy_path.with_name(store.legacy_path.name + IMPORTED_SUFFIX)
+        if imported.exists() and _sha256_file(imported) == manifest["config_sha256"]:
+            os.replace(imported, store.legacy_path)
+            report.config_restored = True
+            return
+        _place(data, store.legacy_path)
+        report.config_restored = True
+        report.config_redacted = bool(manifest.get("config_redacted"))
+        return
+    parsed = yaml.safe_load(data.decode("utf-8")) or {}
+    if not isinstance(parsed, dict):
+        raise _invalid(archive, "its configuration is not a YAML mapping")
+    publication = parsed.setdefault("publication", {})
+    if isinstance(publication, dict):
+        archived = publication.get("revision")
+        floor = store.info(active).publication_revision if active is not None else None
+        publication["revision"] = max(archived if isinstance(archived, int) else 0, floor or 0) + 1
+    store.commit(
+        parsed,
+        {},
+        expected=active,
+        note=RevisionNote(reason=f"restored from {archive.name}", origin="restore"),
+    )
+    report.config_restored = True
+    report.config_redacted = bool(manifest.get("config_redacted"))
 
 
 def prune(directory: Path, keep: int = KEEP_AUTOMATIC) -> list[Path]:

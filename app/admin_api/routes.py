@@ -112,6 +112,8 @@ def publication_state() -> dict[str, object]:
     return {
         "status": pub.status,
         "revision": pub.revision,
+        # The configuration revision this publication belongs to (OPS-01).
+        "config_revision": container.config_manager.revision,
         "resume_status": pub.resume_status,
         "suspension_reason": pub.suspension_reason,
     }

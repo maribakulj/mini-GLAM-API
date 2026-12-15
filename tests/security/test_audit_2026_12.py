@@ -24,12 +24,6 @@ from tests._publication import approve, authorized, open_scope, published
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture(autouse=True)
-def _private_config_file(tmp_path, monkeypatch):
-    """Keep Container.reload() writes out of the worker-shared config file."""
-    monkeypatch.setattr(container.config_manager, "path", tmp_path / "silene.yaml")
-
-
 def create_key(
     client: TestClient,
     admin_headers: dict[str, str],
@@ -415,17 +409,22 @@ def test_p21_lockout_uses_forwarded_client_ip(tmp_path):
     import sys
     from pathlib import Path
 
-    config = tmp_path / "silene.yaml"
-    config.write_text(
-        "network:\n  trusted_proxies: ['10.0.0.2']\n"
-        "auth:\n  public_401_lockout_threshold: 3\n"
-        "publication:\n  status: partners\n  scope:\n    visibility:\n"
-        "      strategy: verified_public_surface\n      evidence: synthetic test index\n"
+    import yaml
+
+    from tests._config import write_active_config
+
+    write_active_config(
+        tmp_path / "home",
+        yaml.safe_load(
+            "network:\n  trusted_proxies: ['10.0.0.2']\n"
+            "auth:\n  public_401_lockout_threshold: 3\n"
+            "publication:\n  status: partners\n  scope:\n    visibility:\n"
+            "      strategy: verified_public_surface\n      evidence: synthetic test index\n"
+        ),
     )
     env = {
         **os.environ,
         "SILENE_HOME": str(tmp_path / "home"),
-        "SILENE_CONFIG_PATH": str(config),
         "SILENE_BOOTSTRAP_ADMIN_KEY": "proxy-test-admin-key-0123456789",
         "SILENE_SCHEDULER": "off",
         "REPO_ROOT": str(Path(__file__).resolve().parents[2]),
@@ -1670,8 +1669,7 @@ def test_d5_inline_secret_survives_restart(
     from app.config.models import AppConfig, BackendAuthConfig
 
     monkeypatch.setenv("SILENE_HOME", str(tmp_path / "home"))
-    path = tmp_path / "silene.yaml"
-    manager = ConfigManager(path)
+    manager = ConfigManager(tmp_path / "home")
     cfg = AppConfig()
     if mode == "basic":
         cfg.backend.auth = BackendAuthConfig(mode="basic", username="u", password="s3cr3t-pw")
@@ -1679,12 +1677,12 @@ def test_d5_inline_secret_survives_restart(
         cfg.backend.auth = BackendAuthConfig(mode="bearer", token="s3cr3t-pw")
     manager.save(cfg)
 
-    assert "s3cr3t-pw" not in path.read_text()
+    assert "s3cr3t-pw" not in manager.path.read_text()
     secret_files = list((tmp_path / "home" / "secrets").iterdir())
     assert len(secret_files) == 1
     assert stat.S_IMODE(secret_files[0].stat().st_mode) == 0o600
 
-    restarted = ConfigManager(path, require_existing=True)  # used to raise
+    restarted = ConfigManager(tmp_path / "home", require_existing=True)  # used to raise
     auth = restarted.config.backend.auth
     resolved = auth.resolve_password() if mode == "basic" else auth.resolve_token()
     assert resolved == "s3cr3t-pw"

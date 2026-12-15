@@ -86,6 +86,74 @@ Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decision I-9.
     `SILENE_TEST_BROWSER=required`; the axe report is uploaded as the
     `axe-report` artifact, even on failure. `release.yml` calls
     `ci.yml`, so the job gates every release.
+- **Configuration revisions, rollback and seed (L6-b).** Spec V1
+  OPS-01, OPS-02, TST-17; decisions I-11, I-12, I-31, I-32. Tests:
+  `tests/security/test_v1_l6b_revisions.py`; `scripts/docker-e2e.sh`.
+  - *Revisions.* The configuration is no longer one `config/silene.yaml`
+    rewritten in place: each change writes an immutable revision
+    `SILENE_HOME/config/revisions/<n>/` (the YAML and a manifest: date,
+    admin key, reason, SHA-256, publication revision), staged in a
+    temporary directory, renamed, then made active by replacing
+    `config/active.json` (`os.replace`), under a lock shared by every
+    process. Secrets are written as `secrets/backend_password.<n>` (or
+    `backend_token.<n>`), never overwritten, and deleted only once no kept
+    revision cites them (20 revisions kept; files the operator manages
+    under other names are never touched). What an interrupted write left
+    is removed at start; a write that fails in process removes its own
+    files. Files `0600`, directories `0700`, symbolic links refused.
+    `app/config/file_transaction.py` is gone.
+  - *TST-17.* A real process committing a revision is killed (SIGKILL)
+    before each of its write steps (every file creation, write, fsync,
+    rename, replace and deletion, and the named steps secrets, config,
+    manifest, revision, pointer: 87 points over a first revision, a next
+    one and one that prunes): the restart always finds the old revision
+    or the new one, whole (digest checked), with the secrets it cites,
+    never a mix, and the store takes the next revision.
+  - *Seed (I-31).* `SILENE_CONFIG_PATH` is renamed `SILENE_CONFIG_SEED`:
+    a start with the old variable set is refused, naming the new one.
+    The seed only creates revision 1 (imported unpublished); an existing
+    `config/silene.yaml` takes precedence, as is, and is renamed
+    `config/silene.yaml.imported`; a backup (`pre-revisions`) comes first
+    when a database exists. A later edit of the seed is reported
+    (dashboard, `silene config status`, the History page, `GET
+    /admin/v1/config/revisions`, a `config_seed_changed` log line), never
+    applied by a restart: a suspension made in the console stays.
+  - *Rollback and import (I-32).* `POST
+    /admin/v1/config/revisions/{n}/rollback` and `POST
+    /admin/v1/config/import` (the declared seed only) write revision n+1
+    through `apply_config` (checks, compare-and-swap; the publication
+    revision only moves forward), config and secrets together, under the
+    active service state. A target wider than the active configuration
+    (access mode, scope, field x use, anonymous capabilities, OAI,
+    source, or any field outside the reviewed neutral list; a static
+    test classifies every `AppConfig` field) answers `409
+    rollback_widens` / `409 import_widens` with its axes until the pair
+    (active, target) is confirmed; a stale confirmation is a `409
+    conflict`; a revision the active service state cannot serve is
+    `409 target_unservable`.
+  - *Surfaces.* `GET /admin/v1/config/revisions` and `GET …/{n}`
+    (secrets masked); the expert console's *History* page
+    (`/admin/ui/config/history`, axe-checked in French and English);
+    `silene config status|revisions|rollback|import` (writes refused
+    while a server runs on the home); the dashboard and `GET
+    /admin/v1/publication` show the active revision.
+  - *DP-12, OPS-02.* The frozen state of a request carries its
+    configuration revision; each job records the revision it was
+    submitted under (state migration 17, `jobs.config_revision`), and a
+    synchronisation caught by a revision that no longer reads the mirror
+    stops (`config_changed`) instead of continuing.
+  - *Deployment.* Kubernetes: a persistent volume on the whole
+    `SILENE_HOME` (`/var/lib/silene`), the ConfigMap (`silene-seed`)
+    read-only under `/etc/silene/seed/`, `readOnlyRootFilesystem` kept.
+    Compose: the named volume `silene-home` on `/var/lib/silene` (was
+    `silene-state` on its `data/` only) and the seed
+    `examples/config.docker.yaml` read-only on `/etc/silene/seed.yaml`.
+    Backups record the configuration revision; restoring one writes a new
+    revision, and restoring a backup taken before the revisions sets them
+    aside for the version that reads `config/silene.yaml`. The Docker
+    end-to-end journey checks that the previous version's configuration
+    becomes the active revision and that the active revision survives a
+    restart.
 
 ### V1 conformity, lot L7: distribution
 

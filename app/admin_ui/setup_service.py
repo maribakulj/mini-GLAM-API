@@ -3,7 +3,7 @@
 The wizard lives outside the declarative config: operators step through
 four screens (landing → backend → source → mapping) and the draft is
 persisted per-admin in ``setup_drafts``. Only the final step
-(:func:`promote_draft_to_config`, Sprint 15) writes to ``silene.yaml``.
+(:func:`promote_draft_to_config`, Sprint 15) writes the configuration (a new revision).
 
 Keeping the service thin on purpose:
 

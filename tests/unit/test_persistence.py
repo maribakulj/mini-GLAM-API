@@ -55,10 +55,17 @@ def test_storage_bootstrap_creates_sqlite_file(tmp_path: Path) -> None:
     assert db_path.exists()
 
 
-def test_config_manager_path_from_env(tmp_path: Path, monkeypatch) -> None:
+def test_the_renamed_config_variable_refuses_the_start(tmp_path: Path, monkeypatch) -> None:
+    """SILENE_CONFIG_PATH changed meaning: refused, naming SILENE_CONFIG_SEED (I-31)."""
+    import pytest
+
+    from app.errors import AppError
+
     cfg = tmp_path / "custom.yaml"
     cfg.write_text("backend:\n  type: elasticsearch\n")
     monkeypatch.setenv("SILENE_CONFIG_PATH", str(cfg))
 
-    manager = ConfigManager()
-    assert manager.path == cfg
+    with pytest.raises(AppError) as caught:
+        ConfigManager(tmp_path)
+    assert caught.value.code == "config_path_renamed"
+    assert "SILENE_CONFIG_SEED" in caught.value.message

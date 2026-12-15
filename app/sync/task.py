@@ -379,7 +379,15 @@ class MirrorSyncTask:
     # -- the task ----------------------------------------------------------
 
     def _check_projection(self, built_with: str) -> None:
-        if fingerprint(self.config()) != built_with:
+        """Stop at a page boundary once a revision made the job incompatible (OPS-02)."""
+        config = self.config()
+        if not config.mirror_mode:
+            raise AppError(
+                "config_changed",
+                "The configuration no longer reads the mirror: the synchronisation stopped",
+                status_code=409,
+            )
+        if fingerprint(config) != built_with:
             raise AppError(
                 "projection_changed",
                 "The publication changed during the synchronisation: it will run again",

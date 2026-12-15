@@ -283,11 +283,15 @@ The first `silene init` on a fresh machine will either honour `SILENE_BOOTSTRAP_
 
 | Command | Purpose |
 | --- | --- |
-| `silene init [--force]` | Create a baseline config + state DB + bootstrap admin key |
+| `silene init [--force]` | Write configuration revision 1 (the legacy `config/silene.yaml`, else the seed, else the defaults) + state DB + bootstrap admin key; `--force` writes a new revision with the defaults |
 | `silene run [--host H] [--port P] [--reload]` | Start the service (default `127.0.0.1:8000`) |
 | `silene check-config` | Validate the on-disk config (cross-field rules included) |
 | `silene check-backend` | Probe the configured backend: its health, product and version (fails on an unsupported version) |
-| `silene print-paths` | Show effective config / state-db / bootstrap-key paths |
+| `silene print-paths` | Show effective config (active revision) / state-db / bootstrap-key paths |
+| `silene config status [--json]` | Active configuration revision, seed declared and whether it changed since its last import, legacy file left aside |
+| `silene config revisions [--json]` | The revisions kept, newest first (`*` marks the active one) |
+| `silene config rollback N [--confirm-widening A:T] [--reason R] [--json]` | Revision n+1 with the content of revision N. Service stopped (refused while a server runs on the home: use the API or the History page). Exit 3 when it would expose more (`--confirm-widening` with the pair the refusal names), 4 refused |
+| `silene config import [FILE] [--confirm-widening A:T] [--reason R] [--json]` | Revision n+1 with the content of the seed (or FILE). Service stopped; exit codes as for `rollback` |
 | `silene selfcheck --json` | Check what the mirror store needs: SQLite 3.37+ with FTS5, a local (not network-shared) `SILENE_HOME`, a free instance lock; exit 1 otherwise |
 | `silene update migrate [--label L] [--json]` | Back up (`SILENE_HOME/backups/auto-*.silene-backup`), then migrate the state database and mirror store; restore the backup on failure (decision I-12). `silene run`/`start` do the same at start. Service stopped |
 | `silene update restore --backup PATH [--json] [--rollback]` | Put a `.silene-backup` back (checksums verified, newer format refused). Service stopped. The publication is suspended at the next start (`restored_from_backup`, decision I-19) unless `--rollback` (the automatic rollback of `update apply`) |
@@ -301,7 +305,46 @@ Equivalent `make` targets (`make setup`, `make init`, `make dev` for the auto-re
 
 ## Configuration
 
-Config lives in a single YAML file (default: `config/silene.yaml`). A fully annotated example ships in `examples/config.yaml`.
+The configuration is a YAML document kept as **immutable revisions**
+under `SILENE_HOME/config/revisions/<n>/` (the YAML and a manifest: date,
+admin key, reason, digest, publication revision); `config/active.json`
+names the active one (decisions I-31, I-32). A fully annotated example
+ships in `examples/config.yaml`.
+
+- **Revision 1.** At the first start (or `silene init`), an existing
+  `config/silene.yaml` (an installation older than the revisions) becomes
+  revision 1 and is renamed `config/silene.yaml.imported`; otherwise the
+  **seed** named by `SILENE_CONFIG_SEED` does (imported unpublished:
+  publishing stays an explicit, checked action); otherwise the defaults.
+  A backup is taken first when there is data (I-12).
+- **Every change** (admin API, console, wizard, suspension) writes revision
+  n+1: staged in a temporary directory, renamed, then the pointer is
+  replaced (`os.replace`). A crash leaves the old revision or the new one,
+  whole, with the secrets it cites (`secrets/backend_password.<n>`, never
+  overwritten); the next start removes what an interrupted write left.
+  20 revisions are kept; a secret goes when no kept revision cites it.
+  Files are `0600`, directories `0700`, symbolic links refused (the seed
+  may be one: a Kubernetes ConfigMap is).
+- **The seed only creates revision 1.** A later edit of it is reported
+  (dashboard, `silene config status`, `GET /admin/v1/config/revisions`,
+  a `config_seed_changed` log line at start) and applied only when an
+  operator imports it: `silene config import`, `POST
+  /admin/v1/config/import` or the *History* page. A restart never
+  undoes a suspension or an unpublication made in the console.
+- **Rollback** writes revision n+1 with the content of revision k (config
+  and secrets together), through the same checks as any change; the
+  publication revision only moves forward and the active service state
+  is kept (unpublished stays unpublished, suspended stays suspended with
+  its reason; the access mode of k applies at resume). A rollback or an
+  import that exposes more than the active configuration (access mode,
+  scope, field x use, anonymous capabilities, OAI, source, or any field
+  not reviewed as neutral) answers `409 rollback_widens` /
+  `409 import_widens` with the axes, until it is confirmed for that exact
+  pair (active revision, target); a change landed meanwhile makes the
+  confirmation a `409 conflict`.
+- Each request answers under one revision (DP-12); each job records the
+  revision it was submitted under, and a synchronisation caught by a
+  revision it cannot serve (another backend, another projection) stops.
 
 ### Top-level sections
 
@@ -788,7 +831,11 @@ All admin routes require `x-api-key: <admin-key>`.
 | `PATCH /admin/v1/keys/{key_id}` | `{"action": "activate\|suspend\|revoke\|rotate"}` |
 | `DELETE /admin/v1/keys/{key_id}` | Soft-delete: revoke + invalidate sessions |
 | `PUT  /admin/v1/keys/{key_id}/access` | `{"capabilities": [...], "quota": n\|null}` |
-| `GET  /admin/v1/publication` | Status, revision and resume status |
+| `GET  /admin/v1/publication` | Status, revision, resume status and active configuration revision |
+| `GET  /admin/v1/config/revisions` | Configuration revisions kept (newest first), the active one, the seed's state (`changed` since its last import) |
+| `GET  /admin/v1/config/revisions/{n}` | One revision: manifest and configuration, secrets masked |
+| `POST /admin/v1/config/revisions/{n}/rollback` | Revision n+1 with the content of n; body `{"reason", "confirm": {"active", "target"}}`; `409 rollback_widens` (axes, pair to confirm), `409 conflict`, `409 target_unservable` |
+| `POST /admin/v1/config/import` | Revision n+1 with the content of the declared seed (`SILENE_CONFIG_SEED`, never a path from the request); `409 import_widens`, `409 seed_not_declared` |
 | `POST /admin/v1/publication/suspend` | Emergency suspension of every public surface (idempotent) |
 | `POST /admin/v1/publication/resume` | Restore the status in force before the suspension (`409` if not suspended) |
 | `GET  /admin/v1/support-level` | Last support-level assessment (A-D), the level C acknowledgement and any automatic suspension reason |
@@ -836,6 +883,10 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   button, support level A-D with *Check the source now*, a Security zone
   showing a level C acknowledgement or an automatic suspension, usage
   summary).
+- `/admin/ui/config/history` — **History** (expert mode): the
+  configuration revisions kept, a *Roll back to this revision* button on
+  each, the seed's state with an *Import the seed* button; a widening
+  shows its axes and asks for a confirmation of the pair first.
 - `/admin/ui/setup` — **setup wizard** (8 steps, SPECS §26): a guided
   flow covering backend → source → mapping → access (publication
   status and visibility) → fields (one row per field, one checkbox per
@@ -855,7 +906,7 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   bounded probes (16 requests, 4 at a time, 2 s each, 10 s in all;
   `SILENE_DISCOVERY_MAX_REQUESTS`, `_CONCURRENCY`, `_TIMEOUT`,
   `_DEADLINE`) and evidence that never includes a response body. Nothing reaches
-  `config/silene.yaml` until the operator clicks *Publish*; drafts are
+  the configuration until the operator clicks *Publish*; drafts are
   per-admin and survive disconnects. *Publish* first asks the index
   (`_field_caps`) whether every sort, facet, explicit search field,
   the tie-breaker and the OAI datestamp exist and can serve their use;
@@ -1022,10 +1073,10 @@ Defaults (relative to `SILENE_HOME`, which defaults to the process CWD):
 
 | Path | Default |
 | --- | --- |
-| Config file | `config/silene.yaml` |
+| Configuration revisions | `config/revisions/<n>/silene.yaml`, active one named by `config/active.json` |
 | State DB | `data/silene_state.sqlite3` |
 | Bootstrap admin key sidecar | `data/bootstrap_admin.key` |
-| Backend secret files | `secrets/backend_password`, `secrets/backend_token` |
+| Backend secret files | `secrets/backend_password.<n>`, `secrets/backend_token.<n>` (written with revision n) |
 | OAI resumption-token key | `data/oai_token.key` (delete it to rotate the key and invalidate open harvests) |
 
 Environment overrides:
@@ -1033,7 +1084,7 @@ Environment overrides:
 | Variable | Purpose |
 | --- | --- |
 | `SILENE_HOME` | Base dir for default paths |
-| `SILENE_CONFIG_PATH` | Absolute override for the config file |
+| `SILENE_CONFIG_SEED` | A YAML file that only creates configuration revision 1 (read-only; may be a link); later edits are reported and imported on request. `SILENE_CONFIG_PATH` is refused (renamed) |
 | `SILENE_STATE_DB_PATH` | Absolute override for the SQLite state DB |
 | `SILENE_BOOTSTRAP_KEY_PATH` | Absolute override for the sidecar key file |
 | `SILENE_BOOTSTRAP_ADMIN_KEY` | Explicit bootstrap key (highest priority). Changing it and restarting replaces the stored `admin` key; an unchanged value never undoes a rotation or revocation made through the admin API |

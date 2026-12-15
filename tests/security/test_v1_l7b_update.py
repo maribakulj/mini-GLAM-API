@@ -77,7 +77,8 @@ def _make_home(home: Path, *, broken_mirror: bool = False, inline_secret: bool =
     store.initialize()
     store.close()
     conn = sqlite3.connect(layout.state_db)
-    conn.execute("DELETE FROM schema_version WHERE version = 16")
+    # The previous version stopped at 15 (16 and 17 came after it).
+    conn.execute("DELETE FROM schema_version WHERE version >= 16")
     conn.execute("CREATE TABLE import_runs (id INTEGER)")
     conn.commit()
     conn.close()
@@ -94,7 +95,6 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home.mkdir()
     monkeypatch.setenv("SILENE_HOME", str(home))
     monkeypatch.delenv("SILENE_STATE_DB_PATH", raising=False)
-    monkeypatch.delenv("SILENE_CONFIG_PATH", raising=False)
     monkeypatch.delenv("SILENE_MIRROR_DB_PATH", raising=False)
     return home
 
@@ -328,8 +328,8 @@ def test_real_schemas_migrate_behind_a_backup_and_prune(home: Path) -> None:
     assert len(outcome.pruned) == 2
     manifest = backup.verify(Path(str(outcome.backup)))
     assert manifest["reason"] == "pre-update"
-    # The state database records its schema in ``schema_version`` (16 was
-    # removed by _make_home), not in user_version (L7-c, TST-19).
+    # The state database records its schema in ``schema_version`` (16 and
+    # 17 were removed by _make_home), not in user_version (L7-c, TST-19).
     assert manifest["schema_versions"]["state.sqlite3"] == 15
 
 
@@ -827,7 +827,6 @@ def test_a_restored_config_never_undoes_a_suspension(
     data_dir = restore_home / "data"
     monkeypatch.setenv("SILENE_STATE_DB_PATH", str(data_dir / "state.sqlite3"))
     monkeypatch.setenv("SILENE_MIRROR_DB_PATH", str(data_dir / "mirror.sqlite3"))
-    monkeypatch.delenv("SILENE_CONFIG_PATH", raising=False)
     layout = backup.Layout.current()
     layout.config.parent.mkdir(parents=True)
     SQLiteStore(layout.state_db).initialize()
@@ -841,7 +840,7 @@ def test_a_restored_config_never_undoes_a_suspension(
         argparse.Namespace(backup=str(archive), json=True, rollback=False)
     )
     assert code == 0
-    restored = ConfigManager(layout.config, require_existing=True).config
+    restored = ConfigManager(restore_home, require_existing=True).config
     assert restored.publication.status == "public"  # the file went back...
     assert restore_marker.read(restore_home) is not None
 

@@ -18,16 +18,19 @@ from starlette.concurrency import run_in_threadpool
 
 import app.connectors.registry as connector_registry
 from app import __version__
+from app.admin_api.config_history import router as admin_config_history_router
 from app.admin_api.imports import router as admin_imports_router, submit_source
 from app.admin_api.jobs import router as admin_jobs_router
 from app.admin_api.keys import router as admin_keys_router
 from app.admin_api.mapping import router as admin_mapping_router
 from app.admin_api.releases import router as admin_releases_router
 from app.admin_api.routes import router as admin_router
+from app.admin_ui.history_routes import router as admin_ui_history_router
 from app.admin_ui.network_routes import router as admin_ui_network_router
 from app.admin_ui.omeka_routes import router as admin_ui_omeka_router
 from app.admin_ui.routes import router as admin_ui_router
 from app.admin_ui.setup_service import SetupDraftService
+from app.config.revisions import ServingLock
 from app.dependencies import container
 from app.env import env_str
 from app.errors import AppError, to_error_response
@@ -157,9 +160,46 @@ def apply_pending_restore() -> None:
         )
 
 
+def prepare_configuration() -> None:
+    """The configuration revisions at start (OPS-01, decision I-31).
+
+    An interrupted write is cleaned up; without a revision, the legacy
+    file or the seed becomes revision 1 (after a backup when there is
+    data). A refusal stops the start with its reason.
+    """
+    from app.publication import history
+
+    try:
+        history.startup()
+    except AppError as exc:
+        logger.error("config_start_refused", code=exc.code, message=exc.message)
+        raise RuntimeError(f"Silene cannot start: {exc.message} (code: {exc.code})") from exc
+
+
+def hold_serving_lock() -> ServingLock:
+    """Held while this process serves: ``silene config`` writes only without it."""
+    lock = ServingLock(container.config_manager.store.config_dir)
+    if not lock.acquire(shared=True):
+        # Windows locks are exclusive: another server of this home holds it.
+        logger.warning("serving_lock_unavailable", path=str(lock.path))
+    return lock
+
+
 @contextlib.asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
-    # Before anything runs or is served (I-19).
+    serving = await asyncio.to_thread(hold_serving_lock)
+    try:
+        async with _serving():
+            yield
+    finally:
+        serving.release()
+
+
+@contextlib.asynccontextmanager
+async def _serving() -> AsyncIterator[None]:
+    # Before anything runs or is served: the configuration (I-31), then a
+    # pending restore (I-19).
+    await asyncio.to_thread(prepare_configuration)
     await asyncio.to_thread(apply_pending_restore)
     task = asyncio.create_task(_purge_loop())
     scheduler = build_scheduler()
@@ -208,6 +248,8 @@ configure_tracing(app)
 
 app.include_router(public_router)
 app.include_router(admin_router)
+# /admin/v1/config/revisions and /config/import (lot L6-b, I-31, I-32).
+app.include_router(admin_config_history_router)
 # /admin/v1/keys lives in its own module (Sprint 13) to keep the CRUD
 # surface isolated from the setup/config routes.
 app.include_router(admin_keys_router)
@@ -223,6 +265,8 @@ app.include_router(admin_ui_router)
 app.include_router(admin_ui_omeka_router)
 # /admin/ui/network (lot L7-b): public address, proxies, Host (spec V1 §4.2).
 app.include_router(admin_ui_network_router)
+# /admin/ui/config/history (lot L6-b): the History page.
+app.include_router(admin_ui_history_router)
 # Sprint 28: public landing page at GET / + /about. Registered after the
 # admin routers so operator surfaces keep precedence on name-clashes.
 app.include_router(landing_router)

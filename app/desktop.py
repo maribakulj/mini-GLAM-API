@@ -65,14 +65,12 @@ import uvicorn
 
 from app.auth.session_cookie import is_loopback_literal
 from app.config.manager import ConfigManager
-from app.config.models import AppConfig
 from app.env import env, env_flag, var_name
 from app.errors import AppError
 from app.runtime_paths import (
     describe_bootstrap_key_source,
     desktop_home_dir,
     get_bootstrap_admin_key,
-    get_config_path,
     get_state_db_path,
 )
 from app.storage.sqlite_store import SQLiteStore
@@ -239,14 +237,13 @@ def prepare_state() -> tuple[SQLiteStore, str]:
     Returns the store and the bootstrap admin key.
     """
     migrate_before_start()
-    config_path = get_config_path()
-    manager = ConfigManager(config_path, require_existing=False)
-    if not config_path.exists():
-        cfg = AppConfig()
-        cfg.storage.sqlite_path = str(get_state_db_path(cfg.storage.sqlite_path))
-        manager.save(cfg)
+    # Revision 1 if there is none (decision I-31): the defaults, on a
+    # workstation (no seed there).
+    from app.dependencies import container
+    from app.publication import history
 
-    cfg = manager.load() if config_path.exists() else AppConfig()
+    history.initialize()
+    cfg = container.config_manager.config
     db_path = get_state_db_path(cfg.storage.sqlite_path)
     store = SQLiteStore(db_path)
     store.initialize()
@@ -481,7 +478,7 @@ def _serve_headless(host: str, port: int) -> int:
     server that did not start (refused lifespan, port taken) returns
     :data:`EXIT_START_REFUSED`, never uvicorn's own 3 (:data:`EXIT_NO_DISPLAY`).
     """
-    config = ConfigManager(get_config_path(), require_existing=True).config
+    config = ConfigManager(require_existing=True).config
     key_source = describe_bootstrap_key_source(config.auth.bootstrap_admin_key)
     print(
         f"Silene (headless) on http://{host}:{port}/admin/login: sign in with the "
@@ -524,7 +521,7 @@ def mark_desktop_process(host: str) -> None:
 
 def _key_source() -> str:
     with contextlib.suppress(Exception):
-        config = ConfigManager(get_config_path(), require_existing=True).config
+        config = ConfigManager(require_existing=True).config
         return describe_bootstrap_key_source(config.auth.bootstrap_admin_key)
     return describe_bootstrap_key_source("")
 

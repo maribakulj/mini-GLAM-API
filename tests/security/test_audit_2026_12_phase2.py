@@ -587,56 +587,52 @@ def _snapshot(directory: Any) -> dict[str, bytes]:
 def test_r2_12_yaml_failure_after_staging_secrets_changes_nothing(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import os
-
-    from app.config import file_transaction
+    from app.config import revisions
     from app.config.manager import ConfigManager
 
     monkeypatch.setenv("SILENE_HOME", str(tmp_path))
-    manager = ConfigManager(tmp_path / "config" / "silene.yaml", require_existing=False)
+    manager = ConfigManager(tmp_path)
     manager.save(_basic_auth_config("old-password"))
     before = _snapshot(tmp_path)
-    assert before["secrets/backend_password"] == b"old-password"
+    assert before["secrets/backend_password.1"] == b"old-password"
 
-    real_replace = os.replace
-
-    def failing_replace(src: Any, dst: Any) -> None:
-        # The new secret is already staged (and even swapped in) when the
-        # YAML replacement fails: everything must be rolled back.
-        if str(dst).endswith("silene.yaml") and str(src).endswith(".tmp"):
+    def failing_checkpoint(step: str) -> None:
+        # The new secret is already written when the revision fails: what
+        # this write left is removed, the active revision stays.
+        if step == "config":
             raise OSError(28, "No space left on device")
-        real_replace(src, dst)
 
-    monkeypatch.setattr(file_transaction.os, "replace", failing_replace)
+    monkeypatch.setattr(revisions, "_checkpoint", failing_checkpoint)
     with pytest.raises(OSError):
         manager.save(_basic_auth_config("new-password"))
-    monkeypatch.setattr(file_transaction.os, "replace", real_replace)
+    monkeypatch.setattr(revisions, "_checkpoint", lambda step: None)
 
     assert _snapshot(tmp_path) == before  # same files, same contents, no temp left
     assert manager.config.backend.auth.password == "old-password"
-    reloaded = ConfigManager(tmp_path / "config" / "silene.yaml")
+    reloaded = ConfigManager(tmp_path)
+    assert reloaded.revision == 1
     assert reloaded.config.backend.auth.resolve_password() == "old-password"
 
 
-def test_r2_12_secret_failure_leaves_the_yaml_untouched(
+def test_r2_12_secret_failure_leaves_the_revision_untouched(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.config import file_transaction
+    from app.config import revisions
     from app.config.manager import ConfigManager
 
     monkeypatch.setenv("SILENE_HOME", str(tmp_path))
-    manager = ConfigManager(tmp_path / "config" / "silene.yaml", require_existing=False)
+    manager = ConfigManager(tmp_path)
     manager.save(_basic_auth_config("old-password"))
     before = _snapshot(tmp_path)
 
-    real_open = file_transaction.os.open
+    real_open = revisions.os.open
 
     def failing_open(path: Any, *args: Any) -> int:
         if "backend_password" in str(path):
             raise PermissionError(13, "read-only secrets dir")
         return real_open(path, *args)
 
-    monkeypatch.setattr(file_transaction.os, "open", failing_open)
+    monkeypatch.setattr(revisions.os, "open", failing_open)
     with pytest.raises(PermissionError):
         manager.save(_basic_auth_config("new-password"))
     assert _snapshot(tmp_path) == before
@@ -648,10 +644,18 @@ def test_r2_12_saved_files_are_private(tmp_path: Any, monkeypatch: pytest.Monkey
     from app.config.manager import ConfigManager
 
     monkeypatch.setenv("SILENE_HOME", str(tmp_path))
-    manager = ConfigManager(tmp_path / "config" / "silene.yaml", require_existing=False)
+    manager = ConfigManager(tmp_path)
     manager.save(_basic_auth_config("pw"))
-    for path in (tmp_path / "config" / "silene.yaml", tmp_path / "secrets" / "backend_password"):
+    revision = tmp_path / "config" / "revisions" / "1"
+    for path in (
+        revision / "silene.yaml",
+        revision / "manifest.json",
+        tmp_path / "config" / "active.json",
+        tmp_path / "secrets" / "backend_password.1",
+    ):
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    for directory in (revision, tmp_path / "config", tmp_path / "secrets"):
+        assert stat.S_IMODE(directory.stat().st_mode) == 0o700
 
 
 # ---------------------------------------------------------------------------
@@ -659,25 +663,31 @@ def test_r2_12_saved_files_are_private(tmp_path: Any, monkeypatch: pytest.Monkey
 # ---------------------------------------------------------------------------
 
 
-def test_r2_13_switching_auth_mode_removes_the_old_secret(
+def test_r2_13_switching_auth_mode_keeps_the_old_secret_while_a_revision_cites_it(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.config.manager import ConfigManager
+    from app.config.revisions import RevisionStore
 
     monkeypatch.setenv("SILENE_HOME", str(tmp_path))
-    manager = ConfigManager(tmp_path / "config" / "silene.yaml", require_existing=False)
+    manager = ConfigManager(tmp_path)
     manager.save(_basic_auth_config("old-password"))
-    password_file = tmp_path / "secrets" / "backend_password"
+    password_file = tmp_path / "secrets" / "backend_password.1"
     assert password_file.exists()
 
     bearer = AppConfig()
     bearer.backend.auth.mode = "bearer"
     bearer.backend.auth.token = "tok"
     manager.save(bearer)
-    assert not password_file.exists()
-    assert (tmp_path / "secrets" / "backend_token").read_text() == "tok"
+    # Revision 1 still cites it: a rollback must find it.
+    assert password_file.read_text() == "old-password"
+    assert (tmp_path / "secrets" / "backend_token.2").read_text() == "tok"
 
-    manager.save(AppConfig())  # auth: none
+    manager.store = RevisionStore(tmp_path, keep=2)
+    manager.save(AppConfig())  # auth: none; revision 1 leaves the history
+    assert not password_file.exists()
+    assert sorted(p.name for p in (tmp_path / "secrets").iterdir()) == ["backend_token.2"]
+    manager.save(AppConfig())  # revision 2 leaves the history too
     assert list((tmp_path / "secrets").iterdir()) == []
 
 
@@ -685,13 +695,17 @@ def test_r2_13_operator_secret_files_are_never_deleted(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.config.manager import ConfigManager
+    from app.config.revisions import RevisionStore
 
     monkeypatch.setenv("SILENE_HOME", str(tmp_path))
     (tmp_path / "secrets").mkdir()
     own = tmp_path / "secrets" / "vault_password"
     own.write_text("operator-managed")
-    manager = ConfigManager(tmp_path / "config" / "silene.yaml", require_existing=False)
+    manager = ConfigManager(tmp_path)
+    manager.store = RevisionStore(tmp_path, keep=1)
     manager.save(AppConfig())
+    manager.save(AppConfig())
+    manager.store.recover()
     assert own.read_text() == "operator-managed"
 
 

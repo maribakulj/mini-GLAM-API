@@ -90,16 +90,15 @@ def test_adapter_surfaces_auth_headers(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_config_manager_strips_inline_backend_secrets_on_save(tmp_path) -> None:
-    path = tmp_path / "silene.yaml"
     cfg = AppConfig(
         backend={  # type: ignore[arg-type]
             "type": "elasticsearch",
             "auth": {"mode": "bearer", "token": "super-secret"},
         }
     )
-    manager = ConfigManager(path, require_existing=False)
+    manager = ConfigManager(tmp_path, require_existing=False)
     manager.save(cfg)
-    on_disk = yaml.safe_load(path.read_text())
+    on_disk = yaml.safe_load(manager.path.read_text())
     # The in-memory config still holds the secret (round-trips over HTTP
     # need it), but the persisted file must not.
     assert manager.config.backend.auth.token == "super-secret"

@@ -305,7 +305,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("SILENE_DESKTOP_CONSOLE", "1")
     for name in (
         "SILENE_STATE_DB_PATH",
-        "SILENE_CONFIG_PATH",
+        "SILENE_CONFIG_SEED",
         "SILENE_MIRROR_DB_PATH",
         "SILENE_BOOTSTRAP_ADMIN_KEY",
         "SILENE_DESKTOP_HEADLESS",
@@ -350,7 +350,6 @@ def test_silene_start_and_run_never_set_the_flag(
 
     from app import cli
 
-    monkeypatch.setenv("SILENE_CONFIG_PATH", str(tmp_path / "silene.yaml"))
     flags: list[str | None] = []
     monkeypatch.setattr(
         cli.uvicorn, "run", lambda *a, **k: flags.append(container.desktop_loopback_bind)

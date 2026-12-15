@@ -27,6 +27,7 @@ from app.admin_ui.capability_check import (
 )
 from app.config.credential_binding import bind_backend_credentials
 from app.config.models import AppConfig
+from app.config.revisions import RevisionNote
 from app.connectors.levels import LevelAssessment
 from app.dependencies import container
 from app.errors import AppError
@@ -119,8 +120,12 @@ def apply_config(
     verify: Callable[..., list[CapabilityIssue]] | None = None,
     assess: Callable[..., LevelAssessment] | None = None,
     base: AppConfig | None = None,
+    note: RevisionNote | None = None,
 ) -> list[CapabilityIssue]:
     """Validate, check and swap to ``candidate``; return the warnings.
+
+    ``note`` says why, for the revision it writes (OPS-01): by default a
+    configuration change.
 
     Raises :class:`AppError` (400, ``capability_check_failed``) with the
     blocking issues when the index cannot serve the configuration,
@@ -131,7 +136,8 @@ def apply_config(
     lands meanwhile must not be undone.
     """
     previous = base if base is not None else container.config_manager.config
-    candidate = bind_backend_credentials(previous, candidate)
+    if note is None or not note.from_server_file:
+        candidate = bind_backend_credentials(previous, candidate)
     candidate = with_revision(previous, candidate)
     issues: list[CapabilityIssue] = []
     assessment: LevelAssessment | None = None
@@ -152,7 +158,7 @@ def apply_config(
         publication = level_check.enforce(candidate, assessment)
         if publication is not candidate.publication:
             candidate = candidate.model_copy(update={"publication": publication})
-    container.reload(candidate, expected=previous)
+    container.reload(candidate, expected=previous, note=note)
     if assessment is not None:
         container.support_assessment = level_check.record(assessment)
     if candidate.mirror_mode:
@@ -162,7 +168,9 @@ def apply_config(
     return [i for i in issues if not i.blocking]
 
 
-def suspend(reason: str | None = None, *, base: AppConfig | None = None) -> AppConfig:
+def suspend(
+    reason: str | None = None, *, base: AppConfig | None = None, key_id: str | None = None
+) -> AppConfig:
     """Emergency unpublication (SEC-05): every public surface answers 503.
 
     Idempotent. The status to restore is kept in ``resume_status``;
@@ -181,11 +189,17 @@ def suspend(reason: str | None = None, *, base: AppConfig | None = None) -> AppC
             "suspension_reason": reason[:1000] if reason else None,
         }
     )
-    apply_config(AppConfig.model_validate(_with_publication(live, publication)), base=live)
+    apply_config(
+        AppConfig.model_validate(_with_publication(live, publication)),
+        base=live,
+        note=RevisionNote(
+            reason=f"suspend: {reason}"[:500] if reason else "suspend", key_id=key_id
+        ),
+    )
     return container.config_manager.config
 
 
-def resume() -> tuple[AppConfig, list[CapabilityIssue]]:
+def resume(*, key_id: str | None = None) -> tuple[AppConfig, list[CapabilityIssue]]:
     """Lift a suspension: restore the status in force before it."""
     live = container.config_manager.config
     pub = live.publication
@@ -200,7 +214,9 @@ def resume() -> tuple[AppConfig, list[CapabilityIssue]]:
         update={"status": pub.resume_status, "resume_status": None, "suspension_reason": None}
     )
     warnings = apply_config(
-        AppConfig.model_validate(_with_publication(live, publication)), base=live
+        AppConfig.model_validate(_with_publication(live, publication)),
+        base=live,
+        note=RevisionNote(reason="resume", key_id=key_id),
     )
     return container.config_manager.config, warnings
 
