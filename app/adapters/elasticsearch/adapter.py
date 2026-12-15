@@ -389,23 +389,61 @@ class ElasticsearchAdapter:
                 "bad_gateway", "Backend returned a non-JSON response", status_code=502
             ) from exc
 
+    # Product label used in messages and ``detect()`` output.
+    _PRODUCT = "Elasticsearch"
+
+    def _is_expected_distribution(self, version_info: dict[str, Any]) -> bool:
+        """Elasticsearch never reports ``version.distribution``; OpenSearch does."""
+        return "distribution" not in version_info
+
     def detect(self) -> dict[str, Any]:
+        """Check that the URL answers like the configured search engine.
+
+        Any JSON used to pass (audit V1): a root document without a
+        parsable ``version.number``, or one from the other distribution
+        (OpenSearch behind ``type: elasticsearch`` or the reverse), is
+        refused with ``unsupported_backend`` before any version floor.
+        """
         response = self._request("GET", f"{self.base_url}", headers=self._outgoing_headers())
         self._ensure_ok(response, "Could not detect backend")
 
-        version_info = self._json(response).get("version", {}) or {}
-        version_number = str(version_info.get("number", ""))
+        body = self._json(response)
+        version_info = body.get("version") if isinstance(body, dict) else None
+        version_number = (
+            str(version_info.get("number", "")) if isinstance(version_info, dict) else ""
+        )
         major = _parse_major_version(version_number)
-        if major is not None and major < self._MIN_SUPPORTED_MAJOR_VERSION:
+        if not isinstance(version_info, dict) or major is None:
+            _record_backend_error("unsupported_backend")
+            raise AppError(
+                "unsupported_backend",
+                f"The URL did not answer like {self._PRODUCT}: no version number in its root document",
+                {"expected": self._PRODUCT.lower()},
+                503,
+            )
+        if not self._is_expected_distribution(version_info):
+            found = str(version_info.get("distribution") or "elasticsearch")
+            _record_backend_error("unsupported_backend")
+            raise AppError(
+                "unsupported_backend",
+                f"The URL answers as {found}, not {self._PRODUCT}: check the backend type",
+                {"expected": self._PRODUCT.lower(), "found": found},
+                503,
+            )
+        if major < self._MIN_SUPPORTED_MAJOR_VERSION:
             _record_backend_error("unsupported_backend_version")
             raise AppError(
                 "unsupported_backend_version",
-                f"Elasticsearch {version_number} is not supported; "
+                f"{self._PRODUCT} {version_number} is not supported; "
                 f"requires {self._MIN_SUPPORTED_MAJOR_VERSION}+",
                 {"version": version_number, "minimum_major": self._MIN_SUPPORTED_MAJOR_VERSION},
                 503,
             )
-        return {"detected": True, "version": version_info}
+        return {
+            "detected": True,
+            "distribution": self._PRODUCT.lower(),
+            "version": version_info,
+        }
 
     def health(self) -> dict[str, Any]:
         response = self._request(
@@ -413,6 +451,28 @@ class ElasticsearchAdapter:
         )
         self._ensure_ok(response, "Backend is unavailable")
         return self._json(response)
+
+    def ready(self) -> bool:
+        """Can the configured index answer a search now?
+
+        Readiness is about Silene's own index, not the whole cluster: a red
+        index of another application must not take Silene out of service,
+        and a backend user without the cluster ``monitor`` privilege must
+        still be able to report ready (L0-bis review). An empty search
+        needs only the read privilege Silene already has, and fails when
+        the index's shards cannot serve.
+        """
+        try:
+            response = self._request(
+                "POST",
+                f"{self.base_url}/{self.index}/_search",
+                json={"size": 0, "track_total_hits": False},
+                headers=self._outgoing_headers(),
+            )
+            self._ensure_ok(response, "Backend is unavailable")
+        except AppError:
+            return False
+        return True
 
     def list_sources(self) -> list[str]:
         return [self.index]

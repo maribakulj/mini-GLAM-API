@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -70,7 +71,7 @@ def _backend_reachable() -> bool:
     return reachable
 
 
-def _liveness_status(t) -> dict[str, Any]:
+def _liveness_status(t: Callable[[str], str]) -> dict[str, Any]:
     """Cheap live-check suitable for a public landing page."""
 
     reachable = _backend_reachable()

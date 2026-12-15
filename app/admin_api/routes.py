@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from typing import Any
 
 import yaml
 from fastapi import APIRouter, Body, Depends, Query, Request
@@ -125,7 +126,19 @@ def status() -> dict[str, object]:
             {"mapping": mapping},
             500,
         )
-    return {"status": "ok", "sources": container.adapter.list_sources(), "mapping": mapping}
+    # Backend detail lives here, behind the admin key: the anonymous
+    # ``/v1/readyz`` only says ready / not ready (spec V1, OPS-05).
+    try:
+        backend: dict[str, Any] = {"health": container.adapter.health()}
+    except AppError as exc:
+        backend = {"error": {"code": exc.code, "message": exc.message}}
+    backend["index_ready"] = container.adapter.ready()
+    return {
+        "status": "ok",
+        "sources": container.adapter.list_sources(),
+        "mapping": mapping,
+        "backend": backend,
+    }
 
 
 @router.get("/logs")
@@ -190,7 +203,9 @@ def export_config() -> PlainTextResponse:
 
 
 @router.post("/import-config")
-def import_config(request: Request, payload: dict[str, object] | None = Body(default=None)):
+def import_config(
+    request: Request, payload: dict[str, object] | None = Body(default=None)
+) -> dict[str, str]:
     """Replace the active configuration from a YAML or JSON body.
 
     Accepts ``application/json`` (Pydantic-style dict) or

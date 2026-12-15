@@ -68,7 +68,9 @@ def test_s7_4_opensearch_detect_accepts_1x() -> None:
 
 def test_s7_4_opensearch_rejects_zero_major() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"version": {"number": "0.9.0"}})
+        return httpx.Response(
+            200, json={"version": {"number": "0.9.0", "distribution": "opensearch"}}
+        )
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
     adapter = OpenSearchAdapter(

@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import re
 import time
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
 import structlog
@@ -22,6 +24,7 @@ from app.admin_api.keys import router as admin_keys_router
 from app.admin_api.releases import router as admin_releases_router
 from app.admin_api.routes import router as admin_router
 from app.admin_ui.routes import router as admin_ui_router
+from app.admin_ui.setup_service import SetupDraftService
 from app.dependencies import container
 from app.env import env_str
 from app.errors import AppError, to_error_response
@@ -75,6 +78,11 @@ async def _purge_loop() -> None:
             )
             sessions = await run_in_threadpool(container.store.purge_expired_ui_sessions)
             await run_in_threadpool(container.store.purge_expired_setup_drafts)
+            # Typed backend secrets of expired drafts go with them.
+            await run_in_threadpool(
+                SetupDraftService.sweep_expired_secrets,
+                container.store.SETUP_DRAFT_MAX_AGE_HOURS,
+            )
             events = await run_in_threadpool(
                 container.store.purge_usage_events_older_than, retention_days
             )
@@ -101,7 +109,7 @@ async def _purge_loop() -> None:
 
 
 @contextlib.asynccontextmanager
-async def _lifespan(_: FastAPI):
+async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     task = asyncio.create_task(_purge_loop())
     # Sprint 27: start the import scheduler so sources with a cadence
     # run without the operator clicking "Run now". The thread is a
@@ -210,13 +218,18 @@ _configure_cors(app)
 
 
 @app.middleware("http")
-async def security_headers_middleware(request: Request, call_next):
+async def security_headers_middleware(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
     response = await call_next(request)
     # Baseline hardening for every response.
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     # Admin UI is same-origin only; block framing and cross-origin embedding.
     if request.url.path.startswith("/admin"):
+        # Admin pages and API answers carry configuration, keys and usage:
+        # never stored by a browser or a shared cache (spec V1, API-01).
+        response.headers["Cache-Control"] = "no-store"
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault(
             "Content-Security-Policy",
@@ -259,7 +272,9 @@ def _method_label(method: str) -> str:
 
 
 @app.middleware("http")
-async def public_auth_lockout_middleware(request: Request, call_next):
+async def public_auth_lockout_middleware(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
     """Short-circuit locked-out IPs on the public API (Sprint 18).
 
     Counters are only bumped for 401s on ``/v1/*`` so the admin
@@ -292,7 +307,9 @@ async def public_auth_lockout_middleware(request: Request, call_next):
 
 
 @app.middleware("http")
-async def usage_audit_middleware(request: Request, call_next):
+async def usage_audit_middleware(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
     started = time.monotonic()
     request_id = get_request_id(request)
     structlog.contextvars.clear_contextvars()
@@ -432,7 +449,7 @@ def metrics(request: Request) -> Response:
 
     if (
         expected_token
-        and bearer != expected_token
+        and not hmac.compare_digest(bearer.encode(), expected_token.encode())
         and not container.api_keys.validate_admin(x_api_key)
     ):
         raise AppError(

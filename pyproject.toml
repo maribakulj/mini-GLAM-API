@@ -156,10 +156,10 @@ warn_unused_ignores = true
 warn_redundant_casts = true
 warn_return_any = false
 ignore_missing_imports = true
-# Codebase is partially typed; tighten progressively.
+# Every function is annotated (AGENTS.md "strict typing", L0-bis).
 check_untyped_defs = true
-disallow_untyped_defs = false
-disallow_incomplete_defs = false
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
 
 [[tool.mypy.overrides]]
 module = "tests.*"
@@ -214,6 +214,7 @@ requires = [
   "jinja2>=3.1.0",
   "prometheus-client>=0.20.0",
   "structlog>=24.1.0",
+  "defusedxml>=0.7.1",
   "pywebview>=5.0"
 ]
 

@@ -37,6 +37,10 @@ _HINTS: dict[tuple[str, str | None], tuple[str, str]] = {
         "Silene could not reach the search backend.",
         "Verify that Elasticsearch/OpenSearch is running and that the URL + credentials are correct (wizard step 1).",
     ),
+    ("unsupported_backend", None): (
+        "The URL does not answer like the configured search engine.",
+        "Check the backend type (Elasticsearch or OpenSearch) and that the URL points at the cluster root.",
+    ),
     ("unsupported_backend_version", None): (
         "The backend version is too old for Silene.",
         "Elasticsearch 7 or later, or OpenSearch 1 or later, is required.",
@@ -63,7 +67,7 @@ _HINTS: dict[tuple[str, str | None], tuple[str, str]] = {
     ),
     ("invalid_api_key", None): (
         "The admin key you provided is not valid.",
-        "Copy the key printed by `silene start` (or stored in data/bootstrap_admin.key).",
+        "Use the bootstrap admin key: `silene start` says where it is stored (by default data/bootstrap_admin.key).",
     ),
 }
 

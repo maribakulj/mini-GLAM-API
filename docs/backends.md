@@ -29,8 +29,9 @@ already know the pre-existing codes.
 Create a module under `app/adapters/<name>/adapter.py`. Two patterns:
 
 **Fork-and-extend** (same REST surface with tweaks). The `OpenSearchAdapter`
-subclasses `ElasticsearchAdapter` and only overrides `detect()` for the
-version floor / distribution label. Total diff: ~40 lines.
+subclasses `ElasticsearchAdapter` and only sets `_PRODUCT`, the version
+floor and `_is_expected_distribution()` (which `detect()` uses to refuse
+the other distribution). Total diff: ~20 lines.
 
 **From scratch** (different REST/GRPC surface). Build the retry loop, the
 `httpx.Client` with `follow_redirects=False`, and the `X-Opaque-Id`

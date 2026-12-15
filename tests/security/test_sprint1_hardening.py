@@ -236,17 +236,11 @@ def test_s1_9_livez_is_public(client) -> None:
     assert response.json() == {"status": "ok"}
 
 
-def test_s1_9_readyz_requires_admin_key(client) -> None:
+def test_s1_9_readyz_is_anonymous_and_minimal(client) -> None:
+    # Spec V1 (OPS-05): probes need no key, and learn nothing but ready / not.
     response = client.get("/v1/readyz")
-    assert response.status_code == 401
-
-
-def test_s1_9_readyz_returns_backend_health_for_admin(client, admin_headers) -> None:
-    response = client.get("/v1/readyz", headers=admin_headers)
     assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "ok"
-    assert "backend" in body
+    assert response.json() == {"status": "ready"}
 
 
 # ---------------------------------------------------------------------------

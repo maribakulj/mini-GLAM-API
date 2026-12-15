@@ -531,33 +531,21 @@ Même base que `/v1/search` avec :
 - Le nombre de buckets par facette est borné par profil et configuration.
 - Les facettes doivent être calculées sur le jeu filtré.
 
-### 11.4 `GET /v1/health`
+### 11.4 `GET /v1/livez` et `GET /v1/readyz`
 
 #### But
 
-Retourner un état synthétique du service.
+Sondes d'exploitation, anonymes et minimales.
 
-#### Réponse
+#### Réponses
 
-```json
-{
-  "status": "ok|degraded|error",
-  "service": "silene",
-  "version": "1.0.0",
-  "backend": {
-    "engine": "elasticsearch",
-    "status": "ok",
-    "latency_ms": 12
-  },
-  "timestamp": "2026-03-11T10:00:00Z"
-}
-```
+- `GET /v1/livez` : `{"status": "ok"}` tant que le processus répond ; aucun appel au backend.
+- `GET /v1/readyz` : `{"status": "ready"}` quand l'index configuré répond à une recherche ; sinon `503` (`not_ready`) avec `Retry-After`. La santé du reste du cluster n'entre pas en compte ; la réponse est mise en cache quelques secondes, si bien qu'un afflux de sondes coûte au plus une recherche par période.
 
 #### Règles métier
 
-- Cet endpoint ne doit pas exposer de secrets.
-- L’état backend doit être synthétique.
-- Un mode public restreint peut retourner seulement `{status, version}`.
+- Ces endpoints n'exposent ni secret, ni nom de cluster, ni version, ni index : le détail (santé du cluster, état de l'index) est sur `GET /admin/v1/status`, derrière la clé admin.
+- Les sondes Kubernetes utilisent `livez` (liveness) et `readyz` (readiness) ; le healthcheck Docker utilise `livez` pour qu'une panne du backend ne fasse pas redémarrer le conteneur.
 
 ### 11.5 `GET /v1/openapi.json`
 
@@ -1193,6 +1181,9 @@ Le système doit toujours répondre avec un code métier stable.
 - `forbidden`
 - `not_found`
 - `backend_unavailable`
+- `not_ready` (sonde `/v1/readyz`)
+- `unsupported_backend` (l'URL ne répond pas comme le moteur configuré)
+- `unsupported_backend_version`
 - `configuration_error`
 - `unsupported_operation`
 - `internal_error`
@@ -1206,6 +1197,7 @@ Le système doit toujours répondre avec un code métier stable.
 - `409` → `configuration_error`
 - `429` → `quota_exceeded`
 - `502/503` → `backend_unavailable`
+- `503` → `not_ready`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
 - `500` → `internal_error`
 
 ---
@@ -1216,15 +1208,15 @@ Le système doit toujours répondre avec un code métier stable.
 
 Détection par :
 
-- endpoint racine ou cluster health
-- signature version / tagline / structure réponse
+- endpoint racine : `version.number` lisible, sans `version.distribution`
+- un OpenSearch derrière `type: elasticsearch` est refusé (`unsupported_backend`)
 
 ### 25.2 OpenSearch
 
 Détection par :
 
-- endpoint cluster health
-- structure de version OpenSearch
+- endpoint racine : `version.distribution == "opensearch"`
+- un Elasticsearch derrière `type: opensearch` est refusé (`unsupported_backend`)
 
 ### 25.3 Solr *(reporté post-v1.0.0)*
 
@@ -1600,7 +1592,7 @@ Pour produire un premier logiciel utilisable, l’ordre d’implémentation doit
 - adapter Elasticsearch
 - `/v1/search`
 - `/v1/records/{id}`
-- `/v1/health`
+- `/v1/livez`, `/v1/readyz`
 - `/v1/openapi.json`
 
 ### Phase 2

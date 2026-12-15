@@ -281,7 +281,7 @@ def test_c5_migration_adds_expires_at_column(tmp_path: Path) -> None:
 
 
 def test_c6_baseline_security_headers_on_public_api(client) -> None:
-    response = client.get("/v1/health")
+    response = client.get("/v1/livez")
     assert response.headers.get("X-Content-Type-Options") == "nosniff"
     assert response.headers.get("Referrer-Policy") == "no-referrer"
 
@@ -301,10 +301,10 @@ def test_c6_admin_routes_block_framing_and_set_csp(client, admin_headers) -> Non
 
 def test_c6_hsts_enabled_in_production(monkeypatch: pytest.MonkeyPatch, client) -> None:
     monkeypatch.setenv("SILENE_ENV", "production")
-    response = client.get("/v1/health")
+    response = client.get("/v1/livez")
     assert "max-age=" in response.headers.get("Strict-Transport-Security", "")
 
 
 def test_c6_hsts_absent_outside_production(client) -> None:
-    response = client.get("/v1/health")
+    response = client.get("/v1/livez")
     assert "Strict-Transport-Security" not in response.headers

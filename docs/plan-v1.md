@@ -29,23 +29,30 @@ Le projet n'ayant jamais été déployé, les ruptures de contrat ne coûtent ri
 
 **Objectif :** fermer les écarts de sécurité et de correction que l'audit a trouvés sur le périmètre existant, avant d'y construire quoi que ce soit.
 
-- [ ] CSV : neutraliser les cellules commençant par `= + - @` (tabulation, retour chariot) dans `/v1/search?format=csv` (SEC-16)
-- [ ] `Cache-Control: no-store` sur `/admin/*` et l'UI admin (API-01)
-- [ ] La clé admin n'est plus acceptée comme clé partenaire sur l'API publique (SEC-07)
-- [ ] Les secrets backend saisis dans l'assistant ne sont plus stockés dans `setup_drafts` : ils sont écrits directement en fichier annexe 0600 et le brouillon n'en garde qu'une référence (SEC-09)
-- [ ] L'URL à usage unique n'est plus écrite dans `launcher.log` ni dans le journal d'accès ; `silene start` n'affiche plus la clé admin, seulement le chemin du fichier (INS-04)
-- [ ] `hmac.compare_digest` pour le jeton `/metrics` (SEC-08)
-- [ ] `detect()` exige une signature Elasticsearch ou OpenSearch (`version.number`, `tagline` ou `distribution`) ; l'adaptateur OpenSearch refuse un Elasticsearch, et inversement (PRD-02)
-- [ ] `Retry-After` sur tous les 503 publics (§11.5)
-- [ ] Liens : refuser userinfo et schémas autres que http(s) en mode `direct` comme en `url_passthrough` ; `/v1/manifest` ne redirige que vers une URL validée (§7.2, proxy IIIF)
-- [ ] `date_parser` conserve le texte source (`display`) et ne remplit les bornes que pour une date interprétable (`1850` → 1850-01-01 / 1850-12-31) (§7.2)
-- [ ] `defusedxml` dans les `requires` Briefcase, avec un test qui compare ces `requires` aux imports de `app.main` (INS-01)
-- [ ] Readiness : `readyz` anonyme, corps minimal, 503 si le backend est injoignable ou le cluster rouge ; sondes k8s et healthcheck Docker sur `readyz` (OPS-05)
-- [ ] Supprimer l'alerte `SileneRetentionStalled` (`vector(0)`), ou la brancher sur une vraie métrique
-- [ ] mypy strict (`disallow_untyped_defs = true`), comme le demande AGENTS.md
-- [ ] Documentation réalignée sur le code : métriques du README, versions de SECURITY.md, commentaire k8s, redaction des logs, `docs/first-launch.md` (le contournement SmartScreen/Gatekeeper présenté comme un pis-aller assumé, pas comme le parcours normal)
+- [x] CSV : neutraliser les cellules commençant par `= + - @` (tabulation, retour chariot) dans `/v1/search?format=csv` (SEC-16) — `915b3e5`
+- [x] `Cache-Control: no-store` sur `/admin/*` et l'UI admin (API-01) — `915b3e5`
+- [x] La clé admin n'est plus acceptée comme clé partenaire sur l'API publique (SEC-07) — `915b3e5`
+- [x] Les secrets backend saisis dans l'assistant ne sont plus stockés dans `setup_drafts` : ils sont écrits directement en fichier annexe 0600 et le brouillon n'en garde qu'une référence (SEC-09) — `915b3e5`
+- [x] L'URL à usage unique n'est plus écrite dans `launcher.log` ni dans le journal d'accès ; `silene start` n'affiche plus la clé admin, seulement le chemin du fichier (INS-04) — `915b3e5`
+- [x] `hmac.compare_digest` pour le jeton `/metrics` (SEC-08) — `915b3e5`
+- [x] `detect()` exige une signature Elasticsearch ou OpenSearch (`version.number`, `tagline` ou `distribution`) ; l'adaptateur OpenSearch refuse un Elasticsearch, et inversement (PRD-02) — `915b3e5`
+- [x] `Retry-After` sur tous les 503 publics (§11.5) — `915b3e5`
+- [x] Liens : refuser userinfo et schémas autres que http(s) en mode `direct` comme en `url_passthrough` ; `/v1/manifest` ne redirige que vers une URL validée (§7.2, proxy IIIF) — `915b3e5`
+- [x] `date_parser` conserve le texte source (`display`) et ne remplit les bornes que pour une date interprétable (`1850` → 1850-01-01 / 1850-12-31) (§7.2) — `915b3e5`
+- [x] `defusedxml` dans les `requires` Briefcase, avec un test qui compare ces `requires` aux imports de `app.main` (INS-01) — `915b3e5`
+- [x] Readiness : `readyz` anonyme, corps minimal, 503 si le backend est injoignable ou le cluster rouge ; sonde de readiness k8s sur `readyz`, healthcheck Docker sur `livez` (voir le bilan) (OPS-05) — `915b3e5`
+- [x] Supprimer l'alerte `SileneRetentionStalled` (`vector(0)`), ou la brancher sur une vraie métrique — `915b3e5, test 482691e`
+- [x] mypy strict (`disallow_untyped_defs = true`), comme le demande AGENTS.md — `e426ccf`
+- [x] Documentation réalignée sur le code : métriques du README, versions de SECURITY.md, commentaire k8s, redaction des logs, `docs/first-launch.md` (le contournement SmartScreen/Gatekeeper présenté comme un pis-aller assumé, pas comme le parcours normal) — `482691e`
 
 **Critère d'acceptation :** chaque case a un test de non-régression qui échoue sans le correctif ; la CI complète est verte.
+
+**Bilan L0-bis.** Tests dans `tests/security/test_v1_l0bis.py`, plus `test_the_other_backend_type_is_refused` dans la suite sur moteurs réels. Vérifié : chaque test échoue sur le code d'avant le lot (`3bbac74`), sauf les cas qui étaient déjà refusés (`javascript:`, `url_passthrough`), gardés comme témoins. Trois écarts assumés :
+- `detect()` s'appuie sur `version.number` et `version.distribution`, pas sur `tagline`, que l'on peut modifier ;
+- le test Briefcase compare les `requires` aux `dependencies` du `pyproject`, la liste qui fait foi, plutôt qu'aux imports de `app.main` ;
+- le healthcheck Docker reste sur `livez` : une panne du backend ne doit pas marquer le conteneur malade. La readiness Kubernetes est sur `readyz` (SPECS §11.4).
+
+**Revue indépendante L0-bis** (relecture du diff par un agent distinct, sans accès à mes conclusions) : 9 constats, tous corrigés dans `f9d0002` avec un test chacun. Les quatre importants : `date_parser` plantait sur l'année `0000` ; un objet `links` entier, `rights.uri` et les URL de `media` échappaient au contrôle des liens ; `readyz` lisait la santé du cluster entier (une panne d'un autre index ou l'absence du privilège `monitor` retirait Silene du service) et n'était pas protégé contre un afflux de sondes ; la doc renvoyait à `/admin/v1/status` pour un détail qui n'y était pas.
 
 ## L1 — Politique de publication
 

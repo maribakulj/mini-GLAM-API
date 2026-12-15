@@ -85,7 +85,6 @@ def test_c1_public_key_cannot_open_admin_ui_session(client, admin_headers):
 
 def test_c1_public_key_cannot_read_readyz_or_metrics(client, admin_headers, monkeypatch):
     pub = {"x-api-key": create_key(client, admin_headers, "partner")}
-    assert client.get("/v1/readyz", headers=pub).status_code == 403
     monkeypatch.setenv("SILENE_METRICS_TOKEN", "scrape-token")
     assert client.get("/metrics", headers=pub).status_code == 401
     assert client.get("/metrics", headers=admin_headers).status_code == 200
@@ -386,7 +385,8 @@ for _ in range(3):
     assert c.get("/v1/search?q=x", headers={"x-api-key": "bad",
                  "x-forwarded-for": "6.6.6.6"}).status_code == 401
 attacker = c.get("/v1/search?q=x", headers={"x-api-key": "bad", "x-forwarded-for": "6.6.6.6"})
-innocent = c.get("/v1/search?q=x", headers={"x-api-key": os.environ["SILENE_BOOTSTRAP_ADMIN_KEY"],
+partner = container.api_keys.create("partner").key
+innocent = c.get("/v1/search?q=x", headers={"x-api-key": partner,
                  "x-forwarded-for": "1.2.3.4"})
 print(attacker.status_code, innocent.status_code)
 """

@@ -106,10 +106,11 @@ def test_s5_3_cache_control_public_for_anonymous_mode(client) -> None:
     assert response.headers["Vary"] == "Accept"
 
 
-def test_s5_3_cache_control_private_for_api_key_modes(client, admin_headers) -> None:
+def test_s5_3_cache_control_private_for_api_key_modes(client) -> None:
     container.config_manager.config.auth.public_mode = "api_key_required"
+    partner = {"x-api-key": container.api_keys.create("partner").key}
     try:
-        response = client.get("/v1/search?q=abc", headers=admin_headers)
+        response = client.get("/v1/search?q=abc", headers=partner)
         assert response.status_code == 200
         assert response.headers["Cache-Control"].startswith("private, ")
         assert response.headers["Vary"] == "Accept"

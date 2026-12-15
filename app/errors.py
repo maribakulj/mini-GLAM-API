@@ -17,6 +17,10 @@ from app.logging.request_context import get_request_id
 
 _logger = get_logger("silene.errors")
 
+# A 503 is a promise that retrying later can work: every one says when
+# (spec V1, error table). Errors that know better pass their own header.
+DEFAULT_RETRY_AFTER_SECONDS = 10
+
 
 class AppError(Exception):
     def __init__(
@@ -60,9 +64,12 @@ def to_error_response(request: Request, exc: AppError) -> JSONResponse:
             details=exc.details,
             request_id=request_id,
         )
+    headers = dict(exc.headers)
+    if exc.status_code == 503:
+        headers.setdefault("Retry-After", str(DEFAULT_RETRY_AFTER_SECONDS))
     return JSONResponse(
         status_code=exc.status_code,
-        headers=exc.headers or None,
+        headers=headers or None,
         content={
             "error": {
                 "code": exc.code,

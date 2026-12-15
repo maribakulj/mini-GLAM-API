@@ -24,6 +24,13 @@ def enforce_public_auth(request: Request, x_api_key: str | None = Header(default
         raise AppError("invalid_api_key", "Public API key required", status_code=401)
     if mode == "api_key_optional" and x_api_key and identity is None:
         raise AppError("invalid_api_key", "Invalid public API key", status_code=401)
+    if identity is not None and identity.role == "admin":
+        # The admin key is not a partner key (spec V1, SEC-07): a leaked
+        # integration secret must never be one that can reconfigure the
+        # service. Partners get their own public-role keys.
+        raise AppError(
+            "forbidden", "Admin keys are not accepted on the public API", status_code=403
+        )
 
     # Never use the raw API key as the rate-limit bucket subject: it would
     # persist the secret in the limiter's in-memory structures and let an

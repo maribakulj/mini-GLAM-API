@@ -58,9 +58,12 @@ class BackendAdapter(Protocol):
     def health(self) -> dict[str, Any]:
         """Return the backend's cluster/readiness payload.
 
-        Exposed only through the admin-authenticated ``/v1/readyz`` and
-        the admin dashboard; never to anonymous callers.
+        Detail is shown only to administrators; the anonymous ``/v1/readyz``
+        reduces it to ready / not ready.
         """
+
+    def ready(self) -> bool:
+        """Whether the configured index can answer a search now (``/v1/readyz``)."""
 
     def list_sources(self) -> list[str]:
         """Enumerate the indexes/collections exposed to the public API."""

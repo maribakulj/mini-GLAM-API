@@ -34,6 +34,7 @@ from app.config.manager import ConfigManager
 from app.config.models import AppConfig
 from app.env import env, env_str, var_name
 from app.runtime_paths import (
+    describe_bootstrap_key_source,
     desktop_home_dir,
     get_bootstrap_admin_key,
     get_config_path,
@@ -238,12 +239,22 @@ def launch(*, host: str = "127.0.0.1", port: int | None = None) -> int:
     _, otp = prepare_state_and_mint_otp()
     magic_url = f"http://{host}:{selected_port}/admin/setup-otp/{otp}"
 
-    logger.info("desktop_launching url=%s", magic_url)
+    # The one-time link is an admin credential until used: it goes to the
+    # window and to a real terminal, never to launcher.log (L0-bis).
+    logger.info("desktop_launching host=%s port=%s", host, selected_port)
     print("Silene desktop launcher")
     print("------------------------")
     print(f"Home directory: {home}")
-    print("Open this URL if the window does not appear:")
-    print(f"  {magic_url}")
+    # A windowed build may have no stdout at all.
+    if sys.stdout is not None and sys.stdout.isatty():
+        print("Open this URL if the window does not appear:")
+        print(f"  {magic_url}")
+    else:
+        print(
+            "If the window does not appear, sign in at "
+            f"http://{host}:{selected_port}/admin/login with the admin key "
+            f"from {describe_bootstrap_key_source('')}"
+        )
 
     server_thread = threading.Thread(
         target=_run_server, args=(host, selected_port), daemon=True, name="silene-uvicorn"

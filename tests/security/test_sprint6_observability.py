@@ -191,13 +191,13 @@ def test_s6_8_deployment_runs_as_non_root() -> None:
     assert sec["runAsUser"] == 1000
 
 
-def test_s6_8_liveness_and_readiness_hit_livez() -> None:
+def test_s6_8_liveness_hits_livez_and_readiness_hits_readyz() -> None:
     manifest = (_REPO_ROOT / "deploy" / "k8s" / "silene.yaml").read_text()
     docs = list(yaml.safe_load_all(manifest))
     deploy = next(doc for doc in docs if isinstance(doc, dict) and doc.get("kind") == "Deployment")
     container = deploy["spec"]["template"]["spec"]["containers"][0]
     assert container["livenessProbe"]["httpGet"]["path"] == "/v1/livez"
-    assert container["readinessProbe"]["httpGet"]["path"] == "/v1/livez"
+    assert container["readinessProbe"]["httpGet"]["path"] == "/v1/readyz"
 
 
 # ---------------------------------------------------------------------------

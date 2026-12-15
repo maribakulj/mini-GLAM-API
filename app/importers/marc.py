@@ -38,7 +38,7 @@ import logging
 # or external-entity (XXE) expansion. Stdlib ElementTree stays imported
 # for the ``Element`` / ``ParseError`` types defusedxml does not re-export.
 import xml.etree.ElementTree as ET
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -504,7 +504,9 @@ def ingest_marcxml_file(
 # ---------------------------------------------------------------------------
 
 
-def oai_record_parser_for_flavor(flavor: str = "marc21"):
+def oai_record_parser_for_flavor(
+    flavor: str = "marc21",
+) -> Callable[[ET.Element, ET.Element | None], dict[str, Any] | None]:
     """Return a record parser compatible with ``oaipmh.iter_records``.
 
     Closes over ``flavor`` so OAI-PMH harvests of MARCXML correctly

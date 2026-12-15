@@ -15,7 +15,6 @@
     "/v1/auth/whoami",
     "/v1/collections",
     "/v1/facets",
-    "/v1/health",
     "/v1/livez",
     "/v1/manifest/{record_id}",
     "/v1/oai",

@@ -129,7 +129,7 @@ def test_l3_cors_preflight_rejected_when_disabled(client) -> None:
     # Default CorsConfig.mode == "off": no CORS headers should be emitted,
     # even on a cross-origin-style GET.
     response = client.get(
-        "/v1/health",
+        "/v1/livez",
         headers={"Origin": "https://evil.example"},
     )
     assert "access-control-allow-origin" not in {k.lower() for k in response.headers.keys()}

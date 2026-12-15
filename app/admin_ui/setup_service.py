@@ -16,7 +16,12 @@ Keeping the service thin on purpose:
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
+import hashlib
+import json
+import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -30,6 +35,7 @@ from app.config.models import AppConfig, BackendAuthConfig
 from app.env import env_str
 from app.errors import AppError
 from app.logging import get_logger
+from app.runtime_paths import get_secrets_dir, write_private_file
 from app.schemas.query import NormalizedQuery
 from app.storage.sqlite_store import SQLiteStore
 
@@ -237,28 +243,107 @@ class SetupDraft:
         )
 
 
+# Inline backend credentials typed in the wizard. They never reach the
+# ``setup_drafts`` table (L0-bis, audit V1): the stored payload keeps only
+# the fact that one was typed, the value lives in a 0600 sidecar.
+_DRAFT_SECRET_FIELDS = ("password", "token")
+_SECRET_STAGED = "__staged__"  # noqa: S105 - marker, not a secret
+
+
 class SetupDraftService:
-    """Thin façade over the ``setup_drafts`` table."""
+    """Thin façade over the ``setup_drafts`` table.
+
+    Inline backend secrets are split out on save into
+    ``SILENE_HOME/secrets/setup_draft_<hash>.json`` (mode 0600) and put
+    back on load; the database row only carries a ``__staged__`` marker.
+    The sidecar goes away with the draft (reset, expiry, publication).
+    """
 
     def __init__(self, store: SQLiteStore) -> None:
         self._store = store
 
+    @staticmethod
+    def secrets_path(key_id: str) -> Path:
+        digest = hashlib.sha256(key_id.encode("utf-8")).hexdigest()[:32]
+        return get_secrets_dir() / f"setup_draft_{digest}.json"
+
     def load(self, key_id: str) -> tuple[SetupDraft, str]:
         row = self._store.load_setup_draft(key_id)
         if row is None:
+            # Expired or never saved: a sidecar left behind is an orphan.
+            self._drop_secrets(key_id)
             return SetupDraft(), WIZARD_STEPS[0]
         payload, step = row
         if step not in WIZARD_STEPS:
             step = WIZARD_STEPS[0]
-        return SetupDraft.from_json(payload), step
+        draft = SetupDraft.from_json(payload)
+        self._restore_secrets(key_id, draft)
+        return draft, step
 
     def save(self, key_id: str, draft: SetupDraft, step: str) -> None:
         if step not in WIZARD_STEPS:
             raise ValueError(f"Unknown wizard step: {step!r}")
-        self._store.save_setup_draft(key_id, draft.to_json(), step)
+        payload = draft.to_json()
+        backend = dict(payload.get("backend") or {})
+        auth = dict(backend.get("auth") or {})
+        secrets: dict[str, str] = {}
+        for name in _DRAFT_SECRET_FIELDS:
+            value = auth.get(name)
+            if isinstance(value, str) and value and value != _SECRET_STAGED:
+                secrets[name] = value
+                auth[name] = _SECRET_STAGED
+        backend["auth"] = auth
+        payload["backend"] = backend
+        if secrets:
+            write_private_file(self.secrets_path(key_id), json.dumps(secrets))
+        else:
+            self._drop_secrets(key_id)
+        self._store.save_setup_draft(key_id, payload, step)
 
     def reset(self, key_id: str) -> None:
         self._store.delete_setup_draft(key_id)
+        self._drop_secrets(key_id)
+
+    def _restore_secrets(self, key_id: str, draft: SetupDraft) -> None:
+        auth = draft.backend.get("auth")
+        if not isinstance(auth, dict):
+            return
+        staged = [n for n in _DRAFT_SECRET_FIELDS if auth.get(n) == _SECRET_STAGED]
+        if not staged:
+            return
+        try:
+            stored = json.loads(self.secrets_path(key_id).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            stored = {}
+        for name in staged:
+            value = stored.get(name) if isinstance(stored, dict) else None
+            # A lost sidecar means the operator types the secret again:
+            # the marker itself must never be sent as a credential.
+            auth[name] = value if isinstance(value, str) and value else None
+
+    @staticmethod
+    def sweep_expired_secrets(max_age_hours: float) -> int:
+        """Delete draft sidecars not rewritten for ``max_age_hours``.
+
+        A sidecar is rewritten on every save of its draft, so one older
+        than the draft lifetime belongs to an expired draft: the purge
+        loop calls this next to the table purge (L0-bis review).
+        """
+        cutoff = time.time() - max_age_hours * 3600
+        removed = 0
+        directory = get_secrets_dir()
+        if not directory.is_dir():
+            return 0
+        for path in directory.glob("setup_draft_*.json"):
+            with contextlib.suppress(OSError):
+                if path.stat().st_mtime < cutoff:
+                    path.unlink()
+                    removed += 1
+        return removed
+
+    def _drop_secrets(self, key_id: str) -> None:
+        with contextlib.suppress(FileNotFoundError):
+            self.secrets_path(key_id).unlink()
 
 
 # ---------------------------------------------------------------------------

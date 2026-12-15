@@ -96,7 +96,7 @@ into any browser — the server itself is unaffected.
 
 - Public API base: `http://127.0.0.1:8000/v1`
 - Liveness: `GET /v1/livez`
-- Readiness (admin): `GET /v1/readyz` with `X-API-Key`
+- Readiness: `GET /v1/readyz` (anonymous; `503` + `Retry-After` while the configured index cannot answer a search; cached 5 s)
 
 ## Runtime path variables
 

@@ -14,6 +14,7 @@ from app.config.manager import ConfigManager
 from app.config.models import AppConfig
 from app.env import env_is_set
 from app.runtime_paths import (
+    describe_bootstrap_key_source,
     get_bootstrap_admin_key,
     get_config_path,
     get_home_dir,
@@ -149,8 +150,8 @@ def cmd_start(args: argparse.Namespace) -> int:
     """First-run-friendly server start: init + OTP magic link + uvicorn.
 
     Idempotent: running it a second time does not regenerate the
-    bootstrap key or overwrite the config file. Always prints the
-    magic link so headless-server operators can copy-paste it.
+    bootstrap key or overwrite the config file. Prints the magic link
+    on a terminal only: captured stdout (systemd, Docker) is a log.
     """
     # 1. Make sure config + state DB exist.
     config_path = get_config_path()
@@ -175,9 +176,22 @@ def cmd_start(args: argparse.Namespace) -> int:
     # 3. Show the operator exactly what they need.
     print("\nSilene — first-run launcher")
     print("----------------------------")
-    print(f"Admin key (keep this safe — used for CLI/API access):\n  {bootstrap_key}\n")
-    print("One-time setup link (opens the wizard, expires in 5 minutes):")
-    print(f"  {magic_url}\n")
+    # The key itself is never printed: terminals are logged and shared
+    # (L0-bis). Say where it is instead.
+    print(
+        "Admin key (for CLI/API access): read it from "
+        f"{describe_bootstrap_key_source(cfg.auth.bootstrap_admin_key)}\n"
+    )
+    # The link is an admin credential until used: only a real terminal
+    # gets it, never a log captured by systemd, Docker or nohup (L0-bis).
+    if sys.stdout.isatty():
+        print("One-time setup link (opens the wizard, expires in 5 minutes):")
+        print(f"  {magic_url}\n")
+    else:
+        print(
+            "One-time setup link not shown: stdout is not a terminal. Sign in at "
+            f"http://{args.host}:{args.port}/admin/login with the admin key.\n"
+        )
     if not args.no_browser:
         print("Opening your default browser automatically…")
         _schedule_browser_open(magic_url, delay_seconds=1.5)

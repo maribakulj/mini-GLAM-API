@@ -1,11 +1,13 @@
 # First launch on Windows and macOS
 
-Silene desktop installers (`.msi`, `.pkg`, AppImage) ship **unsigned
-by choice** to keep the project free. At the first launch, Windows
-SmartScreen and macOS Gatekeeper will warn you that the publisher is
-not recognised. This is expected — the app is safe to use, the
-source code is public, and you need to dismiss the warning exactly
-once per installation.
+Silene desktop installers (`.msi`, `.pkg`, AppImage) are **not signed
+yet**: code signing costs money the project does not have today. At
+the first launch, Windows SmartScreen and macOS Gatekeeper warn that
+the publisher is not recognised. Getting past that warning is a
+stop-gap we accept for now, not the intended path: the target is
+signed and notarised installers (spec V1, distribution lot). Until
+then, only install a package downloaded from the project's GitHub
+releases page, and check its SHA-256 against the one published there.
 
 ## Windows 10 and 11
 
@@ -85,16 +87,20 @@ sudo dnf install webkit2gtk4.1
 
 ## What if the window does not appear at all?
 
-On any OS, the launcher writes its log + the magic URL to:
+On any OS, the launcher writes its log to:
 
 - **Windows**: `%APPDATA%\Silene\logs\launcher.log`
 - **macOS**: `~/Library/Application Support/Silene/logs/launcher.log`
 - **Linux**: `$XDG_DATA_HOME/silene/logs/launcher.log` (or
   `~/.local/share/silene/logs/launcher.log`).
 
-Open that file, copy the `http://127.0.0.1:<port>/admin/setup-otp/...`
-URL, and paste it in your browser. The server is running — only the
-embedded window is missing.
+The one-time sign-in link is **not** in that file: it is a live admin
+credential. When the embedded window cannot open, the launcher shows
+the link in a native message box. If you dismissed it, the log says
+which port the server uses: open `http://127.0.0.1:<port>/admin/login`
+and sign in with the admin key stored in `data/bootstrap_admin.key`
+next to the `logs` folder. The server is running — only the embedded window
+is missing.
 
 If nothing is in the log either, the launcher will try to show a
 native message box explaining where the log is. Take a screenshot
