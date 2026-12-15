@@ -27,6 +27,22 @@ sync_and_deletions: >-
   Full re-extraction only (the API lists no deletions): a record absent from a
   full run is deleted, with a tombstone if it was served.
 qualification:
-  status: none
-  note: "Target Omeka S 4.2.1 (decision D-5); profile written and qualified in lot L4."
+  status: certified
+  tested_versions:
+    - line: "4.2"
+      exact: "4.2.1"
+      qualified_on: 2026-12-15
+      ci: .github/workflows/qualification.yml (Omeka S 4.2.1, tests/qualification/omeka_s)
+      dataset: silene-synthetic-v1 (seed 20261214, CC0, 88 canaries)
+    - line: "4.1"
+      exact: "4.1.1"
+      qualified_on: 2026-12-15
+      ci: .github/workflows/qualification.yml (Omeka S 4.1.1, tests/qualification/omeka_s)
+      dataset: silene-synthetic-v1 (seed 20261214, CC0, 88 canaries)
+  supported_ranges:
+    - minimum: "4.1"
+      maximum_exclusive: "4.3"
+      justification: >-
+        Both minors tested in CI with private resources and values; a later
+        minor may change what the anonymous REST API shows, so it is untested.
 fallback: null

@@ -139,6 +139,16 @@ def test_engine_qualifications_match_the_ci_matrix() -> None:
     assert claimed == images
 
 
+def test_omeka_s_qualification_matches_the_qualification_matrix() -> None:
+    """Omeka S is called qualified only on the versions the workflow installs."""
+    wf = (ROOT / ".github" / "workflows" / "qualification.yml").read_text(encoding="utf-8")
+    matrix = re.search(r"version: \[([^\]]*)\]", wf)
+    assert matrix is not None
+    installed = set(re.findall(r"\d+\.\d+\.\d+", matrix.group(1)))
+    claimed = {t.exact for t in load_registry()["omeka-s"].qualification.tested_versions}
+    assert claimed == installed
+
+
 def test_profiles_ship_with_the_package() -> None:
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"connectors/registry/profiles/*.yaml"' in pyproject
