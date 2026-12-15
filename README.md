@@ -628,7 +628,8 @@ All admin routes require `x-api-key: <admin-key>`.
 | `GET  /admin/v1/jobs`, `GET /admin/v1/jobs/{id}` | Long operations (spec V1 §10.2): state (`queued`, `running`, `paused`, `validating`, `ready`, `activated`, `failed`, `cancelled`), counters, checkpoint, bounded errors, partial success, whether it can resume |
 | `POST /admin/v1/jobs/{id}/pause`, `/resume`, `/cancel`, `/activate` | Steer a job: pause and cancel stop at the next page; resume continues at the checkpoint (a paused job, or one interrupted by a stop); activate a job left `ready` |
 | `POST /admin/v1/imports/{id}/run` | Synchronise an OAI-PMH source into Silene's store: `202 {"job_id"}`; body `{"mode": "full"\|"incremental"}` (default: incremental once something is published from it); a file source answers `409 upload_required` |
-| `POST /admin/v1/imports/upload?source=&format=&mode=` | Synchronise a file (the raw request body, 200 MiB at most) as a job: `format` `csv`, `dc_xml`, `marcxml`, `marc`, `lido` or `ead`; `mode` `replace` (absent records deleted) or `upsert` (never deletes); the file is removed when the job ends |
+| `POST /admin/v1/imports/upload?source_id=&mode=` | Synchronise a file into a declared file source (the raw request body, 200 MiB at most) as a job: its format (`csv_file`, `dc_xml_file`, `marcxml_file`, `marc_file`, `lido_file`, `ead_file`), MARC flavour and CSV encoding are the source's; `mode` `replace` (absent records deleted) or `upsert` (never deletes); an OAI-PMH source answers `409 run_required`; the file is removed when the job ends |
+| `DELETE /admin/v1/imports/{id}` | Delete a source and withdraw what it published (a tombstone for each identifier it served); `409 source_busy` while one of its jobs is unfinished |
 | `GET  /admin/v1/imports/{id}/runs` | The source's latest synchronisation jobs |
 | `GET  /admin/v1/logs?…` | Filterable structured-log query (SPECS §13.12) |
 | `GET  /admin/v1/export-config` | Dump the active config as redacted YAML |
@@ -706,8 +707,11 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   token stops the harvest, an expired one answers
   `bad_resumption_token`. An empty result never unpublishes a source
   (`empty_generation`), and the store holds at most `mirror.max_records`
-  records (`mirror_full`). File sources are synchronised by upload
-  (`POST /admin/v1/imports/upload`, mode `replace` or `upsert`). The
+  records (`mirror_full`). File sources need no path: their file is
+  uploaded to the source (`POST /admin/v1/imports/upload?source_id=`,
+  mode `replace` or `upsert`). Deleting a source withdraws what it
+  published, and a `public_id` another source already publishes goes to
+  quarantine (the first published keeps it; decision I-15). The
   parsers read
   records from the exchange formats commonly
   produced by library, museum and archive software (Koha, PMB, AtoM,

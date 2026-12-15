@@ -22,11 +22,12 @@
         <option value="oaipmh_lido">OAI-PMH — LIDO (museums)</option>
         <option value="oaipmh_marcxml">OAI-PMH — MARCXML (Koha, Aleph, Symphony…)</option>
         <option value="oaipmh_ead">OAI-PMH — EAD (archives, AtoM, Ligeo…)</option>
-        <option value="lido_file">LIDO — flat XML file on this machine</option>
+        <option value="lido_file">LIDO — flat XML file (uploaded)</option>
         <option value="marc_file">MARC — binary .mrc (ISO 2709)</option>
         <option value="marcxml_file">MARCXML — flat XML file</option>
         <option value="csv_file">CSV — flat spreadsheet (header-named columns)</option>
         <option value="ead_file">EAD — flat XML file (finding aid)</option>
+        <option value="dc_xml_file">Dublin Core — flat XML file</option>
       </select>
       <p class="help">
         Pick OAI-PMH — Dublin Core for any SIGB / catalogue with OAI.
@@ -39,12 +40,12 @@
       </p>
     </label>
     <label>
-      Endpoint URL or absolute file path
-      <input name="url" required placeholder="https://catalogue.example.org/oai" />
+      OAI-PMH endpoint URL
+      <input name="url" placeholder="https://catalogue.example.org/oai" />
       <p class="help">
         For OAI-PMH: the base URL that answers <code class="muted">?verb=Identify</code>.
-        For the flat-file options: an absolute path readable by the server
-        (e.g. <code class="muted">/var/silene/imports/catalogue.mrc</code>).
+        A file source needs none: its file is uploaded to
+        <code class="muted">POST /admin/v1/imports/upload?source_id=…</code>.
       </p>
     </label>
     <label>

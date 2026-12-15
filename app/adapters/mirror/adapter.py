@@ -229,10 +229,11 @@ class MirrorAdapter:
             f"SELECT d.record_json FROM {_ACTIVE} WHERE {where.sql()} LIMIT 2",  # noqa: S608
             where.params,
         ).fetchall()
-        if len(rows) > 1:
-            # Two sources publishing one id: refuse rather than pick one.
+        if len(rows) > 1:  # pragma: no cover - the writer quarantines a contested id
+            # The store keeps one published record per id (I-15): two mean
+            # the invariant broke, and no record is picked silently.
             raise AppError(
-                "bad_gateway", "Several published records share this id", status_code=502
+                "store_corrupt", "Several published records share this id", status_code=500
             )
         return json.loads(rows[0][0]) if rows else None
 
@@ -450,8 +451,8 @@ def oai_entry(adapter: MirrorAdapter, scope: PublicationScope, public_id: str) -
         f"WHERE {where.sql()} LIMIT 2",
         where.params,
     ).fetchall()
-    if len(rows) > 1:
-        raise AppError("bad_gateway", "Several published records share this id", status_code=502)
+    if len(rows) > 1:  # pragma: no cover - the writer quarantines a contested id (I-15)
+        raise AppError("store_corrupt", "Several published records share this id", status_code=500)
     if rows:
         rid, stamp, record_json = rows[0]
         collections = tuple(

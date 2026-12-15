@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from app.adapters.mirror.adapter import MirrorAdapter
+from app.adapters.mirror.adapter import MirrorAdapter, oai_entry
 from app.config.models import AppConfig
 from app.connectors.contracts import ChangeBatch, Generation, ReadAdapter
 from app.schemas.query import NormalizedQuery
@@ -446,3 +446,86 @@ def test_a_retired_generation_is_not_writable(store: MirrorStore, writer: Mirror
 def test_normalize_folds_case_and_accents() -> None:
     assert normalize("Érasme ÉLOGE") == "erasme eloge"
     assert normalize("Straße") == "strasse"
+
+
+# ---------------------------------------------------------------------------
+# L3-e5: sources (I-15)
+# ---------------------------------------------------------------------------
+
+
+def _clash(rid: str, public_id: str) -> dict[str, Any]:
+    doc = _record(rid, "Another title")
+    doc["record"]["id"] = public_id
+    return doc
+
+
+def _quarantined(store: MirrorStore) -> list[tuple[str, str, str]]:
+    rows = store.reader().execute(
+        "SELECT source_id, source_record_id, code FROM quarantine ORDER BY source_id"
+    )
+    return [tuple(r) for r in rows]
+
+
+def test_another_source_cannot_take_a_published_id(
+    store: MirrorStore, writer: MirrorWriter
+) -> None:
+    first = _generation(store, "source-1")
+    writer.apply(first, ChangeBatch(upserts=(CORPUS[0],)))
+    writer.activate(first)
+    second = _generation(store, "source-2")
+    result = writer.apply(second, ChangeBatch(upserts=(_clash("9", "rec-1"), CORPUS[1])))
+    assert (result.accepted, result.rejected) == (1, 1)
+    assert _quarantined(store) == [("source-2", "9", "public_id_collision")]
+
+
+def test_the_first_activation_keeps_a_contested_id(
+    store: MirrorStore, writer: MirrorWriter
+) -> None:
+    late = _generation(store, "source-2")
+    # Nothing publishes rec-1 yet: accepted while source-2 is built.
+    writer.apply(late, ChangeBatch(upserts=(_clash("9", "rec-1"), CORPUS[1])))
+    early = _generation(store, "source-1")
+    writer.apply(early, ChangeBatch(upserts=(CORPUS[0],)))
+    writer.activate(early)
+    writer.activate(late)
+    holders = store.reader().execute(
+        "SELECT d.source_id FROM documents d JOIN active_generation a USING (gen_id) "
+        "WHERE d.public_id = 'rec-1'"
+    )
+    assert [r[0] for r in holders] == ["source-1"]
+    assert _quarantined(store) == [("source-2", "9", "public_id_collision")]
+    activated = store.active_generation("source-2")
+    assert activated is not None and activated.record_count == 1
+    # One published record per id: the read paths never meet two.
+    adapter = MirrorAdapter(store)
+    found = oai_entry(adapter, open_scope(), "rec-1")
+    assert found is not None and found.record is not None
+    assert found.record["title"] == "Les Misérables"
+
+
+def test_retiring_a_source_leaves_a_tombstone_for_what_it_served(
+    store: MirrorStore, writer: MirrorWriter
+) -> None:
+    served = _generation(store, "source-1")
+    writer.apply(served, ChangeBatch(upserts=(CORPUS[0], CORPUS[1])))
+    writer.activate(served)
+    building = _generation(store, "source-1")
+    writer.apply(building, ChangeBatch(upserts=(CORPUS[2],)))
+    other = _generation(store, "source-2")
+    writer.apply(other, ChangeBatch(upserts=(_record("7", "Ailleurs"),)))
+    writer.activate(other)
+    time.sleep(0.002)  # a later transaction
+    store.retire_source("source-1")
+    assert store.active_generation("source-1") is None
+    assert store.active_generation("source-2") is not None
+    gone = store.reader().execute("SELECT public_id FROM tombstones ORDER BY public_id")
+    # Never served: the record of the generation being built leaves no trace.
+    assert [r[0] for r in gone] == ["rec-1", "rec-2"]
+    left = store.reader().execute("SELECT DISTINCT source_id FROM documents")
+    assert [r[0] for r in left] == ["source-2"]
+    assert (
+        store.reader()
+        .execute("SELECT COUNT(*) FROM served_ids WHERE source_id = 'source-1'")
+        .fetchone()[0]
+        == 0
+    )

@@ -514,13 +514,19 @@ async def unhandled_error_handler(request: Request, exc: Exception) -> JSONRespo
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    # Where and why only: the submitted value is never echoed (it may be a
+    # secret), and a validator's exception object is not JSON.
+    errors = [
+        {"type": e.get("type"), "loc": list(e.get("loc", ())), "msg": e.get("msg")}
+        for e in exc.errors()
+    ]
     return JSONResponse(
         status_code=422,
         content={
             "error": {
                 "code": "invalid_parameter",
                 "message": "Validation error",
-                "details": {"errors": exc.errors()},
+                "details": {"errors": errors},
                 "request_id": get_request_id(request),
             }
         },

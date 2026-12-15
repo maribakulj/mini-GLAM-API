@@ -579,8 +579,9 @@ def test_imports_are_refused_outside_mirror_mode(
     resp = client.post(f"/admin/v1/imports/{src.id}/run", headers=admin_headers)
     assert resp.status_code == 409
     assert resp.json()["error"]["code"] == "imports_unavailable"
+    csv = container.store.add_import_source(label="f", kind="csv_file")
     resp = client.post(
-        "/admin/v1/imports/upload?source=x&format=csv&mode=replace",
+        f"/admin/v1/imports/upload?source_id={csv.id}&mode=replace",
         headers=admin_headers,
         content=b"id,title\n1,x\n",
     )
@@ -614,7 +615,7 @@ def test_running_an_oai_source_queues_a_job(
 def test_a_file_source_is_synchronised_by_upload(
     client: TestClient, admin_headers: dict[str, str], enabled_store: JobExecutor
 ) -> None:
-    src = container.store.add_import_source(label="f", kind="csv", url="/srv/data.csv")
+    src = container.store.add_import_source(label="f", kind="csv_file")
     resp = client.post(f"/admin/v1/imports/{src.id}/run", headers=admin_headers)
     assert resp.status_code == 409
     assert resp.json()["error"]["code"] == "upload_required"
@@ -623,13 +624,17 @@ def test_a_file_source_is_synchronised_by_upload(
 def test_an_upload_becomes_a_job_then_the_file_is_gone(
     client: TestClient, admin_headers: dict[str, str], enabled_store: JobExecutor
 ) -> None:
+    src = container.store.add_import_source(label="Catalogue", kind="csv_file")
     resp = client.post(
-        "/admin/v1/imports/upload?source=catalogue&format=csv&mode=replace",
+        f"/admin/v1/imports/upload?source_id={src.id}&mode=replace",
         headers=admin_headers,
         content=b"id,title\nc1,Un\nc2,Deux\n",
     )
     assert resp.status_code == 202, resp.text
     job = container.jobs.repository.get(resp.json()["job_id"])
+    # The file belongs to the declared source; its format is the source's.
+    assert job.source_id == f"source-{src.id}"
+    assert job.params["file_format"] == "csv"
     path = Path(job.params["file_path"])
     assert path.exists()
     assert path.stat().st_mode & 0o777 == 0o600
@@ -643,10 +648,11 @@ def test_an_upload_becomes_a_job_then_the_file_is_gone(
 @pytest.mark.parametrize(
     ("query", "body", "status", "code"),
     [
-        ("source=x&format=pdf&mode=replace", b"x", 400, "invalid_parameter"),
-        ("source=x&format=csv&mode=replace", b"", 400, "invalid_file"),
-        ("source=../etc&format=csv&mode=replace", b"x", 422, None),
-        ("source=x&format=csv&mode=merge", b"x", 422, None),
+        ("source_id={csv}&mode=replace", b"", 400, "invalid_file"),
+        ("source_id=999&mode=replace", b"x", 404, "not_found"),
+        ("source_id={oai}&mode=replace", b"x", 409, "run_required"),
+        ("source_id=../etc&mode=replace", b"x", 422, None),
+        ("source_id={csv}&mode=merge", b"x", 422, None),
     ],
 )
 def test_an_upload_is_checked_before_anything_runs(
@@ -658,6 +664,9 @@ def test_an_upload_is_checked_before_anything_runs(
     status: int,
     code: str | None,
 ) -> None:
+    csv = container.store.add_import_source(label="f", kind="csv_file")
+    oai = container.store.add_import_source(label="o", kind="oaipmh", url=OAI_URL)
+    query = query.format(csv=csv.id, oai=oai.id)
     resp = client.post(f"/admin/v1/imports/upload?{query}", headers=admin_headers, content=body)
     assert resp.status_code == status
     if code:
@@ -675,8 +684,9 @@ def test_an_oversized_upload_is_refused_and_removed(
     from app.sync import files
 
     monkeypatch.setattr(files, "MAX_UPLOAD_BYTES", 10)
+    src = container.store.add_import_source(label="f", kind="csv_file")
     resp = client.post(
-        "/admin/v1/imports/upload?source=x&format=csv&mode=replace",
+        f"/admin/v1/imports/upload?source_id={src.id}&mode=replace",
         headers=admin_headers,
         content=b"id,title\n" + b"x" * 100,
     )
@@ -686,9 +696,7 @@ def test_an_oversized_upload_is_refused_and_removed(
 
 
 def test_uploads_need_the_admin_key(client: TestClient, enabled_store: JobExecutor) -> None:
-    resp = client.post(
-        "/admin/v1/imports/upload?source=x&format=csv&mode=replace", content=b"id\n1\n"
-    )
+    resp = client.post("/admin/v1/imports/upload?source_id=1&mode=replace", content=b"id\n1\n")
     assert resp.status_code == 401
 
 
@@ -799,3 +807,63 @@ def test_a_local_rebuild_applies_a_withdrawal_without_the_source(
     # The withdrawn field is no longer searchable either.
     hits = mirror.reader().execute("SELECT COUNT(*) FROM fts WHERE fts MATCH '\"Un\"'").fetchone()
     assert hits[0] == 0
+
+
+# ---------------------------------------------------------------------------
+# L3-e5: declared sources (I-15)
+# ---------------------------------------------------------------------------
+
+
+def test_a_file_source_needs_no_path(client: TestClient, admin_headers: dict[str, str]) -> None:
+    resp = client.post(
+        "/admin/v1/imports", headers=admin_headers, json={"label": "DC", "kind": "dc_xml_file"}
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["url"] is None
+    # A harvested source needs its endpoint.
+    resp = client.post(
+        "/admin/v1/imports", headers=admin_headers, json={"label": "o", "set_spec": "s3cr3t"}
+    )
+    assert resp.status_code == 422
+    (error,) = resp.json()["error"]["details"]["errors"]
+    assert "base URL" in error["msg"]
+    # The submitted values are never echoed back.
+    assert "s3cr3t" not in resp.text
+
+
+def test_an_upload_takes_the_settings_of_its_source(
+    client: TestClient, admin_headers: dict[str, str], enabled_store: JobExecutor
+) -> None:
+    src = container.store.add_import_source(label="m", kind="marc_file", metadata_prefix="unimarc")
+    resp = client.post(
+        f"/admin/v1/imports/upload?source_id={src.id}&mode=upsert",
+        headers=admin_headers,
+        content=b"00000",
+    )
+    assert resp.status_code == 202, resp.text
+    params = container.jobs.repository.get(resp.json()["job_id"]).params
+    assert (params["file_format"], params["marc_flavor"], params["mode"]) == (
+        "marc",
+        "unimarc",
+        "upsert",
+    )
+
+
+def test_deleting_a_source_retires_what_it_published(
+    client: TestClient, admin_headers: dict[str, str], enabled_store: JobExecutor
+) -> None:
+    src = container.store.add_import_source(label="Catalogue", kind="csv_file")
+    upload = f"/admin/v1/imports/upload?source_id={src.id}&mode=replace"
+    resp = client.post(upload, headers=admin_headers, content=b"id,title\nc1,Un\n")
+    assert resp.status_code == 202
+    # A job of the source is unfinished: the source stays.
+    refused = client.delete(f"/admin/v1/imports/{src.id}", headers=admin_headers)
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "source_busy"
+    assert enabled_store.run_next()
+    store = container.mirror_store
+    assert store.active_generation(f"source-{src.id}") is not None
+    assert client.delete(f"/admin/v1/imports/{src.id}", headers=admin_headers).status_code == 204
+    assert container.store.get_import_source(src.id) is None
+    assert store.active_generations() == []
+    assert store.reader().execute("SELECT COUNT(*) FROM tombstones").fetchone()[0] == 1

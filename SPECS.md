@@ -1270,6 +1270,8 @@ Le système doit toujours répondre avec un code métier stable.
 - `visibility_stale` (la visibilité d'une source n'a pas été revérifiée à temps : reprise et publication refusées, décision I-15)
 - `store_busy` (503 : une liste OAI-PMH attend plus de 5 s une synchronisation en cours de validation, décision I-15)
 - `upload_required` (une source fichier se synchronise par téléversement)
+- `run_required` (une source OAI-PMH se synchronise en la lançant, pas par téléversement)
+- `source_busy` (suppression d'une source dont un job n'est pas terminé, décision I-15)
 - `visibility_undeclared` (synchronisation refusée tant que la visibilité n'est pas déclarée)
 - `no_active_generation` (synchronisation incrémentale sans rien de publié pour la source)
 - `mirror_full` (le magasin atteint `mirror.max_records`)

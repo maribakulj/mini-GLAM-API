@@ -15,7 +15,7 @@ from dataclasses import asdict
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.auth.dependencies import require_admin_key
 from app.dependencies import container
@@ -36,9 +36,8 @@ class _StrictModel(BaseModel):
 
 class CreateImportSourceRequest(_StrictModel):
     label: str = Field(..., min_length=1, max_length=128)
-    # ``url`` holds the OAI-PMH base URL for the oaipmh_* kinds and the
-    # absolute filesystem path for every ``*_file`` kind. The dispatcher
-    # in :mod:`app.importers` interprets it per kind.
+    # ``url`` is the OAI-PMH base URL of the oaipmh_* kinds; a ``*_file``
+    # source needs none: its file is uploaded (decision I-15).
     kind: Literal[
         "oaipmh",
         "oaipmh_lido",
@@ -49,8 +48,9 @@ class CreateImportSourceRequest(_StrictModel):
         "marcxml_file",
         "csv_file",
         "ead_file",
+        "dc_xml_file",
     ] = "oaipmh"
-    url: str = Field(..., min_length=1, max_length=2048)
+    url: str | None = Field(default=None, min_length=1, max_length=2048)
     # For OAI-PMH kinds this is the metadataPrefix; for MARC kinds the
     # flavor (``marc21`` / ``unimarc``); for CSV the file encoding.
     # Omitted / empty means "use the kind's default" (``oai_dc``,
@@ -61,6 +61,12 @@ class CreateImportSourceRequest(_StrictModel):
     # Sprint 27: optional cadence for the background scheduler. ``None``
     # means manual-only (the default and only behaviour pre-Sprint-27).
     schedule: Literal["hourly", "6h", "daily", "weekly"] | None = None
+
+    @model_validator(mode="after")
+    def _harvested_sources_need_their_endpoint(self) -> CreateImportSourceRequest:
+        if self.kind in OAIPMH_KINDS and not self.url:
+            raise ValueError("an OAI-PMH source needs its base URL (url)")
+        return self
 
 
 class ImportSourceResponse(_StrictModel):
@@ -126,13 +132,32 @@ def get_source(source_id: int) -> ImportSourceResponse:
 
 @router.delete("/{source_id}", status_code=204)
 def delete_source(source_id: int) -> None:
-    if not container.store.delete_import_source(source_id):
+    """Delete a source and withdraw what it published (decision I-15).
+
+    Refused while a job of the source is unfinished (``409 source_busy``):
+    cancel it first. In mirror mode its generations are retired at once,
+    with a tombstone for each identifier it served; otherwise maintenance
+    retires them when the store is read again.
+    """
+    src = container.store.get_import_source(source_id)
+    if src is None:
         raise AppError(
             "not_found",
             f"Unknown import source: {source_id}",
             {"source_id": source_id},
             status_code=404,
         )
+    sync_id = f"source-{src.id}"
+    if container.jobs.repository.unfinished(sync_id):
+        raise AppError(
+            "source_busy",
+            "A synchronisation of this source is not finished: cancel it first",
+            {"source_id": source_id},
+            status_code=409,
+        )
+    if container.config.mirror_mode:
+        container.mirror_store.retire_source(sync_id)
+    container.store.delete_import_source(src.id)
 
 
 @router.get("/{source_id}/runs")
@@ -239,37 +264,52 @@ def run_source(source_id: int, body: RunRequest | None = None) -> dict[str, Any]
     return {"job_id": job.id, "state": job.state}
 
 
-_SOURCE_NAME = r"^[a-z0-9][a-z0-9_-]{0,63}$"
+# The file format each file source kind is read with (app.sync.files).
+_FILE_FORMAT_BY_KIND = {
+    "csv_file": "csv",
+    "dc_xml_file": "dc_xml",
+    "marcxml_file": "marcxml",
+    "marc_file": "marc",
+    "lido_file": "lido",
+    "ead_file": "ead",
+}
 
 
 @router.post("/upload", status_code=202)
 async def upload_file(
     request: Request,
-    source: str = Query(pattern=_SOURCE_NAME),
-    file_format: str = Query(alias="format"),
+    source_id: int = Query(),
     mode: Literal["replace", "upsert"] = Query(),
-    marc_flavor: str | None = Query(default=None, pattern=r"^(marc21|unimarc)$"),
-    csv_encoding: str | None = Query(default=None, max_length=20),
 ) -> dict[str, Any]:
-    """Synchronise a file into Silene's store, as a job (decision I-8).
+    """Synchronise a file into a declared file source, as a job (I-8, I-15).
 
-    The body is the file itself (any content type), at most 200 MiB. The
-    mode is explicit (SYN-06): ``replace`` builds a new generation, where
-    an absent record is deleted; ``upsert`` writes in place and never
+    The body is the file itself (any content type), at most 200 MiB. Its
+    format, MARC flavour and CSV encoding are the source's. The mode is
+    explicit (SYN-06): ``replace`` builds a new generation, where an
+    absent record is deleted; ``upsert`` writes in place and never
     deletes. The file is kept under ``SILENE_HOME/tmp`` only until the
     job ends. ``202 {"job_id": ...}``.
     """
     from app.runtime_paths import get_home_dir
-    from app.sync.files import FILE_KINDS, MAX_UPLOAD_BYTES
+    from app.sync.files import MAX_UPLOAD_BYTES
 
-    if file_format not in FILE_KINDS:
+    container.mirror_store  # noqa: B018 - refuses outside mirror mode
+    src = container.store.get_import_source(source_id)
+    if src is None:
         raise AppError(
-            "invalid_parameter",
-            f"Unknown file format: {file_format}",
-            {"formats": list(FILE_KINDS)},
-            status_code=400,
+            "not_found",
+            f"Unknown import source: {source_id}",
+            {"source_id": source_id},
+            status_code=404,
         )
-    container.mirror_store  # noqa: B018 - refuses while the store is off
+    file_format = _FILE_FORMAT_BY_KIND.get(src.kind)
+    if file_format is None:
+        raise AppError(
+            "run_required",
+            "An OAI-PMH source is synchronised by running it (POST /admin/v1/imports/{id}/run)",
+            {"source_id": source_id},
+            status_code=409,
+        )
     target_dir = get_home_dir() / "tmp"
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / f"upload-{uuid.uuid4().hex}"
@@ -294,15 +334,16 @@ async def upload_file(
         raise
     job = container.jobs.submit(
         "mirror_sync",
-        f"file-{source}",
+        f"source-{src.id}",
         {
             "mode": mode,
             "file_path": str(target),
             "file_format": file_format,
             "uploaded": True,
-            "marc_flavor": marc_flavor,
-            "csv_encoding": csv_encoding,
+            "marc_flavor": src.metadata_prefix if file_format in {"marc", "marcxml"} else None,
+            "csv_encoding": src.metadata_prefix if file_format == "csv" else None,
         },
         policy_revision=container.config.publication.revision,
     )
+    container.store.touch_import_source(src.id)
     return {"job_id": job.id, "state": job.state, "bytes": size}

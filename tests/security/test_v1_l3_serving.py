@@ -236,14 +236,21 @@ def _sync(store: MirrorStore, *docs: dict[str, Any]) -> None:
     from app.sync.task import index_spec
 
     cfg = container.config
+    declared = [s for s in container.store.list_import_sources() if s.label == "file"]
+    src = (
+        declared[0]
+        if declared
+        else container.store.add_import_source(label="file", kind="csv_file")
+    )
+    source = f"source-{src.id}"
     writer = MirrorWriter(store, index_spec(cfg))
     number = store.begin_generation(
-        "source-1",
+        source,
         policy_revision=1,
         fingerprint=fingerprint(cfg),
         projection=canonical(projection_spec(cfg)),
     )
-    gen = Generation("source-1", number)
+    gen = Generation(source, number)
     writer.apply(gen, ChangeBatch(upserts=docs))
     writer.activate(gen)
 
@@ -761,3 +768,19 @@ def test_oai_on_the_store_is_valid_against_the_xsd(oai_mirror: MirrorStore) -> N
         response = client.get(f"/v1/oai?{query}")
         assert response.status_code == 200
         assert xsd_errors(response.text) == [], query
+
+
+def test_maintenance_retires_what_an_undeclared_source_published(
+    mirror_mode: MirrorStore, local_jobs: Any
+) -> None:
+    from app.dependencies import container
+    from app.sync.maintenance import maintain_live
+
+    _sync(mirror_mode, _stored("1", "Un"))
+    (src,) = container.store.list_import_sources()
+    # Deleted while Silene read an engine: nothing retired it then.
+    container.store.delete_import_source(src.id)
+    maintain_live()
+    assert mirror_mode.active_generations() == []
+    gone = mirror_mode.reader().execute("SELECT public_id FROM tombstones").fetchall()
+    assert [r[0] for r in gone] == ["pub-1"]

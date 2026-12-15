@@ -47,9 +47,10 @@ use a given home.
 
 Imports write only to that store: choose it as the backend with
 `backend: {type: mirror}` (no URL, index or credentials; decision
-I-15), then run a source from the admin UI (*Imports*) or upload a file
-to `POST /admin/v1/imports/upload`. The public API and OAI-PMH then
-read the store, never an engine.
+I-15), then run a source from the admin UI (*Imports*), or upload the
+file of a declared file source to
+`POST /admin/v1/imports/upload?source_id=<id>&mode=replace`. The public
+API and OAI-PMH then read the store, never an engine.
 
 ## Desktop bundle (experimental, Sprint 17)
 

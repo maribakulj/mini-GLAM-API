@@ -31,6 +31,10 @@ GenerationState = Literal["building", "ready", "active", "retired", "failed"]
 PURGE_BATCH = 2_000
 
 
+# Quarantine rows kept per generation (MAP-04).
+QUARANTINE_CAP = 10_000
+
+
 def now_iso() -> str:
     """UTC, millisecond precision, sortable as text."""
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -273,6 +277,7 @@ class MirrorStore:
                     status_code=409,
                 )
             source_id = str(row["source_id"])
+            self._quarantine_contested(conn, gen_id, source_id)
             previous = conn.execute(
                 "SELECT gen_id FROM active_generation WHERE source_id = ?", (source_id,)
             ).fetchone()
@@ -323,6 +328,72 @@ class MirrorStore:
                 )
         if retired is not None:
             self.purge(retired)
+        return retired
+
+    def _quarantine_contested(self, conn: sqlite3.Connection, gen_id: int, source_id: str) -> None:
+        """Move out of ``gen_id`` the ids another source already publishes.
+
+        Two sources may build the same ``public_id`` at once; the first to
+        be published keeps it, the other's record goes to quarantine at its
+        activation (I-15), so a public id has one record at most.
+        """
+        contested = conn.execute(
+            "SELECT d.rowid, d.source_record_id FROM documents d WHERE d.gen_id = ? AND EXISTS "
+            "(SELECT 1 FROM active_generation a JOIN documents o ON o.gen_id = a.gen_id "
+            "WHERE a.source_id != ? AND o.public_id = d.public_id)",
+            (gen_id, source_id),
+        ).fetchall()
+        if not contested:
+            return
+        rows = [(int(r["rowid"]),) for r in contested]
+        conn.executemany("DELETE FROM fts WHERE rowid = ?", rows)
+        conn.executemany("DELETE FROM documents WHERE rowid = ?", rows)
+        held = conn.execute("SELECT COUNT(*) FROM quarantine WHERE gen_id = ?", (gen_id,))
+        room = max(0, QUARANTINE_CAP - int(held.fetchone()[0]))
+        conn.executemany(
+            "INSERT INTO quarantine (gen_id, source_id, source_record_id, code, field_path, at) "
+            "VALUES (?, ?, ?, 'public_id_collision', 'id', ?)",
+            [
+                (gen_id, source_id, str(r["source_record_id"]), self.transaction_time)
+                for r in contested[:room]
+            ],
+        )
+        conn.execute(
+            "UPDATE generations SET record_count = record_count - ? WHERE gen_id = ?",
+            (len(contested), gen_id),
+        )
+
+    def retire_source(self, source_id: str) -> list[int]:
+        """Withdraw everything ``source_id`` published: its source is deleted.
+
+        One transaction leaves a tombstone for every identifier the source
+        served (I-7), forgets them and retires all its generations, built
+        or being built; their rows are purged right after. Returns the
+        retired generations.
+        """
+        with self.write() as conn:
+            conn.execute(
+                "INSERT INTO tombstones (source_id, source_record_id, public_id, deleted_at) "
+                "SELECT source_id, source_record_id, public_id, ? FROM served_ids "
+                "WHERE source_id = ? ON CONFLICT (source_id, source_record_id) DO NOTHING",
+                (self.transaction_time, source_id),
+            )
+            conn.execute("DELETE FROM served_ids WHERE source_id = ?", (source_id,))
+            conn.execute("DELETE FROM active_generation WHERE source_id = ?", (source_id,))
+            retired = [
+                int(r[0])
+                for r in conn.execute(
+                    "SELECT gen_id FROM generations WHERE source_id = ? "
+                    "AND state IN ('building', 'ready', 'active')",
+                    (source_id,),
+                )
+            ]
+            conn.executemany(
+                "UPDATE generations SET state = 'retired' WHERE gen_id = ?",
+                [(g,) for g in retired],
+            )
+        for gen_id in retired:
+            self.purge(gen_id)
         return retired
 
     def purge(self, gen_id: int, batch: int = PURGE_BATCH) -> int:

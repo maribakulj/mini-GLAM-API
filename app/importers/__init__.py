@@ -73,6 +73,7 @@ SUPPORTED_KINDS: tuple[str, ...] = (
     "marcxml_file",
     "csv_file",
     "ead_file",
+    "dc_xml_file",
 )
 
 # Sub-set that supports the OAI-PMH ``Identify`` verb. The admin API
@@ -124,7 +125,7 @@ def normalize_metadata_prefix(kind: str, raw: str | None) -> str | None:
         if value.lower() not in SUPPORTED_CSV_ENCODINGS:
             raise ValueError(f"CSV encoding must be one of {sorted(SUPPORTED_CSV_ENCODINGS)}")
         return value.lower()
-    if kind in {"lido_file", "ead_file"}:
+    if kind in {"lido_file", "ead_file", "dc_xml_file"}:
         if value:
             raise ValueError(f"{kind} sources take no metadata_prefix")
         return None

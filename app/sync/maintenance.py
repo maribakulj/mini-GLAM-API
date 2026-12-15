@@ -39,7 +39,6 @@ if TYPE_CHECKING:  # pragma: no cover - type-only
 
 logger = logging.getLogger("silene.sync.maintenance")
 
-UNFINISHED = frozenset({"queued", "running", "paused", "validating", "ready"})
 # Share of the visibility delay after which a new full harvest is queued.
 FRESHNESS_SHARE = 0.75
 SUSPENSION_REASON = (
@@ -120,7 +119,7 @@ def source_states(
 
 
 def _busy_sources(jobs: JobExecutor) -> set[str]:
-    return {j.source_id for j in jobs.repository.recent(limit=200) if j.state in UNFINISHED}
+    return {j.source_id for j in jobs.repository.unfinished()}
 
 
 def maintain(
@@ -133,7 +132,12 @@ def maintain(
     suspend: Any,
     now: datetime | None = None,
 ) -> list[int]:
-    """Queue what keeps the store servable; suspend past a deadline. Job ids queued."""
+    """Queue what keeps the store servable; suspend past a deadline. Job ids queued.
+
+    A generation whose source is no longer declared (deleted while Silene
+    read an engine) is retired first, with its tombstones (I-15): nothing
+    is published from a source that does not exist.
+    """
     if not config.mirror_mode:
         return []
     moment = now or datetime.now(timezone.utc)
@@ -147,6 +151,10 @@ def maintain(
             continue
         number = _numeric_source(gen.source_id)
         source = sources.get(number) if number is not None else None
+        if source is None:
+            logger.warning("mirror_source_retired", extra={"source": gen.source_id})
+            store.retire_source(gen.source_id)
+            continue
         harvested = source is not None and _is_harvested(gen.source_id, {source.id: source.kind})
         try:
             if gen.fingerprint != live:
@@ -170,7 +178,7 @@ def maintain(
         except AppError:
             logger.exception("mirror_maintenance_submit_failed", extra={"source": gen.source_id})
     if (
-        expired_generations(config, generations, now=moment)
+        expired_generations(config, store.active_generations(), now=moment)
         and config.publication.status in SERVING_STATUSES
     ):
         suspend(SUSPENSION_REASON)

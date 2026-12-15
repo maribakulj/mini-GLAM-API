@@ -172,6 +172,17 @@ class JobRepository:
         )
         return [self._job(r) for r in rows]
 
+    def unfinished(self, source_id: str | None = None) -> list[Job]:
+        """Jobs not in a terminal state, oldest first; of ``source_id`` if given."""
+        marks = ",".join("?" * len(TERMINAL))
+        sql = f"SELECT * FROM jobs WHERE state NOT IN ({marks})"  # noqa: S608
+        params: list[Any] = sorted(TERMINAL)
+        if source_id is not None:
+            sql += " AND source_id = ?"
+            params.append(source_id)
+        rows = self.store._connect().execute(f"{sql} ORDER BY id", params)
+        return [self._job(r) for r in rows]
+
     def next_queued(self) -> Job | None:
         row = (
             self.store._connect()

@@ -28,9 +28,8 @@ from typing import Any
 
 from app.connectors.contracts import ApplyResult, ChangeBatch, Document, Generation
 from app.errors import AppError
-from app.store.mirror import MirrorStore
+from app.store.mirror import QUARANTINE_CAP, MirrorStore
 
-QUARANTINE_CAP = 10_000
 COLLECTION_FIELD = "@collection"
 _ID_MAX = 512
 
@@ -246,12 +245,22 @@ class MirrorWriter:
             for doc in changes.upserts:
                 problem = self._problem(doc)
                 if problem is None:
-                    # Another record already publishes this id: quarantine,
-                    # never overwrite (D-1); the record's own row is kept.
+                    # Another record already holds this id, in this generation
+                    # or published by another source: quarantine, never
+                    # overwrite (D-1, I-15); the record's own row is kept.
                     holder = conn.execute(
                         "SELECT 1 FROM documents WHERE gen_id = ? AND public_id = ? "
-                        "AND source_record_id != ?",
-                        (generation.number, doc["record"]["id"], doc["source_record_id"]),
+                        "AND source_record_id != ? UNION ALL "
+                        "SELECT 1 FROM active_generation a JOIN documents o "
+                        "ON o.gen_id = a.gen_id WHERE a.source_id != ? AND o.public_id = ? "
+                        "LIMIT 1",
+                        (
+                            generation.number,
+                            doc["record"]["id"],
+                            doc["source_record_id"],
+                            generation.source,
+                            doc["record"]["id"],
+                        ),
                     ).fetchone()
                     if holder is not None:
                         problem = (doc["source_record_id"], "public_id_collision", "id")

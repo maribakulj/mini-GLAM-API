@@ -75,9 +75,9 @@ Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.p
   `Retry-After` honoured up to 120 s, five times; a repeated resumption
   token stops the harvest; `badResumptionToken` answers
   `bad_resumption_token`. Files: `POST /admin/v1/imports/upload` takes
-  the raw body (200 MiB, `413 payload_too_large`), a `format` (`csv`,
-  `dc_xml` new, `marcxml`, `marc`, `lido`, `ead`) and an explicit mode,
-  `replace` or `upsert` (never deletes); the file is kept 0600 under
+  the raw body (200 MiB, `413 payload_too_large`) and an explicit mode,
+  `replace` or `upsert` (never deletes), for a declared file source
+  (L3-e5; formats `csv`, `dc_xml` new, `marcxml`, `marc`, `lido`, `ead`); the file is kept 0600 under
   `SILENE_HOME/tmp` only until the job ends. Each record is projected
   before it is stored: outside the visibility predicate (unknown: deny)
   or every collection it is not stored (and deleted if it was), only
@@ -112,6 +112,18 @@ Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.p
   while the store must not serve. `oai.datestamp_field` and
   `oai.direct_completeness_acknowledged` are direct-mode settings. Tests:
   `tests/security/test_v1_l3_serving.py`.
+- **Sources (L3-e5, decision I-15).** A file is uploaded to a declared
+  file source (`POST /admin/v1/imports/upload?source_id=&mode=`), whose
+  kind gives the format, MARC flavour and CSV encoding; a file source
+  needs no path (new kind `dc_xml_file`), an OAI-PMH source answers
+  `409 run_required`. Deleting a source retires its generations and
+  leaves a tombstone for each identifier it served; it is refused while
+  one of its jobs is unfinished (`409 source_busy`), and maintenance
+  retires a generation whose source no longer exists. A `public_id`
+  that another source already publishes goes to quarantine
+  (`public_id_collision`), on write and at activation: the first
+  published keeps it, so a public id has one record at most. Request
+  validation errors no longer echo the submitted values.
 
 ### V1 conformity, lot L2: connector contracts
 

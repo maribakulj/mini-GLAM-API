@@ -246,15 +246,13 @@ def status() -> dict[str, object]:
 def _mirror_status(cfg: Any) -> dict[str, object]:
     """Each published source: serving, rebuilding, to resynchronise or re-upload,
     visibility stale; with its visibility check and deadline (I-6, I-15)."""
-    from app.sync.maintenance import UNFINISHED, source_states
+    from app.sync.maintenance import source_states
 
     try:
         generations = container.mirror_store.active_generations()
     except AppError as exc:
         return {"error": {"code": exc.code, "message": exc.message}}
-    busy = {
-        j.source_id for j in container.jobs.repository.recent(limit=200) if j.state in UNFINISHED
-    }
+    busy = {j.source_id for j in container.jobs.repository.unfinished()}
     kinds = {s.id: s.kind for s in container.store.list_import_sources()}
     states = source_states(cfg, generations, kinds=kinds, busy=busy)
     return {"sources": [s.as_dict() for s in states]}

@@ -819,6 +819,7 @@ _ALLOWED_KINDS = {
     "marcxml_file",
     "csv_file",
     "ead_file",
+    "dc_xml_file",
 }
 _MARC_FLAVORS = {"marc21", "unimarc"}
 _ALLOWED_SCHEDULES = {"hourly", "6h", "daily", "weekly"}
@@ -841,10 +842,11 @@ async def imports_add(request: Request) -> Response:
     set_spec = (data.get("set_spec") or "").strip() or None
     schema_profile = (data.get("schema_profile") or "library").strip()
 
-    if not label or not url:
+    if not label or (kind.startswith("oaipmh") and not url):
+        # A file source needs no path: its file is uploaded (I-15).
         return _render_imports(
             request,
-            error="Label and URL or file path are both required.",
+            error="A label is required, and the base URL of an OAI-PMH source.",
             status_code=400,
         )
     if kind not in _ALLOWED_KINDS:
@@ -871,7 +873,7 @@ async def imports_add(request: Request) -> Response:
         metadata_prefix = flavor_hint
     elif kind == "oaipmh_ead":
         metadata_prefix = "ead"
-    elif kind in {"lido_file", "csv_file", "ead_file"}:
+    elif kind in {"lido_file", "csv_file", "ead_file", "dc_xml_file"}:
         metadata_prefix = ""
     elif metadata_prefix not in _ALLOWED_PREFIXES:
         return _render_imports(request, error="Unsupported metadata prefix.", status_code=400)
@@ -888,7 +890,7 @@ async def imports_add(request: Request) -> Response:
     container.store.add_import_source(
         label=label,
         kind=kind,
-        url=url,
+        url=url or None,
         metadata_prefix=metadata_prefix or None,
         set_spec=set_spec,
         schema_profile=schema_profile,
