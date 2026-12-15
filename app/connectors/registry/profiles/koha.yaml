@@ -63,7 +63,24 @@ sync_and_deletions: >-
   rules do not move a record's datestamp: they are taken up at the full
   reconciliation (I-44).
 qualification:
-  status: experimental
+  status: certified
+  tested_versions:
+    - line: "25.11"
+      exact: "25.11.11"
+      variant: marc21
+      qualified_on: 2026-12-15
+      ci: >-
+        .github/workflows/qualification.yml (Koha 25.11.11 (marc21),
+        tests/qualification/koha, run 49674543097)
+      dataset: silene-synthetic-v1 (seed 20261214, CC0, Koha projection)
+    - line: "25.11"
+      exact: "25.11.11"
+      variant: unimarc
+      qualified_on: 2026-12-15
+      ci: >-
+        .github/workflows/qualification.yml (Koha 25.11.11 (unimarc),
+        tests/qualification/koha, run 49674543097)
+      dataset: silene-synthetic-v1 (seed 20261214, CC0, Koha projection)
   supported_ranges:
     - minimum: "25.11.05"
       maximum_exclusive: "25.12"
@@ -72,9 +89,10 @@ qualification:
         (bug 37713); 25.11.11 is qualified in CI in MARC 21 and UNIMARC, and a
         later 25.11 maintenance release keeps that code.
   note: >-
-    Lot L5-d: qualified against Koha 25.11.11 in MARC 21 and UNIMARC by the
-    Koha jobs of the qualification workflow (tests/qualification/koha);
-    certified once a run passes both.
+    Lot L5-d: certified against Koha 25.11.11 in MARC 21 and UNIMARC by the
+    Koha jobs of the qualification workflow (tests/qualification/koha, run
+    49674543097, both flavours 20 of 20), read over OAI-PMH in MARCXML
+    without items.
 unsafe_ranges:
   - minimum: "0"
     maximum_exclusive: "25.11.05"

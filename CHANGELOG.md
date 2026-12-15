@@ -210,6 +210,10 @@ I-40 to I-42, I-48, I-49.
   profile » of both Koha jobs, the job's report),
   `tests/browser/test_l5d_qualification_koha.py` (step « The simple
   assistant in a browser »), `tests/security/test_v1_l5d_koha.py`.
+  - *Certified.* Run 49674543097 passed the Koha suite (20 of 20) and
+    the generic OAI-PMH suite (7 of 7) in both flavours: `koha` is
+    `certified`, level A for 25.11.05 ≤ v < 25.12, MARC 21 and UNIMARC
+    lines in `tested_versions`; `docs/compatibility.md` regenerated.
   - *Detection budget in CI.* The generic OAI-PMH step of the Koha jobs
     runs detection with `SILENE_DISCOVERY_TIMEOUT=10`, the extension
     CON-03 allows: Koha's UNIMARC repository answered `Identify` in

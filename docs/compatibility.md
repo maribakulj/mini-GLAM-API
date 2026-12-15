@@ -16,7 +16,7 @@ and an unreadable version cannot exclude it (decision I-42).
 |---|---|---|---|---|---|---|---|
 | AtoM | application | Not available yet | — | — | — | oai_pmh (mirror) | harvest_scope |
 | CollectiveAccess | application | Not available yet | — | — | — | rest_json (mirror) | public_api_scope |
-| Koha | application | Experimental | — | 25.11.05 ≤ v < 25.12 | v < 25.11.05<br>25.12 ≤ v < 26.05<br>unknown version | oai_pmh (mirror) | harvest_scope |
+| Koha | application | Qualified in CI | 25.11.11 MARC 21 (2026-12-15)<br>25.11.11 UNIMARC (2026-12-15) | 25.11.05 ≤ v < 25.12 | v < 25.11.05<br>25.12 ≤ v < 26.05<br>unknown version | oai_pmh (mirror) | harvest_scope |
 | Omeka S | application | Qualified in CI | 4.2.1 (2026-12-15)<br>4.1.1 (2026-12-15) | 4.1 ≤ v < 4.3 | — | rest_json (mirror) | public_api_scope |
 | PMB | application | Not available yet | — | — | — | oai_pmh (mirror) | harvest_scope |
 | CSV, Dublin Core XML, MARC, LIDO and EAD files | file | Experimental | — | — | — | file (mirror) | file_scope |
@@ -53,7 +53,7 @@ and an unreadable version cannot exclude it (decision I-42).
 
 ### Koha
 
-- **Status:** Experimental. Lot L5-d: qualified against Koha 25.11.11 in MARC 21 and UNIMARC by the Koha jobs of the qualification workflow (tests/qualification/koha); certified once a run passes both.
+- **Status:** Qualified in CI. Lot L5-d: certified against Koha 25.11.11 in MARC 21 and UNIMARC by the Koha jobs of the qualification workflow (tests/qualification/koha, run 49674543097, both flavours 20 of 20), read over OAI-PMH in MARCXML without items.
 - **Source configuration:** The address of a Koha OPAC, 25.11.05 or later (before 25.12), with its OAI-PMH server enabled (Administration, System preferences, Web services: OAI-PMH set to Enable, OAI-PMH:DeletedRecord set to persistent), read anonymously at /cgi-bin/koha/oai.pl; the OPAC's home page at the same address proves the version. The MARC flavour (MARC 21 or UNIMARC) is proposed from the records and confirmed by the operator; the OAI sets are the collections. Never through SRU: Koha's Zebra server answers records suppressed from the OPAC and non-public item notes (bug 42952), so Silene reads Koha through OAI-PMH only (decision I-41).
 - **Authentication:** Anonymous only; never a Koha account.
 - **Formats:** OAI-PMH, MARCXML (prefix chosen by its namespace)
@@ -64,6 +64,8 @@ and an unreadable version cannot exclude it (decision I-42).
 - **Refused:** 25.12 ≤ v < 26.05 — Koha's development series before 26.05.00, which may predate the fix of bug 37713: records hidden from the OPAC may be served over OAI-PMH (https://bugs.koha-community.org/bugzilla3/show_bug.cgi?id=37713). Use a stable Koha release, 25.11.05 or later. No fallback, no acknowledgement.
 - **Refused:** a version that cannot be read (no fallback, no acknowledgement).
 - **When not eligible:** falls back to `oai-pmh`, except in a refused version.
+- **Qualified:** 25.11.11 (MARC 21) on 2026-12-15 — .github/workflows/qualification.yml (Koha 25.11.11 (marc21), tests/qualification/koha, run 49674543097); silene-synthetic-v1 (seed 20261214, CC0, Koha projection).
+- **Qualified:** 25.11.11 (UNIMARC) on 2026-12-15 — .github/workflows/qualification.yml (Koha 25.11.11 (unimarc), tests/qualification/koha, run 49674543097); silene-synthetic-v1 (seed 20261214, CC0, Koha projection).
 
 ### Omeka S
 

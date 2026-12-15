@@ -1380,7 +1380,8 @@ Dublin Core XSDs, resumption tokens followed to the end, full and
 incremental harvests (`from`/`until`) on real changes the harness makes
 at the source, hidden records received as deleted, no tombstone for a
 record never served, no canary on any public surface or in the store.
-The Koha profile (lot L5-d) is qualified in the same jobs
+The Koha profile (lot L5-d) is certified, level A for Koha 25.11.05 to
+25.11.x in MARC 21 and UNIMARC (run 49674543097), by the same jobs
 (`tests/qualification/koha/test_qualification_koha.py`, its report the
 job's): detection confirmed at the installed version, a `koha` source
 synchronised in MARCXML storing exactly what Koha serves, no canary,

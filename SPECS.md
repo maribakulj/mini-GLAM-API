@@ -1586,7 +1586,9 @@ réviser.
   aperçu → publication ; version refusée ou illisible : fiche
   d'assistance.
 - Qualification : `tests/qualification/koha` dans les jobs Koha 25.11.11
-  (MARC 21, UNIMARC) ; `variant` dans `tested_versions`.
+  (MARC 21, UNIMARC) ; `variant` dans `tested_versions`. Statut : certifié,
+  donc niveau A pour 25.11.05 ≤ v < 25.12, en MARC 21 et en UNIMARC
+  (run 49674543097, 20 tests sur 20 dans chaque saveur).
 
 ### 25.5 Règles
 
