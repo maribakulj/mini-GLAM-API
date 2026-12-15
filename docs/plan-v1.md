@@ -505,7 +505,7 @@ Sous-lots (I-9, I-10, I-11, I-19, I-31 à I-38 ; ordre choisi pour que chaque so
   - Spec : §5.1, §14 (localisation : erreurs machine stables) ; I-35.
   - Acceptation : test statique : aucun nœud de texte d'un gabarit hors `t()`, parité des clés FR/EN, aucune clé orpheline ; chaque code `AppError` qui peut atteindre l'interface (balayage AST de `app/`) a son entrée FR et EN ; `index`, `keyword`, `DSL`, `env var`, `JSON` et `YAML` absents des textes du mode simple.
   - Preuve CI : pytest (`test_v1_l6e_i18n.py`) ; job `browser` : chaque page en FR ne contient aucune valeur du catalogue EN, et inversement.
-- [ ] **L6-f** Assistant simple, écrans 0 à 6 (§5.2), selon I-36 et I-37.
+- [x] **L6-f** (6100017) Assistant simple, écrans 0 à 6 (§5.2), selon I-36 et I-37.
   - 0. Bienvenue : langue, essai local ou service, contrôle système et place (INS-07).
   - 1. Connexion : une adresse ou un fichier, détection du registre (§6.2) ; Omeka S → parcours L4 ; OAI-PMH sans logiciel reconnu → mode générique explicite avec acquittement `verified_public_surface` (I-6) ; fichier → source fichier (I-8) ; ES, OS, Solr → configuration experte, expliquée ; inconnu, fermé ou 401/403 → message §5.3 et fiche d'assistance.
   - 2. Collections : noms, volume estimé, exemples, état de visibilité, sélection (périmètre de publication sur la copie complète, rien de présélectionné, I-37).
