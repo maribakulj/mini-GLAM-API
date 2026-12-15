@@ -1,10 +1,5 @@
 # Silene
 
-> *Silenes, in the old days, were little boxes painted on the outside
-> with odd, frivolous figures, and inside they kept the fine drugs.*
-> — Rabelais, prologue to *Gargantua*, after Alcibiades' portrait of
-> Socrates in Plato's *Symposium*.
->
 > A modest catalogue on the outside, a heritage collection inside:
 > Silene opens the box safely. (Working name until December 2026:
 > EGG-API, Easy GLAM Gateway API.)
