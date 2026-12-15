@@ -6,6 +6,12 @@ on :data:`app.importers.SUPPORTED_KINDS`. The Pydantic payload
 validates the kind on the way in so storage never sees an unknown
 value. Running a source queues a ``mirror_sync`` job (:mod:`app.sync`)
 that parses it with :mod:`app.importers` into Silene's own store.
+
+A source takes one write job at a time: while one is unfinished, or a
+new generation it began can resume, running, uploading or deleting the
+source answers ``409 source_busy``. The check and the submit (or the
+deletion) hold the executor's ``sources_lock``, shared with the
+scheduler, so they never interleave.
 """
 
 from __future__ import annotations
@@ -17,6 +23,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from starlette.concurrency import run_in_threadpool
 
 from app.auth.dependencies import require_admin_key
 from app.dependencies import container
@@ -88,6 +95,48 @@ def _serialize_source(src: Any) -> ImportSourceResponse:
     return ImportSourceResponse(**asdict(src))
 
 
+def _unknown_source(source_id: int) -> AppError:
+    return AppError(
+        "not_found",
+        f"Unknown import source: {source_id}",
+        {"source_id": source_id},
+        status_code=404,
+    )
+
+
+def ensure_source_idle(source_id: int) -> None:
+    """``409 source_busy`` while the source has an unfinished job, or a
+    resumable job building a new generation (resume or cancel it first)."""
+    from app.sync.task import NEW_GENERATION_MODES
+
+    if container.jobs.repository.blocking(f"source-{source_id}", NEW_GENERATION_MODES):
+        raise AppError(
+            "source_busy",
+            "A synchronisation of this source is not finished, or can resume: "
+            "let it finish, resume or cancel it first",
+            {"source_id": source_id},
+            status_code=409,
+        )
+
+
+def _current_source(source_id: int) -> Any:
+    """The source as stored now (call under ``sources_lock``)."""
+    src = container.store.get_import_source(source_id)
+    if src is None:
+        raise _unknown_source(source_id)
+    return src
+
+
+def delete_import_source(source_id: int) -> None:
+    """Delete a source and withdraw what it published (API and UI, I-15)."""
+    with container.jobs.sources_lock:
+        src = _current_source(source_id)
+        ensure_source_idle(src.id)
+        if container.config.mirror_mode:
+            container.mirror_store.retire_source(f"source-{src.id}")
+        container.store.delete_import_source(src.id)
+
+
 @router.get("", response_model=list[ImportSourceResponse])
 def list_sources() -> list[ImportSourceResponse]:
     return [_serialize_source(s) for s in container.store.list_import_sources()]
@@ -135,30 +184,12 @@ def get_source(source_id: int) -> ImportSourceResponse:
 def delete_source(source_id: int) -> None:
     """Delete a source and withdraw what it published (decision I-15).
 
-    Refused while a job of the source is unfinished (``409 source_busy``):
-    cancel it first. In mirror mode its generations are retired at once,
-    with a tombstone for each identifier it served; otherwise maintenance
-    retires them when the store is read again.
+    Refused while a job of the source is unfinished or can resume
+    (``409 source_busy``): cancel it first. In mirror mode its generations
+    are retired at once, with a tombstone for each identifier it served;
+    otherwise maintenance retires them when the store is read again.
     """
-    src = container.store.get_import_source(source_id)
-    if src is None:
-        raise AppError(
-            "not_found",
-            f"Unknown import source: {source_id}",
-            {"source_id": source_id},
-            status_code=404,
-        )
-    sync_id = f"source-{src.id}"
-    if container.jobs.repository.unfinished(sync_id):
-        raise AppError(
-            "source_busy",
-            "A synchronisation of this source is not finished: cancel it first",
-            {"source_id": source_id},
-            status_code=409,
-        )
-    if container.config.mirror_mode:
-        container.mirror_store.retire_source(sync_id)
-    container.store.delete_import_source(src.id)
+    delete_import_source(source_id)
 
 
 @router.get("/{source_id}/runs")
@@ -211,7 +242,8 @@ def submit_source(src: Any, mode: str | None = None) -> Any:
     """Queue the synchronisation of OAI-PMH source ``src`` (API, UI, scheduler).
 
     ``mode`` ``None``: incremental once something is published from the
-    source, else full.
+    source, else full. ``404`` when the source was deleted meanwhile,
+    ``409 source_busy`` while it has a job (see :func:`ensure_source_idle`).
     """
     store = container.mirror_store  # refuses while the store is off
     if src.kind not in OAIPMH_KINDS or not src.url:
@@ -223,25 +255,29 @@ def submit_source(src: Any, mode: str | None = None) -> Any:
         )
     from app.importers import _marc_flavor
 
-    source_id = f"source-{src.id}"
-    if mode is None:
-        mode = "incremental" if store.active_generation(source_id) is not None else "full"
-    parser, default_prefix = _PARSER_BY_KIND[src.kind]
-    prefix = default_prefix if parser == "marcxml" else (src.metadata_prefix or default_prefix)
-    job = container.jobs.submit(
-        "mirror_sync",
-        source_id,
-        {
-            "mode": mode,
-            "url": src.url,
-            "parser": parser,
-            "metadata_prefix": prefix,
-            "set_spec": src.set_spec,
-            "marc_flavor": _marc_flavor(src) if parser == "marcxml" else None,
-        },
-        policy_revision=container.config_manager.config.publication.revision,
-    )
-    container.store.touch_import_source(src.id)
+    jobs = container.jobs
+    with jobs.sources_lock:
+        src = _current_source(src.id)
+        ensure_source_idle(src.id)
+        source_id = f"source-{src.id}"
+        if mode is None:
+            mode = "incremental" if store.active_generation(source_id) is not None else "full"
+        parser, default_prefix = _PARSER_BY_KIND[src.kind]
+        prefix = default_prefix if parser == "marcxml" else (src.metadata_prefix or default_prefix)
+        job = jobs.submit(
+            "mirror_sync",
+            source_id,
+            {
+                "mode": mode,
+                "url": src.url,
+                "parser": parser,
+                "metadata_prefix": prefix,
+                "set_spec": src.set_spec,
+                "marc_flavor": _marc_flavor(src) if parser == "marcxml" else None,
+            },
+            policy_revision=container.config_manager.config.publication.revision,
+        )
+        container.store.touch_import_source(src.id)
     return job
 
 
@@ -255,12 +291,7 @@ def run_source(source_id: int, body: RunRequest | None = None) -> dict[str, Any]
     """
     src = container.store.get_import_source(source_id)
     if src is None:
-        raise AppError(
-            "not_found",
-            f"Unknown import source: {source_id}",
-            {"source_id": source_id},
-            status_code=404,
-        )
+        raise _unknown_source(source_id)
     job = submit_source(src, (body or RunRequest()).mode)
     return {"job_id": job.id, "state": job.state}
 
@@ -289,7 +320,9 @@ async def upload_file(
     explicit (SYN-06): ``replace`` builds a new generation, where an
     absent record is deleted; ``upsert`` writes in place and never
     deletes. The file is kept under ``SILENE_HOME/tmp`` only until the
-    job ends. ``202 {"job_id": ...}``.
+    job ends. ``202 {"job_id": ...}``; ``409 source_busy`` while the
+    source has a job (checked before the file is written, and again with
+    the submit: a refused file is removed).
     """
     from app.runtime_paths import get_home_dir
     from app.sync.files import MAX_UPLOAD_BYTES
@@ -297,12 +330,7 @@ async def upload_file(
     container.mirror_store  # noqa: B018 - refuses outside mirror mode
     src = container.store.get_import_source(source_id)
     if src is None:
-        raise AppError(
-            "not_found",
-            f"Unknown import source: {source_id}",
-            {"source_id": source_id},
-            status_code=404,
-        )
+        raise _unknown_source(source_id)
     file_format = _FILE_FORMAT_BY_KIND.get(src.kind)
     if file_format is None:
         raise AppError(
@@ -311,6 +339,7 @@ async def upload_file(
             {"source_id": source_id},
             status_code=409,
         )
+    ensure_source_idle(src.id)
     target_dir = get_home_dir() / "tmp"
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / f"upload-{uuid.uuid4().hex}"
@@ -330,21 +359,28 @@ async def upload_file(
                 out.write(chunk)
         if size == 0:
             raise AppError("invalid_file", "The file is empty", status_code=400)
-    except BaseException:
-        target.unlink(missing_ok=True)
-        raise
-    job = container.jobs.submit(
-        "mirror_sync",
-        f"source-{src.id}",
-        {
+        params = {
             "mode": mode,
             "file_path": str(target),
             "file_format": file_format,
             "uploaded": True,
             "marc_flavor": src.metadata_prefix if file_format in {"marc", "marcxml"} else None,
             "csv_encoding": src.metadata_prefix if file_format == "csv" else None,
-        },
-        policy_revision=container.config.publication.revision,
-    )
-    container.store.touch_import_source(src.id)
+        }
+        revision = container.config.publication.revision
+        job = await run_in_threadpool(_submit_upload, src.id, params, revision)
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
     return {"job_id": job.id, "state": job.state, "bytes": size}
+
+
+def _submit_upload(source_id: int, params: dict[str, Any], revision: int | None) -> Any:
+    """Queue an uploaded file's job, the source checked again under the lock."""
+    jobs = container.jobs
+    with jobs.sources_lock:
+        src = _current_source(source_id)
+        ensure_source_idle(src.id)
+        job = jobs.submit("mirror_sync", f"source-{src.id}", params, policy_revision=revision)
+        container.store.touch_import_source(src.id)
+    return job

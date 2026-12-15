@@ -756,7 +756,13 @@ en OAI-PMH générique ».
 - **Mode d'import :** choisi explicitement à chaque fois (SYN-06).
   - « Remplacement intégral validé » crée une nouvelle génération, et
     seule une absence dans ce mode vaut suppression.
-  - « Ajout/mise à jour » s'applique en place et ne supprime jamais.
+  - « Ajout/mise à jour » s'applique en place et ne supprime jamais ce
+    que le fichier omet.
+  - *Précision (revue L3)* : un enregistrement que le fichier contient
+    mais qui sort du périmètre public (prédicat de visibilité, aucune
+    collection) est une suppression dans les deux modes, comme le veut
+    I-7 ; sinon un ajout/mise à jour continuerait de servir un
+    enregistrement devenu privé. La règle de sûreté l'emporte.
 - **Changement de mapping :** il faut téléverser à nouveau le fichier, et
   l'assistant le dit. Aucune copie brute n'est conservée « au cas où »
   (SEC-04).

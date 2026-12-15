@@ -50,7 +50,10 @@ Imports write only to that store: choose it as the backend with
 I-15), then run a source from the admin UI (*Imports*), or upload the
 file of a declared file source to
 `POST /admin/v1/imports/upload?source_id=<id>&mode=replace`. The public
-API and OAI-PMH then read the store, never an engine.
+API and OAI-PMH then read the store, never an engine. Stopping Silene
+pauses a running synchronisation (resume it after the restart with
+`POST /admin/v1/jobs/<id>/resume`); one cut off by a crash resumes at
+its checkpoint, except an upload, whose file is removed: upload it again.
 
 ## Desktop bundle (experimental, Sprint 17)
 

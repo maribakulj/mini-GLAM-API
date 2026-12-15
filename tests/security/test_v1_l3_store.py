@@ -30,6 +30,7 @@ from app.store.mirror import MirrorStore, now_iso
 @pytest.fixture
 def store(tmp_path: Path) -> MirrorStore:
     s = MirrorStore(tmp_path / "home" / "data" / "mirror.sqlite3")
+    s.sync_serving(True)  # the publication is open
     yield s
     s.close()
 

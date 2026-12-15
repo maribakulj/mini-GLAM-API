@@ -74,7 +74,8 @@ def _v1(conn: sqlite3.Connection) -> None:
             UNIQUE (gen_id, source_id, source_record_id),
             UNIQUE (gen_id, public_id)
         );
-        CREATE INDEX documents_datestamp ON documents(gen_id, datestamp);
+        -- OAI lists page by (datestamp, public_id): a range, never a sort.
+        CREATE INDEX documents_datestamp ON documents(gen_id, datestamp, public_id);
         CREATE INDEX documents_sort_title ON documents(gen_id, sort_title);
 
         -- Only the fields approved for filter, facet or suggest; the
@@ -93,23 +94,23 @@ def _v1(conn: sqlite3.Connection) -> None:
             title, text, tokenize = 'unicode61 remove_diacritics 2'
         );
 
-        -- Out of any generation, kept without limit (I-7).
+        -- Out of any generation, kept without limit (I-7): one per public
+        -- identifier, whichever source and record last served it.
         CREATE TABLE tombstones (
+            public_id TEXT PRIMARY KEY,
             source_id TEXT NOT NULL,
             source_record_id TEXT NOT NULL,
-            public_id TEXT NOT NULL,
-            deleted_at TEXT NOT NULL,
-            PRIMARY KEY (source_id, source_record_id)
+            deleted_at TEXT NOT NULL
         );
-        CREATE INDEX tombstones_deleted ON tombstones(deleted_at);
+        CREATE INDEX tombstones_deleted ON tombstones(deleted_at, public_id);
 
-        -- Every public_id an activated generation has served: only these
-        -- may leave a tombstone (I-7 anti-leak guard).
+        -- Every public_id a source served while the publication was open:
+        -- only these may leave a tombstone (I-7 anti-leak guard).
         CREATE TABLE served_ids (
             source_id TEXT NOT NULL,
-            source_record_id TEXT NOT NULL,
             public_id TEXT NOT NULL,
-            PRIMARY KEY (source_id, source_record_id)
+            source_record_id TEXT NOT NULL,
+            PRIMARY KEY (source_id, public_id)
         );
 
         -- With the data, in the same file: never ahead of it, never behind.

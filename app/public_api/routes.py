@@ -504,7 +504,8 @@ def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=No
         return PlainTextResponse(
             "The repository backend is temporarily unavailable; retry later.",
             status_code=503,
-            headers={"Retry-After": str(OAI_RETRY_AFTER_SECONDS)},
+            # The error's own delay when it knows one (``store_busy``: 5 s).
+            headers={"Retry-After": exc.headers.get("Retry-After", str(OAI_RETRY_AFTER_SECONDS))},
         )
     container.revalidate()
     return Response(content=body, media_type="text/xml; charset=utf-8")

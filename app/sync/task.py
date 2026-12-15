@@ -15,7 +15,12 @@ Modes (SYN-04, SYN-06, I-8):
 * ``full`` (OAI) and ``replace`` (file) build a new generation, activated
   when complete: what it no longer holds is deleted (tombstoned if served);
 * ``incremental`` (OAI) and ``upsert`` (file) write in place on the active
-  generation; only ``status="deleted"`` deletes, a file upsert never does.
+  generation: what the source does not list is kept; a ``status="deleted"``
+  record, or one now out of the published scope, is deleted (I-7).
+
+A job tells the store whether the publication is open before it writes:
+only what is written or revealed while it is open is served, and only
+that may leave a tombstone (I-7).
 
 Counters: read, accepted, excluded, invalid, deleted.
 """
@@ -38,6 +43,7 @@ from app.connectors.contracts import ChangeBatch, Generation
 from app.errors import AppError
 from app.jobs.executor import Job, JobContext
 from app.mappers.schema_mapper import SchemaMapper
+from app.publication.models import SERVING_STATUSES
 from app.store.mirror import MirrorStore
 from app.store.writer import IndexSpec, MirrorWriter
 from app.sync.files import iter_file
@@ -124,11 +130,12 @@ def _expand_deletions(store: MirrorStore, gen: Generation, ids: list[str]) -> li
     db = store.reader()
     for rid in ids:
         out.append(rid)
-        pattern = rid.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "#%"
+        # From ``rid#`` up to ``rid$`` ('$' follows '#'): a range on the
+        # unique index, not a scan.
         rows = db.execute(
             "SELECT source_record_id FROM documents WHERE gen_id = ? AND source_id = ? "
-            "AND source_record_id LIKE ? ESCAPE '\\'",
-            (gen.number, gen.source, pattern),
+            "AND source_record_id >= ? AND source_record_id < ?",
+            (gen.number, gen.source, rid + "#", rid + "$"),
         )
         out.extend(str(r[0]) for r in rows)
     return out
@@ -231,7 +238,7 @@ class MirrorSyncTask:
         ctx.progress(generation=active.gen_id)
         return Generation(source, active.gen_id)
 
-    def _last_harvest(self, gen: Generation) -> str | None:
+    def _stored_checkpoint(self, gen: Generation) -> dict[str, Any] | None:
         row = (
             self.store.reader()
             .execute(
@@ -240,10 +247,25 @@ class MirrorSyncTask:
             )
             .fetchone()
         )
-        if row is None:
-            return None
-        value = json.loads(row[0]).get("harvested_until")
+        return json.loads(row[0]) if row is not None else None
+
+    def _last_harvest(self, gen: Generation) -> str | None:
+        value = (self._stored_checkpoint(gen) or {}).get("harvested_until")
         return str(value) if value else None
+
+    def _resume_point(self, ctx: JobContext, gen: Generation) -> dict[str, Any]:
+        """Where this job starts again: the store's checkpoint for its own generation.
+
+        The store commits a checkpoint with the page it follows; the job's
+        record is written after, and may lag behind after a crash. A
+        generation in place is shared with earlier jobs: its checkpoint is
+        theirs, so only the job's own record counts there.
+        """
+        if self.mode in NEW_GENERATION_MODES:
+            stored = self._stored_checkpoint(gen)
+            if stored is not None:
+                return stored
+        return json.loads(ctx.job.checkpoint) if ctx.job.checkpoint else {}
 
     # -- pages -------------------------------------------------------------
 
@@ -321,13 +343,17 @@ class MirrorSyncTask:
     def run(self, ctx: JobContext) -> None:
         config = self.config()
         built_with = fingerprint(config)
+        self.store.sync_serving(config.publication.status in SERVING_STATUSES)
         writer = MirrorWriter(self.store, index_spec(config))
         gen = self._generation(ctx, config)
+        others = self._held_elsewhere(gen)
         if self.mode == "rebuild":
-            self._rebuild(ctx, config, writer, gen, built_with)
+            self._rebuild(ctx, config, writer, gen, built_with, others)
             return
         projector = Projector(config)
-        resume = json.loads(ctx.job.checkpoint) if ctx.job.checkpoint else {}
+        resume = self._resume_point(ctx, gen)
+        if resume.get("complete"):
+            return  # every page was written before the interruption
         is_file = "file_path" in self.params
         pages = self._file_pages(resume) if is_file else self._oai_pages(gen, resume)
         started = resume.get("started")
@@ -344,13 +370,12 @@ class MirrorSyncTask:
                     continue
                 if outcome == "excluded":
                     excluded += 1
-                    # Out of the published scope now: a deletion (I-7), except
-                    # in an upsert, which never deletes (I-8).
-                    if self.mode != "upsert":
-                        deletions.append(rid)
+                    # Out of the published scope now: a deletion, in every
+                    # mode (I-7); an upsert keeps only what the file omits.
+                    deletions.append(rid)
                 else:
                     invalid += 1
-            self._check_capacity(config, gen, len(upserts))
+            self._check_capacity(config, gen, len(upserts), others)
             checkpoint = json.dumps(page.checkpoint, sort_keys=True)
             result = writer.apply(
                 gen,
@@ -384,6 +409,7 @@ class MirrorSyncTask:
         writer: MirrorWriter,
         gen: Generation,
         built_with: str,
+        others: int,
     ) -> None:
         """A new generation from the active one's records, with nothing fetched.
 
@@ -400,15 +426,19 @@ class MirrorSyncTask:
         view = MirrorRecordView(config.publication)
         wanted = [c.id for c in config.publication.scope.collections]
         db = self.store.reader()
-        offset = int(json.loads(ctx.job.checkpoint).get("offset", 0)) if ctx.job.checkpoint else 0
+        resume = self._resume_point(ctx, gen)
+        if resume.get("complete"):
+            return
+        after = int(resume.get("after", 0))
         size = config.mirror.page_size
         while True:
             ctx.check()
             self._check_projection(built_with)
+            # Keyset paging: each page is an index range, never a skip.
             rows = db.execute(
                 "SELECT rowid, source_record_id, record_json FROM documents WHERE gen_id = ? "
-                "ORDER BY rowid LIMIT ? OFFSET ?",
-                (active.gen_id, size, offset),
+                "AND rowid > ? ORDER BY rowid LIMIT ?",
+                (active.gen_id, after, size),
             ).fetchall()
             if not rows:
                 break
@@ -436,8 +466,9 @@ class MirrorSyncTask:
                         "collections": collections,
                     }
                 )
-            offset += len(rows)
-            checkpoint = json.dumps({"offset": offset}, sort_keys=True)
+            after = int(rows[-1][0])
+            self._check_capacity(config, gen, len(upserts), others)
+            checkpoint = json.dumps({"after": after}, sort_keys=True)
             result = writer.apply(gen, ChangeBatch(upserts=tuple(upserts)), checkpoint=checkpoint)
             ctx.progress(
                 checkpoint=checkpoint,
@@ -456,13 +487,29 @@ class MirrorSyncTask:
             done["harvested_until"] = previous
         writer.apply(gen, ChangeBatch(), checkpoint=json.dumps(done, sort_keys=True))
 
-    def _check_capacity(self, config: AppConfig, gen: Generation, adding: int) -> None:
+    def _held_elsewhere(self, gen: Generation) -> int:
+        """Records the other sources publish: the store's capacity is shared.
+
+        Counted once per job: one write job runs at a time (I-4).
+        """
+        row = (
+            self.store.reader()
+            .execute(
+                "SELECT COUNT(*) FROM active_generation a JOIN documents d "
+                "ON d.gen_id = a.gen_id WHERE a.source_id != ?",
+                (gen.source,),
+            )
+            .fetchone()
+        )
+        return int(row[0])
+
+    def _check_capacity(self, config: AppConfig, gen: Generation, adding: int, others: int) -> None:
         held = (
             self.store.reader()
             .execute("SELECT COUNT(*) FROM documents WHERE gen_id = ?", (gen.number,))
             .fetchone()[0]
         )
-        if int(held) + adding > config.mirror.max_records:
+        if others + int(held) + adding > config.mirror.max_records:
             raise AppError(
                 "mirror_full",
                 f"The mirror holds at most {config.mirror.max_records} records (mirror.max_records)",

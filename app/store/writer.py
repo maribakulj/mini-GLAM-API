@@ -12,8 +12,12 @@ source record, and it indexes only what :class:`IndexSpec` approves.
 * an invalid record or a ``public_id`` already held by another record goes
   to quarantine (identifier, code, field path; never the content), capped
   at :data:`QUARANTINE_CAP` rows per generation (MAP-04);
-* a deletion on the active generation leaves a tombstone only for an
-  identifier an activated generation served (I-7 anti-leak guard).
+* a deletion on the active generation, or a record that now publishes
+  another identifier, leaves a tombstone only for an identifier served
+  while the publication was open (I-7 anti-leak guard);
+* in a generation being built, a record keeps the datestamp of the same
+  public content published when it is written, and anything else waits
+  for its activation to be dated (:meth:`MirrorStore.activate`, DP-9).
 """
 
 from __future__ import annotations
@@ -28,9 +32,9 @@ from typing import Any
 
 from app.connectors.contracts import ApplyResult, ChangeBatch, Document, Generation
 from app.errors import AppError
-from app.store.mirror import QUARANTINE_CAP, MirrorStore
+from app.store.mirror import COLLECTION_FIELD, QUARANTINE_CAP, MirrorStore
 
-COLLECTION_FIELD = "@collection"
+__all__ = ["COLLECTION_FIELD", "IndexSpec", "MirrorWriter", "fts_query", "normalize"]
 _ID_MAX = 512
 
 
@@ -231,7 +235,8 @@ class MirrorWriter:
             )
         in_place = state.state == "active"
         # What a record is compared with to keep its datestamp: its own row
-        # in place, the active generation's while a new one is built.
+        # in place, the active generation's while a new one is built (the
+        # activation checks it still holds).
         reference = generation.number if in_place else None
         if not in_place:
             active = self.store.active_generation(generation.source)
@@ -269,18 +274,23 @@ class MirrorWriter:
                     result.quarantined.append(problem)
                     continue
                 kept = self._unchanged_since(conn, reference, generation.source, doc)
-                self._remove(conn, generation, doc["source_record_id"])
+                before = self._remove(conn, generation, doc["source_record_id"])
                 self._insert(conn, generation, doc, kept or new_stamp)
                 result.accepted += 1
                 if in_place:
-                    self._served(conn, generation, doc["source_record_id"], doc["record"]["id"])
+                    public_id = doc["record"]["id"]
+                    if before is not None and before != public_id:
+                        # The record publishes another identifier: the old one
+                        # is gone (I-7).
+                        self._tombstone(conn, generation, before, stamp)
+                    self._revealed(conn, generation, doc["source_record_id"], public_id)
             for source_record_id in changes.deletions:
                 public_id = self._remove(conn, generation, source_record_id)
                 if public_id is None:
                     continue
                 result.deleted += 1
                 if in_place:
-                    self._tombstone(conn, generation, source_record_id, stamp)
+                    self._tombstone(conn, generation, public_id, stamp)
             self._quarantine(conn, generation, result.quarantined, stamp)
             if checkpoint is not None:
                 conn.execute(
@@ -298,31 +308,30 @@ class MirrorWriter:
                 )
         return ApplyResult(result.accepted, result.rejected, result.deleted)
 
-    @staticmethod
-    def _served(
-        conn: sqlite3.Connection, gen: Generation, source_record_id: str, public_id: str
+    def _revealed(
+        self, conn: sqlite3.Connection, gen: Generation, source_record_id: str, public_id: str
     ) -> None:
-        conn.execute(
-            "INSERT OR REPLACE INTO served_ids (source_id, source_record_id, public_id) "
-            "VALUES (?, ?, ?)",
-            (gen.source, source_record_id, public_id),
-        )
-        conn.execute(
-            "DELETE FROM tombstones WHERE source_id = ? AND source_record_id = ?",
-            (gen.source, source_record_id),
-        )
+        """Visible on the active generation: served if the publication is open."""
+        if self.store.serving:
+            conn.execute(
+                "INSERT INTO served_ids (source_id, public_id, source_record_id) "
+                "VALUES (?, ?, ?) ON CONFLICT (source_id, public_id) DO UPDATE "
+                "SET source_record_id = excluded.source_record_id",
+                (gen.source, public_id, source_record_id),
+            )
+        conn.execute("DELETE FROM tombstones WHERE public_id = ?", (public_id,))
 
     @staticmethod
-    def _tombstone(
-        conn: sqlite3.Connection, gen: Generation, source_record_id: str, stamp: str
-    ) -> None:
-        # Only an identifier already served may leave a trace (I-7).
+    def _tombstone(conn: sqlite3.Connection, gen: Generation, public_id: str, stamp: str) -> None:
+        # Only an identifier served while the publication was open may leave
+        # a trace (I-7).
         conn.execute(
-            "INSERT INTO tombstones (source_id, source_record_id, public_id, deleted_at) "
-            "SELECT source_id, source_record_id, public_id, ? FROM served_ids "
-            "WHERE source_id = ? AND source_record_id = ? "
-            "ON CONFLICT (source_id, source_record_id) DO UPDATE SET deleted_at = excluded.deleted_at",
-            (stamp, gen.source, source_record_id),
+            "INSERT INTO tombstones (public_id, source_id, source_record_id, deleted_at) "
+            "SELECT public_id, source_id, source_record_id, ? FROM served_ids "
+            "WHERE source_id = ? AND public_id = ? "
+            "ON CONFLICT (public_id) DO UPDATE SET deleted_at = excluded.deleted_at, "
+            "source_id = excluded.source_id, source_record_id = excluded.source_record_id",
+            (stamp, gen.source, public_id),
         )
 
     @staticmethod

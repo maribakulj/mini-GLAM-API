@@ -12,14 +12,19 @@ document read here *is* the published Record. Every query:
   quoted, ANDed), ranks with ``bm25(fts, 3.0, 1.0)`` and breaks ties on
   ``(source_id, source_record_id)``;
 * binds every value as a parameter; the only SQL built from the request
-  is column names taken from a closed list.
+  is column names taken from a closed list;
+* runs in one read transaction (:meth:`MirrorAdapter.snapshot`): the
+  count, the page and the facets of one search, an OAI page or a
+  GetRecord read the same commit, whatever is activated or purged
+  meanwhile (WAL snapshot).
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -132,6 +137,28 @@ class MirrorAdapter:
     def _db(self) -> sqlite3.Connection:
         return self.store.reader()
 
+    @contextlib.contextmanager
+    def snapshot(self) -> Iterator[sqlite3.Connection]:
+        """This thread's reader inside one read transaction.
+
+        Under WAL, every query of the transaction reads the commit its
+        first query saw: an activation or a purge between two of them is
+        invisible, so a read never mixes two generations nor finds a row
+        it listed gone. Nested calls share the outer transaction.
+        """
+        db = self._db
+        if db.in_transaction:
+            yield db
+            return
+        db.execute("BEGIN")
+        try:
+            yield db
+        except BaseException:
+            with contextlib.suppress(sqlite3.Error):
+                db.execute("ROLLBACK")
+            raise
+        db.execute("COMMIT")
+
     # -- filters -----------------------------------------------------------
 
     def _where(self, authorized: AuthorizedQuery) -> tuple[_Where, str | None]:
@@ -192,38 +219,39 @@ class MirrorAdapter:
         q = query.query
         order, order_params = self._order(q.sort, match)
         offset = (q.page - 1) * q.page_size
-        db = self._db
-        total = int(
-            db.execute(
-                f"SELECT COUNT(*) FROM {_ACTIVE} WHERE {where.sql()}",  # noqa: S608
-                where.params,
-            ).fetchone()[0]
-        )
         source, condition = _ACTIVE, where.sql()
         if order.startswith(_RELEVANCE) and where.match_part is not None:
             parts = list(where.parts)
             parts[where.match_part] = "fts MATCH ?"  # same bound parameter
             source, condition = _RANKED, " AND ".join(parts)
-        rows = db.execute(
-            f"SELECT d.record_json FROM {source} WHERE {condition} "  # noqa: S608
-            f"ORDER BY {order} LIMIT ? OFFSET ?",
-            [*where.params, *order_params, q.page_size, offset],
-        ).fetchall()
+        with self.snapshot() as db:
+            total = int(
+                db.execute(
+                    f"SELECT COUNT(*) FROM {_ACTIVE} WHERE {where.sql()}",  # noqa: S608
+                    where.params,
+                ).fetchone()[0]
+            )
+            rows = db.execute(
+                f"SELECT d.record_json FROM {source} WHERE {condition} "  # noqa: S608
+                f"ORDER BY {order} LIMIT ? OFFSET ?",
+                [*where.params, *order_params, q.page_size, offset],
+            ).fetchall()
+            facets = self._facets(where, q.facets) if q.facets else {}
         documents = tuple(json.loads(r[0]) for r in rows)
-        facets = self._facets(where, q.facets) if q.facets else {}
         return SearchPage(documents=documents, total=total, total_exact=True, facets=facets)
 
     def _facets(self, where: _Where, names: list[str]) -> FacetCounts:
         out: FacetCounts = {}
-        for name in names:
-            field = _field(name)
-            rows = self._db.execute(
-                f"SELECT v.value, COUNT(DISTINCT v.rowid) AS n FROM doc_values v "  # noqa: S608
-                f"WHERE v.field = ? AND v.rowid IN (SELECT d.rowid FROM {_ACTIVE} "
-                f"WHERE {where.sql()}) GROUP BY v.value ORDER BY n DESC, v.value LIMIT ?",
-                [field, *where.params, self.max_buckets_per_facet],
-            ).fetchall()
-            out[name] = {str(r[0]): int(r[1]) for r in rows}
+        with self.snapshot() as db:
+            for name in names:
+                field = _field(name)
+                rows = db.execute(
+                    f"SELECT v.value, COUNT(DISTINCT v.rowid) AS n FROM doc_values v "  # noqa: S608
+                    f"WHERE v.field = ? AND v.rowid IN (SELECT d.rowid FROM {_ACTIVE} "
+                    f"WHERE {where.sql()}) GROUP BY v.value ORDER BY n DESC, v.value LIMIT ?",
+                    [field, *where.params, self.max_buckets_per_facet],
+                ).fetchall()
+                out[name] = {str(r[0]): int(r[1]) for r in rows}
         return out
 
     def get_facets(self, query: AuthorizedQuery) -> FacetCounts:
@@ -388,6 +416,26 @@ class OaiWindow:
     collection: str | None = None
 
 
+def _keyset(columns: tuple[str, str], *, inclusive: bool) -> str:
+    """``(datestamp, id)`` after the cursor, as a row value an index can range on."""
+    op = ">=" if inclusive else ">"
+    return f"({columns[0]}, {columns[1]}) {op} (?, ?)"
+
+
+def _collections(db: sqlite3.Connection, rowids: list[int]) -> dict[int, tuple[str, ...]]:
+    """The collections each of ``rowids`` carries, by row."""
+    found: dict[int, list[str]] = {rid: [] for rid in rowids}
+    if rowids:
+        marks = ",".join("?" * len(rowids))
+        for rid, value in db.execute(
+            f"SELECT rowid, value FROM doc_values WHERE field = ? "  # noqa: S608 - only ?
+            f"AND rowid IN ({marks}) ORDER BY rowid, value",
+            [COLLECTION_FIELD, *rowids],
+        ):
+            found[int(rid)].append(str(value))
+    return {rid: tuple(values) for rid, values in found.items()}
+
+
 def oai_entries(
     adapter: MirrorAdapter,
     scope: PublicationScope,
@@ -395,60 +443,89 @@ def oai_entries(
     *,
     after: tuple[str, str, int] | None,
     limit: int,
-) -> tuple[list[OaiEntry], int]:
+    count: bool = True,
+) -> tuple[list[OaiEntry], int | None]:
     """Records and tombstones of ``window``, in ``(datestamp, id)`` order.
 
-    Returns one page after the ``after`` cursor and the size of the whole
-    list. A deletion carries no collection (I-7 keeps the identifier and
-    the date only), so it is listed in every list, sets included (I-15): a
-    harvester of one set must learn that a record it holds is gone.
+    Returns one page after the ``after`` cursor and, with ``count``, the
+    size of the whole list (a resumed page carries it in its token: it is
+    not counted again). A deletion carries no collection (I-7 keeps the
+    identifier and the date only), so it is listed in every list, sets
+    included (I-15): a harvester of one set must learn that a record it
+    holds is gone.
+
+    Each active generation and the tombstones are read from the cursor on
+    (keyset, no OFFSET), at most ``limit`` rows each, and merged; the page,
+    its records and the count come from one snapshot.
     """
+    limit = max(1, int(limit))
     live = _Where()
     _scope(live, scope)
     if window.collection is not None:
         live.values(COLLECTION_FIELD, [window.collection])
     live.parts.append("d.datestamp < ?")
     live.params.append(window.until_exclusive)
-    gone_parts = ["t.deleted_at < ?"]
-    gone_params: list[Any] = [window.until_exclusive]
+    gone = _Where()
+    gone.parts.append("t.deleted_at < ?")
+    gone.params.append(window.until_exclusive)
     if window.from_inclusive is not None:
         live.parts.append("d.datestamp >= ?")
         live.params.append(window.from_inclusive)
-        gone_parts.append("t.deleted_at >= ?")
-        gone_params.append(window.from_inclusive)
-    union = (
-        "SELECT d.public_id AS pid, d.datestamp AS stamp, 0 AS gone, d.rowid AS rid "  # noqa: S608
-        f"FROM {_ACTIVE} WHERE {live.sql()} "
-        "UNION ALL SELECT t.public_id, t.deleted_at, 1, NULL FROM tombstones t "
-        f"WHERE {' AND '.join(gone_parts)}"
-    )
-    params = [*live.params, *gone_params]
-    db = adapter._db
-    total = int(db.execute(f"SELECT COUNT(*) FROM ({union})", params).fetchone()[0])  # noqa: S608
-    page_where = ""
-    page_params: list[Any] = []
+        gone.parts.append("t.deleted_at >= ?")
+        gone.params.append(window.from_inclusive)
+    live_after = gone_after = ""
+    cursor: list[Any] = []
     if after is not None:
-        page_where = "WHERE (stamp, pid, gone) > (?, ?, ?)"
-        page_params = list(after)
-    rows = db.execute(
-        f"SELECT pid, stamp, gone, rid FROM ({union}) {page_where} "  # noqa: S608
-        "ORDER BY stamp, pid, gone LIMIT ?",
-        [*params, *page_params, max(1, int(limit))],
-    ).fetchall()
-    entries: list[OaiEntry] = []
-    for pid, stamp, gone, rid in rows:
-        if gone:
-            entries.append(OaiEntry(str(pid), str(stamp), None, ()))
-            continue
-        doc = db.execute("SELECT record_json FROM documents WHERE rowid = ?", (rid,)).fetchone()
-        collections = tuple(
-            str(r[0])
+        stamp, public_id, was_gone = after
+        cursor = [stamp, public_id]
+        # (stamp, id, 0) sorts before (stamp, id, 1): past a record, the
+        # deletion of the same id and date is still ahead.
+        live_after = " AND " + _keyset(("d.datestamp", "d.public_id"), inclusive=False)
+        gone_after = " AND " + _keyset(("t.deleted_at", "t.public_id"), inclusive=not was_gone)
+    with adapter.snapshot() as db:
+        total: int | None = None
+        if count:
+            total = int(
+                db.execute(
+                    f"SELECT (SELECT COUNT(*) FROM {_ACTIVE} WHERE {live.sql()}) "  # noqa: S608
+                    f"+ (SELECT COUNT(*) FROM tombstones t WHERE {gone.sql()})",
+                    [*live.params, *gone.params],
+                ).fetchone()[0]
+            )
+        # (datestamp, id, gone, rowid, record_json)
+        rows: list[tuple[str, str, int, int | None, str | None]] = []
+        generations = db.execute(
+            "SELECT source_id, gen_id FROM active_generation ORDER BY source_id"
+        ).fetchall()
+        for source_id, gen_id in generations:
+            rows.extend(
+                (str(r[0]), str(r[1]), 0, int(r[2]), str(r[3]))
+                for r in db.execute(
+                    "SELECT d.datestamp, d.public_id, d.rowid, d.record_json "  # noqa: S608
+                    f"FROM documents d WHERE d.gen_id = ? AND d.source_id = ? "
+                    f"AND {live.sql()}{live_after} "
+                    "ORDER BY d.datestamp, d.public_id LIMIT ?",
+                    [gen_id, source_id, *live.params, *cursor, limit],
+                )
+            )
+        rows.extend(
+            (str(r[0]), str(r[1]), 1, None, None)
             for r in db.execute(
-                "SELECT value FROM doc_values WHERE rowid = ? AND field = ? ORDER BY value",
-                (rid, COLLECTION_FIELD),
+                "SELECT t.deleted_at, t.public_id FROM tombstones t "  # noqa: S608
+                f"WHERE {gone.sql()}{gone_after} "
+                "ORDER BY t.deleted_at, t.public_id LIMIT ?",
+                [*gone.params, *cursor, limit],
             )
         )
-        entries.append(OaiEntry(str(pid), str(stamp), json.loads(doc[0]), collections))
+        rows.sort(key=lambda row: (row[0], row[1], row[2]))
+        page = rows[:limit]
+        collections = _collections(db, [row[3] for row in page if row[3] is not None])
+    entries = [
+        OaiEntry(public_id, stamp, None, ())
+        if rid is None or record_json is None
+        else OaiEntry(public_id, stamp, json.loads(record_json), collections[rid])
+        for stamp, public_id, _, rid, record_json in page
+    ]
     return entries, total
 
 
@@ -458,28 +535,25 @@ def oai_entry(adapter: MirrorAdapter, scope: PublicationScope, public_id: str) -
     where.parts.append("d.public_id = ?")
     where.params.append(public_id)
     _scope(where, scope)
-    db = adapter._db
-    rows = db.execute(
-        f"SELECT d.rowid, d.datestamp, d.record_json FROM {_ACTIVE} "  # noqa: S608
-        f"WHERE {where.sql()} LIMIT 2",
-        where.params,
-    ).fetchall()
-    if len(rows) > 1:  # pragma: no cover - the writer quarantines a contested id (I-15)
-        raise AppError("store_corrupt", "Several published records share this id", status_code=500)
-    if rows:
-        rid, stamp, record_json = rows[0]
-        collections = tuple(
-            str(r[0])
-            for r in db.execute(
-                "SELECT value FROM doc_values WHERE rowid = ? AND field = ? ORDER BY value",
-                (rid, COLLECTION_FIELD),
+    with adapter.snapshot() as db:
+        rows = db.execute(
+            f"SELECT d.rowid, d.datestamp, d.record_json FROM {_ACTIVE} "  # noqa: S608
+            f"WHERE {where.sql()} LIMIT 2",
+            where.params,
+        ).fetchall()
+        if len(rows) > 1:  # pragma: no cover - the writer quarantines a contested id (I-15)
+            raise AppError(
+                "store_corrupt", "Several published records share this id", status_code=500
             )
-        )
-        return OaiEntry(public_id, str(stamp), json.loads(record_json), collections)
-    gone = db.execute(
-        "SELECT deleted_at FROM tombstones WHERE public_id = ? ORDER BY deleted_at DESC LIMIT 1",
-        (public_id,),
-    ).fetchone()
+        if rows:
+            rid, stamp, record_json = rows[0]
+            collections = _collections(db, [int(rid)])[int(rid)]
+            return OaiEntry(public_id, str(stamp), json.loads(record_json), collections)
+        gone = db.execute(
+            "SELECT deleted_at FROM tombstones WHERE public_id = ? "
+            "ORDER BY deleted_at DESC LIMIT 1",
+            (public_id,),
+        ).fetchone()
     return OaiEntry(public_id, str(gone[0]), None, ()) if gone is not None else None
 
 

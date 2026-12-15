@@ -34,6 +34,8 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
+from app.errors import AppError
+
 if TYPE_CHECKING:
     from app.storage.sqlite_store import ImportSource, SQLiteStore
 
@@ -159,9 +161,19 @@ class Scheduler:
         return touched
 
     def _run_one(self, source: ImportSource, *, now: datetime) -> None:
-        """Queue a synchronisation job (decision D-2: a client of the executor)."""
+        """Queue a synchronisation job (decision D-2: a client of the executor).
+
+        ``submit`` re-reads the source and checks it has no job under the
+        executor's ``sources_lock``: a source deleted or busy meanwhile is
+        refused there (``404``, ``409 source_busy``), never given a job.
+        """
         try:
             job_id = self._submit(source)
+        except AppError as exc:
+            logger.warning(
+                "scheduler_submit_refused",
+                extra={"source_id": source.id, "label": source.label, "code": exc.code},
+            )
         except Exception:
             logger.exception(
                 "scheduler_submit_failed",

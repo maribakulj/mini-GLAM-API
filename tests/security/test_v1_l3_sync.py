@@ -545,7 +545,7 @@ def test_a_file_replace_deletes_what_the_new_file_no_longer_holds(
     assert h.tombstones() == ["c1"]
 
 
-def test_a_file_upsert_never_deletes(
+def test_a_file_upsert_deletes_only_what_left_the_scope(
     tmp_path: Path, state: SQLiteStore, mirror: MirrorStore
 ) -> None:
     h = Harness(state, mirror, _field_visibility())
@@ -564,9 +564,20 @@ def test_a_file_upsert_never_deletes(
     )
     job = h.run("file-dc", mode="upsert", file_path=second, file_format="dc_xml")
     assert job.state == "activated", job.errors
-    # a1 left the public scope but an upsert never deletes (I-8).
-    assert h.ids("file-dc") == ["a1", "a3"]
+    # a1 left the public scope: never served again, whatever the mode (I-7).
+    assert h.ids("file-dc") == ["a3"]
     assert job.counters["excluded"] == 1
+    assert job.counters["deleted"] == 1
+    assert h.tombstones() == ["a1"]
+    third = _upload(
+        tmp_path,
+        "three.xml",
+        b'<r xmlns:dc="http://purl.org/dc/elements/1.1/"><record><dc:identifier>a4'
+        b"</dc:identifier><dc:title>Quatre</dc:title><dc:rights>public</dc:rights></record></r>",
+    )
+    job = h.run("file-dc", mode="upsert", file_path=third, file_format="dc_xml")
+    # What the file does not hold is kept: an upsert is not a snapshot (I-8).
+    assert h.ids("file-dc") == ["a3", "a4"]
     # Not uploaded through the API: the operator's own file stays.
     assert Path(second).exists()
 
@@ -719,6 +730,8 @@ def test_an_oversized_upload_is_refused_and_removed(
 
     monkeypatch.setattr(files, "MAX_UPLOAD_BYTES", 10)
     src = container.store.add_import_source(label="f", kind="csv_file")
+    # Only this upload's file counts: earlier tests may leave queued jobs.
+    before = set((get_home_dir() / "tmp").glob("upload-*"))
     resp = client.post(
         f"/admin/v1/imports/upload?source_id={src.id}&mode=replace",
         headers=admin_headers,
@@ -726,7 +739,7 @@ def test_an_oversized_upload_is_refused_and_removed(
     )
     assert resp.status_code == 413
     assert resp.json()["error"]["code"] == "payload_too_large"
-    assert list((get_home_dir() / "tmp").glob("upload-*")) == []
+    assert set((get_home_dir() / "tmp").glob("upload-*")) == before
 
 
 def test_uploads_need_the_admin_key(client: TestClient, enabled_store: JobExecutor) -> None:
@@ -1005,3 +1018,119 @@ def test_tst16_tombstones_follow_what_was_served(state: SQLiteStore, mirror: Mir
     assert h.oai("incremental").state == "activated"
     assert h.ids("source-1") == ["oai:1"]
     assert h.tombstones() == []
+
+
+# ---------------------------------------------------------------------------
+# L3 review: resumption, publication state, capacity, projection
+# ---------------------------------------------------------------------------
+
+
+def test_a_resumed_full_starts_from_the_store_checkpoint(
+    state: SQLiteStore, mirror: MirrorStore
+) -> None:
+    """The store's checkpoint commits with the data: it is the one to trust."""
+    repo = Repository(
+        {
+            None: _list_records([_record("oai:1", "Un")], token="p2"),
+            "p2": _list_records([_record("oai:2", "Deux")], token="p3"),
+            "p3": _list_records([_record("oai:3", "Trois")], token=""),
+        }
+    )
+    crash_on = {"p3"}
+    _crashing(repo, crash_on)
+    h = Harness(state, mirror, _field_visibility(), repo)
+    params = {"mode": "full", "url": OAI_URL, "parser": "dc", "metadata_prefix": "oai_dc"}
+    job = h.executor.submit("mirror_sync", "source-1", params)
+    with pytest.raises(_Crash):
+        h.executor.run_next()
+    # The process died between the store's commit and the job's own record.
+    h.executor.repository.update(job.id, checkpoint=None)
+    crash_on.clear()
+    restarted = Harness(state, mirror, _field_visibility(), repo)
+    restarted.executor.resume(job.id)
+    assert restarted.executor.run_next()
+    assert restarted.executor.repository.get(job.id).state == "activated"
+    asked = [r.get("resumptionToken") for r in repo.requests if r.get("verb") == "ListRecords"]
+    assert asked == [None, "p2", "p3"]
+    assert restarted.ids("source-1") == ["oai:1", "oai:2", "oai:3"]
+
+
+def test_an_unpublished_synchronisation_serves_nothing(
+    state: SQLiteStore, mirror: MirrorStore
+) -> None:
+    repo = Repository({None: _list_records([_record("oai:1", "Un")])})
+    h = Harness(state, mirror, _field_visibility(status="unpublished"), repo)
+    assert h.oai("full").state == "activated"
+    repo.pages = {
+        None: _list_records([_record("oai:1", "", deleted=True)], date="2026-03-02T10:00:00Z")
+    }
+    assert h.oai("incremental").state == "activated"
+    # Never published: its deletion leaves no trace (I-7).
+    assert h.tombstones() == []
+    assert mirror.reader().execute("SELECT COUNT(*) FROM served_ids").fetchone()[0] == 0
+
+
+def test_the_capacity_counts_every_source(state: SQLiteStore, mirror: MirrorStore) -> None:
+    cfg = _config()
+    cfg.mirror.max_records = 3
+    h = Harness(state, mirror, cfg, Repository({}))
+    h.repo = Repository({None: _list_records([_record("oai:1", "Un"), _record("oai:2", "Deux")])})
+    assert h.oai("full").state == "activated"
+    h.repo = Repository({None: _list_records([_record("oai:3", "Trois"), _record("oai:4", "Q")])})
+    job = h.run("source-2", mode="full", url=OAI_URL, parser="dc", metadata_prefix="oai_dc")
+    assert (job.state, job.error_code) == ("failed", "mirror_full")
+    # A new generation of a source replaces its own: it is not counted twice.
+    h.repo = Repository({None: _list_records([_record("oai:1", "Un"), _record("oai:5", "C")])})
+    assert h.oai("full").state == "activated"
+
+
+def test_a_deleted_oai_record_takes_its_children_and_only_them(
+    state: SQLiteStore, mirror: MirrorStore
+) -> None:
+    from app.connectors.contracts import Generation
+    from app.store.writer import IndexSpec, MirrorWriter
+    from app.sync.task import _expand_deletions
+
+    gen = Generation("s", mirror.begin_generation("s", policy_revision=1, fingerprint="f"))
+    docs = [
+        {"source_record_id": rid, "record": {"id": rid, "type": "x"}, "collections": ["main"]}
+        for rid in ("a", "a#1", "a#2", "ab#1", "a%#1", "a_", "a_#1")
+    ]
+    from app.connectors.contracts import ChangeBatch
+
+    MirrorWriter(mirror, IndexSpec()).apply(gen, ChangeBatch(upserts=tuple(docs)))
+    assert sorted(_expand_deletions(mirror, gen, ["a"])) == ["a", "a#1", "a#2"]
+    assert sorted(_expand_deletions(mirror, gen, ["a_"])) == ["a_", "a_#1"]
+
+
+def test_the_fingerprint_tells_a_boolean_from_its_text() -> None:
+    from app.sync.projection import fingerprint
+
+    def visible(value: Any) -> AppConfig:
+        return _config(
+            scope={
+                "visibility": {
+                    "strategy": "field_predicate",
+                    "field": "public",
+                    "values": [value],
+                }
+            }
+        )
+
+    assert fingerprint(visible(True)) != fingerprint(visible("True"))
+
+
+def test_a_local_rebuild_pages_by_row_not_by_offset(
+    state: SQLiteStore, mirror: MirrorStore
+) -> None:
+    repo = Repository({None: _list_records([_record(f"oai:{i}", f"T{i}") for i in range(5)])})
+    cfg = _config()
+    cfg.mirror.page_size = 2
+    h = Harness(state, mirror, cfg, repo)
+    assert h.oai("full").state == "activated"
+    h.config = _config(fields={"id": {"display": True}, "type": {"display": True}})
+    h.config.mirror.page_size = 2
+    job = h.run("source-1", mode="rebuild")
+    assert job.state == "activated", job.errors
+    assert job.checkpoint is not None and "after" in json.loads(job.checkpoint)
+    assert len(h.ids("source-1")) == 5

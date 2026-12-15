@@ -62,7 +62,21 @@ Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.p
   pages; a job found running at start-up becomes `failed (interrupted)`
   and resumes at its checkpoint. A failed activation leaves the job
   `ready`. New endpoints `GET /admin/v1/jobs[/{id}]` and `POST
-  /admin/v1/jobs/{id}/pause|resume|cancel|activate`.
+  /admin/v1/jobs/{id}/pause|resume|cancel|activate`. One executor
+  lives as long as the process: a configuration reload no longer
+  rebuilds it (which marked the running job interrupted and could run
+  it twice), and the start-up recovery runs once; moving the state
+  database while a job is unfinished answers `409 jobs_unfinished`.
+  Stopping Silene pauses the running job; activating waits 5 s at most
+  for a running job (`409 executor_busy`); an interrupted job can be
+  cancelled. A source with an unfinished job, or an interrupted
+  `full`/`replace`/`rebuild` that can resume, takes no other one: run,
+  upload, scheduler, maintenance and delete (API and UI) answer
+  `409 source_busy`, the check and the submit or deletion under one lock
+  shared with the scheduler. An uploaded file is removed when its job
+  ends, when it cannot be queued, and when the job is found interrupted
+  at start (`failed (upload_interrupted)`, not resumable: upload it
+  again). Tests: `tests/security/test_v1_l3_jobs_review.py`.
 - **Synchronisation into the store (L3-d, decisions D-2, I-5 to I-8).**
   Imports are no longer frozen: with `backend.type: mirror` (L3-e1;
   `mirror` block: `max_records` 300 000, `visibility_max_age_hours` 24,
@@ -76,7 +90,9 @@ Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.p
   token stops the harvest; `badResumptionToken` answers
   `bad_resumption_token`. Files: `POST /admin/v1/imports/upload` takes
   the raw body (200 MiB, `413 payload_too_large`) and an explicit mode,
-  `replace` or `upsert` (never deletes), for a declared file source
+  `replace` or `upsert` (keeps what the file omits; a record it now
+  marks out of the public scope is deleted, as in every mode), for a
+  declared file source
   (L3-e5; formats `csv`, `dc_xml` new, `marcxml`, `marc`, `lido`, `ead`); the file is kept 0600 under
   `SILENE_HOME/tmp` only until the job ends. Each record is projected
   before it is stored: outside the visibility predicate (unknown: deny)
@@ -106,12 +122,19 @@ Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.p
   `/admin/v1/status` reports each source's state. OAI-PMH on the store:
   `deletedRecord=persistent`, datestamps are commit times that change
   only when the public content does, sets are the published
-  collections, deletions are listed in every list (sets included), a
-  list waits up to 5 s for a synchronisation still committing
-  (`503 store_busy` otherwise), and the whole endpoint answers 503
-  while the store must not serve. `oai.datestamp_field` and
+  collections and each record header names its published sets
+  (`setSpec`; a deletion keeps none), deletions are listed in every list
+  (sets included), a list waits up to 5 s for a synchronisation still
+  committing (`503 store_busy` with `Retry-After` otherwise), and the
+  whole endpoint answers 503 while the store must not serve. Every read
+  of the store (a search's count, page and facets; an OAI page;
+  GetRecord) runs in one read transaction, so an activation or a purge
+  in between never mixes two generations; an OAI list is counted on its
+  first page only (the resumption token carries `completeListSize`) and
+  pages on a `(datestamp, identifier)` cursor per source. Two published
+  records sharing an id answer `500 store_corrupt`. `oai.datestamp_field` and
   `oai.direct_completeness_acknowledged` are direct-mode settings. Tests:
-  `tests/security/test_v1_l3_serving.py`.
+  `tests/security/test_v1_l3_serving.py`, `tests/security/test_v1_l3_reads.py`.
 - **Sources (L3-e5, decision I-15).** A file is uploaded to a declared
   file source (`POST /admin/v1/imports/upload?source_id=&mode=`), whose
   kind gives the format, MARC flavour and CSV encoding; a file source
@@ -147,6 +170,25 @@ Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.p
   visible; a repeated incremental changes nothing (same datestamps); a
   tombstone exists only for a served id and goes when the record comes
   back. AGENTS.md: the only write is Silene's own store.
+- **Store and synchronisation hardening (L3 review).** A record counts
+  as served only while the publication is open (`private`, `partners`
+  or `public`): applying a configuration and each job tell the store,
+  opening it marks what is visible as served, and only a served id may
+  leave a tombstone, so a record written and withdrawn before
+  publication leaves no public trace (I-7). A tombstone is kept per
+  public id: a record that publishes another identifier leaves one for
+  the old id. A new generation's datestamps are settled at activation:
+  one kept from the earlier content holds only if the previous
+  generation still shows it, so a change made in place while a full
+  was built is never dated back. The write watermark holds until the
+  commit. A file `upsert` deletes a record the file now marks out of
+  the public scope (I-8 refined by I-7). A resumed full, replace or
+  rebuild starts from the store's checkpoint, written with the data; a
+  local rebuild pages by row id instead of an offset;
+  `mirror.max_records` counts every source; the projection fingerprint
+  tells `true` from `"true"`; a deleted OAI record's children are found
+  by an index range. Indexes `documents(gen_id, datestamp, public_id)`
+  and `tombstones(deleted_at, public_id)` serve the OAI cursor.
   The first 250 000-record run found relevance ranking computed by a
   correlated `bm25` subquery (one full-text match per hit, p95 above
   27 s); the store now ranks in the full-text scan (warm p95 88 ms

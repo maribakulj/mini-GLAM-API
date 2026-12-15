@@ -32,6 +32,7 @@ from app.adapters.mirror.adapter import (
 )
 from app.adapters.mirror.records import MirrorRecordView
 from app.connectors.contracts import ChangeBatch, Generation
+from app.publication.models import SERVING_STATUSES
 from app.store.mirror import MirrorStore
 from app.store.writer import IndexSpec, MirrorWriter
 from tests._publication import open_scope, published
@@ -101,6 +102,7 @@ def _doc(rid: str, collections: tuple[str, ...] = ("main",)) -> dict[str, Any]:
 @pytest.fixture
 def store(tmp_path: Path) -> Iterator[MirrorStore]:
     s = MirrorStore(tmp_path / "mirror.sqlite3")
+    s.sync_serving(True)  # the publication is open
     yield s
     s.close()
 
@@ -251,6 +253,7 @@ def _sync(store: MirrorStore, *docs: dict[str, Any]) -> None:
         projection=canonical(projection_spec(cfg)),
     )
     gen = Generation(source, number)
+    store.sync_serving(cfg.publication.status in SERVING_STATUSES)
     writer.apply(gen, ChangeBatch(upserts=docs))
     writer.activate(gen)
 
@@ -309,9 +312,15 @@ def test_publishing_the_mirror_needs_something_synchronised(mirror_mode: MirrorS
         service.apply_config(publish())
     assert exc.value.code == "mirror_empty"
     _sync(mirror_mode, _stored("1", "Un"))
+    served = "SELECT public_id FROM served_ids"
+    # Unpublished: nothing is served yet, nothing may leave a tombstone (I-7).
+    assert mirror_mode.reader().execute(served).fetchall() == []
     # No engine is asked: the store answers for itself.
     service.apply_config(publish())
     assert container.config_manager.config.publication.status == "public"
+    assert [r[0] for r in mirror_mode.reader().execute(served)] == ["pub-1"]
+    service.suspend("test")
+    assert mirror_mode.serving is False
 
 
 # ---------------------------------------------------------------------------

@@ -242,7 +242,7 @@ Sous-lots (boucle autonome) :
 - [x] **L3-f** AGENTS.md réaligné (seule écriture : le magasin de Silene) ; générateur de 250 000 notices, rapport de performance et job CI de nuit (I-14) ; TST-16. — 4c136e7, f2e25d9, cc23a4d
   Écarts : (1) le banc est `python -m app.perf` (dans le paquet, typé et testé) ; le rapport enregistré (`docs/perf/mirror-250k-2026-12.md`) vient d'un conteneur à 4 vCPU, 2 min de charge et non 10 : la mesure de référence reste humaine (L8) ; (2) la première mesure a trouvé un classement `bm25` en sous-requête corrélée (p95 > 27 s), corrigé dans le même sous-lot ; (3) les points d'entrée d'import hérités qui écrivaient dans un moteur (`run_import`, `ingest*`) sont supprimés, leurs limites de pages et de durée (P3.9) passent à `harvest_pages` ; (4) à froid, une recherche à facettes sur un mot présent dans presque tout le corpus reste lente (p95 ≈ 3 s) : le total et les facettes sont exacts.
 
-**Bilan L3.** Suite complète verte (ruff, format, mypy, pytest : 1440 réussis, 66 sautés, couverture 90 %) ; suites sur moteurs réels vertes sur Elasticsearch 8.15.3 et OpenSearch 2.19.8 (66 tests chacune) ; doc de compatibilité régénérée (magasin, fichiers et OAI-PMH en `experimental`). Critères d'acceptation :
+**Bilan L3.** Suite complète verte (ruff, format, mypy, pytest : 1487 réussis, 66 sautés, couverture 90,4 % après les corrections de revue) ; suites sur moteurs réels vertes sur Elasticsearch 8.15.3 et OpenSearch 2.19.8 (66 tests chacune) ; doc de compatibilité régénérée (magasin, fichiers et OAI-PMH en `experimental`). Critères d'acceptation :
 - TST-16 : synchronisation coupée en pleine moisson reprise au checkpoint, compteurs justes et sans doublon, génération à moitié écrite jamais visible ; incrémental répété sans effet ; tombstones réservés aux identifiants servis (`tests/security/test_v1_l3_sync.py`) ;
 - performance §15.1 mesurée sur 250 000 notices synthétiques avec rapport (`docs/perf/mirror-250k-2026-12.md`) : p95 à chaud 88 ms (simple) et 201 ms (facettes), 0 erreur, sur un conteneur à 4 vCPU ; la mesure sur le poste de référence reste **BLOQUÉ (humain)** (L8) ;
 - une génération à moitié écrite n'est jamais visible (activation atomique, tests L3-a et TST-16).
@@ -252,6 +252,18 @@ Sous-lots (boucle autonome) :
 - l'OAI sur le magasin rend tout le point d'accès indisponible (503) pendant une reconstruction ou une suspension, plutôt qu'une liste partielle ;
 - le total et les facettes restent exacts : une requête à froid sur un mot quasi universel coûte environ 3 s à 250 000 notices ;
 - les tests du banc lancent un vrai `uvicorn` (quelques secondes) pour couvrir le chemin complet.
+
+Revue indépendante (Opus, plage `61527d4..b092639`) : 6 constats importants, 6 mineurs, tous corrigés (commit de corrections de revue L3) :
+- importants :
+  - un rechargement de configuration reconstruisait l'exécuteur de jobs pendant un job (job marqué interrompu, exécutable deux fois) : un exécuteur par processus, reprise au démarrage une seule fois ;
+  - un datestamp pouvait reculer quand un incrémental modifiait une notice pendant la construction d'un complet : l'activation ne garde un datestamp que si la génération précédente le montre encore, et une source ayant un job inachevé ou reprenable en refuse un autre (`409 source_busy`, aussi pour le téléversement) ;
+  - le filigrane d'écriture était effacé avant le COMMIT ;
+  - fuite : `served_ids` se remplissait hors publication, donc une notice privée puis exclue devenait un tombstone public ; désormais seul ce qui devient visible pendant que la publication est ouverte est « servi » ;
+  - fuite : un `upsert` de fichier continuait de servir une notice devenue privée : l'exclusion vaut suppression dans tous les modes (précision d'I-8 consignée) ;
+  - la reconstruction locale paginait par OFFSET : pagination par rowid ;
+- mineurs : identifiant public changé sans tombstone (tombstones par `public_id`), reprise lue dans la base d'état au lieu du magasin, lectures hors instantané (500 possible après une purge), `setSpec` absent des en-têtes OAI, empreinte confondant `True` et `"True"`, `stop()` sans pause, fichiers téléversés orphelins, suppression de source en course avec l'ordonnanceur, `Retry-After` manquant sur `store_busy`, `store_corrupt` non documenté, LIKE lent, page OAI recomptée à chaque reprise, `mirror.max_records` par génération.
+
+Mesures après correction, à 250 000 notices : la transaction d'activation dure environ 3 s ; la purge de l'ancienne génération (54 s) se fait par lots après la bascule, sans bloquer les lectures ; une page OAI reprise passe d'environ 0,45 s à environ 18 ms avec les deux index ajoutés. Choix fait pendant les corrections : un job interrompu peut être annulé, pour libérer sa source sans le reprendre.
 
 ## L4 — Tranche verticale Omeka S
 

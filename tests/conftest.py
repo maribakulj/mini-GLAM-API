@@ -44,6 +44,13 @@ def reset_container(tmp_path, monkeypatch) -> None:
     # contaminate the container rebuild performed by the next test.
     for var in _LEAKY_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
+    # The container keeps one job executor for its life (a reload never
+    # replaces it): each test starts from a fresh one, stopped first so the
+    # previous test's job ends against its own state database.
+    previous_jobs = container._jobs
+    container._jobs = None
+    if previous_jobs is not None:
+        previous_jobs.stop(timeout=1.0)
     # Any configuration a test builds from scratch resolves its state
     # database to this test's own file: a reload must never reach a store
     # shared with other tests or xdist workers.

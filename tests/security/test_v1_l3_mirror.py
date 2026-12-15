@@ -46,6 +46,8 @@ def _record(rid: str, title: str, **extra: Any) -> dict[str, Any]:
 @pytest.fixture
 def store(tmp_path: Path) -> Iterator[MirrorStore]:
     s = MirrorStore(tmp_path / "mirror.sqlite3")
+    # What these tests activate is served, unless a test says otherwise.
+    s.sync_serving(True)
     yield s
     s.close()
 
@@ -529,3 +531,122 @@ def test_retiring_a_source_leaves_a_tombstone_for_what_it_served(
         .fetchone()[0]
         == 0
     )
+
+
+# ---------------------------------------------------------------------------
+# L3 review: datestamps, the watermark and what may leave a tombstone
+# ---------------------------------------------------------------------------
+
+
+def test_a_record_changed_in_place_while_a_generation_builds_is_dated_forward(
+    store: MirrorStore, writer: MirrorWriter
+) -> None:
+    """DP-9: a datestamp never goes back, whatever the order of the jobs."""
+    first = _generation(store)
+    writer.apply(first, ChangeBatch(upserts=(CORPUS[0],)))
+    writer.activate(first)
+    # A full starts: record 1 is still what is published.
+    second = _generation(store)
+    writer.apply(second, ChangeBatch(upserts=(CORPUS[0],)))
+    # Meanwhile an incremental changes it in place.
+    time.sleep(0.002)
+    writer.apply(first, ChangeBatch(upserts=(_record("1", "Les Misérables (revu)"),)))
+    changed = _stamp(store, "1")
+    time.sleep(0.002)
+    writer.activate(second)
+    # The full shows the earlier content again: a change, dated now.
+    assert _stamp(store, "1") > changed
+    assert _stamp(store, "1") == store.generation(second.number).activated_at
+
+
+class _Recording:
+    """The write connection, noting the watermark when the commit runs."""
+
+    def __init__(self, conn: Any, store: MirrorStore, seen: list[str | None]) -> None:
+        self._conn = conn
+        self._store = store
+        self._seen = seen
+
+    def execute(self, sql: str, *args: Any) -> Any:
+        if sql == "COMMIT":
+            self._seen.append(self._store.low_watermark())
+        return self._conn.execute(sql, *args)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._conn, name)
+
+
+def test_the_watermark_holds_until_the_commit(store: MirrorStore, writer: MirrorWriter) -> None:
+    """DP-9: an OAI list must not pass a transaction not yet committed."""
+    seen: list[str | None] = []
+    store._writer = _Recording(store._writer, store, seen)  # type: ignore[assignment]
+    gen = _generation(store)
+    writer.apply(gen, ChangeBatch(upserts=(CORPUS[0],)))
+    assert seen and all(mark is not None for mark in seen)
+    assert store.low_watermark() is None
+
+
+def _trace(store: MirrorStore) -> set[str]:
+    ids = {r[0] for r in store.reader().execute("SELECT public_id FROM tombstones")}
+    return ids | {r[0] for r in store.reader().execute("SELECT public_id FROM served_ids")}
+
+
+def test_what_was_never_published_leaves_no_tombstone(
+    store: MirrorStore, writer: MirrorWriter
+) -> None:
+    """I-7 canary: a record activated while nothing is served is not served."""
+    store.sync_serving(False)
+    gen = _generation(store)
+    writer.apply(gen, ChangeBatch(upserts=(CORPUS[0], CORPUS[1])))
+    writer.activate(gen)
+    writer.apply(gen, ChangeBatch(upserts=(_record("p", "private draft"),)))
+    # Out of the scope before the publication ever opened.
+    writer.apply(gen, ChangeBatch(deletions=("2", "p")))
+    assert _trace(store) == set()
+    # Published: what is visible now is served from now on.
+    store.sync_serving(True)
+    assert {r[0] for r in store.reader().execute("SELECT public_id FROM served_ids")} == {"rec-1"}
+    # Suspended: a deletion of what was served still leaves its tombstone.
+    store.sync_serving(False)
+    writer.apply(gen, ChangeBatch(deletions=("1",)))
+    gone = store.reader().execute("SELECT public_id FROM tombstones")
+    assert [r[0] for r in gone] == ["rec-1"]
+
+
+def test_a_new_generation_activated_unpublished_is_not_served(
+    store: MirrorStore, writer: MirrorWriter
+) -> None:
+    store.sync_serving(False)
+    first = _generation(store)
+    writer.apply(first, ChangeBatch(upserts=(CORPUS[0], CORPUS[1])))
+    writer.activate(first)
+    second = _generation(store)
+    writer.apply(second, ChangeBatch(upserts=(CORPUS[0],)))
+    writer.activate(second)
+    assert _trace(store) == set()
+
+
+def test_a_changed_public_id_leaves_a_tombstone_for_the_old_one(
+    store: MirrorStore, writer: MirrorWriter
+) -> None:
+    gen = _generation(store)
+    writer.apply(gen, ChangeBatch(upserts=(CORPUS[0], CORPUS[1])))
+    writer.activate(gen)
+    # In place: record 1 now publishes another identifier.
+    moved = _record("1", "Les Misérables")
+    moved["record"]["id"] = "rec-1-bis"
+    writer.apply(gen, ChangeBatch(upserts=(moved,)))
+    gone = [r[0] for r in store.reader().execute("SELECT public_id FROM tombstones")]
+    assert gone == ["rec-1"]
+    # In a new generation: record 2 does the same.
+    renamed = _record("2", "Notre-Dame de Paris")
+    renamed["record"]["id"] = "rec-2-bis"
+    second = _generation(store)
+    writer.apply(second, ChangeBatch(upserts=(moved, renamed)))
+    writer.activate(second)
+    gone = [r[0] for r in store.reader().execute("SELECT public_id FROM tombstones ORDER BY 1")]
+    assert gone == ["rec-1", "rec-2"]
+    # The identifier comes back: its tombstone goes.
+    writer.apply(second, ChangeBatch(upserts=(CORPUS[1],)))
+    gone = [r[0] for r in store.reader().execute("SELECT public_id FROM tombstones ORDER BY 1")]
+    assert gone == ["rec-1", "rec-2-bis"]

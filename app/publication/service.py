@@ -156,6 +156,8 @@ def apply_config(
     if assessment is not None:
         container.support_assessment = level_check.record(assessment)
     if candidate.mirror_mode:
+        # What is visible from now on is served, or no longer (I-7).
+        container.mirror_store.sync_serving(candidate.publication.status in SERVING_STATUSES)
         _maintain_mirror()
     return [i for i in issues if not i.blocking]
 

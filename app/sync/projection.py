@@ -44,7 +44,8 @@ def projection_spec(config: AppConfig) -> dict[str, Any]:
         "visibility": {
             "strategy": visibility.strategy,
             "field": visibility.field,
-            "values": [str(v) for v in visibility.values],
+            # As JSON: ``True`` and ``"True"`` select different records.
+            "values": visibility.model_dump(mode="json")["values"],
         },
         "collections": [
             {

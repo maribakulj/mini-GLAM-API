@@ -12,7 +12,9 @@ mirror mode only:
   deadline the publication is suspended (``suspend()`` with its reason,
   as at support level D), and resuming is refused until a ``full`` ran.
 
-Nothing is queued for a source that already has an unfinished job.
+Nothing is queued for a source that already has an unfinished job, or a
+resumable one building a new generation; the check and the submit hold the
+executor's ``sources_lock``, as a source deletion does.
 """
 
 from __future__ import annotations
@@ -119,7 +121,9 @@ def source_states(
 
 
 def _busy_sources(jobs: JobExecutor) -> set[str]:
-    return {j.source_id for j in jobs.repository.unfinished()}
+    from app.sync.task import NEW_GENERATION_MODES
+
+    return {j.source_id for j in jobs.repository.blocking(None, NEW_GENERATION_MODES)}
 
 
 def maintain(
@@ -141,6 +145,28 @@ def maintain(
     if not config.mirror_mode:
         return []
     moment = now or datetime.now(timezone.utc)
+    with jobs.sources_lock:
+        queued = _queue(
+            config, store, jobs, sources=sources, submit_full=submit_full, moment=moment
+        )
+    if (
+        expired_generations(config, store.active_generations(), now=moment)
+        and config.publication.status in SERVING_STATUSES
+    ):
+        suspend(SUSPENSION_REASON)
+    return queued
+
+
+def _queue(
+    config: AppConfig,
+    store: MirrorStore,
+    jobs: JobExecutor,
+    *,
+    sources: dict[int, Any],
+    submit_full: Any,
+    moment: datetime,
+) -> list[int]:
+    """What :func:`maintain` queues, under the executor's ``sources_lock``."""
     generations = store.active_generations()
     busy = _busy_sources(jobs)
     spec = projection_spec(config)
@@ -177,11 +203,6 @@ def maintain(
                 queued.append(int(submit_full(source).id))
         except AppError:
             logger.exception("mirror_maintenance_submit_failed", extra={"source": gen.source_id})
-    if (
-        expired_generations(config, store.active_generations(), now=moment)
-        and config.publication.status in SERVING_STATUSES
-    ):
-        suspend(SUSPENSION_REASON)
     return queued
 
 

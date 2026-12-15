@@ -22,9 +22,9 @@ only supported metadataPrefix:
 * ``GetRecord`` — one record by OAI identifier.
 
 ``ListRecords`` / ``ListIdentifiers`` support **resumption tokens**
-(OAI-PMH §3.5). The token encodes the adapter cursor + the metadata
-prefix; no server state is kept — harvesters can pause / resume across
-process restarts.
+(OAI-PMH §3.5). The token encodes the adapter cursor, the metadata
+prefix and the list size counted on the first page; no server state is
+kept — harvesters can pause / resume across process restarts.
 
 All error surfaces follow OAI-PMH §3.6: the verb-level errors
 (``badVerb``, ``badArgument``, ``cannotDisseminateFormat``,
@@ -35,9 +35,9 @@ returning HTTP 4xx confuses the older tools.
 
 On Silene's own store (decision I-15) the provider lists records and
 deletions by commit datestamp (``deletedRecord=persistent``), every list
-includes the deletions, sets included, a list never passes a write
-transaction still open, and the whole endpoint answers 503 while the
-store must not serve.
+includes the deletions, sets included, a header names the published sets
+of its record, a list never passes a write transaction still open, and
+the whole endpoint answers 503 while the store must not serve.
 """
 
 from __future__ import annotations
@@ -239,6 +239,8 @@ class _Token:
     expires: int = 0
     context: str = ""
     set_: str | None = None
+    # completeListSize, counted on the first page only.
+    total: int = 0
 
     @staticmethod
     def _sign(body: str) -> str:
@@ -259,6 +261,7 @@ class _Token:
             "e": self.expires,
             "c": self.context,
             "s": self.set_,
+            "n": self.total,
         }
         body = _b64(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
         return f"{TOKEN_VERSION}.{body}.{self._sign(body)}"
@@ -274,6 +277,9 @@ class _Token:
             return None
         try:
             payload = json.loads(_unb64(body).decode("utf-8"))
+            total = payload["n"]
+            if not isinstance(total, int) or isinstance(total, bool):
+                return None
             token = cls(
                 verb=str(payload["v"]),
                 metadata_prefix=str(payload["m"]),
@@ -285,6 +291,7 @@ class _Token:
                 expires=int(payload["e"]),
                 context=str(payload["c"]),
                 set_=payload["s"],
+                total=total,
             )
         except (ValueError, KeyError, TypeError, UnicodeDecodeError):
             return None
@@ -293,6 +300,7 @@ class _Token:
             or token.context != context
             or token.expires <= int(now.timestamp())
             or token.offset < 0
+            or token.total < 0
             or not _SECOND_RE.match(token.bound)
             or not _search_after_is_well_formed(token.search_after)
             or not (
@@ -433,6 +441,8 @@ def _error(*, request_url: str, verb: str, params: dict[str, str], code: str, me
 # records inside it before answering 503 (I-15).
 COMMIT_WAIT_SECONDS = 5.0
 _COMMIT_POLL_SECONDS = 0.05
+# What a ``503 store_busy`` asks a harvester to wait before retrying.
+STORE_BUSY_RETRY_SECONDS = 5
 
 
 def _mirror() -> MirrorAdapter | None:
@@ -474,6 +484,7 @@ def _wait_for_commits(
                 "store_busy",
                 "A synchronisation is committing records; retry later",
                 status_code=503,
+                headers={"Retry-After": str(STORE_BUSY_RETRY_SECONDS)},
             )
         time.sleep(_COMMIT_POLL_SECONDS)
 
@@ -490,6 +501,21 @@ class _BadCursor(Exception):
     """A signed token whose cursor does not fit the store's list."""
 
 
+def _store_cursor(search_after: list[Any]) -> tuple[str, str, int]:
+    """``(datestamp, id, gone)`` from a token, or :class:`_BadCursor`."""
+    if len(search_after) != 3:
+        raise _BadCursor
+    stamp, public_id, gone = search_after
+    if (
+        not isinstance(stamp, str)
+        or not isinstance(public_id, str)
+        or isinstance(gone, bool)
+        or gone not in (0, 1)
+    ):
+        raise _BadCursor
+    return stamp, public_id, int(gone)
+
+
 def _harvest_mirror(
     adapter: MirrorAdapter,
     *,
@@ -499,33 +525,45 @@ def _harvest_mirror(
     search_after: list[Any] | None,
     page_size: int,
 ) -> _Page:
-    """One page of records and deletions from the store, by commit datestamp."""
+    """One page of records and deletions from the store, by commit datestamp.
+
+    The list is counted on its first page only (``total`` is ``None`` on
+    a resumed page: the token carries it).
+    """
     window = OaiWindow(
         until_exclusive=_store_instant(until_exclusive),
         from_inclusive=_store_instant(from_inclusive) if from_inclusive else None,
         collection=collection,
     )
-    after = None
-    if search_after is not None:
-        if len(search_after) != 3:
-            raise _BadCursor
-        stamp, public_id, gone = search_after
-        after = (str(stamp), str(public_id), int(gone))
+    after = _store_cursor(search_after) if search_after is not None else None
     page_size = max(1, min(MAX_PAGE_SIZE, page_size))
     found, total = oai_entries(
-        adapter, container.publication.scope(), window, after=after, limit=page_size + 1
+        adapter,
+        container.publication.scope(),
+        window,
+        after=after,
+        limit=page_size + 1,
+        count=after is None,
     )
     items = found[:page_size]
     next_after = list(items[-1].cursor) if len(found) > page_size else None
+    published = [spec for spec, _ in _published_sets()]
     entries = [
         _Entry(
             local_id=e.public_id,
             record=_map(e.record) if e.record is not None else None,
             datestamp=_oai_second(e.datestamp),
+            sets=_sets_of(e.collections, published),
         )
         for e in items
     ]
     return _Page(entries=entries, next_after=next_after, total=total)
+
+
+def _sets_of(collections: tuple[str, ...], published: list[str]) -> tuple[str, ...]:
+    """The published sets among a record's collections, in the published order."""
+    held = set(collections)
+    return tuple(spec for spec in published if spec in held)
 
 
 # ---------------------------------------------------------------------------
@@ -616,13 +654,17 @@ class _Entry:
     local_id: str
     record: dict[str, Any] | None
     datestamp: str
+    # setSpec of the published collections the record belongs to (store
+    # only; a deletion keeps no collection, I-7).
+    sets: tuple[str, ...] = ()
 
 
 @dataclass
 class _Page:
     entries: list[_Entry]
     next_after: list[Any] | None
-    total: int
+    # ``None``: not counted again (a resumed page on the store).
+    total: int | None
 
 
 def _harvest(
@@ -682,7 +724,8 @@ def _record_block(
         f"<header{status}>"
         f"<identifier>{_esc(_identifier_for(entry.local_id, base_id=base_id))}</identifier>"
         f"<datestamp>{_esc(entry.datestamp)}</datestamp>"
-        "</header>"
+        + "".join(f"<setSpec>{_esc(spec)}</setSpec>" for spec in entry.sets)
+        + "</header>"
     )
     if headers_only:
         return header
@@ -826,6 +869,7 @@ def _verb_list(
     search_after: list[Any] | None = None
     until_bound: str | None = None
     offset = 0
+    list_size = 0
     now = _utcnow()
     if resumption:
         token = _Token.decode(resumption, verb=verb, context=_list_context(), now=now)
@@ -840,7 +884,7 @@ def _verb_list(
         metadata_prefix = token.metadata_prefix
         search_after = token.search_after
         from_raw, until_raw = token.from_, token.until
-        until_bound, offset = token.bound, token.offset
+        until_bound, offset, list_size = token.bound, token.offset, token.total
         set_spec = token.set_
     from_dt = _parse_oai_date(from_raw, end_of_day=False) if from_raw else None
     until_dt = _parse_oai_date(until_raw, end_of_day=True) if until_raw else None
@@ -958,8 +1002,10 @@ def _verb_list(
         )
         for entry in page.entries
     )
+    if page.total is not None:
+        list_size = page.total
     wrapper = "ListRecords" if verb == "ListRecords" else "ListIdentifiers"
-    attrs = f' completeListSize="{int(page.total)}" cursor="{int(offset)}"'
+    attrs = f' completeListSize="{int(list_size)}" cursor="{int(offset)}"'
     resumption_xml = ""
     if page.next_after is not None:
         expires = now.replace(microsecond=0) + TOKEN_TTL
@@ -974,6 +1020,7 @@ def _verb_list(
             expires=int(expires.timestamp()),
             context=_list_context(),
             set_=set_spec,
+            total=list_size,
         ).encode()
         resumption_xml = (
             f'<resumptionToken expirationDate="{_iso(expires)}"{attrs}>'
@@ -1011,6 +1058,7 @@ def _lookup_oai_record(identifier: str) -> _Entry | None:
             local_id=found.public_id,
             record=_map(found.record) if found.record is not None else None,
             datestamp=_oai_second(found.datestamp),
+            sets=_sets_of(found.collections, [spec for spec, _ in _published_sets()]),
         )
     raw = container.adapter.get_record(record_id, container.publication.scope())
     if raw is None:

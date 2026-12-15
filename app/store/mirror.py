@@ -34,6 +34,9 @@ PURGE_BATCH = 2_000
 # Quarantine rows kept per generation (MAP-04).
 QUARANTINE_CAP = 10_000
 
+# The reserved value field holding a document's collections.
+COLLECTION_FIELD = "@collection"
+
 
 def now_iso() -> str:
     """UTC, millisecond precision, sortable as text."""
@@ -81,6 +84,10 @@ class MirrorStore:
         self.closed = False
         # Start of the write transaction in progress (DP-9 watermark).
         self.transaction_time: str | None = None
+        # Whether the publication is open: what becomes visible while it is
+        # is served, and only what was served may leave a tombstone (I-7).
+        # Closed until told otherwise (:meth:`sync_serving`): fail closed.
+        self.serving = False
 
     # -- connections -------------------------------------------------------
 
@@ -109,12 +116,15 @@ class MirrorStore:
             self.transaction_time = now_iso()
             try:
                 yield self._writer
+                self._writer.execute("COMMIT")
             except BaseException:
-                self._writer.execute("ROLLBACK")
+                if self._writer.in_transaction:
+                    self._writer.execute("ROLLBACK")
                 raise
             finally:
+                # Only once committed (or rolled back): until then an OAI
+                # list must stay below this transaction (DP-9).
                 self.transaction_time = None
-            self._writer.execute("COMMIT")
 
     def low_watermark(self) -> str | None:
         """Start time of the write transaction in progress, if any (DP-9).
@@ -290,37 +300,26 @@ class MirrorStore:
                 "UPDATE generations SET state = 'active', activated_at = ? WHERE gen_id = ?",
                 (self.transaction_time, gen_id),
             )
-            # What becomes visible now is dated now (DP-9): a harvester that
-            # listed before the switch would otherwise never see records
-            # written while the generation was built. Records carried over
-            # unchanged kept their earlier datestamp; the others wait with
-            # an empty one (the writer's PENDING_DATESTAMP).
+            self._date_revealed(conn, gen_id, previous["gen_id"] if previous else None)
+            # Served before, absent now (or under another identifier):
+            # deleted (I-7). Only what was served may leave a tombstone; an
+            # earlier tombstone keeps its date.
             conn.execute(
-                "UPDATE documents SET datestamp = ? WHERE gen_id = ? AND datestamp = ''",
-                (self.transaction_time, gen_id),
-            )
-            # Served before, absent now: deleted (I-7). Only identifiers an
-            # activated generation served can leave a tombstone; an earlier
-            # tombstone keeps its date.
-            conn.execute(
-                "INSERT INTO tombstones (source_id, source_record_id, public_id, deleted_at) "
-                "SELECT s.source_id, s.source_record_id, s.public_id, ? FROM served_ids s "
+                "INSERT INTO tombstones (public_id, source_id, source_record_id, deleted_at) "
+                "SELECT s.public_id, s.source_id, s.source_record_id, ? FROM served_ids s "
                 "WHERE s.source_id = ? AND NOT EXISTS (SELECT 1 FROM documents d "
-                "WHERE d.gen_id = ? AND d.source_id = s.source_id "
-                "AND d.source_record_id = s.source_record_id) "
-                "ON CONFLICT (source_id, source_record_id) DO NOTHING",
+                "WHERE d.gen_id = ? AND d.public_id = s.public_id) "
+                "ON CONFLICT (public_id) DO NOTHING",
                 (self.transaction_time, source_id, gen_id),
             )
+            # What is visible again is no longer deleted.
             conn.execute(
-                "DELETE FROM tombstones WHERE source_id = ? AND source_record_id IN "
-                "(SELECT source_record_id FROM documents WHERE gen_id = ?)",
-                (source_id, gen_id),
-            )
-            conn.execute(
-                "INSERT OR REPLACE INTO served_ids (source_id, source_record_id, public_id) "
-                "SELECT source_id, source_record_id, public_id FROM documents WHERE gen_id = ?",
+                "DELETE FROM tombstones WHERE public_id IN "
+                "(SELECT public_id FROM documents WHERE gen_id = ?)",
                 (gen_id,),
             )
+            if self.serving:
+                self._record_served(conn, gen_id)
             retired = int(previous["gen_id"]) if previous is not None else None
             if retired is not None:
                 conn.execute(
@@ -329,6 +328,54 @@ class MirrorStore:
         if retired is not None:
             self.purge(retired)
         return retired
+
+    def _date_revealed(self, conn: sqlite3.Connection, gen_id: int, previous: int | None) -> None:
+        """Date what ``gen_id`` reveals, at its activation (DP-9).
+
+        The writer kept the datestamp of a record whose public content was
+        the one published when it was written; any other waits undated. A
+        kept datestamp holds only if the previous generation still shows it:
+        a datestamp moves on with every change of content, so the same one
+        means the same content. Anything else (new, changed, or changed in
+        place while ``gen_id`` was built) is dated now: a datestamp never
+        goes back.
+        """
+        conn.execute(
+            "UPDATE documents SET datestamp = ? WHERE gen_id = ? AND (datestamp = '' "
+            "OR NOT EXISTS (SELECT 1 FROM documents o WHERE o.gen_id = ? "
+            "AND o.source_id = documents.source_id "
+            "AND o.source_record_id = documents.source_record_id "
+            "AND o.datestamp = documents.datestamp))",
+            (self.transaction_time, gen_id, previous if previous is not None else -1),
+        )
+
+    @staticmethod
+    def _record_served(conn: sqlite3.Connection, gen_id: int | None) -> None:
+        """Note as served the documents of ``gen_id``, or of every active generation."""
+        conn.execute(
+            "INSERT INTO served_ids (source_id, public_id, source_record_id) "
+            "SELECT source_id, public_id, source_record_id FROM documents "
+            "WHERE gen_id IN (SELECT gen_id FROM active_generation "
+            "WHERE ?1 IS NULL OR gen_id = ?1) "
+            "ON CONFLICT (source_id, public_id) DO UPDATE "
+            "SET source_record_id = excluded.source_record_id",
+            (gen_id,),
+        )
+
+    def sync_serving(self, serving: bool) -> None:
+        """Tell the store whether the publication is open (I-7).
+
+        Opening it marks as served everything visible now; while it is
+        closed, what is written or revealed is not served, and leaves no
+        tombstone if it goes before the publication opens.
+        """
+        with self._write_lock:
+            if serving == self.serving:
+                return
+            if serving:
+                with self.write() as conn:
+                    self._record_served(conn, None)
+            self.serving = serving
 
     def _quarantine_contested(self, conn: sqlite3.Connection, gen_id: int, source_id: str) -> None:
         """Move out of ``gen_id`` the ids another source already publishes.
@@ -373,9 +420,9 @@ class MirrorStore:
         """
         with self.write() as conn:
             conn.execute(
-                "INSERT INTO tombstones (source_id, source_record_id, public_id, deleted_at) "
-                "SELECT source_id, source_record_id, public_id, ? FROM served_ids "
-                "WHERE source_id = ? ON CONFLICT (source_id, source_record_id) DO NOTHING",
+                "INSERT INTO tombstones (public_id, source_id, source_record_id, deleted_at) "
+                "SELECT public_id, source_id, source_record_id, ? FROM served_ids "
+                "WHERE source_id = ? ON CONFLICT (public_id) DO NOTHING",
                 (self.transaction_time, source_id),
             )
             conn.execute("DELETE FROM served_ids WHERE source_id = ?", (source_id,))

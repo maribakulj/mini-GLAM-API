@@ -1268,7 +1268,8 @@ Le système doit toujours répondre avec un code métier stable.
 - `resync_required` (une synchronisation incrémentale ou par ajout refuse une génération d'une autre projection, décision I-15)
 - `projection_changed` (la publication a changé pendant la synchronisation, décision I-15)
 - `visibility_stale` (la visibilité d'une source n'a pas été revérifiée à temps : reprise et publication refusées, décision I-15)
-- `store_busy` (503 : une liste OAI-PMH attend plus de 5 s une synchronisation en cours de validation, décision I-15)
+- `store_busy` (503 + `Retry-After` : une liste OAI-PMH attend plus de 5 s une synchronisation en cours de validation, décision I-15)
+- `store_corrupt` (500 : plusieurs enregistrements publiés du magasin partagent un identifiant ; l'invariant d'un enregistrement par identifiant est rompu et aucun n'est choisi en silence, décision I-15)
 - `upload_required` (une source fichier se synchronise par téléversement)
 - `run_required` (une source OAI-PMH se synchronise en la lançant, pas par téléversement)
 - `source_busy` (suppression d'une source dont un job n'est pas terminé, décision I-15)
@@ -1304,7 +1305,7 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 - `429` → `quota_exceeded`
 - `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`, `bad_resumption_token`
 - `503` → `publication_changed` (`Retry-After: 1`), `backend_unavailable`, `backend_quota_exceeded`, `security_undetermined`, `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
-- `500` → `internal_error`
+- `500` → `internal_error`, `store_corrupt`
 
 ---
 

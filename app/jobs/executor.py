@@ -14,7 +14,12 @@
 * a job found ``running`` or ``validating`` at start-up was cut off: it
   becomes ``failed`` with ``error_code = "interrupted"`` and can be
   resumed from its checkpoint (the mirror holds the authoritative one,
-  with the data, D-1);
+  with the data, D-1), or cancelled. This recovery runs once, when the
+  process builds its one executor; an interrupted upload job loses its
+  file then (``error_code = "upload_interrupted"``, not resumable);
+* stopping the executor pauses the running job at its next check;
+* a job may own an uploaded file (``params``: ``file_path`` and
+  ``uploaded``): it is removed as soon as the job can no longer resume;
 * a partial failure (some records rejected) is told apart from a full
   success (``partial``).
 
@@ -23,10 +28,12 @@ A task is registered per kind and implements :class:`Task`.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
+import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Literal, Protocol
@@ -42,15 +49,22 @@ JobState = Literal[
 TERMINAL: frozenset[str] = frozenset({"activated", "failed", "cancelled"})
 MAX_ERRORS = 20
 
-# §10.2, plus resume (paused -> queued) and resume after interruption
-# (failed -> queued, only with error_code "interrupted").
+# Error code of a job cut off by the end of its process: it may resume.
+INTERRUPTED = "interrupted"
+# Error code of an upload job cut off by the end of its process: its file is
+# gone, it cannot resume (the operator uploads the file again).
+UPLOAD_INTERRUPTED = "upload_interrupted"
+
+# §10.2, plus resume (paused -> queued) and, only with error_code
+# "interrupted", resume after interruption (failed -> queued) or giving it
+# up (failed -> cancelled).
 TRANSITIONS: dict[str, frozenset[str]] = {
     "queued": frozenset({"running", "cancelled"}),
     "running": frozenset({"validating", "paused", "failed", "cancelled"}),
     "paused": frozenset({"queued", "cancelled"}),
     "validating": frozenset({"ready", "failed"}),
     "ready": frozenset({"activated", "cancelled"}),
-    "failed": frozenset({"queued"}),
+    "failed": frozenset({"queued", "cancelled"}),
     "activated": frozenset(),
     "cancelled": frozenset(),
 }
@@ -96,16 +110,35 @@ class Job:
             "errors": list(self.errors),
             "error_code": self.error_code,
             "partial": self.partial,
-            "resumable": self.state == "paused"
-            or (self.state == "failed" and self.error_code == "interrupted"),
+            "resumable": self.resumable,
         }
+
+    @property
+    def resumable(self) -> bool:
+        """Paused, or cut off by the end of its process (resumes at its checkpoint)."""
+        return self.state == "paused" or (self.state == "failed" and self.error_code == INTERRUPTED)
+
+    @property
+    def upload_path(self) -> str | None:
+        """The uploaded file this job owns, if any (removed when it ends)."""
+        path = self.params.get("file_path")
+        return str(path) if path and self.params.get("uploaded") else None
 
 
 class JobRepository:
-    """The ``jobs`` table of the state database."""
+    """The ``jobs`` table of the state database.
 
-    def __init__(self, store: SQLiteStore) -> None:
-        self.store = store
+    ``store`` may be a callable: the repository then follows the live state
+    store across configuration reloads (one executor per process).
+    """
+
+    def __init__(self, store: SQLiteStore | Callable[[], SQLiteStore]) -> None:
+        self._store_ref = store
+
+    @property
+    def store(self) -> SQLiteStore:
+        ref = self._store_ref
+        return ref if isinstance(ref, SQLiteStore) else ref()
 
     @staticmethod
     def _job(row: Any) -> Job:
@@ -183,6 +216,27 @@ class JobRepository:
         rows = self.store._connect().execute(f"{sql} ORDER BY id", params)
         return [self._job(r) for r in rows]
 
+    def blocking(self, source_id: str | None, resumable_modes: Collection[str]) -> list[Job]:
+        """Jobs that keep ``source_id`` (or any source) from taking another write job.
+
+        Every unfinished job, and every job interrupted with a partial new
+        generation (``params.mode`` in ``resumable_modes``, a checkpoint or
+        a generation recorded): resuming it must not race a newer one.
+        """
+        out = self.unfinished(source_id)
+        sql = "SELECT * FROM jobs WHERE state = 'failed' AND error_code = ?"
+        params: list[Any] = [INTERRUPTED]
+        if source_id is not None:
+            sql += " AND source_id = ?"
+            params.append(source_id)
+        for row in self.store._connect().execute(f"{sql} ORDER BY id", params):
+            job = self._job(row)
+            if job.params.get("mode") in resumable_modes and (
+                job.checkpoint is not None or job.generation is not None
+            ):
+                out.append(job)
+        return sorted(out, key=lambda j: j.id)
+
     def next_queued(self) -> Job | None:
         row = (
             self.store._connect()
@@ -196,9 +250,7 @@ class JobRepository:
         conn = self.store._connect()
         job = self.get(job_id)
         allowed = TRANSITIONS[job.state]
-        if target not in allowed or (
-            job.state == "failed" and target == "queued" and job.error_code != "interrupted"
-        ):
+        if target not in allowed or (job.state == "failed" and job.error_code != INTERRUPTED):
             raise AppError(
                 "conflict",
                 f"Job {job_id} is {job.state}: it cannot become {target}",
@@ -251,12 +303,26 @@ class JobRepository:
         ]
         for job_id in rows:
             conn.execute(
-                "UPDATE jobs SET state = 'failed', error_code = 'interrupted', ended_at = ? "
-                "WHERE id = ?",
-                (_now(), job_id),
+                "UPDATE jobs SET state = 'failed', error_code = ?, ended_at = ? WHERE id = ?",
+                (INTERRUPTED, _now(), job_id),
             )
         conn.commit()
         return rows
+
+    def upload_lost(self, job_id: int) -> None:
+        """An interrupted upload job whose file was removed: it cannot resume."""
+        job = self.get(job_id)
+        errors = [
+            *job.errors,
+            {"code": UPLOAD_INTERRUPTED, "message": "Interrupted: upload the file again"},
+        ][:MAX_ERRORS]
+        conn = self.store._connect()
+        conn.execute(
+            "UPDATE jobs SET error_code = ?, errors = ? WHERE id = ? AND state = 'failed' "
+            "AND error_code = ?",
+            (UPLOAD_INTERRUPTED, json.dumps(errors, sort_keys=True), job_id, INTERRUPTED),
+        )
+        conn.commit()
 
 
 class JobStopped(Exception):
@@ -333,19 +399,57 @@ class Task(Protocol):
 TaskFactory = Callable[[Job], Task]
 
 
-class JobExecutor:
-    """One worker thread, one write job at a time (I-4)."""
+def _discard_upload(job: Job) -> None:
+    """No raw copy of an upload outlives its job (I-8, SEC-04)."""
+    path = job.upload_path
+    if path is not None:
+        with contextlib.suppress(OSError):
+            os.remove(path)
 
-    def __init__(self, repository: JobRepository, *, start_thread: bool = True) -> None:
+
+class JobExecutor:
+    """One worker thread, one write job at a time (I-4).
+
+    Build one per process: the constructor recovers the jobs a previous
+    process left running (:meth:`JobRepository.interrupted_at_start`).
+    """
+
+    # Seconds :meth:`activate` waits for a running job before answering 409.
+    activate_wait: float = 5.0
+
+    def __init__(
+        self,
+        repository: JobRepository,
+        *,
+        start_thread: bool = True,
+        factories: Mapping[str, TaskFactory] | None = None,
+    ) -> None:
         self.repository = repository
-        self._factories: dict[str, TaskFactory] = {}
+        self._factories: dict[str, TaskFactory] = dict(factories or {})
         self._requests: dict[int, str] = {}
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._busy = threading.Lock()
+        self._current: int | None = None
         self._thread: threading.Thread | None = None
         self._start_thread = start_thread
-        self.recovered = repository.interrupted_at_start()
+        # Held while a source is checked for jobs then given one, or deleted
+        # (API, UI, scheduler, maintenance): the two never interleave.
+        self.sources_lock = threading.RLock()
+        self.recovered = self._recover()
+
+    def _recover(self) -> list[int]:
+        """Jobs cut off by the end of the previous process (once, at start)."""
+        recovered = self.repository.interrupted_at_start()
+        for job_id in recovered:
+            job = self.repository.get(job_id)
+            if job.upload_path is None:
+                continue
+            # The file is not kept for a resume: what was built is given up.
+            self._abandon(job)
+            _discard_upload(job)
+            self.repository.upload_lost(job_id)
+        return recovered
 
     # -- registration and submission ---------------------------------------
 
@@ -391,9 +495,11 @@ class JobExecutor:
         if job.state == "running":
             self._requests[job_id] = "cancelled"
             return job
-        if job.state in {"queued", "paused", "ready"}:
+        if job.state in {"queued", "paused", "ready"} or (
+            job.state == "failed" and job.error_code == INTERRUPTED
+        ):
             self._abandon(job)
-            return self.repository.transition(job_id, "cancelled")
+            return self._end(job_id, "cancelled")
         raise AppError(
             "conflict", f"Job {job_id} is {job.state}: it cannot be cancelled", status_code=409
         )
@@ -405,14 +511,32 @@ class JobExecutor:
         return job
 
     def activate(self, job_id: int) -> Job:
-        """Activate a ``ready`` job that waited for the operator."""
+        """Activate a ``ready`` job that waited for the operator.
+
+        Activation writes: it waits :attr:`activate_wait` seconds at most for
+        a running job, then answers ``409 executor_busy``.
+        """
         job = self.repository.get(job_id)
         if job.state != "ready":
             raise AppError("conflict", f"Job {job_id} is {job.state}, not ready", status_code=409)
-        with self._busy:
+        if not self._busy.acquire(timeout=self.activate_wait):
+            raise AppError(
+                "executor_busy",
+                "Another job is writing: activate this one once it has finished",
+                {"job_id": job_id},
+                status_code=409,
+            )
+        try:
+            job = self.repository.get(job_id)
+            if job.state != "ready":
+                raise AppError(
+                    "conflict", f"Job {job_id} is {job.state}, not ready", status_code=409
+                )
             ctx = JobContext(job, self.repository, self._requests)
             self._task(job).activate(ctx)
-            return self.repository.transition(job_id, "activated")
+            return self._end(job_id, "activated")
+        finally:
+            self._busy.release()
 
     # -- the worker --------------------------------------------------------
 
@@ -432,8 +556,12 @@ class JobExecutor:
                 self._wake.clear()
 
     def stop(self, timeout: float = 10.0) -> None:
+        """Stop the worker; the running job pauses at its next check (resumable)."""
         self._stop.set()
         self._wake.set()
+        current = self._current
+        if current is not None and self._requests.get(current) != "cancelled":
+            self._requests[current] = "paused"
         for job_id, state in list(self._requests.items()):
             if state != "cancelled":
                 self._requests[job_id] = "paused"
@@ -445,6 +573,13 @@ class JobExecutor:
         if factory is None:
             raise AppError("invalid_parameter", f"Unknown job kind: {job.kind}", status_code=400)
         return factory(job)
+
+    def _end(self, job_id: int, target: JobState, **fields: Any) -> Job:
+        """Transition ``job_id``; a job that can no longer resume loses its upload."""
+        job = self.repository.transition(job_id, target, **fields)
+        if job.state in TERMINAL and not job.resumable:
+            _discard_upload(job)
+        return job
 
     def _abandon(self, job: Job, task: Task | None = None) -> None:
         if task is None and job.kind not in self._factories:
@@ -465,6 +600,7 @@ class JobExecutor:
 
     def _run(self, job: Job) -> None:
         job = self.repository.transition(job.id, "running")
+        self._current = job.id
         ctx = JobContext(job, self.repository, self._requests)
         task: Task | None = None
         try:
@@ -476,11 +612,11 @@ class JobExecutor:
             self.repository.transition(job.id, "ready", partial=int(partial))
             if job.auto_activate:
                 task.activate(ctx)
-                self.repository.transition(job.id, "activated")
+                self._end(job.id, "activated")
         except JobStopped as stop:
             if stop.target == "cancelled":
                 self._abandon(self.repository.get(job.id), task)
-            self.repository.transition(job.id, stop.target)
+            self._end(job.id, stop.target)
         except Exception as exc:
             code = exc.code if isinstance(exc, AppError) else "job_failed"
             message = exc.message if isinstance(exc, AppError) else type(exc).__name__
@@ -491,6 +627,7 @@ class JobExecutor:
             # for the operator to activate again.
             if current.state in {"running", "validating"}:
                 self._abandon(current, task)
-                self.repository.transition(job.id, "failed", error_code=code)
+                self._end(job.id, "failed", error_code=code)
         finally:
+            self._current = None
             self._requests.pop(job.id, None)

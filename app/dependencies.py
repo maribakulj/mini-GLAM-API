@@ -324,18 +324,20 @@ class Container:
 
     @property
     def jobs(self) -> JobExecutor:
-        """The job executor (decision I-4), over the current state database.
+        """The job executor (decision I-4): one for the life of the container.
 
         Built on first use: jobs left ``running`` by a previous process
-        become ``failed (interrupted)`` then.
+        become ``failed (interrupted)`` then, once. Its repository follows
+        the live state database, so a configuration reload never replaces
+        it (nor interrupts, nor runs twice, the job it is running).
         """
         with self._reload_lock:
             current = self._jobs
-            if current is None or current.repository.store is not self.store:
-                if current is not None:
-                    current.stop(timeout=1.0)
-                current = JobExecutor(JobRepository(self.store))
-                current.register("mirror_sync", self._sync_task)
+            if current is None:
+                current = JobExecutor(
+                    JobRepository(lambda: self._state.store),
+                    factories={"mirror_sync": self._sync_task},
+                )
                 self._jobs = current
             return current
 
@@ -477,6 +479,16 @@ class Container:
             # sqlite_path, missing prod key…) raises here and leaves both
             # the YAML on disk and the live services untouched.
             new_state = _build_state(previous.config_manager, config=config, previous=previous)
+            if new_state.store.db_path != previous.store.db_path and self._jobs_unfinished():
+                # The executor follows the live state database: a job must
+                # not see its own record vanish into another one.
+                _close_adapter(new_state.adapter)
+                raise AppError(
+                    "jobs_unfinished",
+                    "A job is not finished: the state database (storage.sqlite_path) "
+                    "cannot move before it is",
+                    status_code=409,
+                )
             try:
                 previous.config_manager.save(config)
             except Exception:
@@ -499,6 +511,10 @@ class Container:
             # Release the orphaned httpx client so we don't leak FDs, but
             # only once the requests still using it are done (R2.14).
             _retire_adapter(previous.adapter)
+
+    def _jobs_unfinished(self) -> bool:
+        jobs = self._jobs
+        return jobs is not None and bool(jobs.repository.unfinished())
 
 
 def _retire_adapter(adapter: Any) -> None:

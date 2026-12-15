@@ -915,7 +915,7 @@ async def imports_run(request: Request, source_id: int) -> Response:
     if src is None:
         return _render_imports(request, error="Import source not found.", status_code=404)
     try:
-        job = submit_source(src)
+        job = await run_in_threadpool(submit_source, src)
     except AppError as exc:
         return _render_imports(request, error=exc.message, status_code=exc.status_code)
     return _render_imports(
@@ -936,8 +936,14 @@ async def imports_delete(request: Request, source_id: int) -> Response:
     csrf_error = await _enforce_csrf(request)
     if csrf_error is not None:
         return csrf_error
-    if not container.store.delete_import_source(source_id):
-        return _render_imports(request, error="Unknown source.", status_code=404)
+    from app.admin_api.imports import delete_import_source
+
+    try:
+        await run_in_threadpool(delete_import_source, source_id)
+    except AppError as exc:
+        if exc.status_code == 404:
+            return _render_imports(request, error="Unknown source.", status_code=404)
+        return _render_imports(request, error=exc.message, status_code=exc.status_code)
     return _render_imports(request, message="Source removed.")
 
 
