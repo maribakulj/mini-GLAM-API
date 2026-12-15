@@ -1,0 +1,20 @@
+# Release tools (lot L7-c): pinned versions and SHA-256 of the Linux
+# release assets, checked by install-tools.sh before anything runs.
+#
+# - syft: CycloneDX SBOMs of the image and of the server archives
+#   (https://github.com/anchore/syft/releases, syft_<v>_checksums.txt);
+# - cosign: keyless signatures (https://github.com/sigstore/cosign/releases,
+#   cosign_checksums.txt), used by the tag-only jobs and to verify;
+# - BuildKit: the image builder of release.yml and dry-run.sh.
+#
+# To move a tool: update its version and both checksums from the new
+# release's checksums file, then run `make release-dry-run` and the
+# release workflow's dry run (pull request or workflow_dispatch).
+# Sourced as KEY=value lines only.
+SYFT_VERSION=1.57.2
+SYFT_SHA256_amd64=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
+SYFT_SHA256_arm64=8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6
+COSIGN_VERSION=3.1.6
+COSIGN_SHA256_amd64=318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+COSIGN_SHA256_arm64=bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334
+BUILDKIT_IMAGE=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c

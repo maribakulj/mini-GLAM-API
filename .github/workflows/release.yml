@@ -1,118 +1,371 @@
 name: Release
 
+# Release chain (lot L7-c; decisions D-6, I-12; spec V1 INS-02, SEC-19,
+# TST-19). Every run builds and verifies everything; only a pushed release
+# tag (v<version of pyproject.toml>), or a dispatch on such a tag with
+# dry_run unticked, pushes, signs or publishes:
+#
+#   plan ─┬─ ci (ci.yml: lint, lockfiles, tests, real-backend suites)
+#         ├─ image (amd64, arm64: native runners) ─┬─ docker-e2e (TST-19, previous image)
+#         │                                         └─ image-index (merged by digest, local registry)
+#         ├─ server-archive (server-archive.yml) ─── archive-upgrade (TST-19, previous archive)
+#         ├─ wheel, desktop (Windows/macOS signing: secrets and tag only)
+#         └─ bundle (CycloneDX SBOMs, SHA256SUMS, verified)
+#   publish-image ─── github-release          (tag only, after every gate above)
+#
+# Pull requests touching the chain and workflow_dispatch (dry_run, ticked
+# by default) run everything but the last two jobs: no secret, no
+# registry login, no OIDC token, nothing leaves the run but its artifacts.
+# Verifying a release: INSTALL.md, "Verifying a release".
+
 on:
   push:
     tags:
       - "v*.*.*"
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/server-archive.yml"
+      - "Dockerfile"
+      - "requirements.txt"
+      - "pyproject.toml"
+      - "scripts/docker-e2e.sh"
+      - "scripts/release/**"
+      - "scripts/server-archive/**"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: build and verify everything, push, sign and publish nothing"
+        type: boolean
+        default: true
 
-# Only the main repo can push to its container registry; forks that push
-# a tag still run lint/tests but skip the image upload step.
+# Every job reads only; publish-image and github-release ask for more.
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  verify:
-    name: Verify tag matches pyproject + full test suite
-    runs-on: ubuntu-latest
+  plan:
+    name: Plan (version, publication, TST-19)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      publish: ${{ steps.plan.outputs.publish }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      image: ${{ steps.plan.outputs.image }}
+      previous_tag: ${{ steps.plan.outputs.previous_tag }}
+      previous_version: ${{ steps.plan.outputs.previous_version }}
+      tst19: ${{ steps.plan.outputs.tst19 }}
+      tst19_reason: ${{ steps.plan.outputs.tst19_reason }}
     steps:
       - uses: actions/checkout@v6
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-          cache: "pip"
+          fetch-depth: 0 # every tag: the previous release of TST-19
 
-      - name: Install project (dev extras)
-        run: |
-          python -m pip install --upgrade pip
-          ./scripts/lock-constraints.sh > constraints.txt
-          python -m pip install -c constraints.txt -e ".[dev]"
+      # Fails when a tag does not match pyproject.toml. publish is true only
+      # for a v* tag pushed, or dispatched on it with dry_run=false.
+      - name: Plan the run
+        id: plan
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: scripts/release/plan.sh | tee -a "$GITHUB_OUTPUT"
 
-      - name: Check tag matches pyproject.toml version
+      - name: Summary (TST-19 skip made explicit)
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          PUBLISH: ${{ steps.plan.outputs.publish }}
+          TST19: ${{ steps.plan.outputs.tst19 }}
+          TST19_REASON: ${{ steps.plan.outputs.tst19_reason }}
         run: |
-          tag_version="${GITHUB_REF_NAME#v}"
-          pyproject_version=$(python -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version'])")
-          if [ "$tag_version" != "$pyproject_version" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match pyproject version ${pyproject_version}"
-            exit 1
+          {
+            echo "### Release plan"
+            echo "- version: \`$VERSION\`"
+            echo "- publish: \`$PUBLISH\` (false: dry run, nothing pushed, signed or published)"
+            echo "- TST-19: \`$TST19\` — $TST19_REASON"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$TST19" = skip ]; then
+            echo "::warning title=TST-19 skipped::$TST19_REASON"
           fi
 
-      - name: Ruff lint + format
-        run: |
-          ruff check .
-          ruff format --check .
+  ci:
+    name: Lint, tests, real backends
+    # The real-backend suites (Elasticsearch, OpenSearch, Solr) and the unit
+    # tests, exactly as ci.yml runs them; docker-e2e runs below, on the
+    # release candidate image rather than a build of the tree.
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+    with:
+      skip-docker-e2e: true
 
-      - name: mypy
-        run: mypy
-
-      - name: Pytest (full suite, coverage gate)
-        run: pytest
-
-  wheel:
-    name: Build wheel + sdist
-    needs: verify
-    runs-on: ubuntu-latest
+  image:
+    name: Image (linux/${{ matrix.arch }}, native)
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Native builds, no QEMU: emulation is slow and would test nothing
+        # the arm64 runner cannot run for real (the smoke test below).
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v6
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Release tools (pinned in scripts/release/tools.lock, SHA-256 checked)
+        run: |
+          scripts/release/install-tools.sh "$RUNNER_TEMP/tools" syft >> "$GITHUB_PATH"
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y skopeo
+          fi
+          skopeo --version
+
+      - name: Build the OCI archive (BuildKit pinned in tools.lock)
+        run: scripts/release/build-image.sh --platform "linux/$ARCH" --out dist/image --load silene:release-candidate
+
+      - name: Smoke test (no network)
+        run: |
+          docker run --rm --network none silene:release-candidate silene selfcheck
+          docker run --rm --network none silene:release-candidate \
+            python -c "import platform, app; print(platform.machine(), app.__version__)"
+
+      - name: CycloneDX SBOM
+        run: |
+          scripts/release/sbom.sh "dist/image/silene-image-$VERSION-linux-$ARCH.tar" \
+            "dist/image/silene-image-$VERSION-linux-$ARCH.cdx.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.arch }}
+          path: dist/image/
+          if-no-files-found: error
+          retention-days: 7
+
+  docker-e2e:
+    # Build → start → configure → publish → search → restart on the release
+    # candidate itself, started with its own command (`silene run`, which
+    # backs up before a migration, I-12). TST-19: on the state volume of the
+    # previous release's published image; when none exists, the skip is
+    # logged as a warning.
+    name: Docker end-to-end on the release candidate (TST-19)
+    needs: [plan, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # the previous release's tag, to build it if needed
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: image-amd64
+          path: dist/image
+
+      - name: Load the release candidate
+        run: |
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y skopeo
+          fi
+          skopeo copy --quiet "oci-archive:dist/image/silene-image-$VERSION-linux-amd64.tar" \
+            docker-daemon:silene:release-candidate
+
+      - name: Previous release (TST-19)
+        id: previous
+        env:
+          TST19: ${{ needs.plan.outputs.tst19 }}
+          TST19_REASON: ${{ needs.plan.outputs.tst19_reason }}
+          PREVIOUS_TAG: ${{ needs.plan.outputs.previous_tag }}
+          PREVIOUS_VERSION: ${{ needs.plan.outputs.previous_version }}
+          IMAGE_REPOSITORY: ${{ needs.plan.outputs.image }}
+        run: |
+          if [ "$TST19" != run ]; then
+            echo "::warning title=TST-19 skipped (image)::$TST19_REASON"
+            exit 0
+          fi
+          if docker pull -q "$IMAGE_REPOSITORY:$PREVIOUS_VERSION"; then
+            echo "image=$IMAGE_REPOSITORY:$PREVIOUS_VERSION" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=TST-19 from source::$IMAGE_REPOSITORY:$PREVIOUS_VERSION cannot be pulled; the previous release is built from its tag $PREVIOUS_TAG"
+            echo "ref=$PREVIOUS_TAG" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Docker journey (upgrade with backup when a previous release exists)
+        env:
+          IMAGE: silene:release-candidate
+          PREVIOUS_IMAGE: ${{ steps.previous.outputs.image }}
+          PREVIOUS_REF: ${{ steps.previous.outputs.ref }}
+        run: ./scripts/docker-e2e.sh
+
+  image-index:
+    # The two platform manifests joined by digest into one OCI index, pushed
+    # to a registry that lives only for this job and read back by digest:
+    # the publishing path, exercised on every run without publishing.
+    name: Image index by digest (throwaway registry)
+    needs: [plan, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      registry:
+        image: registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e
+        ports:
+          - 5000:5000
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          path: dist/image
+          merge-multiple: true
+
+      - name: Merge the platforms by digest
+        run: |
+          python3 -I scripts/release/oci_merge.py --out dist/oci-layout --ref "$VERSION" \
+            --annotation "org.opencontainers.image.version=$VERSION" \
+            --annotation "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            "dist/image/silene-image-$VERSION-linux-amd64.tar" \
+            "dist/image/silene-image-$VERSION-linux-arm64.tar" | tee dist/oci-index.json
+
+      - name: Push, read back, pull each platform
+        id: push
+        env:
+          DEST_TLS_VERIFY: "false"
+        run: |
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y skopeo
+          fi
+          digest=$(scripts/release/push-image.sh dist/oci-layout "$VERSION" localhost:5000/silene "$VERSION")
+          for arch in amd64 arm64; do
+            seen=$(skopeo inspect --tls-verify=false --override-os linux --override-arch "$arch" \
+              "docker://localhost:5000/silene@$digest" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["Architecture"])')
+            [ "$seen" = "$arch" ] || { echo "::error::linux/$arch resolves to $seen"; exit 1; }
+          done
+          docker pull -q "localhost:5000/silene@$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "- image index: \`$digest\` (throwaway registry)" >> "$GITHUB_STEP_SUMMARY"
+
+      # Not "image-*": the image artifacts are downloaded by that pattern.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oci-index
+          path: |
+            dist/oci-layout/
+            dist/oci-index.json
+          if-no-files-found: error
+          retention-days: 7
+
+  server-archive:
+    name: Server archive
+    # Build (x86_64, aarch64, native), offline install on the four declared
+    # systems, real systemd: the whole server-archive workflow.
+    uses: ./.github/workflows/server-archive.yml
+    permissions:
+      contents: read
+
+  archive-upgrade:
+    # TST-19 for the server archive: install the previous release's x86_64
+    # archive under systemd, upgrade to this one (assisted update: backup,
+    # migration, health check), roll back, uninstall.
+    name: Server archive upgrade from the previous release (TST-19)
+    needs: [plan, server-archive]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: server-archive-x86_64
+          path: dist/server-archive
+
+      - name: Previous release archive (TST-19)
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TST19: ${{ needs.plan.outputs.tst19 }}
+          TST19_REASON: ${{ needs.plan.outputs.tst19_reason }}
+          PREVIOUS_TAG: ${{ needs.plan.outputs.previous_tag }}
+          PREVIOUS_VERSION: ${{ needs.plan.outputs.previous_version }}
+        run: |
+          if [ "$TST19" != run ]; then
+            echo "::warning title=TST-19 skipped (server archive)::$TST19_REASON"
+            exit 0
+          fi
+          name="silene-server-$PREVIOUS_VERSION-linux-x86_64.tar.gz"
+          # No release behind the tag is an error, not a skip.
+          assets=$(gh release view "$PREVIOUS_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          if ! grep -qx "$name" <<<"$assets"; then
+            echo "::warning title=TST-19 skipped (server archive)::release $PREVIOUS_TAG has no $name (server archives are released from lot L7-c on)"
+            exit 0
+          fi
+          mkdir previous
+          gh release download "$PREVIOUS_TAG" --repo "$GITHUB_REPOSITORY" --dir previous \
+            --pattern "$name" --pattern SHA256SUMS
+          (cd previous && grep -F "  $name" SHA256SUMS | sha256sum --strict -c -)
+          echo "archive=previous/$name" >> "$GITHUB_OUTPUT"
+
+      - name: Upgrade under systemd, with backup and rollback
+        if: steps.previous.outputs.archive != ''
+        env:
+          PREVIOUS_ARCHIVE: ${{ steps.previous.outputs.archive }}
+        run: |
+          sudo bash scripts/server-archive/test-systemd.sh "$PREVIOUS_ARCHIVE" \
+            "dist/server-archive/silene-server-$VERSION-linux-x86_64.tar.gz"
+
+  wheel:
+    name: Wheel and sdist
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Build distributions
         run: |
-          python -m pip install --upgrade pip build
+          python -m pip install --upgrade pip
+          python -m pip install build==1.6.1
           python -m build
 
-      - name: Upload distribution artifacts
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: dist
           path: dist/
-
-  docker:
-    name: Build + push Docker image
-    needs: verify
-    runs-on: ubuntu-latest
-    # Skip on forks without a GHCR token.
-    if: ${{ github.repository_owner == 'maribakulj' }}
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ./Dockerfile
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository_owner }}/silene:${{ github.ref_name }}
-            ghcr.io/${{ github.repository_owner }}/silene:latest
-          platforms: linux/amd64,linux/arm64
-          provenance: mode=max
-          sbom: true
+          if-no-files-found: error
+          retention-days: 7
 
   desktop:
     name: Desktop installers (${{ matrix.name }})
-    needs: verify
+    needs: plan
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -129,6 +382,13 @@ jobs:
             runner: ubuntu-latest
             briefcase_target: linux -p AppImage
             artifact_glob: "dist/**/*.AppImage"
+    env:
+      TARGET: ${{ matrix.briefcase_target }}
+      # `secrets` cannot appear in a step's `if:`. Signing (docs/signing.md)
+      # needs both the platform's secrets and a publishing tag run: never on
+      # a pull request or a dry run, a no-op until the certificates exist.
+      SIGN_MACOS: ${{ needs.plan.outputs.publish == 'true' && startsWith(github.ref, 'refs/tags/v') && secrets.APPLE_CERTIFICATE_P12 != '' }}
+      SIGN_WINDOWS: ${{ needs.plan.outputs.publish == 'true' && startsWith(github.ref, 'refs/tags/v') && secrets.WINDOWS_CERTIFICATE_PFX != '' }}
     steps:
       - uses: actions/checkout@v6
 
@@ -150,69 +410,319 @@ jobs:
       - name: Install Briefcase
         run: |
           python -m pip install --upgrade pip
-          python -m pip install briefcase
+          python -m pip install briefcase==0.4.8
 
-      - run: briefcase create ${{ matrix.briefcase_target }}
-      - run: briefcase build ${{ matrix.briefcase_target }}
-      - run: briefcase package ${{ matrix.briefcase_target }} --adhoc-sign
+      # The target ("macOS app", "linux -p AppImage") is several arguments.
+      - name: Briefcase create and build
+        run: |
+          read -ra target <<<"$TARGET"
+          briefcase create "${target[@]}"
+          briefcase build "${target[@]}"
 
-      - name: Upload installer
-        uses: actions/upload-artifact@v4
+      - name: Import the Developer ID certificate and notary credentials (macOS)
+        if: matrix.name == 'macOS' && env.SIGN_MACOS == 'true' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(uuidgen)
+          printf '%s' "$APPLE_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/productsign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          # Briefcase looks the notarization profile up under this name.
+          xcrun notarytool store-credentials "briefcase-macOS-$APPLE_DEVELOPER_ID" \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_DEVELOPER_ID" --password "$APPLE_NOTARY_PASSWORD"
+
+      - name: Package (macOS, signed and notarized)
+        if: matrix.name == 'macOS' && env.SIGN_MACOS == 'true' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: briefcase package macOS app --identity "$APPLE_SIGNING_IDENTITY"
+
+      - name: Package (unsigned)
+        if: matrix.name != 'macOS' || env.SIGN_MACOS != 'true'
+        run: |
+          read -ra target <<<"$TARGET"
+          briefcase package "${target[@]}" --adhoc-sign
+
+      - name: Sign the MSI (Windows Authenticode)
+        if: matrix.name == 'Windows' && env.SIGN_WINDOWS == 'true' && startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'cert.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_PFX))
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' |
+            Sort-Object FullName | Select-Object -Last 1
+          try {
+            Get-ChildItem dist -Recurse -Filter *.msi | ForEach-Object {
+              & $signtool.FullName sign /f $pfx /p $env:WINDOWS_CERTIFICATE_PASSWORD /fd sha256 `
+                /tr http://timestamp.digicert.com /td sha256 $_.FullName
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              & $signtool.FullName verify /pa $_.FullName
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          } finally {
+            Remove-Item -Force $pfx
+          }
+
+      - name: Signing status
+        env:
+          PLATFORM: ${{ matrix.name }}
+        run: |
+          case "$PLATFORM" in
+            macOS) signed=$SIGN_MACOS ;;
+            Windows) signed=$SIGN_WINDOWS ;;
+            *) signed=false ;;
+          esac
+          if [ "$signed" != true ]; then
+            echo "::notice title=Unsigned $PLATFORM installer::not signed: no signing on pull requests, dry runs, or without the platform's secrets (docs/signing.md)"
+          fi
+
+      - name: Remove the signing keychain (macOS)
+        if: always() && matrix.name == 'macOS' && env.SIGN_MACOS == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+
+      - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.name }}
           path: ${{ matrix.artifact_glob }}
           if-no-files-found: error
+          retention-days: 7
 
-  github-release:
-    name: Create GitHub release
-    needs: [wheel, docker, desktop]
-    runs-on: ubuntu-latest
-    if: ${{ github.repository_owner == 'maribakulj' }}
-    permissions:
-      contents: write
+  bundle:
+    name: Release bundle (SBOMs, SHA256SUMS)
+    needs: [plan, image, server-archive, wheel, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@v6
 
-      - name: Download wheel + sdist
-        uses: actions/download-artifact@v4
-        with:
-          name: dist
-          path: dist/
+      - name: Release tools (pinned, SHA-256 checked)
+        run: scripts/release/install-tools.sh "$RUNNER_TEMP/tools" syft >> "$GITHUB_PATH"
 
-      - name: Download desktop installers
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          pattern: desktop-*
-          path: desktop/
+          pattern: image-*
+          path: dist/image
           merge-multiple: true
 
-      - name: Assemble release assets
-        run: |
-          mkdir -p release-assets
-          cp dist/*.whl dist/*.tar.gz release-assets/ 2>/dev/null || true
-          find desktop -type f \( -name "*.pkg" -o -name "*.msi" -o -name "*.AppImage" \) \
-            -exec cp {} release-assets/ \;
-          # Produce a SHA256SUMS file alongside the binaries so
-          # operators can verify unsigned installers out-of-band.
-          cd release-assets && sha256sum * > SHA256SUMS
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: server-archive-*
+          path: dist/server-archive # one directory per artifact
 
-      - name: Extract CHANGELOG section for this tag
-        id: changelog
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/python
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: dist/desktop
+
+      - name: Assemble, sum and verify
         run: |
-          tag_version="${GITHUB_REF_NAME#v}"
-          # Extract the block between "## [tag_version]" and the next "## ["
-          # so the release notes mirror what the CHANGELOG says.
-          awk -v v="$tag_version" '
+          mkdir release
+          for arch in x86_64 aarch64; do
+            archive="dist/server-archive/server-archive-$arch/silene-server-$VERSION-linux-$arch.tar.gz"
+            cp "$archive" release/
+            scripts/release/sbom.sh "$archive" "release/silene-server-$VERSION-linux-$arch.cdx.json"
+          done
+          cp dist/image/silene-image-"$VERSION"-linux-*.cdx.json release/
+          cp dist/python/*.whl dist/python/*.tar.gz release/
+          find dist/desktop -type f \( -name "*.pkg" -o -name "*.msi" -o -name "*.AppImage" \) \
+            -exec cp {} release/ \;
+          python3 -I scripts/release/bundle.py sums release
+          python3 -I scripts/release/bundle.py verify release
+          (cd release && sha256sum --strict -c SHA256SUMS)
+          {
+            echo "### Release bundle"
+            echo '```'
+            cat release/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-image:
+    # Tag only, after every gate: pushes the index verified in image-index
+    # (same digest), signs it keyless, attaches the SBOMs and the
+    # provenance. GITHUB_TOKEN for the registry, the job's OIDC token for
+    # Sigstore: no long-lived key anywhere.
+    name: Publish the image (tag only)
+    needs: [plan, ci, docker-e2e, image-index, archive-upgrade, bundle]
+    if: needs.plan.outputs.publish == 'true' && startsWith(github.ref, 'refs/tags/v') && github.repository_owner == 'maribakulj'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      IMAGE: ${{ needs.plan.outputs.image }}
+      VERIFIED_DIGEST: ${{ needs.image-index.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: oci-index
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          path: dist/image
+          merge-multiple: true
+
+      - name: Release tools (pinned, SHA-256 checked)
+        run: |
+          scripts/release/install-tools.sh "$RUNNER_TEMP/tools" cosign >> "$GITHUB_PATH"
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y skopeo
+          fi
+
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Push the verified index
+        id: push
+        env:
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+        run: |
+          tags=("$VERSION")
+          if [ "$PRERELEASE" = false ]; then tags+=(latest); fi
+          digest=$(scripts/release/push-image.sh dist/oci-layout "$VERSION" "$IMAGE" "${tags[@]}")
+          [ "$digest" = "$VERIFIED_DIGEST" ] || { echo "::error::pushed $digest, verified $VERIFIED_DIGEST"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Sign the image (cosign keyless, index and platforms)
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes --recursive "$IMAGE@$DIGEST"
+
+      - name: Attach each platform's SBOM as a signed attestation
+        run: |
+          for arch in amd64 arm64; do
+            manifest=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifests"]["linux/" + sys.argv[2]])' \
+              dist/oci-index.json "$arch")
+            cosign attest --yes --type cyclonedx \
+              --predicate "dist/image/silene-image-$VERSION-linux-$arch.cdx.json" "$IMAGE@$manifest"
+          done
+
+      - name: Build provenance (image)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ needs.plan.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Verify what was published
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          cosign verify "$IMAGE@$DIGEST" \
+            --certificate-identity-regexp "^https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/v" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          echo "- image: \`$IMAGE@$DIGEST\` (signed, SBOMs and provenance attached)" >> "$GITHUB_STEP_SUMMARY"
+
+  github-release:
+    # Tag only, after the image: signs SHA256SUMS and each server archive
+    # (Sigstore bundles), attests the provenance of every file SHA256SUMS
+    # lists, and creates the release with them.
+    name: GitHub release (tag only)
+    needs: [plan, publish-image, bundle]
+    if: needs.plan.outputs.publish == 'true' && startsWith(github.ref, 'refs/tags/v') && github.repository_owner == 'maribakulj'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      IMAGE: ${{ needs.plan.outputs.image }}
+      DIGEST: ${{ needs.publish-image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-bundle
+          path: release
+
+      - name: Release tools (pinned, SHA-256 checked)
+        run: scripts/release/install-tools.sh "$RUNNER_TEMP/tools" cosign >> "$GITHUB_PATH"
+
+      - name: Verify the bundle again
+        run: python3 -I scripts/release/bundle.py verify release
+
+      - name: Build provenance (every file of SHA256SUMS)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: release/SHA256SUMS
+
+      - name: Sign SHA256SUMS and the server archives (cosign keyless)
+        run: |
+          cd release
+          identity="^https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/v"
+          for file in SHA256SUMS silene-server-*.tar.gz; do
+            cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
+            cosign verify-blob --bundle "$file.sigstore.json" "$file" \
+              --certificate-identity-regexp "$identity" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          done
+
+      - name: Release notes (CHANGELOG section, image, verification)
+        id: notes
+        run: |
+          # The block between "## [<version>]" and the next "## [".
+          awk -v v="$VERSION" '
             $0 ~ "^## \\[" v "\\]" { flag=1; next }
             flag && $0 ~ "^## \\[" { flag=0 }
             flag { print }
           ' CHANGELOG.md > release-body.md
-          echo "body_path=release-body.md" >> $GITHUB_OUTPUT
+          cat >> release-body.md <<EOF
 
-      - name: Create release
-        uses: softprops/action-gh-release@v2
+          ## Image and verification
+
+          - Image: \`$IMAGE:$VERSION\` = \`$IMAGE@$DIGEST\` (linux/amd64, linux/arm64)
+          - Verify: \`sha256sum -c SHA256SUMS\` after \`cosign verify-blob --bundle SHA256SUMS.sigstore.json\`, and \`cosign verify\` for the image: see INSTALL.md, "Verifying a release".
+          EOF
+          echo "body_path=release-body.md" >> "$GITHUB_OUTPUT"
+
+      - name: Create the release
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
-          body_path: ${{ steps.changelog.outputs.body_path }}
-          files: release-assets/*
+          body_path: ${{ steps.notes.outputs.body_path }}
+          files: release/*
           draft: false
-          prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') }}
+          prerelease: ${{ needs.plan.outputs.prerelease == 'true' }}

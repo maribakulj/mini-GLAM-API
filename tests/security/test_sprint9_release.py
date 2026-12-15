@@ -92,7 +92,8 @@ def test_sprint9_release_workflow_shape() -> None:
     push_triggers = triggers.get("push", {}).get("tags", [])
     assert any(t.startswith("v") for t in push_triggers), "release workflow must trigger on v* tags"
     jobs = parsed["jobs"]
-    for job in ("verify", "wheel", "docker", "github-release"):
+    # Lot L7-c renamed verify → plan (+ ci) and docker → image/publish-image.
+    for job in ("plan", "ci", "wheel", "image", "publish-image", "github-release"):
         assert job in jobs, f"release workflow missing job '{job}'"
 
 

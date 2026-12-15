@@ -328,7 +328,9 @@ def test_real_schemas_migrate_behind_a_backup_and_prune(home: Path) -> None:
     assert len(outcome.pruned) == 2
     manifest = backup.verify(Path(str(outcome.backup)))
     assert manifest["reason"] == "pre-update"
-    assert manifest["schema_versions"]["state.sqlite3"] == 0
+    # The state database records its schema in ``schema_version`` (16 was
+    # removed by _make_home), not in user_version (L7-c, TST-19).
+    assert manifest["schema_versions"]["state.sqlite3"] == 15
 
 
 def test_real_failing_mirror_migration_restores_both_databases(home: Path) -> None:

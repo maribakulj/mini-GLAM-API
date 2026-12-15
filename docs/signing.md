@@ -1,95 +1,121 @@
-# Installer signing and auto-update
+# Signing: installers, image and archives
 
-This document explains how the desktop installers are built, what a
-maintainer needs to do to **sign** them (so operators stop seeing
-Gatekeeper / SmartScreen warnings), and how the in-app
-release-info endpoint works.
+This document explains how the release artefacts are signed, what a
+maintainer needs to provide to **sign the desktop installers** (so
+operators stop seeing Gatekeeper / SmartScreen warnings), and how the
+in-app release-info endpoint works. Verifying a release is in
+[INSTALL.md](../INSTALL.md), *Verifying a release*.
 
-## Current status
+## Current status (lot L7-c)
 
-The installers produced by the `desktop-package.yml` GitHub Actions
-workflow (Sprint 17) ship **unsigned**:
+Everything is built and signed by the `release.yml` workflow, and only on
+a pushed release tag (`v<version>` matching `pyproject.toml`), after
+every gate (lint, tests, real-backend suites, docker-e2e, archive install
+tests, upgrade from the previous release). Pull requests and manual runs
+are dry runs: they build and verify the same artefacts and sign nothing.
+
+| Artefact | Signature | Needs |
+|---|---|---|
+| OCI image (`ghcr.io/<owner>/silene`, amd64 + arm64) | cosign keyless, index and platforms; CycloneDX SBOM and SLSA provenance attached | nothing: the job's OIDC token |
+| Server archives, `SHA256SUMS` | cosign keyless `sign-blob` (`*.sigstore.json` bundles); SLSA provenance of every file of `SHA256SUMS` | nothing: the job's OIDC token |
+| Windows `.msi` | Authenticode (`signtool`) | the `WINDOWS_*` secrets below |
+| macOS `.pkg` | Developer ID + notarization (Briefcase) | the `APPLE_*` secrets below |
+| Linux AppImage | none (no platform expectation) | covered by the signed `SHA256SUMS` |
+
+Until the certificates exist (**BLOQUÉ (humain)** in the V1 plan, lot
+L7), the installers ship unsigned:
 
 - **macOS**: `briefcase package macOS app --adhoc-sign` produces a
   `.pkg`. Ad-hoc signatures let the bundle launch on the building
   machine but Gatekeeper prompts for confirmation elsewhere.
 - **Windows**: `briefcase package windows MSI` produces an unsigned
   `.msi`. SmartScreen will warn the first time an operator runs it.
-- **Linux**: `briefcase package linux -p AppImage` — Linux has no
-  platform-level signing expectation; users verify via checksum.
+- **Linux**: `briefcase package linux -p AppImage`; users verify via the
+  signed checksum file.
 
-Operators can still download and run the artefacts; the signing work
-below simply turns "suspicious binary" into "known publisher".
+## Keyless signing (image and archives)
 
-## macOS signing + notarization
+No key is stored anywhere. In the `publish-image` and `github-release`
+jobs (`id-token: write`), cosign 3.1.6 (pinned with its SHA-256 in
+`scripts/release/tools.lock`) obtains a short-lived certificate from
+Sigstore's Fulcio for the workflow identity
+`https://github.com/<owner>/<repo>/.github/workflows/release.yml@refs/tags/v<version>`
+(issuer `https://token.actions.githubusercontent.com`) and records each
+signature in the public Rekor log. The jobs verify what they signed with
+the same `cosign verify` / `cosign verify-blob` commands as INSTALL.md.
+Provenance comes from `actions/attest-build-provenance` (GitHub artifact
+attestations, pushed to the registry for the image); the SBOMs from syft
+1.57.2 (CycloneDX JSON).
 
-1. **Obtain a Developer ID certificate** from Apple ($99/y). Export
-   it as a `.p12` + password.
-2. **Create an app-specific password** in appleid.apple.com for
+Nothing has to be configured for this part. A fork that pushes a tag
+publishes nothing: the publishing jobs also require the
+`maribakulj` owner.
+
+## Platform signing in `release.yml`
+
+The `desktop` job computes two variables, because `secrets` cannot
+appear in a step's `if:`:
+
+```yaml
+env:
+  SIGN_MACOS: ${{ needs.plan.outputs.publish == 'true' && startsWith(github.ref, 'refs/tags/v') && secrets.APPLE_CERTIFICATE_P12 != '' }}
+  SIGN_WINDOWS: ${{ needs.plan.outputs.publish == 'true' && startsWith(github.ref, 'refs/tags/v') && secrets.WINDOWS_CERTIFICATE_PFX != '' }}
+```
+
+The signing steps run only when their variable is `true` (a publishing
+tag run whose secrets exist); otherwise the unsigned packaging runs and a
+notice says why. Secrets reach the scripts through `env:`, never pasted
+into a command line. Adding the secrets below is all it takes: no edit
+of the workflow. These steps have not run yet (no certificate): the
+first signed release is their first test.
+
+### macOS signing + notarization
+
+1. **Obtain a Developer ID certificate** from Apple ($99/y): the
+   *Developer ID Application* and *Developer ID Installer* identities,
+   exported together as a `.p12` with a password.
+2. **Create an app-specific password** at appleid.apple.com for
    notarization uploads.
-3. **Add the following secrets to the GitHub repository**:
-   - `APPLE_CERTIFICATE_P12` — base64 of the `.p12`.
-   - `APPLE_CERTIFICATE_PASSWORD`
-   - `APPLE_DEVELOPER_ID` — the team identifier (`XXXXXXXXXX`).
-   - `APPLE_ID` / `APPLE_NOTARY_PASSWORD` — app-specific password.
-4. **Update `desktop-package.yml`** — replace the macOS step's
-   `--adhoc-sign` with:
-   ```yaml
-   - name: Import signing certificate
-     if: matrix.name == 'macOS'
-     run: |
-       echo "${{ secrets.APPLE_CERTIFICATE_P12 }}" | base64 -d > cert.p12
-       security create-keychain -p actions build.keychain
-       security import cert.p12 -k build.keychain \
-         -P "${{ secrets.APPLE_CERTIFICATE_PASSWORD }}" \
-         -T /usr/bin/codesign
-       security list-keychains -s build.keychain
-       security default-keychain -s build.keychain
-       security unlock-keychain -p actions build.keychain
-   - name: Briefcase package (signed + notarized)
-     if: matrix.name == 'macOS'
-     env:
-       IDENTITY: "Developer ID Installer: Silene Contributors (${{ secrets.APPLE_DEVELOPER_ID }})"
-     run: briefcase package macOS app --identity "$IDENTITY" --notarize
-   ```
+3. **Add the repository secrets:**
+   - `APPLE_CERTIFICATE_P12`: base64 of the `.p12`;
+   - `APPLE_CERTIFICATE_PASSWORD`;
+   - `APPLE_SIGNING_IDENTITY`: the certificate name, e.g.
+     `Developer ID Application: Silene Contributors (XXXXXXXXXX)`;
+   - `APPLE_DEVELOPER_ID`: the team identifier (`XXXXXXXXXX`);
+   - `APPLE_ID` and `APPLE_NOTARY_PASSWORD` (the app-specific password).
+4. On a tag, the job imports the certificate into a temporary keychain
+   (deleted at the end), stores the notary credentials under the profile
+   Briefcase looks for (`briefcase-macOS-<team id>`), then runs
+   `briefcase package macOS app --identity "$APPLE_SIGNING_IDENTITY"`,
+   which signs, notarizes and staples.
 5. **Test**: download the signed `.pkg` on a clean Mac. Gatekeeper
    should either open silently or show the standard "downloaded from
    the internet" confirmation, not the red "unidentified developer"
    shield.
 
-## Windows Authenticode
+### Windows Authenticode
 
-1. **Obtain an EV code-signing certificate** (Sectigo, DigiCert…).
-   EV certs land immediately on SmartScreen's reputation list;
-   standard OV certs need a few thousand installs first.
-2. **Store the PFX + password in GitHub secrets**:
-   - `WINDOWS_CERTIFICATE_PFX` (base64)
-   - `WINDOWS_CERTIFICATE_PASSWORD`
-3. **Update the Windows step in `desktop-package.yml`**:
-   ```yaml
-   - name: Sign MSI
-     if: matrix.name == 'Windows'
-     shell: pwsh
-     run: |
-       $pfx = [Convert]::FromBase64String("${{ secrets.WINDOWS_CERTIFICATE_PFX }}")
-       [IO.File]::WriteAllBytes("cert.pfx", $pfx)
-       & "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\x64\\signtool.exe" `
-         sign /f cert.pfx /p "${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}" `
-         /fd sha256 /tr http://timestamp.digicert.com /td sha256 `
-         dist\\*.msi
-   ```
-4. Prior to running this step, remove the `--adhoc-sign` flag from
-   `briefcase package windows MSI` — it's a no-op on Windows but
-   signals the wrong intent.
+1. **Obtain a code-signing certificate.** Since June 2023 the private
+   key of a publicly trusted code-signing certificate must live on a
+   hardware token or an HSM. The `signtool` step below signs with a
+   `.pfx` file, which only fits a certificate whose key is still
+   exportable; a key held in an HSM needs a cloud signing service
+   instead (SignPath or Azure Trusted Signing, both named in the V1
+   plan), whose action replaces that step. The choice is pending (D-6).
+2. **Add the repository secrets:**
+   - `WINDOWS_CERTIFICATE_PFX`: base64 of the `.pfx`;
+   - `WINDOWS_CERTIFICATE_PASSWORD`.
+3. On a tag, after `briefcase package windows MSI`, the job signs each
+   `.msi` with the newest `signtool.exe` of the Windows SDK
+   (`/fd sha256`, RFC 3161 timestamp from `timestamp.digicert.com`),
+   checks it with `signtool verify /pa`, and deletes the `.pfx`.
 
-## Linux AppImage
+### Linux AppImage
 
 - No signing step is required for the OS to launch the bundle.
-- We publish a `SHA256SUMS` file alongside each release so operators
-  can verify the download. The release workflow produces it with:
-  ```bash
-  cd dist && sha256sum *.AppImage *.pkg *.msi > SHA256SUMS
-  ```
+- The release's `SHA256SUMS` lists it, and `SHA256SUMS` is signed
+  (keyless, above): operators verify the signature, then
+  `sha256sum -c SHA256SUMS --ignore-missing`.
 
 ## Auto-update flow
 

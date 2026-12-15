@@ -4,7 +4,8 @@ name: Server archive
 # silene-server-<v>-linux-<arch>.tar.gz for x86_64 and aarch64, install it
 # offline in containers of the declared systems, and under a real systemd
 # on the runner (install, upgrade, rollback, uninstall). Nothing is
-# published: the archives are workflow artifacts only (release: L7-c).
+# published here: the archives are workflow artifacts, which release.yml
+# (lot L7-c) calls this workflow for, then sums, signs and releases.
 
 on:
   pull_request:
@@ -15,12 +16,14 @@ on:
       - "requirements.txt"
       - ".github/workflows/server-archive.yml"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
+# github.workflow names the caller when release.yml calls this workflow.
 concurrency:
-  group: server-archive-${{ github.ref }}
+  group: server-archive-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

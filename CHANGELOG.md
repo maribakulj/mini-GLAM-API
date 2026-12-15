@@ -172,6 +172,96 @@ Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13.
     runner's distro build, which flagged SC2015; the one
     `A && B || die` of `install.sh` became an explicit `if`.
 
+- **Release chain (L7-c).** Decisions D-6, I-12; spec V1 INS-02, SEC-19,
+  TST-19. Tests: `tests/security/test_v1_l7c_release.py`; the workflow
+  itself only runs in GitHub Actions. Nothing has been published: no tag
+  was pushed.
+  - *Workflow.* `.github/workflows/release.yml` is rewritten. Triggers: a
+    pushed `v*.*.*` tag; `workflow_dispatch` with `dry_run` (ticked by
+    default); pull requests touching the chain (workflows, `Dockerfile`,
+    `requirements.txt`, `pyproject.toml`, `scripts/docker-e2e.sh`,
+    `scripts/release/`, `scripts/server-archive/`), which run it as a dry
+    run. `plan` (`scripts/release/plan.sh`) fails on a tag that does not
+    match `pyproject.toml` and sets `publish` to true only for a pushed
+    tag, or a dispatch on it with `dry_run` unticked. Gates, all run on
+    every event: `ci` (the whole `ci.yml`, now also `workflow_call`, with
+    its real-backend matrix; its own docker-e2e skipped by the
+    `skip-docker-e2e` input), `image`, `docker-e2e`, `image-index`,
+    `server-archive` (the whole `server-archive.yml`, now also
+    `workflow_call`), `archive-upgrade`, `wheel`, `desktop`, `bundle`.
+    Only `publish-image` and `github-release` need `publish`, a `v` tag
+    and the `maribakulj` owner; they alone hold write permissions
+    (`packages`, `id-token`, `attestations`, `contents` for the release);
+    every other job reads only. `ci.yml` and `server-archive.yml` declare
+    `contents: read` and a concurrency group that names the calling
+    workflow, so a call never cancels the workflow's own run.
+  - *Image.* `linux/amd64` on `ubuntu-24.04` and `linux/arm64` on
+    `ubuntu-24.04-arm`, built natively (no QEMU) by a BuildKit pinned by
+    digest (`scripts/release/build-image.sh`): one OCI archive per
+    platform, OCI labels, timestamps clamped to `SOURCE_DATE_EPOCH`, no
+    BuildKit attestation; `silene selfcheck` in each. `oci_merge.py`
+    joins them by digest into one OCI index (blobs copied unchanged and
+    checked), which `push-image.sh` pushes with `skopeo copy --all
+    --preserve-digests` and reads back by digest: on every run to a
+    throwaway registry service, and on a tag the same index to
+    `ghcr.io/<owner>/silene:<version>` (`latest` for a final release),
+    refused if its digest differs from the verified one. The tag drops
+    the `v` (`2.0.0`).
+  - *SBOM, sums, provenance, signatures.* CycloneDX JSON by syft 1.57.2
+    for each image platform and each server archive (`sbom.sh`; an
+    archive is unpacked first). `bundle.py` writes `SHA256SUMS` over the
+    archives, SBOMs, wheel, sdist and desktop installers, and refuses a
+    bundle with a wrong sum, a file not listed, a name that is not a
+    plain file name, an archive without its SBOM, or an SBOM that is not
+    CycloneDX 1.4+ listing `silene-api`. On a tag: cosign 3.1.6 keyless
+    `sign --recursive` of the image index, `attest --type cyclonedx` of
+    each platform's SBOM, `sign-blob --bundle` of `SHA256SUMS` and each
+    server archive (`*.sigstore.json`), each verified against the
+    workflow identity; `actions/attest-build-provenance` for the image
+    (pushed to the registry) and every file of `SHA256SUMS`; the release
+    notes add the image digest.
+  - *TST-19.* `plan` finds the newest final tag `vX.Y.Z` older than the
+    release (any, off a tag). `docker-e2e` starts that release's image
+    (built from its tag, with a warning, if it cannot be pulled), then
+    the candidate on the same volume; `archive-upgrade` downloads that
+    release's x86_64 archive, checks it against its `SHA256SUMS` and runs
+    `test-systemd.sh` from it (assisted update, rollback). With no earlier
+    release (today), or a release without a server archive, each says so
+    in a `TST-19 skipped` warning; a tag without a GitHub release fails.
+  - *docker-e2e.* The current image starts with its own `silene run`
+    instead of `uvicorn`, so the start backs up before migrating (I-12):
+    after an upgrade that changes the state schema, the script requires
+    exactly one new `auto-*.silene-backup` that passes `verify()`, with
+    `contains_secrets: false`, `reason: pre-update` and the previous
+    schema, and the `Data migrated` line; with no schema change, no new
+    backup. New `IMAGE` (an image already built: the release candidate)
+    and `PREVIOUS_IMAGE` (a published previous release).
+  - *Platform signing.* The `desktop` job signs only when
+    `SIGN_MACOS`/`SIGN_WINDOWS` are true: a publishing tag run whose
+    `APPLE_CERTIFICATE_P12` / `WINDOWS_CERTIFICATE_PFX` secret exists
+    (`secrets` cannot appear in `if:`). macOS: temporary keychain, notary
+    profile, `briefcase package --identity`; Windows: `signtool sign`
+    then `verify /pa`. Otherwise the unsigned packaging runs, with a
+    notice. Secrets pass through `env:` only. Not run yet: no certificate.
+  - *Pinning.* syft, cosign (version and SHA-256 per architecture) and
+    BuildKit (digest) in `scripts/release/tools.lock`, installed by
+    `install-tools.sh`; the registry service by digest; `build==1.6.1`,
+    `briefcase==0.4.8` (also in `desktop-package.yml`); third-party and
+    attestation actions by commit SHA, `actions/*` by major version as in
+    the other workflows. The two ShellCheck findings of the old
+    `release.yml` (SC2035, SC2086) are gone with it.
+  - *Local.* `make release-dry-run` (`scripts/release/dry-run.sh`
+    [`--e2e`] [`--no-registry`]): this machine's architecture, image,
+    archive, SBOMs, index pushed to a throwaway registry, verified bundle
+    under `build/release`; signs and publishes nothing.
+  - *Fixed.* A backup's manifest recorded the state database's schema as
+    `0` (its `user_version`); it now records the highest version of its
+    `schema_version` table (the mirror keeps `user_version`).
+  - *Docs.* INSTALL, *Verifying a release* (cosign `verify-blob` and
+    `verify`, `sha256sum -c`, `gh attestation verify`, SBOM) and *Release
+    dry run*; `docs/signing.md` rewritten (keyless part, secrets of each
+    platform, how the steps are gated); README.
+
 ### V1 conformity, lot L2-S: Solr
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L2-S; decision D-7. Tests:

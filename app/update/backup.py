@@ -133,8 +133,24 @@ def check_space(layout: Layout, free: Callable[[Path], int] = _free_bytes) -> No
         )
 
 
+def _schema_version(conn: sqlite3.Connection) -> int:
+    """The schema version a database records.
+
+    The state database keeps its migrations in a ``schema_version`` table
+    (``app/storage/migrations.py``); the mirror store in ``user_version``.
+    """
+    has_table = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'"
+    ).fetchone()
+    if has_table:
+        return int(
+            conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version").fetchone()[0]
+        )
+    return int(conn.execute("PRAGMA user_version").fetchone()[0])
+
+
 def _copy_database(source: Path, target: Path) -> int:
-    """Hot, consistent copy through SQLite's backup API; returns user_version."""
+    """Hot, consistent copy through SQLite's backup API; returns its schema version."""
     src = sqlite3.connect(source)
     try:
         dst = sqlite3.connect(target)
@@ -142,7 +158,7 @@ def _copy_database(source: Path, target: Path) -> int:
             src.backup(dst)
             # A standalone file in the archive: no -wal beside it.
             dst.execute("PRAGMA journal_mode=DELETE")
-            version = int(dst.execute("PRAGMA user_version").fetchone()[0])
+            version = _schema_version(dst)
         finally:
             dst.close()
     finally:

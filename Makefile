@@ -1,4 +1,5 @@
-.PHONY: setup install init dev run check-config check-backend print-paths test server-archive
+.PHONY: setup install init dev run check-config check-backend print-paths test server-archive \
+	release-dry-run
 
 setup:
 	./scripts/setup.sh
@@ -33,3 +34,10 @@ test:
 # dist/server-archive/silene-server-<version>-linux-<arch>.tar.gz + SHA256SUMS.
 server-archive:
 	./scripts/server-archive/build.sh
+
+# Local release dry run (lot L7-c): image and server archive for this
+# machine's architecture, CycloneDX SBOMs, image index pushed to a
+# throwaway local registry, SHA256SUMS verified. Publishes and signs
+# nothing. Options: make release-dry-run ARGS="--e2e --no-registry".
+release-dry-run:
+	./scripts/release/dry-run.sh $(ARGS)

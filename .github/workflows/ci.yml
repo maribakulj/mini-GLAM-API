@@ -5,9 +5,22 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # release.yml reruns lint, tests and the real-backend suites as a gate of
+  # every release (lot L7-c); it runs docker-e2e on the built image itself.
+  workflow_call:
+    inputs:
+      skip-docker-e2e:
+        description: "Skip the docker-e2e job (the caller runs it on its own image)"
+        type: boolean
+        default: false
 
+permissions:
+  contents: read
+
+# github.workflow names the caller when release.yml calls this workflow:
+# its run never cancels, nor is cancelled by, this workflow's own run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -194,8 +207,10 @@ jobs:
   docker-e2e:
     # Build → start → configure → publish → search → restart, and migrate a
     # state volume created by the previous release (main) in place
-    # (phase 2, R2.19). See scripts/docker-e2e.sh.
+    # (phase 2, R2.19), the image started with its own `silene run`: a
+    # schema change must be backed up first (I-12). See scripts/docker-e2e.sh.
     name: Docker end-to-end
+    if: ${{ !inputs.skip-docker-e2e }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6

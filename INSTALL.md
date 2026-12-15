@@ -80,8 +80,12 @@ directory:
 
 Binary installers (`.msi`, `.pkg`, AppImage) are produced by the
 `release.yml` GitHub Actions workflow on every release tag.
-**The artefacts are intentionally unsigned** (keeps the project
-free, no $99/year Apple fee, no $400+/year Authenticode EV cert).
+**The artefacts are unsigned** until the project holds the
+certificates (no $99/year Apple fee, no Authenticode certificate yet):
+the signing steps are in `release.yml` and run only on a release tag
+whose secrets exist ([docs/signing.md](./docs/signing.md)); the
+release's signed `SHA256SUMS` covers the installers meanwhile (see
+*Verifying a release*).
 Windows SmartScreen and macOS Gatekeeper will warn at first launch;
 see [docs/first-launch.md](./docs/first-launch.md) for the 2-click
 bypass procedure.
@@ -328,8 +332,9 @@ install time (INS-10, TST-23).
   container without network; Ubuntu 24.04 also under a real systemd
   (install, upgrade, rollback, uninstall).
 - **Archive:** `silene-server-<version>-linux-<x86_64|aarch64>.tar.gz`,
-  with a `SHA256SUMS` file beside it. `.deb`, `.rpm`, Flatpak and Snap
-  are out of V1.
+  with `SHA256SUMS`, Sigstore signatures and a CycloneDX SBOM beside it:
+  check them first (*Verifying a release*, below). `.deb`, `.rpm`,
+  Flatpak and Snap are out of V1.
 - **Root access** is needed once, for the account, the directories and
   the service. The service itself runs as the unprivileged `silene` user.
 
@@ -458,6 +463,97 @@ project wheel, removes pip, and writes
 (`SOURCE_DATE_EPOCH`, last commit by default). The `server-archive`
 workflow builds both architectures and runs the install tests; it
 publishes nothing.
+
+## Verifying a release
+
+Each release (lot L7-c) comes from the `release.yml` workflow, run on the
+pushed tag `v<version>` after lint, tests, the real-backend suites
+(Elasticsearch, OpenSearch, Solr), docker-e2e on the very image published,
+the server archive install tests and, when a previous release exists, the
+upgrade from it (TST-19). Nothing in it is signed with a stored key: the
+signatures are *keyless* (Sigstore), bound to the workflow identity
+`https://github.com/maribakulj/mini-GLAM-API/.github/workflows/release.yml@refs/tags/v<version>`
+and logged in the public Rekor transparency log. Install
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+3 or later (the release signs with 3.1.6, whose bundles are in the
+Sigstore bundle format) to check them.
+
+**Release assets.**
+
+| File | What it is |
+|---|---|
+| `silene-server-<v>-linux-<x86_64\|aarch64>.tar.gz` | the server archives |
+| `silene-server-<v>-linux-<arch>.cdx.json` | CycloneDX SBOM of each archive (runtime, every package) |
+| `silene-image-<v>-linux-<amd64\|arm64>.cdx.json` | CycloneDX SBOM of each platform of the image |
+| `silene_api-<v>-*.whl`, `silene_api-<v>.tar.gz` | wheel and sdist |
+| `*.msi`, `*.pkg`, `*.AppImage` | desktop installers (see [docs/signing.md](./docs/signing.md)) |
+| `SHA256SUMS` | SHA-256 of every file above |
+| `SHA256SUMS.sigstore.json`, `silene-server-*.tar.gz.sigstore.json` | Sigstore bundles: signature, certificate, transparency log entry |
+
+**Files.** Check the signature of `SHA256SUMS`, then the files against it:
+
+```bash
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/maribakulj/mini-GLAM-API/.github/workflows/release.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing     # only the files you downloaded
+```
+
+A server archive also carries its own bundle
+(`cosign verify-blob --bundle silene-server-<v>-linux-x86_64.tar.gz.sigstore.json ...`,
+same options). To pin one release rather than any tag, replace the
+regular expression by `--certificate-identity
+https://github.com/maribakulj/mini-GLAM-API/.github/workflows/release.yml@refs/tags/v<version>`.
+
+**Image.** `ghcr.io/maribakulj/silene:<version>` (and `latest` for a
+final release) is one index for `linux/amd64` and `linux/arm64`. The
+signature covers the index and each platform:
+
+```bash
+cosign verify ghcr.io/maribakulj/silene:<version> \
+  --certificate-identity-regexp '^https://github.com/maribakulj/mini-GLAM-API/.github/workflows/release.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+# The SBOM of one platform, as a signed attestation:
+cosign verify-attestation --type cyclonedx ghcr.io/maribakulj/silene:<version> \
+  --certificate-identity-regexp '^https://github.com/maribakulj/mini-GLAM-API/.github/workflows/release.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+```
+
+Deploy by digest (`ghcr.io/maribakulj/silene@sha256:...`, given in the
+release notes) rather than by tag.
+
+**Provenance.** A SLSA build provenance attestation (GitHub artifact
+attestations) covers the image index and every file of `SHA256SUMS`:
+
+```bash
+gh attestation verify silene-server-<v>-linux-x86_64.tar.gz --repo maribakulj/mini-GLAM-API
+gh attestation verify oci://ghcr.io/maribakulj/silene:<version> --repo maribakulj/mini-GLAM-API
+```
+
+**SBOM.** The `.cdx.json` files are CycloneDX JSON (1.6 or later, made
+by syft 1.57.2): feed them to a vulnerability scanner (`grype sbom:<file>`,
+Dependency-Track...). They list the Python runtime and every package the
+archive or the image ships.
+
+**Desktop installers** stay unsigned until the certificates of
+[docs/signing.md](./docs/signing.md) exist; `SHA256SUMS` and its
+signature cover them meanwhile.
+
+### Release dry run
+
+`make release-dry-run` (`scripts/release/dry-run.sh`) does locally, for
+this machine's architecture only, what the release workflow checks: the
+pinned syft (`scripts/release/tools.lock`, SHA-256 checked), the image
+(native BuildKit build, OCI archive, `silene selfcheck` in it), the
+server archive, both SBOMs, the image index merged by digest and pushed
+to a throwaway registry on `127.0.0.1:5000`, then `build/release/bundle`
+with its `SHA256SUMS`, verified. `ARGS=--e2e` adds docker-e2e on the
+image; `ARGS=--no-registry` skips the registry. It needs Docker (buildx),
+skopeo, curl and the network; it signs and publishes nothing. In CI, a
+pull request touching the release chain runs the whole `release.yml` as a
+dry run, and so does a manual run (`workflow_dispatch`, `dry_run` ticked
+by default).
 
 ## Deploying behind a reverse proxy
 
