@@ -13,6 +13,7 @@ from app.logging.request_context import get_request_id
 from app.mappers.schema_mapper import SchemaMapper
 from app.query_policy.engine import QueryPolicyEngine
 from app.schemas.query import NormalizedQuery
+from tests._fakes import full_capabilities
 
 # ---------------------------------------------------------------------------
 # S1.1 — rate-limit subject must never be the raw API key
@@ -162,6 +163,8 @@ def test_s1_2_metrics_label_uses_route_template(client, admin_headers) -> None:
 
 def test_s1_4_audit_logs_request_even_when_handler_raises(client) -> None:
     class _Boom:
+        capabilities = full_capabilities
+
         def search(self, _q: NormalizedQuery) -> dict[str, Any]:
             raise RuntimeError("backend exploded")
 

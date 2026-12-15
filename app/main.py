@@ -494,7 +494,12 @@ def openapi_json() -> dict[str, object]:
     SearchResponse, error envelopes) are shared across public and admin
     paths, and orphan schemas are cosmetic — they expose shape, not
     routes.
+
+    The search, facet and suggestion parameters are this instance's: what
+    the publication approves and the source can serve (CON-06).
     """
+    from app.public_api import instance_contract
+
     schema = app.openapi()
     public_paths = {
         path: ops for path, ops in schema.get("paths", {}).items() if not path.startswith("/admin/")
@@ -503,4 +508,10 @@ def openapi_json() -> dict[str, object]:
     filtered["paths"] = public_paths
     if "tags" in filtered:
         filtered["tags"] = [t for t in filtered["tags"] if t.get("name") != "admin"]
-    return filtered
+    # The instance's own contract: the parameters its publication approves,
+    # minus what its source cannot serve (CON-06).
+    return instance_contract.instance_openapi(
+        filtered,
+        container.config_manager.config,
+        instance_contract.absent_capabilities(),
+    )

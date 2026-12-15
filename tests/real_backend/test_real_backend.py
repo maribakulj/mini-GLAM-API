@@ -705,3 +705,15 @@ def test_support_level_of_the_real_engine(es_index: str) -> None:
     assert assessment.product == BACKEND_TYPE
     if EXPECTED_VERSION:
         assert str(assessment.version).startswith(EXPECTED_VERSION + ".")
+
+
+def test_instance_contract_on_the_real_engine(live: TestClient) -> None:
+    """Lot L2-e (CON-06): a real engine lacks nothing the API offers."""
+    assert container.source_capabilities() is not None
+    assert live.get("/v1/schema").json()["unavailable"] == []
+    paths = live.get("/v1/openapi.json").json()["paths"]
+    assert {"/v1/facets", "/v1/suggest", "/v1/records/{record_id}", "/v1/oai"} <= set(paths)
+    # Deeper than the index window is refused by the policy or the source.
+    too_deep = live.get("/v1/search?q=*&page=300&page_size=10")
+    assert too_deep.status_code == 400
+    assert too_deep.json()["error"]["code"] == "unsupported_operation"

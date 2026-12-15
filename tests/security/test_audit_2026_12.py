@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.dependencies import container
+from tests._fakes import full_capabilities
 from tests._publication import approve, authorized, open_scope, published
 
 # ---------------------------------------------------------------------------
@@ -150,10 +151,17 @@ def test_c1_migration_demotes_existing_non_bootstrap_keys(tmp_path):
 
 
 def _recording_adapter(seen: list[str]) -> ElasticsearchAdapter:
-    """Records the identifiers looked up; any path but ``_search`` fails."""
+    """Records the identifiers looked up; any path but ``_search`` fails.
+
+    The capability probe (CON-06) reads the same index's settings.
+    """
 
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.raw_path.decode()
+        if path.startswith("/public_idx/_settings/index.max_result_window?"):
+            return httpx.Response(
+                200, json={"public_idx": {"defaults": {"index": {"max_result_window": "10000"}}}}
+            )
         assert path == "/public_idx/_search", path
         clause = json.loads(request.content)["query"]["bool"]["filter"][0]
         seen.append(clause["term"]["id"] if "term" in clause else clause["ids"]["values"][0])
@@ -507,6 +515,8 @@ def test_p22_admin_surfaces_keep_5xx_details(client, admin_headers):
 
 
 class _DocsAdapter:
+    capabilities = full_capabilities
+
     def __init__(self, docs: list[dict[str, Any]]) -> None:
         self.docs = docs
 

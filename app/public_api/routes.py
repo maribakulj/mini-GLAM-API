@@ -20,8 +20,20 @@ from app.dependencies import container
 from app.errors import AppError
 from app.http_cache import cacheable_response, json_body
 from app.mappers.schema_mapper import is_safe_public_url
+from app.public_api import instance_contract
 from app.public_api.jsonld import JSONLD_MEDIA_TYPE, record_to_jsonld, search_to_jsonld
+from app.query_policy.capabilities import require as require_source_capability
 from app.schemas.record import Record, SearchResponse
+
+
+def _source_can(capability: str) -> None:
+    """Refuse a surface the source cannot serve (CON-06).
+
+    Called once the caller is authorized and the request validated, so
+    neither an unauthorized caller nor an invalid request reaches the
+    source to learn what it can do.
+    """
+    require_source_capability(capability, container.source_capabilities())
 
 
 class _RecordIdConvertor(Convertor[str]):
@@ -187,7 +199,7 @@ def search(
 
     if fmt == "csv":
         require_capability(request, "csv")
-    nq = container.policy.parse(request)
+    nq = container.policy.parse(request, container.source_capabilities)
     # The backend is always queried: the ETag is a digest of the rendered
     # representation, so a revalidation sees writes made outside Silene too
     # (phase 2, R2.11, decision DP-3). The query carries the publication
@@ -259,6 +271,7 @@ def get_record(
     component.
     """
     container.policy.validate_record_id(record_id)
+    _source_can("lookup")
     record_fmt = "jsonld" if JSONLD_MEDIA_TYPE in request.headers.get("accept", "") else "json"
     # Out of scope and missing are the same 404 (SEC-03).
     raw = container.adapter.get_record(record_id, container.publication.scope())
@@ -289,7 +302,8 @@ def facets(
     _: None = Depends(enforce_public_auth),
 ) -> Response:
     """Return facet counts only (no hits), useful for sidebar UIs."""
-    nq = container.policy.parse(request)
+    nq = container.policy.parse(request, container.source_capabilities)
+    _source_can("facets")
     body = json_body({"facets": container.adapter.get_facets(container.publication.authorize(nq))})
     return cacheable_response(request, kind="facets", body=body, media_type="application/json")
 
@@ -308,6 +322,7 @@ def suggest(
     approved for suggestions.
     """
     prefix, limit = container.policy.parse_suggest(request)
+    _source_can("suggest")
     authorized = container.publication.authorize_suggestion(prefix, limit)
     source = container.config_manager.config.suggest_source()
     public_field = source[0] if source else ""
@@ -380,7 +395,8 @@ def collections(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
 
 @router.get("/manifest/{record_id:recordid}")
 def iiif_manifest_redirect(
-    record_id: str, _: None = Depends(enforce_public_auth)
+    record_id: str,
+    _: None = Depends(enforce_public_auth),
 ) -> RedirectResponse:
     """Redirect to the IIIF manifest URL of ``record_id`` (SPECS §12.3).
 
@@ -391,6 +407,7 @@ def iiif_manifest_redirect(
     has no IIIF link in its mapping or the record itself is missing.
     """
     container.policy.validate_record_id(record_id)
+    _source_can("lookup")
     raw = container.adapter.get_record(record_id, container.publication.scope())
     if raw is None:
         raise AppError(
@@ -422,29 +439,15 @@ def iiif_manifest_redirect(
 
 @router.get("/schema")
 def public_schema(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
-    """Return the published schema (SPECS §12.4, spec V1 §8.2).
+    """Return the published schema (SPECS §12.4, spec V1 §8.2, CON-06).
 
     Only fields approved for display, each with the uses it is approved
-    for: an unpublished field is not even named.
+    for: an unpublished field is not even named. A parameter the source
+    cannot serve is not listed either; ``unavailable`` names the missing
+    capabilities.
     """
     cfg = container.config_manager.config
-    pub = cfg.publication
-    usages = ("display", "search", "filter", "facet", "sort", "suggest")
-    fields = [
-        {"name": name, "uses": [u for u in usages if getattr(usage, u)]}
-        for name, usage in pub.fields.items()
-        if usage.display
-    ]
-    filters = [*pub.allowed_filters(), "collection"]
-    if pub.allows_date_filter():
-        filters += ["date_from", "date_to"]
-    return {
-        "fields": fields,
-        "allowed_include_fields": list(cfg.allowed_include_fields),
-        "allowed_facets": list(cfg.allowed_facets),
-        "allowed_sorts": list(cfg.allowed_sorts),
-        "filters": sorted(filters),
-    }
+    return instance_contract.schema_payload(cfg, instance_contract.absent_capabilities())
 
 
 # ---------------------------------------------------------------------------
@@ -474,6 +477,8 @@ def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=No
         raise AppError("not_found", "OAI-PMH provider is disabled", status_code=404)
     # Same gate as every other public read, with the ``oai`` capability.
     authorize_public_caller(request, x_api_key, "oai")
+    # A harvest lists every record in scope: the source must enumerate.
+    _source_can("enumeration")
 
     configured = container.config_manager.config.oai.base_url
     if configured:

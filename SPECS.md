@@ -591,6 +591,18 @@ Retourne ou redirige vers un manifest IIIF si configuré.
 
 Expose le schéma public actif de la ressource `Record`.
 
+Le schéma et l'OpenAPI de l'instance (`/v1/openapi.json`) décrivent les
+paramètres que la publication approuve **et** que la source sait servir
+(spec V1, CON-06). Une capacité absente de la source (recherche plein
+texte, lecture d'une notice, filtres, facettes, tris, suggestions, bornes
+de dates, énumération pour OAI-PMH) retire le paramètre ou la route, que
+`unavailable` nomme ; l'appeler quand même renvoie `400
+unsupported_operation` avec la capacité en détail, jamais un `200` vide.
+Une profondeur au-delà de la fenêtre mesurée de la source
+(`max_result_window`) est refusée de même. Les capacités ne sont
+demandées à la source qu'une fois l'appelant autorisé et la requête
+valide, et jamais tant que rien n'est publié.
+
 ---
 
 ## 13. Admin API
@@ -1260,7 +1272,7 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 
 ### 24.2 Correspondance HTTP
 
-- `400` → `invalid_parameter`, `missing_parameter`, `capability_check_failed`, `support_level_refused`
+- `400` → `invalid_parameter`, `missing_parameter`, `unsupported_operation`, `capability_check_failed`, `support_level_refused`
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`

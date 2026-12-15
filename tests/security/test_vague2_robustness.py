@@ -13,6 +13,7 @@ from app.connectors.contracts import SearchPage
 from app.dependencies import container
 from app.rate_limit.limiter import InMemoryRateLimiter
 from app.schemas.query import NormalizedQuery
+from tests._fakes import full_capabilities
 from tests._publication import approve, authorized, open_scope
 
 # ---------------------------------------------------------------------------
@@ -22,6 +23,8 @@ from tests._publication import approve, authorized, open_scope
 
 class CountingAdapter:
     """Drop-in replacement for FakeAdapter that counts backend calls."""
+
+    capabilities = full_capabilities
 
     def __init__(self) -> None:
         self.search_calls = 0

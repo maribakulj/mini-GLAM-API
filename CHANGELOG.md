@@ -26,7 +26,7 @@ proposal under review; `SPECS.md` stays the specification in force.
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L2; arbitrations in
 [docs/decisions-v1.md](./docs/decisions-v1.md). Tests:
 `tests/security/test_v1_l2_contracts.py`, `tests/security/test_v1_l2_0.py`,
-`tests/security/test_v1_l2_levels.py`,
+`tests/security/test_v1_l2_levels.py`, `tests/security/test_v1_l2_capabilities.py`,
 and typed contracts on real Elasticsearch and OpenSearch.
 
 - **Typed connector contracts (L2-a).** Adapters return `SearchPage`
@@ -72,6 +72,16 @@ and typed contracts on real Elasticsearch and OpenSearch.
   source now* button and a Security zone; a serving publication found at
   D is suspended with `publication.suspension_reason`. New endpoints
   `GET /admin/v1/support-level` and `POST /admin/v1/support-level/check`.
+- **Missing capability refused, never answered empty (L2-e, CON-06).**
+  Capabilities are measured on the source once per adapter (retried
+  after 30 s when it cannot be asked), only once the caller is authorized
+  and the request valid, and never while nothing is published. A
+  capability the source lacks disappears from `/v1/schema` (new
+  `unavailable` list) and from `/v1/openapi.json`, which now documents
+  this instance's query parameters (sorts, facets, filters, collections
+  as enums); a request that needs it answers `400 unsupported_operation`
+  with the capability. A page beyond the source's `max_result_window` is
+  refused the same way.
 - **Credentials only over TLS (CON-05).** A backend with credentials on a
   plain `http://` address other than loopback is refused at validation,
   including on a private Docker network. The wizard's *Detect* button

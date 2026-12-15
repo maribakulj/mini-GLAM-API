@@ -11,6 +11,7 @@ from app.rate_limit.limiter import (
     DEFAULT_WINDOW_SECONDS,
     InMemoryRateLimiter,
 )
+from tests._fakes import full_capabilities
 
 # ---------------------------------------------------------------------------
 # M8 — AppConfig cross-field validation
@@ -135,6 +136,8 @@ def test_l3_cors_preflight_rejected_when_disabled(client) -> None:
 
 def test_l3_empty_hits_returns_empty_results(client) -> None:
     class EmptyAdapter:
+        capabilities = full_capabilities
+
         def health(self):
             return {"status": "green"}
 

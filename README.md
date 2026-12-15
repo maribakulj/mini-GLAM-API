@@ -489,9 +489,9 @@ All responses are JSON. Errors follow SPECS §19:
 | `GET /v1/records/{id}` | Single record by identifier |
 | `GET /v1/facets` | Facet counts only (aggregations via `size=0`) |
 | `GET /v1/collections` | Collections the service exposes |
-| `GET /v1/schema` | Active public schema + allowlists |
+| `GET /v1/schema` | Active public schema + allowlists, minus what the source cannot serve (`unavailable` names the missing capabilities) |
 | `GET /v1/suggest` | Autocomplete over a title-like field (SPECS §12.2) |
-| `GET /v1/openapi.json` | OpenAPI 3 schema |
+| `GET /v1/openapi.json` | This instance's OpenAPI 3 schema: the search, facet and suggestion parameters its publication approves; a route or parameter whose capability the source lacks is left out (CON-06) and answers `400 unsupported_operation` |
 | `GET /v1/manifest/{id}` | 302 redirect to the record's IIIF manifest (museum profile) |
 | `GET /v1/oai` | OAI-PMH 2.0 provider (Sprint 27) |
 

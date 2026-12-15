@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from app.connectors.contracts import SearchPage
 from app.dependencies import container
 from app.main import app
-from tests._fakes import harvest_page
+from tests._fakes import full_capabilities, harvest_page
 from tests._publication import approve, authorized, open_scope
 
 # ---------------------------------------------------------------------------
@@ -500,6 +500,8 @@ def test_r2_8_local_identifiers_are_encoded_and_round_trip(
 
 class _MutableIndex:
     """Stand-in for an index that another process writes to."""
+
+    capabilities = full_capabilities
 
     def __init__(self) -> None:
         self.title = "Before"

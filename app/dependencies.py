@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import sys
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +15,7 @@ from app.auth.api_keys import ApiKeyManager
 from app.config.credential_binding import bind_backend_credentials
 from app.config.manager import ConfigManager
 from app.config.models import AppConfig
+from app.connectors.contracts import Capabilities
 from app.errors import AppError
 from app.mappers.schema_mapper import MappingHealthService, SchemaMapper
 from app.publication.policy import PublicationPolicy
@@ -152,6 +154,8 @@ class Container:
         # Last support-level assessment (decision I-2), for the dashboard;
         # ``None`` until a publication check or "check now" runs.
         self.support_assessment: AssessmentRecord | None = None
+        # (adapter, capabilities, retry-after deadline) — see source_capabilities.
+        self._capabilities: tuple[object, Capabilities | None, float] | None = None
 
     @staticmethod
     def refuse_imports() -> None:
@@ -332,6 +336,32 @@ class Container:
             adapter=value,
             last_purge_state=self._state.last_purge_state,
         )
+
+    # Seconds before asking a source whose capabilities were unknown again.
+    CAPABILITIES_RETRY_SECONDS = 30.0
+
+    def source_capabilities(self) -> Capabilities | None:
+        """What the live source can do (CON-06), measured once per adapter.
+
+        ``None`` when it could not be asked; asked again after
+        :attr:`CAPABILITIES_RETRY_SECONDS`. A reload builds a new adapter,
+        so a new source is always measured afresh.
+        """
+        adapter = self.adapter
+        cached = self._capabilities
+        now = time.monotonic()
+        if (
+            cached is not None
+            and cached[0] is adapter
+            and (cached[1] is not None or now < cached[2])
+        ):
+            return cached[1]
+        try:
+            caps: Capabilities | None = adapter.capabilities()
+        except AppError:
+            caps = None
+        self._capabilities = (adapter, caps, now + self.CAPABILITIES_RETRY_SECONDS)
+        return caps
 
     @property
     def last_purge_state(self) -> dict[str, Any]:

@@ -29,6 +29,27 @@ from app.publication.scope import (
     compile_scope,
 )
 
+# What a search engine offers: every gated capability (CON-06).
+FULL_CAPABILITIES = Capabilities(
+    text_search=True,
+    lookup=True,
+    filters=True,
+    facets=True,
+    sorts=True,
+    suggest=True,
+    date_range=True,
+    enumeration=True,
+    exact_totals=True,
+    deletions=False,
+    max_depth=10_000,
+    visibility="predicate",
+)
+
+
+def full_capabilities(*_: Any) -> Capabilities:
+    """``capabilities`` for ad hoc test doubles: a full search engine."""
+    return FULL_CAPABILITIES
+
 
 class FakeAdapter:
     """In-memory test double for the ``BackendAdapter`` Protocol.
@@ -93,20 +114,7 @@ class FakeAdapter:
         )
 
     def capabilities(self) -> Capabilities:
-        return Capabilities(
-            text_search=True,
-            lookup=True,
-            filters=True,
-            facets=True,
-            sorts=True,
-            suggest=True,
-            date_range=True,
-            enumeration=True,
-            exact_totals=True,
-            deletions=False,
-            max_depth=10_000,
-            visibility="predicate",
-        )
+        return FULL_CAPABILITIES
 
     def begin(
         self, scope: PublicationScope, window: SyncWindow, *, datestamp_field: str, page_size: int
