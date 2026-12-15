@@ -284,6 +284,14 @@ Contenu :
 
 **Décision :** D-5, la version d'Omeka S et un jeu de données de test publiable.
 
+Sous-lots :
+- [ ] **L4-a** Jeu `silene-synthetic-v1` (`scripts/qualification/make_dataset.py --seed 20261214`, CC0, canaris `SILENECANARY…`) et harnais Omeka S (installation scriptée de 4.2.1 et 4.1.1 sur PHP + MariaDB, clé d'amorçage pour le seul peuplement, projection Omeka : item privé, valeur privée, média privé, jeu d'items privé) ; workflow `qualification.yml` ; fixtures enregistrées depuis l'instance.
+- [ ] **L4-b** Connecteur Omeka S : signature `omeka_s_rest_signature` (détection confirmée, version par l'en-tête `Omeka-S-Version`), source `omeka_s` lue en anonyme sur l'API REST (items, jeux d'items, médias publics), pagination bornée, synchronisation complète vers le magasin (suppressions par absence), visibilité `public_api_scope`, profil de mapping `omeka-s-dcterms-v1`.
+- [ ] **L4-c** Auto-mapping par échantillon (MAP-01, MAP-02) : profil puis heuristiques, catégories `profil vérifié` / `heuristique forte` / `ambigu` / `absent`, aucun champ approuvé d'office ; aperçu avant/après sur de vraies notices.
+- [ ] **L4-d** Assistant simplifié Omeka S (adresse → détection → aperçu → publication) et installation locale documentée.
+- [ ] **L4-e** Qualification : `pytest -m qualification tests/qualification/omeka_s` contre l'instance (0 canari exposé sur toutes les surfaces, bascule de visibilité TST-08, suppression TST-16), rapport JSON, `tested_versions` du registre.
+- **BLOQUÉ (humain)** : l'observation d'un utilisateur non technique (panel, L8).
+
 ## L5 — Profils restants
 
 Koha (OAI-PMH, SRU), PMB (entrepôt OAI), AtoM (OAI DC, EAD en option), CollectiveAccess (API Providence), SRU générique. Chaque profil est qualifié au niveau A sur une instance réelle, visibilité comprise.
