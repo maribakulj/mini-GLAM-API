@@ -537,8 +537,24 @@ SILENE_HOME/secrets/backend_password.<n>   # written with revision n, never over
   {"active": n, "target": "k"}}`, `--confirm-widening n:k`, or the
   confirmation button of the page. If another change lands meanwhile,
   the confirmation no longer holds (`409 conflict`): check again.
-- **CLI and a running service.** `silene config rollback` and `import`
-  refuse to run while a server holds the home (`config_service_running`):
+- **The state database never moves (decision I-39).** A rollback or an
+  import keeps the active `storage.sqlite_path`, like the service state:
+  keys, revocations, sessions and jobs stay those of the database in
+  use, nothing is refused, and a warning says so when revision k (or the
+  imported file) named another path (`config_state_path_kept` in the
+  log). To move the database, change `storage.sqlite_path` in the expert
+  configuration or set `SILENE_STATE_DB_PATH`; to get earlier keys back,
+  restore a backup.
+- **Credentials and a rollback.** A revision that reads the backend
+  credential from an environment variable (`password_env`, `token_env`)
+  is refused as a rollback target (`409 credentials_not_carried`) unless
+  the active revision reads the same variable for the same backend:
+  re-enter the credential, then change the configuration.
+- **CLI and a running service.** `silene config rollback`, `import` and
+  `init --force` refuse to run while a server holds the home
+  (`config_service_running`). A server that cannot take the serving
+  lock within ten seconds (another command holds it) refuses to start
+  (`serving_lock_unavailable`):
   use the console or the API, which apply the change to the running
   service. `silene config status` and `revisions` only read.
 - **Retention.** The 20 latest revisions are kept; a secret file goes
@@ -597,8 +613,9 @@ none touches the source.
    emergency suspension: there is nothing to resume, publishing again
    goes through the assistant.
 2. **Revoke every partner key**, at once; administration keys stay.
-3. **Stop the synchronisations**: every job cancelled, and nothing
-   queued until *Resume*, across restarts. Backups still run.
+3. **Stop the synchronisations**: every synchronisation cancelled, and
+   nothing queued until *Resume*, across restarts. Backups still run (one
+   under way goes on).
 4. **Delete the copy** (mirror mode): the records Silene copied, in one
    transaction. An OAI-PMH client receives a `deleted` header for each
    identifier it could have been served, and for those alone (decision
@@ -1319,6 +1336,14 @@ migration fails.
   /admin/v1/restore`). A target on another filesystem than
   `SILENE_HOME` (`SILENE_STATE_DB_PATH` elsewhere) is refused
   (`restore_cross_device`): the switch needs atomic renames.
+  The backend credentials of the replaced installation are never sent to
+  another backend: they carry over only when the archive comes from this
+  installation, was not uploaded, and its backend has the same origin
+  (scheme, host, port) as the replaced active one. Otherwise (another
+  installation, an uploaded archive whatever its `installation_id`, or
+  another backend) the restored revision's `*_env` and `*_file`
+  references are cleared and the console lists the credentials to
+  re-enter (reason `...; backend credentials to re-enter`).
   - *Service stopped*: `silene backup restore <name|path>` (or `silene
     update restore --backup <path>`) prepares and switches at once.
   - *From the console* (Maintenance, *Restore*, confirmed) or `POST

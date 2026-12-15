@@ -403,7 +403,9 @@ class MirrorStore:
         names the published collections (``None``: all of them). While
         the publication is open, a served record that leaves them is
         deleted (a tombstone, I-7: a change of visibility is a deletion),
-        and one that comes back into them is no longer.
+        and one that comes back into them is no longer. Opening it also
+        deletes what was served before and no published collection shows
+        now, whatever closed it meanwhile.
         """
         wanted = frozenset(published) if published is not None else None
         with self._write_lock:
@@ -411,8 +413,11 @@ class MirrorStore:
                 return
             if serving:
                 with self.write() as conn:
-                    if self.serving:
-                        self._withdraw_unpublished(conn, wanted)
+                    # Whatever happened while it was closed (a restart, a
+                    # suspension, an unpublication): ``served_ids`` says
+                    # what was served, so a collection unticked meanwhile
+                    # still leaves its tombstones (I-7, I-37).
+                    self._withdraw_unpublished(conn, wanted)
                     self._record_served(conn, None, wanted)
                     shown, params = published_clause("d", wanted)
                     conn.execute(

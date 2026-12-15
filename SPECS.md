@@ -789,11 +789,12 @@ source.
 - `POST /admin/v1/retirement/revoke-keys` : toutes les clés partenaires
   révoquées d'un coup, leurs sessions supprimées, l'époque de publication
   avancée ; les clés d'administration restent.
-- `POST /admin/v1/retirement/stop-jobs` : tous les travaux non terminés
-  annulés, et plus aucune synchronisation lancée (planificateur,
-  maintenance, opérateur : `409 jobs_halted`) jusqu'à
+- `POST /admin/v1/retirement/stop-jobs` : toutes les synchronisations non
+  terminées annulées, et plus aucune lancée (planificateur, maintenance,
+  opérateur : `409 jobs_halted`) jusqu'à
   `POST /admin/v1/retirement/resume-jobs`, y compris après un
-  redémarrage. Les sauvegardes restent possibles.
+  redémarrage. Une sauvegarde en attente ou en cours continue, et de
+  nouvelles restent possibles : c'est l'export de l'exploitant.
 - `POST /admin/v1/retirement/delete-mirror` : arrête d'abord les
   synchronisations, puis supprime toute la copie en une transaction ;
   chaque identifiant déjà servi, et lui seul, reçoit une notice de
@@ -813,6 +814,39 @@ source.
 
 Sur un serveur, la page donne les commandes : `silene backup create`,
 puis `uninstall.sh --purge --backup-to DIR` (archive Linux).
+
+### 13.20 `/admin/v1/config/revisions` et `/admin/v1/config/import` (historique)
+
+L'historique des révisions de configuration (OPS-01, décisions I-31,
+I-32, I-39, lot L6-b), clé d'administration requise ; la page
+`/admin/ui/config/history` et `silene config` font de même.
+
+- `GET /admin/v1/config/revisions` : les révisions gardées (numéro, date,
+  `origin`, `reason`, `key_id`, statut et révision de publication),
+  l'active, et l'état de la graine (`SILENE_CONFIG_SEED` : déclarée,
+  changée depuis son dernier import).
+- `GET /admin/v1/config/revisions/{n}` : une révision, secrets masqués ;
+  `404 not_found` sinon.
+- `POST /admin/v1/config/revisions/{n}/rollback`, corps facultatif
+  `{"reason": "...", "confirm": {"active": a, "target": "n"}}` : une
+  révision n+1 au contenu de n, jamais un numéro réutilisé.
+- `POST /admin/v1/config/import`, même corps : une révision n+1 au
+  contenu de la graine déclarée (jamais d'un chemin reçu par l'API ;
+  `409 seed_not_declared` sans graine).
+
+Règles communes : l'état de service de l'active est gardé (publié,
+suspendu avec sa raison, dépublié) ; la base d'état
+(`storage.sqlite_path`) aussi (I-39) : quand la cible en nommait une
+autre, la réponse le dit dans `warnings` et `installation_kept`
+(`path`, `kept`, `named`), rien n'est refusé. Une cible plus large que
+l'active sur un axe (accès, périmètre, champs, capacités anonymes,
+OAI-PMH, source, autre) est refusée sans la confirmation de la paire
+exacte (`409 rollback_widens`, `409 import_widens`, avec `details.confirm`
+et `details.axes`). Une cible qui lit le secret de la source dans une
+variable d'environnement que l'active n'utilise pas pour la même origine
+est refusée (`409 credentials_not_carried`). Une révision écrite depuis
+par un autre processus est `409 conflict`. Chaque révision porte le
+`key_id` et le motif de qui l'a écrite.
 
 ---
 
@@ -1144,6 +1178,14 @@ moteur de politique de requête, sur toutes les surfaces publiques.
   listes et `GetRecord`/`Identify` OAI-PMH (D-4). Seule la politique
   émet les objets de périmètre que les adaptateurs acceptent. Une notice
   hors périmètre reçoit un `404` identique à celui d'une notice absente.
+- **Collections publiées** (I-37) : chaque entrée de
+  `publication.scope.collections` porte `id`, `label`, `predicate`
+  facultatif et `published` (vrai par défaut). En mode miroir le magasin
+  garde toutes les collections de la source ; seules les publiées sont
+  servies. Une notice servie qui ne figure plus dans aucune collection
+  publiée devient une suppression OAI-PMH (I-7) à l'ouverture suivante de
+  la publication, quoi qui l'ait fermée entre-temps (redémarrage,
+  suspension, dépublication) ; recochée, elle n'est plus supprimée.
 - **Champs** : chaque champ public porte ses usages approuvés
   (`display`, `search`, `filter`, `facet`, `sort`, `suggest`). Les listes
   de tris, facettes, filtres, `include_fields`, les champs de recherche
@@ -1384,7 +1426,18 @@ n'a changé), `restore_failed` (bascule abandonnée, état précédent gardé),
 tant qu'une restauration préparée attend), `restart_unavailable` (aucun
 superviseur ne relancerait Silene) et `credentials_missing` (409 : les
 identifiants de la source manquent, comme après une restauration sur une
-autre installation).
+autre installation, d'une archive téléversée ou d'une archive qui nomme
+une autre origine de source : aucune référence `*_env` ni fichier de
+secret de cette installation n'y est gardée, OPS-01). Une archive reçue
+par `POST /admin/v1/backups/upload` est marquée `uploaded` et n'est
+jamais tenue pour une archive de cette installation, quel que soit
+l'identifiant que porte son manifeste. L'historique de configuration
+(§13.20) ajoute `credentials_not_carried` (409), `seed_not_declared`
+(409), `rollback_widens` et `import_widens` (409) ;
+`config_service_running` (409) refuse `silene config rollback|import` et
+`silene init --force` tant qu'un serveur sert le même dossier de données,
+et un serveur qui ne peut prendre son verrou de service refuse de
+démarrer (`serving_lock_unavailable`).
 
 Retirer Silene (`/admin/v1/retirement`, §13.19, lot L6-g) ajoute :
 `jobs_halted` (409 : synchronisations arrêtées, à reprendre d'abord),

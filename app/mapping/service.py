@@ -19,6 +19,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.config.models import AppConfig, FieldMapping
+from app.config.revisions import RevisionNote
 from app.errors import AppError
 from app.mapping.preview import candidate_config, evaluate, in_scope
 from app.mapping.profile import FieldProfile, profile_documents
@@ -154,6 +155,15 @@ def _validated(
         raise _invalid("The configuration would not be valid with this mapping", problems) from exc
 
 
+def mapping_candidate(
+    live: AppConfig,
+    fields: dict[str, dict[str, Any]],
+    approvals: dict[str, FieldUsage] | None = None,
+) -> AppConfig:
+    """The configuration :func:`apply_mapping` would apply, the source not read."""
+    return _validated(live, parse_rules(fields), approvals)
+
+
 def apply_mapping(
     kind: str,
     params: dict[str, Any],
@@ -162,8 +172,9 @@ def apply_mapping(
     limit: int = DEFAULT_LIMIT,
     *,
     approvals: dict[str, FieldUsage] | None = None,
+    note: RevisionNote | None = None,
 ) -> dict[str, Any]:
-    """Replace ``mapping`` with the operator's rules.
+    """Replace ``mapping`` with the operator's rules (``note``: who and why, OPS-01).
 
     ``publication.fields`` is unchanged, unless ``approvals`` carries the
     operator's own choice of uses: it then replaces ``publication.fields``
@@ -182,7 +193,8 @@ def apply_mapping(
         warnings.append(f"{report['invalid']} of {report['records']} sampled records do not map")
     if report["id_collisions"]:
         warnings.append("Several sampled records share an identifier")
-    warnings += [w.message for w in apply_config(candidate, base=live)]
+    note = note or RevisionNote(reason=f"mapping applied ({kind})")
+    warnings += [w.message for w in apply_config(candidate, base=live, note=note)]
     return {
         "applied": sorted(rules),
         "not_displayed": sorted(n for n in rules if not candidate.publication.displays(n)),

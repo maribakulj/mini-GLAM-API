@@ -172,12 +172,34 @@ def prepare_configuration() -> None:
         raise RuntimeError(f"Silene cannot start: {exc.message} (code: {exc.code})") from exc
 
 
+# A command that writes the configuration (``silene config``, ``silene
+# init --force``, a restore's check) holds the serving lock for a moment:
+# a starting server waits that long for it, then refuses to start.
+SERVING_LOCK_WAIT_SECONDS = 10.0
+_SERVING_LOCK_STEP_SECONDS = 0.1
+
+
 def hold_serving_lock() -> ServingLock:
-    """Held while this process serves: ``silene config`` writes only without it."""
+    """Held while this process serves: ``silene config`` writes only without it.
+
+    Taken shared (several servers of one home may run on POSIX). Still
+    held exclusively elsewhere after :data:`SERVING_LOCK_WAIT_SECONDS`, the
+    start is refused: serving without it would let a command rewrite the
+    configuration under a running server (on Windows, where locks are
+    exclusive, another server of this home holds it).
+    """
     lock = ServingLock(container.config_manager.store.config_dir)
-    if not lock.acquire(shared=True):
-        # Windows locks are exclusive: another server of this home holds it.
-        logger.warning("serving_lock_unavailable", path=str(lock.path))
+    deadline = time.monotonic() + SERVING_LOCK_WAIT_SECONDS
+    while not lock.acquire(shared=True):
+        if time.monotonic() >= deadline:
+            logger.error("serving_lock_unavailable", path=str(lock.path))
+            raise RuntimeError(
+                f"Silene cannot start: the serving lock {lock.path} is held by another "
+                "process (a `silene config` or `silene init --force` command, or another "
+                "server of this data directory). Wait for it to end, or stop the other "
+                "server, then start again (code: serving_lock_unavailable)"
+            )
+        time.sleep(_SERVING_LOCK_STEP_SECONDS)
     return lock
 
 

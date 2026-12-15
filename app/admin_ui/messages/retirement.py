@@ -138,7 +138,8 @@ EN: dict[str, str] = {
     "retire.confirm.revoke_keys.submit": "Yes, revoke them",
     "retire.confirm.stop_jobs.title": "Stop the synchronisations?",
     "retire.confirm.stop_jobs.lead": (
-        "Tasks under way are cancelled; none starts again until you resume them."
+        "Synchronisations under way are cancelled; none starts again until you resume "
+        "them. A backup under way goes on."
     ),
     "retire.confirm.stop_jobs.submit": "Yes, stop them",
     "retire.confirm.delete_mirror.title": "Delete the copy of your records?",
@@ -301,7 +302,8 @@ FR: dict[str, str] = {
     "retire.confirm.revoke_keys.submit": "Oui, les révoquer",
     "retire.confirm.stop_jobs.title": "Arrêter les synchronisations ?",
     "retire.confirm.stop_jobs.lead": (
-        "Les tâches en cours sont annulées ; aucune ne repart avant que vous les repreniez."
+        "Les synchronisations en cours sont annulées ; aucune ne repart avant que vous les "
+        "repreniez. Une sauvegarde en cours continue."
     ),
     "retire.confirm.stop_jobs.submit": "Oui, les arrêter",
     "retire.confirm.delete_mirror.title": "Supprimer la copie de vos notices ?",

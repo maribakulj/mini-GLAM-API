@@ -8,8 +8,8 @@ decide.
 * ``POST /admin/v1/retirement/unpublish``: status ``unpublished`` (a new
   configuration revision; not the emergency suspension);
 * ``POST /admin/v1/retirement/revoke-keys``: every partner key revoked;
-* ``POST /admin/v1/retirement/stop-jobs``: every job cancelled, no
-  synchronisation until resumed;
+* ``POST /admin/v1/retirement/stop-jobs``: every synchronisation cancelled,
+  none until resumed (a backup under way goes on);
 * ``POST /admin/v1/retirement/resume-jobs``;
 * ``POST /admin/v1/retirement/delete-mirror``: the copy deleted, a
   tombstone for each identifier already served (I-7);

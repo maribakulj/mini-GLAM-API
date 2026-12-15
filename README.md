@@ -290,7 +290,7 @@ The first `silene init` on a fresh machine will either honour `SILENE_BOOTSTRAP_
 
 | Command | Purpose |
 | --- | --- |
-| `silene init [--force]` | Write configuration revision 1 (the legacy `config/silene.yaml`, else the seed, else the defaults) + state DB + bootstrap admin key; `--force` writes a new revision with the defaults |
+| `silene init [--force]` | Write configuration revision 1 (the legacy `config/silene.yaml`, else the seed, else the defaults) + state DB + bootstrap admin key; `--force` writes a new revision with the defaults; refused while a server runs on the home (`config_service_running`) |
 | `silene run [--host H] [--port P] [--reload]` | Start the service (default `127.0.0.1:8000`). A restore prepared from the console is switched in first, before any database opens; exit 75 after "restart now" (decision I-33) |
 | `silene check-config` | Validate the on-disk config (cross-field rules included) |
 | `silene check-backend` | Probe the configured backend: its health, product and version (fails on an unsupported version) |
@@ -304,7 +304,7 @@ The first `silene init` on a fresh machine will either honour `SILENE_BOOTSTRAP_
 | `silene backup create [--label L] [--without-mirror] [--json]` | A manual backup now (`SILENE_HOME/backups/manual-*.silene-backup`), the service running or not (hot copies through SQLite's backup API). Refused, before anything is written, when the disk lacks room (`backup_insufficient_space`). Never deleted by Silene (decision I-34) |
 | `silene backup list [--json]` | The backups, newest first, with the retention advice (more than 10 manual backups, free space below the largest one, the pre-migration backup that would no longer fit) |
 | `silene backup verify NAME\|PATH [--json]` | Every member against its SHA-256; a changed byte, a member the manifest does not list or a newer format is refused |
-| `silene backup restore [NAME\|PATH] [--cancel] [--json]` | Service stopped: back up the present state (`auto-pre-restore-*`), then switch the archive in, in one journalled step. Service running: prepare it (checked, staged), applied at the next start. Either way the publication is suspended by a new configuration revision written in that switch (`restored_from_backup`, decisions I-19, I-33). `--cancel` drops a prepared restore. Exit 2 refused (nothing changed), 1 abandoned (the previous state kept) |
+| `silene backup restore [NAME\|PATH] [--cancel] [--json]` | Service stopped: back up the present state (`auto-pre-restore-*`), then switch the archive in, in one journalled step. Service running: prepare it (checked, staged), applied at the next start. Either way the publication is suspended by a new configuration revision written in that switch (`restored_from_backup`, decisions I-19, I-33). The backend credentials carry over only from an archive of this installation, not uploaded, to a backend of the same origin; otherwise they are to re-enter. `--cancel` drops a prepared restore. Exit 2 refused (nothing changed), 1 abandoned (the previous state kept) |
 | `silene backup delete NAME [--json]` | Delete a backup (refused for the pre-restore backup of a prepared restore) |
 | `silene update restore --backup PATH [--json] [--rollback]` | `silene backup restore` with the service stopped, for `install.sh` and `update apply`. `--rollback` (the automatic rollback of `update apply`, its own backup) takes no pre-restore backup and writes no suspension |
 | `silene update mark-restored --archive NAME [--json]` | Suspend the publication by a new configuration revision after a restore made by other means (`install.sh --rollback` from a pre-upgrade copy; decisions I-19, I-33) |
@@ -353,7 +353,11 @@ ships in `examples/config.yaml`.
   not reviewed as neutral) answers `409 rollback_widens` /
   `409 import_widens` with the axes, until it is confirmed for that exact
   pair (active revision, target); a change landed meanwhile makes the
-  confirmation a `409 conflict`.
+  confirmation a `409 conflict`. A rollback or an import never moves the
+  state database: the active `storage.sqlite_path` is kept, with a
+  warning when the target named another (decision I-39); move it through
+  the expert configuration or `SILENE_STATE_DB_PATH`, and restore a
+  backup to get earlier keys back.
 - Each request answers under one revision (DP-12); each job records the
   revision it was submitted under, and a synchronisation caught by a
   revision it cannot serve (another backend, another projection) stops.
@@ -865,7 +869,7 @@ All admin routes require `x-api-key: <admin-key>`.
 | `GET  /admin/v1/retirement` | "Remove Silene" (spec V1 §13.4, lot L6-g): where each step stands (`publication`, partner `keys` by state, `jobs` with `halted`, `mirror`), the installation (`desktop`, `server`, `other`), the data directory, whether erasing is offered here (`erase.available`, `erase.reason`) |
 | `POST /admin/v1/retirement/unpublish` | Status `unpublished`, as a new configuration revision (reason `unpublish`); not the emergency suspension: nothing to resume, publishing again goes through the assistant. Idempotent |
 | `POST /admin/v1/retirement/revoke-keys` | Revoke every partner key at once (sessions deleted, publication epoch moved on); administration keys stay |
-| `POST /admin/v1/retirement/stop-jobs`, `/resume-jobs` | Cancel every unfinished job and queue no synchronisation (scheduler, maintenance, operator: `409 jobs_halted`) until resumed, across restarts; backups still run |
+| `POST /admin/v1/retirement/stop-jobs`, `/resume-jobs` | Cancel every unfinished synchronisation and queue none (scheduler, maintenance, operator: `409 jobs_halted`) until resumed, across restarts; backups (queued or under way) still run |
 | `POST /admin/v1/retirement/delete-mirror` | Stop the synchronisations, then delete the whole copy in one transaction: an OAI-PMH `deleted` header for each identifier already served, and for it alone (decision I-7); `409 no_mirror` outside mirror mode, `409 jobs_running` |
 | `GET  /admin/v1/retirement/export-config` | The active configuration as YAML, without secrets (the full backup is `POST /admin/v1/backups`) |
 | `POST /admin/v1/retirement/erase` | Desktop app only (decision I-38), `{"confirm": "ERASE"}` (or `EFFACER`): `202`, the launcher stops its server, erases its data directory and exits. Refusals erase nothing: `409 erase_unavailable`, `400 erase_not_confirmed`, `409 erase_refused` (`details.reason`: not the desktop directory, a link inside, files Silene did not write...) |

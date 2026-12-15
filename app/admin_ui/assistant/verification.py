@@ -223,8 +223,9 @@ class Readiness:
     fingerprint: str | None
 
 
-def readiness(src: Any, state: AssistantState) -> Readiness:
-    live = container.config_manager.config
+def readiness(src: Any, state: AssistantState, live: AppConfig | None = None) -> Readiness:
+    """Whether the verification holds for ``live`` (default: the live configuration)."""
+    live = live if live is not None else container.config_manager.config
     current = draft_fingerprint(src, live, state.access)
     done = state.verification
     if state.access is None or current is None:

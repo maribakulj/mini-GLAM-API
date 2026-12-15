@@ -10,7 +10,13 @@ and any widening needs an explicit confirmation (``409 rollback_widens``,
   ``anonymous_capabilities``, ``oai``, and ``source`` (connector, URL,
   index, credentials: another source is always wider).
 * :data:`NEUTRAL_FIELDS` change nothing of what is exposed (time-outs,
-  retries, retention, storage paths...): ignored.
+  retries, retention...): ignored.
+* :data:`INSTALLATION_FIELDS` name where Silene keeps its own data (the
+  state database: keys, revocations, sessions, jobs, the stop of the
+  synchronisations): a rollback or an import keeps the active value
+  (:func:`carry_installation_state`, decision I-39), so the comparison
+  never sees them change. Never neutral: a path that forgot the carry
+  would fall in axis ``other``, wider.
 * Every other difference counts as wider (axis ``other``, with its
   paths): an unclassified change is never assumed harmless. A static
   test walks every field of :class:`AppConfig` and keeps the neutral
@@ -42,7 +48,6 @@ NEUTRAL_FIELDS: frozenset[str] = frozenset(
         "backend.retry_backoff_seconds",
         "backend.retry_backoff_cap_seconds",
         "backend.retry_deadline_seconds",
-        "storage.sqlite_path",
         "storage.usage_events_retention_days",
         "storage.purge_interval_seconds",
         "mirror.overlap_seconds",
@@ -59,6 +64,13 @@ NEUTRAL_FIELDS: frozenset[str] = frozenset(
         "backend.auth.token",
     }
 )
+
+# Where Silene keeps its own data (decision I-39): a rollback or an import
+# keeps the active value (:func:`carry_installation_state`). A field of
+# AppConfig naming a database, directory or store Silene owns joins this
+# list, never NEUTRAL_FIELDS (tests/security/test_v1_l6b_revisions.py,
+# INSTALLATION_REVIEWED).
+INSTALLATION_FIELDS: frozenset[str] = frozenset({"storage.sqlite_path"})
 
 # The fields each classified axis covers (a prefix covers its sub-fields).
 AXIS_FIELDS: dict[str, tuple[str, ...]] = {
@@ -299,3 +311,41 @@ def carry_service_state(active: AppConfig, target: AppConfig) -> AppConfig:
     return AppConfig.model_validate(
         {**target.model_dump(mode="python"), "publication": publication.model_dump(mode="python")}
     )
+
+
+def _value_at(config: AppConfig, path: str) -> Any:
+    value: Any = config
+    for part in path.split("."):
+        value = getattr(value, part)
+    return value
+
+
+def installation_changes(active: AppConfig, target: AppConfig) -> list[tuple[str, Any, Any]]:
+    """``(path, active value, target value)`` of each installation field that differs, raw."""
+    changes = []
+    for path in sorted(INSTALLATION_FIELDS):
+        kept, named = _value_at(active, path), _value_at(target, path)
+        if kept != named:
+            changes.append((path, kept, named))
+    return changes
+
+
+def carry_installation_state(active: AppConfig, target: AppConfig) -> AppConfig:
+    """``target`` with the installation fields of ``active`` (decision I-39).
+
+    A rollback or an import replays a policy, never the installation's
+    state: the state database stays where it is (moving it is a change of
+    its own, the expert form or ``SILENE_STATE_DB_PATH``; going back to
+    earlier keys is a restore, I-33).
+    """
+    changes = installation_changes(active, target)
+    if not changes:
+        return target
+    payload = target.model_dump(mode="python")
+    for path, kept, _named in changes:
+        *parents, leaf = path.split(".")
+        node = payload
+        for part in parents:
+            node = node[part]
+        node[leaf] = kept
+    return AppConfig.model_validate(payload)

@@ -23,6 +23,7 @@ from app.admin_ui.assistant.publication import candidate
 from app.admin_ui.assistant.source import refuse_suspended
 from app.admin_ui.assistant.state import AssistantState
 from app.config.models import AppConfig
+from app.config.revisions import RevisionNote
 from app.dependencies import container
 from app.errors import AppError
 
@@ -52,11 +53,15 @@ def health(src: Any) -> verification.Probe:
         return verification.Probe(record_id=record_id)
 
 
-def go_live(src: Any, state: AssistantState) -> Outcome:
+def go_live(src: Any, state: AssistantState, *, key_id: str | None = None) -> Outcome:
     """Apply the verified candidate; the outcome and the health after it."""
     from app.publication.service import apply_config
 
-    ready = verification.readiness(src, state)
+    # One reading of the live configuration: the one whose fingerprint is
+    # checked is the one the candidate is built from, and the base of the
+    # compare-and-swap (a change landing meanwhile is a 409 conflict).
+    live = container.config_manager.config
+    ready = verification.readiness(src, state, live)
     if not ready.ok:
         raise AppError(
             "verification_required",
@@ -64,13 +69,16 @@ def go_live(src: Any, state: AssistantState) -> Outcome:
             {"reason": ready.reason},
             status_code=409,
         )
-    live = container.config_manager.config
     assert state.access is not None  # readiness checked it
     target = candidate(live, state.access)
     changed = not _same(live, target)
     if changed:
         refuse_suspended(live)
-        apply_config(target, base=live)
+        apply_config(
+            target,
+            base=live,
+            note=RevisionNote(reason=f"assistant: go-live ({state.access})", key_id=key_id),
+        )
     return Outcome(
         status=container.config_manager.config.publication.status,
         changed=changed,

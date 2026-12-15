@@ -34,6 +34,11 @@ EN: dict[str, str] = {
         "Publication is suspended (emergency stop). This assistant does not lift a "
         "suspension: once its cause is dealt with, use Resume publication on the dashboard."
     ),
+    "assistant.error.records_in_service": (
+        "Your collection is published: what it shows does not change here without the "
+        "checks before publishing. To change it, unpublish first (page Remove Silene), "
+        "then choose, check and publish again."
+    ),
     # Screen 0
     "assistant.welcome.lead": (
         "Seven short screens put Silene in front of your collection: Silene reads it, "
@@ -413,6 +418,11 @@ FR: dict[str, str] = {
         "La publication est suspendue (arrêt d'urgence). Cet assistant ne lève pas une "
         "suspension : une fois sa cause traitée, utilisez Reprendre la publication sur le "
         "tableau de bord."
+    ),
+    "assistant.error.records_in_service": (
+        "Votre collection est publiée : ce qu'elle montre ne change pas ici sans les "
+        "vérifications d'avant publication. Pour le changer, dépubliez d'abord (page "
+        "Retirer Silene), puis choisissez, vérifiez et publiez de nouveau."
     ),
     # Écran 0
     "assistant.welcome.lead": (

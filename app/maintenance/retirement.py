@@ -140,8 +140,13 @@ def revoke_partner_keys(*, key_id: str | None = None) -> dict[str, Any]:
 
 
 def stop_jobs(*, key_id: str | None = None) -> dict[str, Any]:
-    """Cancel every unfinished job; no synchronisation until :func:`resume_jobs`."""
-    outcome = container.jobs.stop_all(key_id)
+    """Cancel every unfinished synchronisation; none until :func:`resume_jobs`.
+
+    A backup under way is not a synchronisation: it goes on (it is how the
+    operator exports, I-38), as with :func:`delete_mirror`.
+    """
+    jobs = container.jobs
+    outcome = jobs.stop_all(key_id, kinds=jobs.haltable)
     return {**outcome, "jobs": _jobs()}
 
 

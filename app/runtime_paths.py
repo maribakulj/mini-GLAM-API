@@ -55,6 +55,38 @@ def get_home_dir() -> Path:
     return Path(env_str("HOME", str(DEFAULT_HOME_DIR))).expanduser()
 
 
+def staging_dir() -> Path:
+    """``SILENE_HOME/tmp``: where an uploaded file waits for its job (I-8, SEC-04)."""
+    return get_home_dir() / "tmp"
+
+
+def staged_file(value: object) -> Path:
+    """``value`` as a file Silene staged in :func:`staging_dir`; ``409 invalid_file`` otherwise.
+
+    The paths of staged files are read back from the state database (the
+    assistant's file, a queued job's ``file_path``), which a restore may
+    have brought from elsewhere: never trusted. Absolute, not a link,
+    and, resolved, directly in the staging directory; nothing else is
+    read or deleted.
+    """
+    from app.errors import AppError
+
+    refused = AppError(
+        "invalid_file",
+        "The file named is not one Silene keeps for an import: give the file again",
+        status_code=409,
+    )
+    if not isinstance(value, str) or not value or "\x00" in value:
+        raise refused
+    path = Path(value)
+    if not path.is_absolute() or path.is_symlink():
+        raise refused
+    root = staging_dir().resolve()
+    if path.resolve().parent != root:
+        raise refused
+    return path
+
+
 def get_env() -> str:
     return env_str("ENV", "development").strip().lower()
 

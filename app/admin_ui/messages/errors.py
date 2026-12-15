@@ -333,6 +333,12 @@ EN: dict[str, str] = {
     "errors.credentials_missing": (
         "The source's credentials are not on this installation. Enter them again before publishing."
     ),
+    "errors.credentials_not_carried": (
+        "This revision reads the source's password from a server variable the active "
+        "configuration does not use for this source: going back to it could send that "
+        "password elsewhere. Change the configuration instead, with the credentials entered "
+        "in it."
+    ),
     # Removing Silene (lot L6-g)
     "errors.jobs_halted": (
         "The synchronisations are stopped. Resume them on the page « Remove Silene » first."
@@ -726,6 +732,12 @@ FR: dict[str, str] = {
     "errors.credentials_missing": (
         "Les identifiants de la source ne sont pas sur cette installation. Ressaisissez-les "
         "avant de publier."
+    ),
+    "errors.credentials_not_carried": (
+        "Cette révision lit le mot de passe de la source dans une variable du serveur que la "
+        "configuration active n'utilise pas pour cette source : y revenir pourrait envoyer ce "
+        "mot de passe ailleurs. Modifiez plutôt la configuration, en y saisissant les "
+        "identifiants."
     ),
     # Retirer Silene (lot L6-g)
     "errors.jobs_halted": (

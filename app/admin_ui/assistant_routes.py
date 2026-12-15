@@ -43,7 +43,7 @@ from app.admin_ui.assistant import (
     upload,
     verification as checks,
 )
-from app.admin_ui.auth import verify_csrf
+from app.admin_ui.auth import get_ui_key_id, verify_csrf
 from app.admin_ui.routes import _enforce_csrf, _form, _log_failure, _render, _require_login
 from app.dependencies import container
 from app.errors import AppError
@@ -84,6 +84,8 @@ def plain_message(request: Request, exc: AppError) -> str:
     t = _t(request)
     if exc.code == "publication_in_service" and exc.details.get("status") == "suspended":
         return t("assistant.error.suspended")
+    if exc.code == "publication_in_service" and exc.details.get("screen") == "records":
+        return t("assistant.error.records_in_service")
     if exc.code == "verification_required":
         return t(f"assistant.service.reason.{exc.details.get('reason') or 'not_verified'}")
     return error_text(exc.code, t, exc.details)
@@ -273,10 +275,10 @@ async def connect_detect(request: Request) -> Response:
     return await _connect_page(request, address=found.address, found=found)
 
 
-def _connect(address: str, route: str, acknowledged: bool) -> int:
+def _connect(address: str, route: str, acknowledged: bool, key_id: str | None) -> int:
     found = detect.find_source(address)
     detect.require_route(found, route)
-    src = source.connect(found, acknowledged=acknowledged)
+    src = source.connect(found, acknowledged=acknowledged, key_id=key_id)
     state = states.load()
     if state.source_id != src.id:
         source.forget_file(state.file)
@@ -296,7 +298,9 @@ async def connect_source(request: Request) -> Response:
     address = data.get("address", "").strip()
     route = data.get("route", "").strip()
     acknowledged = data.get("acknowledge") == "yes"
-    result = await _attempt("assistant_connect", _connect, address, route, acknowledged)
+    result = await _attempt(
+        "assistant_connect", _connect, address, route, acknowledged, get_ui_key_id(request)
+    )
     if isinstance(result, AppError):
         shown = "" if result.code == "invalid_parameter" else address
         found = states.load().found if result.code == "acknowledgement_required" else None
@@ -305,7 +309,7 @@ async def connect_source(request: Request) -> Response:
     return RedirectResponse(_back(result, "collections"), status_code=303)
 
 
-def _connect_file(received: upload.Received) -> int:
+def _connect_file(received: upload.Received, key_id: str | None) -> int:
     if received.file is None:
         raise AppError(
             "invalid_file", "Choose the file to publish", {"field": "file"}, status_code=400
@@ -317,6 +321,7 @@ def _connect_file(received: upload.Received) -> int:
         file_format=received.fields.get("format", "").strip(),
         name=received.filename,
         acknowledged=received.fields.get("acknowledge") == "yes",
+        key_id=key_id,
     )
     state = states.load()
     previous = state.file
@@ -338,22 +343,25 @@ async def connect_file(request: Request) -> Response:
     guard = _require_login(request)
     if guard is not None:
         return guard
-    from app.runtime_paths import get_home_dir
+    from app.runtime_paths import staging_dir
     from app.sync.files import MAX_UPLOAD_BYTES
 
     received: upload.Received | None = None
     try:
         boundary = upload.boundary_of(request.headers.get("content-type"))
-        directory = get_home_dir() / "tmp"
-        body = await upload.write_body(request.stream(), directory, MAX_UPLOAD_BYTES)
+        directory = staging_dir()
+        chunks = request.stream()
+        # The token first: nothing of the file is written for a request
+        # without a valid one (the form puts it before the file).
+        prefix, fields = await upload.leading_fields(chunks, boundary)
+        if not verify_csrf(request, fields.get("csrf_token")):
+            return _render("error.html", request, status_code=403, error=_t(request)("errors.csrf"))
+        body = await upload.write_body(chunks, directory, MAX_UPLOAD_BYTES, prefix=prefix)
         received = await run_in_threadpool(upload.split, body, boundary, directory)
     except AppError as exc:
         logger.info("assistant_file_refused", code=exc.code)
         return await _connect_page(request, error=exc)
-    if not verify_csrf(request, received.fields.get("csrf_token")):
-        received.discard()
-        return _render("error.html", request, status_code=403, error=_t(request)("errors.csrf"))
-    result = await _attempt("assistant_file", _connect_file, received)
+    result = await _attempt("assistant_file", _connect_file, received, get_ui_key_id(request))
     received.discard()
     if isinstance(result, AppError):
         return await _connect_page(request, error=result)
@@ -475,12 +483,16 @@ async def collections_page(request: Request, source_id: int) -> Response:
 
 
 def _choose_collections(
-    source_id: int, chosen: list[str], empty: list[str], labels: dict[str, str]
+    source_id: int,
+    chosen: list[str],
+    empty: list[str],
+    labels: dict[str, str],
+    key_id: str | None,
 ) -> None:
     src, state = _bound(source_id)
     live = container.config_manager.config
     source.refuse_suspended(live)
-    listing.apply_selection(state, chosen, empty, labels, listing.stored_counts(src))
+    listing.apply_selection(state, chosen, empty, labels, listing.stored_counts(src), key_id=key_id)
     state.accepted_empty = [c for c in empty if c in chosen]
     states.save(state)
 
@@ -500,7 +512,13 @@ async def collections_submit(request: Request, source_id: int) -> Response:
         listing.ALL_ID: t("assistant.collections.all"),
     }
     result = await _attempt(
-        "assistant_collections_choose", _choose_collections, source_id, chosen, empty, labels
+        "assistant_collections_choose",
+        _choose_collections,
+        source_id,
+        chosen,
+        empty,
+        labels,
+        get_ui_key_id(request),
     )
     if isinstance(result, AppError):
         return await _collections_page(request, source_id, error=result)
@@ -553,11 +571,13 @@ async def records_page(request: Request, source_id: int) -> Response:
     return await _records_page(request, source_id)
 
 
-def _choose(source_id: int, shown: list[str]) -> list[str] | records.ChoiceRefused:
+def _choose(
+    source_id: int, shown: list[str], key_id: str | None
+) -> list[str] | records.ChoiceRefused:
     src, state = _bound(source_id)
     source.refuse_suspended(container.config_manager.config)
     try:
-        warnings = records.choose(src, state, shown)
+        warnings = records.choose(src, state, shown, key_id=key_id)
     except records.ChoiceRefused as refused:
         return refused
     copying.ensure_copy(src, state)
@@ -571,7 +591,7 @@ async def records_submit(request: Request, source_id: int) -> Response:
         return refused
     raw = (await request.body()).decode("utf-8", errors="replace")
     shown = [v.strip() for v in parse_qs(raw).get("show", []) if v.strip()]
-    result = await _attempt("assistant_choose", _choose, source_id, shown)
+    result = await _attempt("assistant_choose", _choose, source_id, shown, get_ui_key_id(request))
     if isinstance(result, records.ChoiceRefused):
         # The proposal just read, shown again: the source is not read again.
         logger.info("assistant_choose_refused", code=result.error.code)
@@ -839,9 +859,9 @@ async def service_page(request: Request, source_id: int) -> Response:
     return await _service_page(request, source_id)
 
 
-def _go_live(source_id: int) -> tuple[golive.Outcome, str | None]:
+def _go_live(source_id: int, key_id: str | None) -> tuple[golive.Outcome, str | None]:
     src, state = _bound(source_id)
-    return golive.go_live(src, state), state.deployment
+    return golive.go_live(src, state, key_id=key_id), state.deployment
 
 
 @router.post("/sources/{source_id}/service", response_class=HTMLResponse)
@@ -849,7 +869,7 @@ async def service_submit(request: Request, source_id: int) -> Response:
     refused = await _checked(request)
     if refused is not None:
         return refused
-    result = await _attempt("assistant_go_live", _go_live, source_id)
+    result = await _attempt("assistant_go_live", _go_live, source_id, get_ui_key_id(request))
     if isinstance(result, AppError):
         return await _service_page(request, source_id, error=result)
     outcome, deployment = result

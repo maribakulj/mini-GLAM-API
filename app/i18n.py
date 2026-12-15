@@ -343,6 +343,10 @@ EN: dict[str, str] = {
         "unpublished), and a revision that would expose more asks you to confirm it."
     ),
     "history.applied": "Revision {revision} is now active.",
+    "history.state_path_kept": (
+        "The state database stays at {kept}: the target named {named}, and a rollback or an "
+        "import never moves it (to move it, use the expert configuration)."
+    ),
     "history.active": "active",
     "history.reason": "Reason (optional)",
     "history.rollback": "Go back to it",
@@ -836,6 +840,10 @@ FR: dict[str, str] = {
         "dépubliée), et une révision qui exposerait davantage demande votre confirmation."
     ),
     "history.applied": "La révision {revision} est maintenant active.",
+    "history.state_path_kept": (
+        "La base d'état reste à {kept} : la cible nommait {named}, et un retour arrière ou un "
+        "import ne la déplace jamais (pour la déplacer, passez par la configuration experte)."
+    ),
     "history.active": "active",
     "history.reason": "Motif (facultatif)",
     "history.rollback": "Y revenir",

@@ -57,6 +57,7 @@ from app.auth.key_service import ApiKeyService
 from app.auth.session_cookie import session_cookie_secure
 from app.config.credential_binding import backend_origin, bind_backend_credentials
 from app.config.models import AppConfig, check_backend_url
+from app.config.revisions import RevisionNote
 from app.connectors.detection import SOLR_SYSTEM_INFO_PATH, root_evidence
 from app.dependencies import container
 from app.errors import AppError
@@ -406,7 +407,12 @@ async def release_check_toggle(request: Request) -> Response:
     candidate.maintenance.release_check = enabled
     try:
         publication_service.apply_config(
-            AppConfig.model_validate(candidate.model_dump(mode="python")), base=live
+            AppConfig.model_validate(candidate.model_dump(mode="python")),
+            base=live,
+            note=RevisionNote(
+                reason=f"release check {'on' if enabled else 'off'} (console)",
+                key_id=get_ui_key_id(request),
+            ),
         )
     except AppError as exc:
         return _render(
@@ -449,10 +455,11 @@ async def publication_action(request: Request, action: str) -> Response:
     if action not in {"suspend", "resume"}:
         return RedirectResponse("/admin/ui", status_code=303)
     try:
+        key_id = get_ui_key_id(request)
         if action == "suspend":
-            publication_service.suspend()
+            publication_service.suspend(key_id=key_id)
         else:
-            publication_service.resume()
+            publication_service.resume(key_id=key_id)
     except AppError as exc:
         logger.warning("publication_action_refused", action=action, code=exc.code)
         return _render(
@@ -547,7 +554,10 @@ async def config_update(request: Request) -> Response:
         if not valid:
             raise ValueError(err or "Invalid configuration")
 
-        publication_service.apply_config(AppConfig.model_validate(cfg.model_dump(mode="python")))
+        publication_service.apply_config(
+            AppConfig.model_validate(cfg.model_dump(mode="python")),
+            note=RevisionNote(reason="configuration form (console)", key_id=get_ui_key_id(request)),
+        )
         return _render_config(request, message=_t(request)("config.saved"))
     except AppError as exc:
         # Explicit, operator-facing policy errors (e.g. C4 credential
@@ -1104,7 +1114,10 @@ async def setup_language(request: Request) -> Response:
         cfg.default_language = lang  # type: ignore[assignment]
         try:
             publication_service.apply_config(
-                AppConfig.model_validate(cfg.model_dump(mode="python"))
+                AppConfig.model_validate(cfg.model_dump(mode="python")),
+                note=RevisionNote(
+                    reason=f"default language {lang} (console)", key_id=get_ui_key_id(request)
+                ),
             )
         except AppError as exc:
             return _render_setup_landing(
@@ -1983,7 +1996,9 @@ async def setup_publish(request: Request) -> Response:
     # bound to their origin, revision moved on, and the real index asked
     # what each field the publication relies on can do (R2.16).
     try:
-        warnings = publication_service.apply_config(new_config)
+        warnings = publication_service.apply_config(
+            new_config, note=RevisionNote(reason="expert setup: publish", key_id=key_id)
+        )
     except AppError as exc:
         issues = exc.details.get("issues") if exc.code == "capability_check_failed" else None
         logger.warning("setup_publish_refused", key_id=key_id, code=exc.code)

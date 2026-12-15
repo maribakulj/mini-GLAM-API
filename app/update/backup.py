@@ -342,6 +342,32 @@ def installation_id(home: Path, *, create: bool = True) -> str | None:
     return value
 
 
+# Beside an archive brought from elsewhere (``POST /admin/v1/backups/upload``,
+# the Maintenance page): its manifest, installation id included, is the
+# uploader's word, never proof that it was made here (OPS-01, I-10).
+UPLOADED_SUFFIX = ".uploaded"
+
+
+def provenance_path(archive: Path) -> Path:
+    """The mark that ``archive`` was uploaded (a hidden file beside it)."""
+    return archive.with_name(f".{archive.name}{UPLOADED_SUFFIX}")
+
+
+def mark_uploaded(archive: Path, *, uploaded_at: str) -> None:
+    """Record that ``archive`` came from an upload, before it is kept."""
+    from app.runtime_paths import write_private_file
+
+    write_private_file(
+        provenance_path(archive),
+        json.dumps({"provenance": "uploaded", "uploaded_at": uploaded_at}),
+    )
+
+
+def is_uploaded(archive: Path) -> bool:
+    """Whether ``archive`` was uploaded: any mark beside it counts (fail safe)."""
+    return os.path.lexists(provenance_path(archive))
+
+
 def stamp_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 

@@ -23,10 +23,11 @@ as a comma-separated one from LibreOffice.
 
 from __future__ import annotations
 
+import codecs
 import csv
 import io
-from collections.abc import Iterator
-from typing import Any
+from collections.abc import Iterable, Iterator
+from typing import IO, Any
 
 from app.errors import AppError
 
@@ -105,9 +106,69 @@ def parse_csv_bytes(
     text = _decode(data, encoding)
     if not text.strip():
         return
-    sample = text[:4096]
+    yield from _docs(io.StringIO(text, newline=""), text[:4096], list_separator)
+
+
+_SAMPLE_CHARS = 4096
+_STREAM_CHUNK = 1024 * 1024
+
+
+def _first_invalid_byte(handle: IO[bytes], codec: str) -> int:
+    """Where ``handle`` stops being ``codec``: the byte offset, read again from the start."""
+    handle.seek(0)
+    decoder = codecs.getincrementaldecoder(codec)("strict")
+    position = 0
+    while chunk := handle.read(_STREAM_CHUNK):
+        try:
+            decoder.decode(chunk)
+        except UnicodeDecodeError as exc:
+            pending = len(exc.object) - len(chunk)
+            return position - pending + exc.start
+        position += len(chunk)
+    return position
+
+
+def parse_csv_stream(
+    handle: IO[bytes],
+    *,
+    list_separator: str = DEFAULT_LIST_SEPARATOR,
+    encoding: str = DEFAULT_CSV_ENCODING,
+) -> Iterator[dict[str, Any]]:
+    """As :func:`parse_csv_bytes`, from a seekable binary file read as a stream.
+
+    The file is decoded as it is read (strict, as the bytes version), so
+    a large upload is never held whole in memory (lot L6 review).
+    """
+    codec = "utf-8-sig" if encoding in {"utf-8", "utf-8-sig"} else encoding
+    text = io.TextIOWrapper(handle, encoding=codec, errors="strict", newline="")
+    try:
+        sample = text.read(_SAMPLE_CHARS)
+        while sample and not sample.strip():
+            more = text.read(_STREAM_CHUNK)
+            if not more:
+                return
+            sample = more[:_SAMPLE_CHARS]
+        if not sample:
+            return
+        text.seek(0)
+        yield from _docs(text, sample, list_separator)
+    except UnicodeDecodeError:
+        offset = _first_invalid_byte(handle, codec)
+        raise AppError(
+            "invalid_parameter",
+            f"CSV file is not valid {encoding} (byte {offset}). Re-save it as UTF-8, "
+            "or declare its encoding on the source (e.g. cp1252 for Excel on Windows).",
+            {"scope": "csv", "encoding": encoding, "offset": offset},
+            status_code=400,
+        ) from None
+    finally:
+        text.detach()
+
+
+def _docs(lines: Iterable[str], sample: str, list_separator: str) -> Iterator[dict[str, Any]]:
+    """The documents of the CSV ``lines`` (the first is the header)."""
     dialect = _detect_dialect(sample)
-    reader = csv.reader(io.StringIO(text, newline=""), dialect=dialect)
+    reader = csv.reader(lines, dialect=dialect)
     try:
         header = next(reader)
     except StopIteration:

@@ -263,6 +263,8 @@ def apply_selection(
     accepted_empty: list[str],
     labels: dict[str, str],
     counts: dict[str, int] | None = None,
+    *,
+    key_id: str | None = None,
 ) -> AppConfig:
     """Publish the ``chosen`` collections of the listing, through ``apply_config``.
 
@@ -271,6 +273,7 @@ def apply_selection(
     empty and not accepted as such. The declared collections (ids and
     predicates) change the copy only when the listing itself changed.
     """
+    from app.config.revisions import RevisionNote
     from app.publication.service import apply_config
 
     listed = {c.id: c for c in state.collections}
@@ -311,5 +314,12 @@ def apply_selection(
     )
     candidate = AppConfig.model_validate(payload)
     if candidate.publication.scope != live.publication.scope:
-        apply_config(candidate, base=live)
+        apply_config(
+            candidate,
+            base=live,
+            note=RevisionNote(
+                reason=f"assistant: collections published ({', '.join(wanted)})"[:500],
+                key_id=key_id,
+            ),
+        )
     return container.config_manager.config

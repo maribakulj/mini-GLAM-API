@@ -90,6 +90,8 @@ def describe(path: Path) -> dict[str, Any]:
         "created_at": None,
         "readable": True,
     }
+    uploaded = backup.is_uploaded(path)
+    entry["uploaded"] = uploaded
     try:
         manifest = backup.read_manifest(path)
     except AppError as exc:
@@ -109,7 +111,11 @@ def describe(path: Path) -> dict[str, Any]:
             "publication": manifest.get("publication"),
             "oai_identity": manifest.get("oai_identity"),
             "secrets_omitted": manifest.get("secrets_omitted") or [],
-            "same_installation": manifest.get("installation_id")
+            # An uploaded archive is never this installation's, whatever
+            # its manifest says (OPS-01).
+            "uploaded": uploaded,
+            "same_installation": not uploaded
+            and manifest.get("installation_id")
             == backup.installation_id(path.parent.parent, create=False),
         }
     )
@@ -174,6 +180,8 @@ def delete_backup(name: str) -> dict[str, Any]:
         )
     entry = describe(path)
     path.unlink()
+    with contextlib.suppress(FileNotFoundError):
+        backup.provenance_path(path).unlink()
     return entry
 
 
@@ -193,10 +201,15 @@ def import_upload(write: Callable[[Path], int], *, label: str | None = None) -> 
         if size == 0:
             raise AppError("invalid_file", "The file is empty", status_code=400)
         backup.verify(partial)
+        # Its provenance first: kept, it is never taken for one made here.
+        backup.mark_uploaded(target, uploaded_at=_now())
         os.replace(partial, target)
     except BaseException:
         with contextlib.suppress(FileNotFoundError):
             partial.unlink()
+        if not target.exists():
+            with contextlib.suppress(FileNotFoundError):
+                backup.provenance_path(target).unlink()
         raise
     return describe(target)
 

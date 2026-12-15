@@ -119,7 +119,11 @@ async def _change(request: Request, action: str, target: int | None = None) -> R
         return _page(request, error=_message(request, exc), status_code=exc.status_code)
     revision = result["revision"]
     number = revision.get("revision") if isinstance(revision, dict) else None
-    text = _t(request)("history.applied").format(revision=number)
+    t = _t(request)
+    text = t("history.applied").format(revision=number)
+    kept_fields = result.get("installation_kept")
+    for kept in kept_fields if isinstance(kept_fields, list) else []:
+        text += " " + t("history.state_path_kept").format(kept=kept["kept"], named=kept["named"])
     return _page(request, message=text)
 
 

@@ -13,7 +13,8 @@ written as a new revision.
 * :func:`import_file`: revision n+1 with the content of the seed (or, from
   the CLI only, a named file).
 
-Rollback and import keep the active service state and refuse, without an
+Rollback and import keep the active service state and the state database
+(I-39: a warning names the path the target gave), and refuse, without an
 explicit confirmation of the pair (active revision, target), a
 configuration wider than the active one (:mod:`app.publication.widening`).
 """
@@ -234,8 +235,10 @@ def _require_revision() -> tuple[AppConfig, int]:
 
 
 def _under_service_state(live: AppConfig, target: AppConfig, what: str) -> AppConfig:
+    """``target`` under the active service state (I-32) and installation fields (I-39)."""
     try:
-        return widening.carry_service_state(live, target)
+        carried = widening.carry_service_state(live, target)
+        return widening.carry_installation_state(live, carried)
     except ValidationError as exc:
         raise AppError(
             "target_unservable",
@@ -244,6 +247,40 @@ def _under_service_state(live: AppConfig, target: AppConfig, what: str) -> AppCo
             {"status": live.publication.status},
             status_code=409,
         ) from None
+
+
+@dataclass(frozen=True)
+class Kept:
+    """An installation field the target named otherwise, kept as it is (I-39)."""
+
+    path: str
+    kept: str
+    named: str
+    warning: str
+
+    def as_dict(self) -> dict[str, str]:
+        return {"path": self.path, "kept": self.kept, "named": self.named}
+
+
+def _installation_kept(
+    live: AppConfig, target: AppConfig, named_by: str, action: str
+) -> list[Kept]:
+    """What the target named otherwise among the installation fields, said and logged."""
+    kept = []
+    for path, active_value, target_value in widening.installation_changes(live, target):
+        warning = (
+            f"state database stays at {active_value}; {named_by} named {target_value}; "
+            f"{action} never moves it (I-39)"
+        )
+        logger.warning(
+            "config_state_path_kept path=%s kept=%s named=%s by=%s",
+            path,
+            active_value,
+            target_value,
+            named_by,
+        )
+        kept.append(Kept(path, str(active_value), str(target_value), warning))
+    return kept
 
 
 def _check_widening(
@@ -280,15 +317,55 @@ def _check_widening(
     return comparison
 
 
-def _outcome(comparison: widening.Comparison, warnings: list[str]) -> dict[str, object]:
+def _outcome(
+    comparison: widening.Comparison, warnings: list[str], kept: list[Kept]
+) -> dict[str, object]:
     manager = _manager()
     info = manager.store.info(manager.revision or 0)
     return {
         "status": "applied",
         "revision": info.as_dict(),
         "comparison": comparison.as_dict(),
-        "warnings": warnings,
+        "warnings": [k.warning for k in kept] + warnings,
+        "installation_kept": [k.as_dict() for k in kept],
     }
+
+
+def _env_reference(config: AppConfig) -> str | None:
+    auth = config.backend.auth
+    if auth.mode == "basic":
+        return auth.password_env
+    if auth.mode in {"bearer", "api_key"}:
+        return auth.token_env
+    return None
+
+
+def _refuse_env_credentials(live: AppConfig, stored: AppConfig, target: int) -> None:
+    """``409 credentials_not_carried``: revision ``target`` names a variable the live one does not.
+
+    A variable holds the credential this process was given for the live
+    backend; an older revision (one restored from another installation,
+    one of another backend) naming it would send it where it was not set
+    for (audit C4, OPS-01). It follows only the same variable for the
+    same backend origin; otherwise the operator enters the credentials in
+    a change of their own.
+    """
+    from app.config.credential_binding import same_backend_origin
+
+    wanted = _env_reference(stored)
+    if wanted is None:
+        return
+    if _env_reference(live) == wanted and same_backend_origin(live.backend.url, stored.backend.url):
+        return
+    raise AppError(
+        "credentials_not_carried",
+        f"Revision {target} reads the source's credentials from the variable {wanted}, "
+        "which this configuration does not use for the same source: a rollback never "
+        "hands it over. Change the configuration instead, with the source's credentials "
+        "entered in it.",
+        {"revision": target, "variable": wanted},
+        status_code=409,
+    )
 
 
 def rollback(
@@ -323,7 +400,9 @@ def rollback(
             {"revision": target},
             status_code=409,
         ) from None
+    _refuse_env_credentials(live, stored, target)
     candidate = _under_service_state(live, stored, f"Revision {target}")
+    kept = _installation_kept(live, stored, f"revision {target}", "a rollback")
     comparison = _check_widening(
         live,
         candidate,
@@ -347,7 +426,7 @@ def rollback(
         key_id,
         [c.axis for c in comparison.wider],
     )
-    return _outcome(comparison, [w.message for w in warnings])
+    return _outcome(comparison, [w.message for w in warnings], kept)
 
 
 def import_file(
@@ -374,7 +453,9 @@ def import_file(
             status_code=409,
         )
     live, active = _require_revision()
-    candidate = _under_service_state(live, file.config(), str(file.path))
+    imported = file.config()
+    candidate = _under_service_state(live, imported, str(file.path))
+    kept = _installation_kept(live, imported, str(file.path), "an import")
     comparison = _check_widening(
         live,
         candidate,
@@ -398,7 +479,7 @@ def import_file(
         key_id,
         [c.axis for c in comparison.wider],
     )
-    return _outcome(comparison, [w.message for w in warnings])
+    return _outcome(comparison, [w.message for w in warnings], kept)
 
 
 def _file_to_import(path: Path | None) -> ConfigFile:

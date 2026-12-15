@@ -436,12 +436,24 @@ class Task(Protocol):
 TaskFactory = Callable[[Job], Task]
 
 
+def discard_staged(value: object) -> None:
+    """Remove a staged upload, if it is one (never a path outside the staging directory)."""
+    from app.runtime_paths import staged_file
+
+    try:
+        path = staged_file(value)
+    except AppError:
+        logger.warning("staged_file_not_confined: not removed", extra={"path": str(value)[:300]})
+        return
+    with contextlib.suppress(OSError):
+        os.remove(path)
+
+
 def _discard_upload(job: Job) -> None:
     """No raw copy of an upload outlives its job (I-8, SEC-04)."""
     path = job.upload_path
     if path is not None:
-        with contextlib.suppress(OSError):
-            os.remove(path)
+        discard_staged(path)
 
 
 class JobExecutor:

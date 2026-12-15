@@ -18,7 +18,9 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
+from app.admin_ui.auth import get_ui_key_id
 from app.admin_ui.routes import _enforce_csrf, _error, _form, _render, _require_login
+from app.config.revisions import RevisionNote
 from app.dependencies import container
 from app.errors import AppError
 from app.i18n import EN, resolve_lang, translator
@@ -138,7 +140,13 @@ async def network_save(request: Request) -> Response:
         service.refuse_lockout(
             candidate, request.headers.get("host"), raw_peer(request.scope), request.headers.keys()
         )
-        publication_service.apply_config(candidate, base=live)
+        publication_service.apply_config(
+            candidate,
+            base=live,
+            note=RevisionNote(
+                reason="network declaration (console)", key_id=get_ui_key_id(request)
+            ),
+        )
     except AppError as exc:
         logger.info("network_declaration_refused", code=exc.code, field=exc.details.get("field"))
         values = {k: form.get(k, "") for k in ("public_base_url", "trusted_proxies")}

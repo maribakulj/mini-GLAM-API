@@ -20,9 +20,10 @@ from typing import Any
 
 from app.admin_ui.assistant.state import AssistantState
 from app.config.models import AppConfig
+from app.config.revisions import RevisionNote
 from app.dependencies import container
 from app.errors import AppError
-from app.publication.models import FieldUsage
+from app.publication.models import SERVING_STATUSES, FieldUsage
 
 # Structural fields: always part of a record, never a choice.
 STRUCTURAL = ("id", "type")
@@ -167,13 +168,36 @@ class ChoiceRefused(Exception):
         self.preview = preview
 
 
-def choose(src: Any, state: AssistantState, shown: list[str]) -> list[str]:
+def _changes(live: AppConfig, target: AppConfig) -> bool:
+    a = live.model_dump(mode="json")
+    b = target.model_dump(mode="json")
+    return (a["mapping"], a["publication"]["fields"]) != (b["mapping"], b["publication"]["fields"])
+
+
+def _in_service(live: AppConfig) -> AppError:
+    return AppError(
+        "publication_in_service",
+        "Publication is in service: what it shows changes only through a verification. "
+        "Unpublish first (Remove Silene), then choose, verify and publish again",
+        {"status": live.publication.status, "screen": "records"},
+        status_code=409,
+    )
+
+
+def choose(
+    src: Any, state: AssistantState, shown: list[str], *, key_id: str | None = None
+) -> list[str]:
     """Apply the proposed rules of ``shown`` (and the structural ones), approved
     for display; warnings. The copy is queued by the caller.
 
+    While the publication serves, a choice that would change what it shows
+    is refused (``409 publication_in_service``): it would go live at once,
+    without the checks of screen 5 (INS-11). The choice in force is kept
+    as it is.
+
     A refusal once the source was sampled is a :class:`ChoiceRefused`.
     """
-    from app.mapping.service import apply_mapping
+    from app.mapping.service import apply_mapping, mapping_candidate
 
     wanted = list(dict.fromkeys(shown))
     if not wanted:
@@ -209,7 +233,20 @@ def choose(src: Any, state: AssistantState, shown: list[str]) -> list[str]:
             )
         mapped = {name: rules[name] for name in (*STRUCTURAL, *wanted) if name in rules}
         approvals = {name: FieldUsage(display=True, search=name in SEARCHABLE) for name in wanted}
-        result = apply_mapping(src.kind, params_for(src, state), mapped, live, approvals=approvals)
+        if live.publication.status in SERVING_STATUSES:
+            if _changes(live, mapping_candidate(live, mapped, approvals)):
+                raise _in_service(live)
+            return []  # the choice in force: nothing to apply
+        result = apply_mapping(
+            src.kind,
+            params_for(src, state),
+            mapped,
+            live,
+            approvals=approvals,
+            note=RevisionNote(
+                reason=f"assistant: shown fields ({', '.join(wanted)})"[:500], key_id=key_id
+            ),
+        )
     except AppError as exc:
         raise ChoiceRefused(exc, preview_of(proposal, live)) from None
     return list(result["warnings"])

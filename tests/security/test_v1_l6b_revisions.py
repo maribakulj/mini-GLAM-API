@@ -22,6 +22,7 @@ import json
 import os
 import shutil
 import signal
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -363,7 +364,6 @@ NEUTRAL_REVIEWED = frozenset(
         "backend.retry_backoff_seconds",
         "backend.retry_backoff_cap_seconds",
         "backend.retry_deadline_seconds",
-        "storage.sqlite_path",
         "storage.usage_events_retention_days",
         "storage.purge_interval_seconds",
         "mirror.overlap_seconds",
@@ -378,10 +378,18 @@ NEUTRAL_REVIEWED = frozenset(
     }
 )
 
+# Reviewed: where Silene keeps its own data (decision I-39). A rollback or
+# an import keeps the active value; a field naming a database, directory or
+# store Silene owns joins this list, never NEUTRAL_REVIEWED.
+INSTALLATION_REVIEWED = frozenset({"storage.sqlite_path"})
+
 # Reviewed: no axis of their own, so any change counts as wider (axis
 # ``other``). A new field of AppConfig fails this test until classified.
+# The installation fields are among them: carried before the comparison,
+# a path that forgot the carry would still never be silent (I-39).
 WIDER_BY_DEFAULT = frozenset(
     {
+        "storage.sqlite_path",
         "schema_profile",
         "security_profile",
         "profiles",
@@ -422,6 +430,9 @@ def test_every_config_field_is_classified() -> None:
     assert len(paths) == len(set(paths))
     assert widening.NEUTRAL_FIELDS == NEUTRAL_REVIEWED
     assert NEUTRAL_REVIEWED <= set(paths)  # no stale entry
+    assert widening.INSTALLATION_FIELDS == INSTALLATION_REVIEWED
+    assert INSTALLATION_REVIEWED <= set(paths)
+    assert not INSTALLATION_REVIEWED & NEUTRAL_REVIEWED
     kinds = {path: widening.classify_path(path) for path in paths}
     assert {p for p, k in kinds.items() if k == "other"} == WIDER_BY_DEFAULT
     for axis, prefixes in widening.AXIS_FIELDS.items():
@@ -514,6 +525,92 @@ def test_rollback_restores_config_and_secrets_together(
     assert client.get("/admin/v1/config/revisions/9", headers=admin_headers).status_code == 404
     assert _rollback(client, admin_headers, 3).status_code == 400  # the active one
     assert client.get("/admin/v1/config/revisions").status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# The state database is the installation's, never the revision's (I-39)
+# ---------------------------------------------------------------------------
+
+
+def _search_with(client: TestClient, key: str) -> int:
+    return client.get("/v1/search?q=x", headers={"x-api-key": key}).status_code
+
+
+def _moved_database(tmp_path: Path) -> Path:
+    """The operator moves the state database (expert form): a copy, then the path."""
+    import sqlite3
+
+    moved = tmp_path / "moved" / "state.sqlite3"
+    moved.parent.mkdir()
+    source = sqlite3.connect(container.store.db_path)
+    target = sqlite3.connect(moved)
+    try:
+        source.backup(target)
+    finally:
+        source.close()
+        target.close()
+    change = container.config.model_copy(deep=True)
+    change.storage.sqlite_path = str(moved)
+    _change(change)
+    assert container.store.db_path == moved
+    return moved
+
+
+def test_a_rollback_keeps_the_state_database_and_its_revocations(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Revision 1 names a database where a revoked partner key is still valid."""
+    monkeypatch.delenv("SILENE_STATE_DB_PATH")  # the configuration says where
+    _first(_live())
+    first_path = container.config.storage.sqlite_path
+    created = client.post("/admin/v1/keys", headers=admin_headers, json={"key_id": "partner"})
+    key = created.json()["key"]
+    assert _search_with(client, key) == 200
+    moved = _moved_database(tmp_path)
+    assert container.config_revision == 2
+    revoked = client.post("/admin/v1/retirement/revoke-keys", headers=admin_headers)
+    assert revoked.status_code == 200 and revoked.json()["revoked"] == ["partner"]
+    stopped = client.post("/admin/v1/retirement/stop-jobs", headers=admin_headers)
+    assert stopped.status_code == 200, stopped.text
+    assert _search_with(client, key) == 401
+
+    with caplog.at_level("WARNING", logger="silene.config.history"):
+        done = _rollback(client, admin_headers, 1)  # no confirmation asked
+    assert done.status_code == 200, done.text
+    body = done.json()
+    assert body["comparison"]["widens"] is False
+    assert body["installation_kept"] == [
+        {"path": "storage.sqlite_path", "kept": str(moved), "named": first_path}
+    ]
+    (warning,) = [w for w in body["warnings"] if "state database" in w]
+    assert str(moved) in warning and first_path in warning and "I-39" in warning
+    assert "config_state_path_kept" in caplog.text
+    assert container.store.db_path == moved
+    assert _search_with(client, key) == 401  # still revoked
+    assert container.jobs.halted is not None  # the stop of the synchronisations holds
+    stored = container.config_manager.store.load_data(3)
+    assert stored["storage"]["sqlite_path"] == str(moved)
+
+
+def test_the_history_page_says_the_database_stays(
+    client: TestClient,
+    admin_ui_session: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SILENE_STATE_DB_PATH")
+    _first(_live())
+    moved = _moved_database(tmp_path)
+    page = client.post(
+        "/admin/ui/config/history/1/rollback?lang=en", data={"csrf_token": admin_ui_session}
+    )
+    assert page.status_code == 200, page.text
+    assert "The state database stays at" in page.text and str(moved) in page.text
+    assert container.store.db_path == moved
 
 
 def _widen_source(data: dict[str, Any]) -> None:
@@ -1101,6 +1198,78 @@ def test_the_cli_commands_in_process(capsys: pytest.CaptureFixture[str]) -> None
     assert json.loads(capsys.readouterr().out)["revision"]["revision"] == 3
     assert run("config", "import", "--json") == 4  # no seed declared
     assert json.loads(capsys.readouterr().out)["code"] == "seed_not_declared"
+
+
+def test_an_import_never_moves_the_state_database(tmp_path: Path) -> None:
+    """``silene config import`` of a file naming another path, or the same one written
+    otherwise (relative against absolute): the database stays, the warning says so."""
+    home = tmp_path / "import-home"
+    assert _silene(home, "init").returncode == 0
+    active = json.loads(_silene(home, "print-paths").stdout)["state_db_path"]
+    assert Path(active).is_absolute()
+
+    elsewhere = tmp_path / "elsewhere.sqlite3"
+    for number, named in ((2, str(elsewhere)), (3, "data/silene_state.sqlite3")):
+        file = tmp_path / f"import-{number}.yaml"
+        file.write_text(yaml.safe_dump({"storage": {"sqlite_path": named}}))
+        done = _silene(home, "config", "import", str(file), "--json")
+        assert done.returncode == 0, done.stdout + done.stderr  # nothing to confirm
+        result = json.loads(done.stdout)
+        assert result["revision"]["revision"] == number
+        assert result["installation_kept"] == [
+            {"path": "storage.sqlite_path", "kept": active, "named": named}
+        ]
+        assert any("state database stays at" in w for w in result["warnings"])
+        stored = yaml.safe_load(
+            (home / "config" / "revisions" / str(number) / "silene.yaml").read_text()
+        )
+        assert stored["storage"]["sqlite_path"] == active
+        assert json.loads(_silene(home, "print-paths").stdout)["state_db_path"] == active
+    assert not elsewhere.exists()
+
+
+def test_a_rollback_after_a_restore_keeps_the_restored_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The archive's revisions name the other home's path; a rollback to one keeps ours."""
+    from app.update import backup
+
+    for name in ("SILENE_STATE_DB_PATH", "SILENE_MIRROR_DB_PATH"):
+        monkeypatch.delenv(name, raising=False)
+    other = tmp_path / "other"
+    monkeypatch.setenv("SILENE_HOME", str(other))
+    store = RevisionStore(other)
+    other_db = str(other / "data" / "silene_state.sqlite3")
+    for language in ("fr", "en"):
+        store.commit(
+            {"default_language": language, "storage": {"sqlite_path": other_db}},
+            {},
+            expected=store.active_number(),
+            note=_note(language),
+        )
+    layout = backup.Layout.of(other)
+    layout.state_db.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(layout.state_db)
+    conn.execute("CREATE TABLE mark (v TEXT)")
+    conn.execute("INSERT INTO mark VALUES ('restored')")
+    conn.commit()
+    conn.close()
+    archive = backup.create(layout, label="other", kind="manual")
+
+    home = tmp_path / "here"
+    assert _silene(home, "backup", "restore", str(archive), "--json").returncode == 0
+    ours = json.loads(_silene(home, "print-paths").stdout)["state_db_path"]
+    assert ours != other_db and Path(ours).parent.parent == home
+    back = _silene(home, "config", "rollback", "1", "--json")
+    assert back.returncode == 0, back.stdout + back.stderr
+    result = json.loads(back.stdout)
+    assert result["installation_kept"][0]["named"] == other_db
+    assert json.loads(_silene(home, "print-paths").stdout)["state_db_path"] == ours
+    conn = sqlite3.connect(ours)
+    try:
+        assert conn.execute("SELECT v FROM mark").fetchone()[0] == "restored"
+    finally:
+        conn.close()
 
 
 def test_the_cli_refuses_to_write_while_a_server_runs(tmp_path: Path) -> None:

@@ -69,8 +69,21 @@ def is_file(src: Any) -> bool:
     return src.kind in FILE_KINDS.values()
 
 
+def _staged(state: AssistantState) -> Path | None:
+    """The assistant's file, if it is one Silene staged (read back from the state)."""
+    from app.runtime_paths import staged_file
+
+    if state.file is None:
+        return None
+    try:
+        return staged_file(state.file.path)
+    except AppError:
+        return None
+
+
 def _file_available(state: AssistantState) -> bool:
-    return state.file is not None and Path(state.file.path).is_file()
+    path = _staged(state)
+    return path is not None and path.is_file()
 
 
 def _submit(src: Any, state: AssistantState) -> None:
@@ -81,7 +94,7 @@ def _submit(src: Any, state: AssistantState) -> None:
         submit_source(src, "full")
         return
     staged = state.file
-    if staged is None or not Path(staged.path).is_file():
+    if staged is None or not _file_available(state):
         raise AppError(
             "upload_required",
             "Give the file again: Silene keeps no copy of it once copied",

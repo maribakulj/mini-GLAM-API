@@ -69,13 +69,71 @@ def _private_file(directory: Path, prefix: str) -> tuple[int, Path]:
     return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, 0o600), path
 
 
-async def write_body(chunks: AsyncIterator[bytes], directory: Path, limit: int) -> Path:
-    """Write the body to a private file, at most ``limit`` bytes of file."""
+def _leading_fields(prefix: bytes, boundary: bytes) -> dict[str, str]:
+    """The text fields that come, whole, before the file part in ``prefix``."""
+    fields: dict[str, str] = {}
+    first = b"--" + boundary
+    delimiter = b"\r\n--" + boundary
+    if not prefix.startswith(first):
+        return fields
+    position = len(first)
+    while prefix[position : position + 2] == b"\r\n":
+        head_end = prefix.find(b"\r\n\r\n", position + 2)
+        if head_end < 0:
+            break
+        headers = _headers(prefix[position + 2 : head_end])
+        params = dict(_PARAM.findall(headers.get("content-disposition", "")))
+        if "filename" in params:
+            break
+        start = head_end + 4
+        end = prefix.find(delimiter, start)
+        if end < 0:
+            break
+        name = params.get("name", "")
+        if name and end - start <= FIELD_BYTES:
+            fields.setdefault(name, prefix[start:end].decode("utf-8", errors="replace"))
+        position = end + len(delimiter)
+    return fields
+
+
+async def leading_fields(
+    chunks: AsyncIterator[bytes], boundary: bytes
+) -> tuple[bytes, dict[str, str]]:
+    """Read the body up to its file part: ``(what was read, the text fields before it)``.
+
+    The console's form puts its CSRF token before the file: it is checked
+    before a byte of the file is written (lot L6 review). At most
+    :data:`ENVELOPE_BYTES` (and the chunk that crosses it) are held.
+    """
+    prefix = bytearray()
+    while b"filename=" not in prefix and len(prefix) < ENVELOPE_BYTES:
+        try:
+            chunk = await chunks.__anext__()
+        except StopAsyncIteration:
+            break
+        prefix += chunk
+    return bytes(prefix), _leading_fields(bytes(prefix), boundary)
+
+
+async def write_body(
+    chunks: AsyncIterator[bytes], directory: Path, limit: int, *, prefix: bytes = b""
+) -> Path:
+    """Write the body (``prefix``, already read, then ``chunks``) to a private file.
+
+    At most ``limit`` bytes of file.
+    """
     fd, path = _private_file(directory, "form")
     size = 0
+
+    async def body() -> AsyncIterator[bytes]:
+        if prefix:
+            yield prefix
+        async for chunk in chunks:
+            yield chunk
+
     try:
         with os.fdopen(fd, "wb") as out:
-            async for chunk in chunks:
+            async for chunk in body():
                 size += len(chunk)
                 if size > limit + ENVELOPE_BYTES:
                     raise AppError(

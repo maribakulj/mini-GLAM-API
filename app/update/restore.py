@@ -598,6 +598,9 @@ def prepare(
         take_backup = not rollback and _has_data(layout)
         _check_room(paths, archive, layout, with_backup=take_backup, free=free)
         identity = backup.installation_id(home)
+        # An uploaded archive is another installation's, whatever id its
+        # manifest claims: its secret names are never this one's (OPS-01).
+        uploaded = backup.is_uploaded(archive)
         pre_restore: Path | None = None
         if take_backup:
             pre_restore = backup.create(
@@ -671,7 +674,9 @@ def prepare(
             "prepared_at": _now(),
             "pre_restore_backup": pre_restore.name if pre_restore is not None else None,
             "rollback": rollback,
-            "same_installation": rollback or manifest.get("installation_id") == identity,
+            "uploaded": uploaded,
+            "same_installation": rollback
+            or (not uploaded and manifest.get("installation_id") == identity),
             "config": config_kind,
             "active_revision": active,
             "mirror_included": backup.MIRROR_MEMBER in members,
@@ -862,10 +867,50 @@ def _replaced_publication_revision(home: Path) -> int:
     return info.publication_revision or 0
 
 
+def _replaced_backend_url(home: Path) -> object:
+    """The ``backend.url`` the present configuration reads (``None`` if unknown)."""
+    from app.config.models import AppConfig
+    from app.config.revisions import RevisionStore
+
+    store = RevisionStore(home)
+    try:
+        active = store.active_number()
+        if active is None:
+            return None
+        return AppConfig.model_validate(store.load_data(active)).backend.url
+    except (AppError, OSError, ValueError):
+        return None
+
+
+def _credentials_carry(record: dict[str, Any], data: dict[str, Any], home: Path) -> bool:
+    """Whether the restored revision may keep its stored-secret references.
+
+    Only for an archive of this installation (not uploaded) that names
+    the backend origin the replaced configuration reads: an ``*_env``
+    variable holds this installation's credential for that backend, a
+    secret file was written by it. Anything else (another installation,
+    an upload, another origin, no configuration to compare with) and the
+    credentials are to re-enter: never sent where they were not set for
+    (audit C4, OPS-01; the revision is written as ``restore``, which the
+    binding check of a reload does not repeat).
+    """
+    from app.config.credential_binding import same_backend_origin
+    from app.config.models import AppConfig
+
+    if not record.get("same_installation") or record.get("uploaded"):
+        return False
+    try:
+        restored = AppConfig.model_validate(data).backend.url
+    except ValueError:
+        return False
+    return same_backend_origin(restored, _replaced_backend_url(home))
+
+
 def _write_switch_revision(
     journal: dict[str, Any], record: dict[str, Any], layout: backup.Layout
 ) -> None:
     """Revision ``journal["revision"]`` among the staged ones (step 2)."""
+    from app.config.credential_binding import unbind_stored_credentials
     from app.config.revisions import (
         CONFIG_FILE,
         MANIFEST_FILE,
@@ -891,6 +936,11 @@ def _write_switch_revision(
         state_target=layout.state_db,
         home=layout.home,
     )
+    reason = f"restored from {record['archive']} (revision {active})"
+    if not _credentials_carry(record, data, layout.home):
+        data, unbound = unbind_stored_credentials(data, number)
+        if unbound:
+            reason += "; backend credentials to re-enter"
     body = yaml.safe_dump(data, sort_keys=False).encode("utf-8")
     raw_pub = data.get("publication")
     pub: dict[str, Any] = raw_pub if isinstance(raw_pub, dict) else {}
@@ -898,7 +948,7 @@ def _write_switch_revision(
         revision=number,
         created_at=_now(),
         origin="restore",
-        reason=f"restored from {record['archive']} (revision {active})",
+        reason=reason,
         key_id=None,
         sha256=sha256_bytes(body),
         publication_revision=publication_revision,

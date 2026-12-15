@@ -27,11 +27,29 @@ from app.user_errors import format_for_terminal
 
 
 def _initialize(force: bool) -> str:
-    """Revision 1 if there is none (decision I-31): what happened, in words."""
+    """Revision 1 if there is none (decision I-31): what happened, in words.
+
+    A revision is written only with the serving lock held exclusively, as
+    ``silene config`` does: refused (``config_service_running``) while a
+    server of this home runs. Without ``--force`` and with a revision
+    already there, nothing is written: no lock needed.
+    """
+    from app.config.revisions import ServingLock
     from app.publication import history
 
-    outcome = history.initialize(force=force)
     manager = history.container.config_manager
+    lock = ServingLock(manager.store.config_dir)
+    if not lock.acquire(shared=False) and (force or manager.revision is None):
+        raise AppError(
+            "config_service_running",
+            "Silene is running on this data directory: stop the service before "
+            "`silene init --force` (or change the configuration from the admin console)",
+            status_code=409,
+        )
+    try:
+        outcome = history.initialize(force=force)
+    finally:
+        lock.release()
     if outcome == "exists":
         return (
             f"Configuration already initialised (revision {manager.revision}). "

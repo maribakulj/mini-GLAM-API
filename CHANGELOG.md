@@ -476,6 +476,57 @@ Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decisions I-7, I-9, I-31 to I-38.
     uninstall keeps the data, then a reinstall erases them from Silene
     and the last uninstall leaves nothing.
 
+- **L6 review fixes.** The independent review of lot L6, item by item,
+  and decision I-39. Tests: `tests/security/test_v1_l6_review_fixes.py`,
+  additions to `tests/security/test_v1_l6b_revisions.py`.
+  - *Restore and backend credentials.* A restore never sends this
+    installation's backend credential to another backend. The switch
+    revision keeps the restored `*_env` / `*_file` references only when
+    the archive is this installation's, was not uploaded, and its backend
+    has the same origin as the replaced active revision; otherwise they
+    are cleared and listed as credentials to re-enter (the reason ends
+    with `backend credentials to re-enter`). An uploaded archive is
+    recorded as such (a hidden `.<name>.uploaded` mark next to it) and
+    treated as foreign whatever `installation_id` it carries. A rollback
+    to a revision that reads its credential from an environment variable
+    the active revision does not use for that backend is refused (`409
+    credentials_not_carried`).
+  - *Unpublished collections after a restart.* The mirror's served set
+    is reconciled at every serving synchronisation: a collection
+    unticked, suspended then resumed, or unpublished then republished
+    while the server was stopped leaves its OAI-PMH tombstones, never
+    twice.
+  - *Serving lock.* The server retries the lock for ten seconds, then
+    refuses to start (`serving_lock_unavailable`) instead of serving
+    without it; `silene init --force` takes the lock and is refused
+    while a server runs (`config_service_running`).
+  - *The state database never moves (I-39).* A rollback or an import
+    keeps the active `storage.sqlite_path` (no longer a neutral field:
+    `INSTALLATION_FIELDS`), with a warning when the target named another
+    path, in the History page and the API, and `config_state_path_kept`
+    in the log. A revoked key stays revoked after a rollback to a
+    revision whose database still holds it.
+  - *Stop the synchronisations.* Cancels synchronisations only: a backup
+    queued or under way goes on.
+  - *Assistant while serving.* Screen 3 refuses to change the shown
+    fields of a served configuration (`409 publication_in_service`)
+    instead of changing it silently; the go-live reads the live
+    configuration once.
+  - *Who and why.* Every configuration revision records the admin key
+    and a reason: suspend and resume (console and API), `PUT
+    /admin/v1/config`, the console configuration form, the network
+    declaration, the assistant's screens and go-live, the collection
+    selection and the mapping.
+  - *Staged files.* A staged upload path (assistant state, job
+    `file_path`) is read or deleted only under `SILENE_HOME/tmp`,
+    resolved, never through a link (`409 invalid_file`).
+  - *Uploads.* The assistant reads an uploaded CSV or ISO 2709 file as a
+    stream (XML formats are parsed from the file, the tree still built in
+    memory); the console upload checks the CSRF token, which must come
+    before the file part, before writing the body. SPECS documents
+    `publication.scope.collections[].published` and
+    `/admin/v1/config/revisions` and `/import`.
+
 ### V1 conformity, lot L7: distribution
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13, I-19, I-20 to I-30.

@@ -32,11 +32,9 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from itertools import islice
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -44,12 +42,13 @@ import httpx
 from app.config.models import AppConfig
 from app.connectors.contracts import ChangeBatch, Generation
 from app.errors import AppError
-from app.jobs.executor import Job, JobContext
+from app.jobs.executor import Job, JobContext, discard_staged
 from app.mappers.schema_mapper import SchemaMapper
 from app.publication.models import SERVING_STATUSES
+from app.runtime_paths import staged_file
 from app.store.mirror import MirrorStore
 from app.store.writer import IndexSpec, MirrorWriter
-from app.sync.files import iter_file
+from app.sync.files import iter_path
 from app.sync.harvest import harvest_pages, incremental_from
 from app.sync.projection import canonical, fingerprint, projection_spec
 
@@ -353,16 +352,16 @@ class MirrorSyncTask:
         return [str(r[0]) for r in rows]
 
     def _file_pages(self, resume: dict[str, Any]) -> Iterator[_Page]:
-        path = Path(str(self.params["file_path"]))
-        try:
-            data = path.read_bytes()
-        except OSError as exc:
+        # Read back from the state database: only a file staged here (OPS-01).
+        path = staged_file(self.params["file_path"])
+        if not path.is_file():
             raise AppError(
                 "invalid_file", "The uploaded file is no longer available", status_code=409
-            ) from exc
-        records = iter_file(
+            )
+        # Read as a stream, never whole in memory (up to 200 MiB).
+        records: Iterator[tuple[str, dict[str, Any]]] = iter_path(
             str(self.params["file_format"]),
-            data,
+            path,
             marc_flavor=str(self.params.get("marc_flavor") or "marc21"),
             csv_encoding=self.params.get("csv_encoding"),
         )
@@ -619,5 +618,4 @@ class MirrorSyncTask:
         """No raw copy is kept once the job ends (I-8, SEC-04)."""
         path = self.params.get("file_path")
         if path and self.params.get("uploaded"):
-            with contextlib.suppress(OSError):
-                os.remove(str(path))
+            discard_staged(path)

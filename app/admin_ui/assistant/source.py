@@ -186,8 +186,11 @@ def _refuse_acknowledgement(acknowledged: bool) -> None:
         )
 
 
-def _declare(kind: str, *, url: str | None, label: str, existing: Any | None) -> Any:
+def _declare(
+    kind: str, *, url: str | None, label: str, existing: Any | None, key_id: str | None
+) -> Any:
     """Prepare the configuration (first use) and declare the source; the source."""
+    from app.config.revisions import RevisionNote
     from app.publication.service import apply_config
 
     live = container.config_manager.config
@@ -200,7 +203,11 @@ def _declare(kind: str, *, url: str | None, label: str, existing: Any | None) ->
             {"status": live.publication.status},
             status_code=409,
         )
-    apply_config(prepared(live, kind), base=live)
+    apply_config(
+        prepared(live, kind),
+        base=live,
+        note=RevisionNote(reason=f"assistant: {kind} source declared", key_id=key_id),
+    )
     if existing is not None:
         return existing
     return container.store.add_import_source(
@@ -212,7 +219,7 @@ def _declare(kind: str, *, url: str | None, label: str, existing: Any | None) ->
     )
 
 
-def connect(found: Found, *, acknowledged: bool = False) -> Any:
+def connect(found: Found, *, acknowledged: bool = False, key_id: str | None = None) -> Any:
     """Declare the source ``found`` names (Omeka S or OAI-PMH); the source.
 
     Coming back with the same address resumes the source as it stands.
@@ -243,7 +250,7 @@ def connect(found: Found, *, acknowledged: bool = False) -> Any:
             label = f"Omeka S {found.version}" if found.version else "Omeka S"
         else:
             label = f"OAI-PMH {found.address}"
-        return _declare(kind, url=found.address, label=label, existing=existing)
+        return _declare(kind, url=found.address, label=label, existing=existing, key_id=key_id)
 
 
 # ---------------------------------------------------------------------------
@@ -254,9 +261,9 @@ EXAMPLES = 3
 
 
 def _staging_dir() -> Path:
-    from app.runtime_paths import get_home_dir
+    from app.runtime_paths import staging_dir
 
-    directory = get_home_dir() / "tmp"
+    directory = staging_dir()
     directory.mkdir(parents=True, exist_ok=True)
     return directory
 
@@ -270,14 +277,16 @@ def stage(data_path: Path) -> Path:
 
 
 def read_file(path: Path, file_format: str) -> tuple[int, list[str]]:
-    """``(records with an identifier, a few titles)``; ``400 invalid_file`` otherwise."""
-    from app.sync.files import iter_file
+    """``(records with an identifier, a few titles)``; ``400 invalid_file`` otherwise.
+
+    Read as a stream: an upload of up to 200 MiB is never held whole.
+    """
+    from app.sync.files import iter_path
 
     count = 0
     examples: list[str] = []
     try:
-        data = path.read_bytes()
-        for _rid, doc in iter_file(file_format, data):
+        for _rid, doc in iter_path(file_format, path):
             count += 1
             title = doc.get("title")
             if len(examples) < EXAMPLES and isinstance(title, str) and title.strip():
@@ -300,7 +309,7 @@ def read_file(path: Path, file_format: str) -> tuple[int, list[str]]:
 
 
 def connect_file(
-    path: Path, *, file_format: str, name: str, acknowledged: bool
+    path: Path, *, file_format: str, name: str, acknowledged: bool, key_id: str | None = None
 ) -> tuple[Any, StagedFile]:
     """Declare a file source for the file at ``path`` (already staged); the source.
 
@@ -324,7 +333,7 @@ def connect_file(
     with container.jobs.sources_lock:
         existing = next((s for s in container.store.list_import_sources() if s.kind == kind), None)
         _refuse_others(_others(keep=existing.id if existing is not None else None))
-        src = _declare(kind, url=None, label=label, existing=existing)
+        src = _declare(kind, url=None, label=label, existing=existing, key_id=key_id)
     staged = StagedFile(
         path=str(path), format=file_format, name=label, records=records, examples=examples
     )
@@ -332,8 +341,11 @@ def connect_file(
 
 
 def forget_file(staged: StagedFile | None) -> None:
+    """Remove the assistant's staged file; a path outside the staging directory stays."""
+    from app.jobs.executor import discard_staged
+
     if staged is not None:
-        Path(staged.path).unlink(missing_ok=True)
+        discard_staged(staged.path)
 
 
 def withdraw(src: Any) -> None:
