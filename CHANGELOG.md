@@ -147,6 +147,10 @@ Tests: `tests/security/test_v1_l3_store.py`, `tests/security/test_v1_l3_mirror.p
   visible; a repeated incremental changes nothing (same datestamps); a
   tombstone exists only for a served id and goes when the record comes
   back. AGENTS.md: the only write is Silene's own store.
+  The first 250 000-record run found relevance ranking computed by a
+  correlated `bm25` subquery (one full-text match per hit, p95 above
+  27 s); the store now ranks in the full-text scan (warm p95 88 ms
+  simple, 201 ms with facets; `docs/perf/mirror-250k-2026-12.md`).
 
 ### V1 conformity, lot L2: connector contracts
 

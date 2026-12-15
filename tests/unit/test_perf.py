@@ -57,3 +57,7 @@ def test_a_small_run_serves_the_store_and_writes_its_report(tmp_path: Path) -> N
         for kind in ("simple", "faceted"):
             assert report[phase][kind]["errors"] == 0
     assert "unit test" in (out / "perf-report.md").read_text(encoding="utf-8")
+    # The server's request log goes to a file: a pipe nobody reads fills up
+    # and stalls the server after a few hundred requests.
+    assert (tmp_path / "home" / "server.log").stat().st_size > 0
+    assert report["warm"]["simple"]["statuses"] == {"200": report["warm"]["simple"]["requests"]}

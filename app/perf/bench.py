@@ -93,6 +93,11 @@ class Phase:
             "p95_ms": _percentile(ok, 95),
             "p99_ms": _percentile(ok, 99),
             "max_ms": round(ok[-1], 1) if ok else None,
+            # 0: no answer (timeout or connection error).
+            "statuses": {
+                str(code): sum(1 for s in mine if s.status == code)
+                for code in sorted({s.status for s in mine})
+            },
         }
 
 
@@ -242,34 +247,41 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def server_log(home: Path) -> Path:
+    return home / "server.log"
+
+
 def start_server(home: Path, port: int) -> subprocess.Popen[bytes]:
-    return subprocess.Popen(  # noqa: S603 - fixed argv, our own interpreter
-        [
-            sys.executable,
-            "-m",
-            "uvicorn",
-            "app.main:app",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-            "--log-level",
-            "warning",
-            "--no-access-log",
-        ],
-        env=server_env(home),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-    )
+    # The server logs every request: to a file, never to a pipe nobody
+    # reads, which fills up and stalls the server mid-run.
+    with server_log(home).open("ab") as log:
+        return subprocess.Popen(  # noqa: S603 - fixed argv, our own interpreter
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "app.main:app",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+                "--log-level",
+                "warning",
+                "--no-access-log",
+            ],
+            env=server_env(home),
+            stdout=subprocess.DEVNULL,
+            stderr=log,
+        )
 
 
-def wait_ready(base: str, server: subprocess.Popen[bytes], timeout: float) -> float:
+def wait_ready(base: str, server: subprocess.Popen[bytes], timeout: float, log: Path) -> float:
     started = time.perf_counter()
     deadline = started + timeout
     with httpx.Client(base_url=base, timeout=5.0) as client:
         while time.perf_counter() < deadline:
             if server.poll() is not None:
-                err = server.stderr.read().decode("utf-8", "replace") if server.stderr else ""
+                err = log.read_text(encoding="utf-8", errors="replace")
                 raise RuntimeError(f"the server stopped at start-up:\n{err[-2000:]}")
             try:
                 if client.get("/v1/readyz").status_code == 200:
@@ -392,7 +404,9 @@ def run(settings: BenchSettings) -> dict[str, Any]:
     base = f"http://127.0.0.1:{port}"
     server = start_server(settings.home, port)
     try:
-        report["start_seconds"] = round(wait_ready(base, server, READY_TIMEOUT_SECONDS), 2)
+        report["start_seconds"] = round(
+            wait_ready(base, server, READY_TIMEOUT_SECONDS, server_log(settings.home)), 2
+        )
         cold = drive(base, rate=settings.rate, count=settings.cold_requests, seed=settings.seed)
         warm = drive(
             base,

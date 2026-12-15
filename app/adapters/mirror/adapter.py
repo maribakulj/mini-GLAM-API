@@ -45,6 +45,14 @@ MAX_BUCKETS = 100
 _ACTIVE = (
     "documents d JOIN active_generation a ON a.gen_id = d.gen_id AND a.source_id = d.source_id"
 )
+# Ranked by relevance: bm25 is computed in the full-text scan itself. A
+# correlated bm25 subquery per row ran one MATCH per hit (seconds for a
+# common word on 250 000 records, decision I-14).
+_RANKED = (
+    "fts JOIN documents d ON d.rowid = fts.rowid "
+    "JOIN active_generation a ON a.gen_id = d.gen_id AND a.source_id = d.source_id"
+)
+_RELEVANCE = "bm25(fts, 3.0, 1.0)"
 
 
 class _Where:
@@ -53,6 +61,8 @@ class _Where:
     def __init__(self) -> None:
         self.parts: list[str] = []
         self.params: list[Any] = []
+        # The index of the full-text clause in ``parts``, if any.
+        self.match_part: int | None = None
 
     def values(self, field: str, values: list[Any] | tuple[Any, ...]) -> None:
         norms = [normalize(_text(v)) for v in values]
@@ -132,6 +142,7 @@ class MirrorAdapter:
         if query.q and match is None:
             where.parts.append("0")  # punctuation only: nothing matches
         if match is not None:
+            where.match_part = len(where.parts)
             where.parts.append("d.rowid IN (SELECT rowid FROM fts WHERE fts MATCH ?)")
             where.params.append(match)
         for name, values in sorted(query.filters.items()):
@@ -169,11 +180,8 @@ class MirrorAdapter:
             )
             return f"{key} IS NULL, {key} {order}, {tiebreak}", [name, name]
         if match is not None:
-            return (
-                "(SELECT bm25(fts, 3.0, 1.0) FROM fts "  # noqa: S608 - constant columns
-                "WHERE fts MATCH ? AND fts.rowid = d.rowid), " + tiebreak,
-                [match],
-            )
+            # Read from _RANKED, where the full-text scan gives bm25.
+            return f"{_RELEVANCE}, {tiebreak}", []
         return tiebreak, []
 
     # -- reads -------------------------------------------------------------
@@ -191,8 +199,13 @@ class MirrorAdapter:
                 where.params,
             ).fetchone()[0]
         )
+        source, condition = _ACTIVE, where.sql()
+        if order.startswith(_RELEVANCE) and where.match_part is not None:
+            parts = list(where.parts)
+            parts[where.match_part] = "fts MATCH ?"  # same bound parameter
+            source, condition = _RANKED, " AND ".join(parts)
         rows = db.execute(
-            f"SELECT d.record_json FROM {_ACTIVE} WHERE {where.sql()} "  # noqa: S608
+            f"SELECT d.record_json FROM {source} WHERE {condition} "  # noqa: S608
             f"ORDER BY {order} LIMIT ? OFFSET ?",
             [*where.params, *order_params, q.page_size, offset],
         ).fetchall()
