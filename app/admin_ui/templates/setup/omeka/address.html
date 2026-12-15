@@ -1,0 +1,54 @@
+{% extends "setup/omeka/_layout.html" %}
+{% block step %}
+<p class="help">{{ t('omeka.lead') }}</p>
+
+{% if refusal %}
+<div class="panel">
+  <p class="error" role="alert">{{ refusal }}</p>
+  <p><a href="/admin/ui">{{ t('omeka.back.dashboard') }}</a></p>
+</div>
+{% else %}
+{% if suspended %}
+<div class="panel" id="omeka-suspended">
+  <p class="warning" role="status">{{ suspended }}</p>
+  <p><a href="/admin/ui">{{ t('omeka.back.dashboard') }}</a></p>
+</div>
+{% endif %}
+{% if resume and not detected %}
+<div class="panel" id="omeka-resume">
+  <p>{{ t('omeka.resume') }} <code class="muted">{{ resume.url }}</code></p>
+  <p><a href="{{ prefix }}/{{ resume.id }}/copy">{{ t('omeka.resume.link') }}</a></p>
+</div>
+{% endif %}
+<div class="panel">
+  <form class="stack" method="post" action="{{ prefix }}/detect">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <label for="omeka-address">{{ t('omeka.address.label') }}</label>
+    <input id="omeka-address" name="address" type="text" inputmode="url" autocomplete="url"
+           value="{{ address }}" placeholder="https://collections.example.org" required
+           aria-describedby="omeka-address-help" />
+    <p class="help" id="omeka-address-help">{{ t('omeka.address.help') }}</p>
+    <div class="actions">
+      <button type="submit">{{ t('omeka.address.submit') }}</button>
+    </div>
+  </form>
+</div>
+
+{% if detected %}
+<div class="panel" id="omeka-detected">
+  <p class="success">{{ t('omeka.detected.' ~ detected.detection_class) }}</p>
+  <ul>
+    <li>{{ t('omeka.detected.address') }}: <code class="muted">{{ detected.url }}</code></li>
+    <li>{{ t('omeka.detected.version') }}: {{ detected.version or t('omeka.detected.unknown_version') }}</li>
+  </ul>
+  <p class="help">{{ t('omeka.detected.reads') }}</p>
+  <form class="inline-form" method="post" action="{{ prefix }}/connect">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <input type="hidden" name="address" value="{{ detected.url }}" />
+    <button type="submit">{{ t('omeka.detected.next') }}</button>
+  </form>
+</div>
+{% endif %}
+{% endif %}
+<p><a href="/admin/ui/setup">{{ t('omeka.back.setup') }}</a></p>
+{% endblock %}

@@ -313,12 +313,59 @@ def detect_sru(resp: Response) -> Finding | None:
     return None
 
 
+def _omeka_item(doc: Any) -> bool:
+    """An Omeka S item as its REST API represents it (JSON-LD, ``o:`` terms)."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("o:id"), int):
+        return False
+    kinds = doc.get("@type")
+    kinds = kinds if isinstance(kinds, list) else [kinds]
+    return "o:Item" in kinds and isinstance(doc.get("@context"), str)
+
+
+def _cut_list(body: bytes) -> tuple[bool, Any]:
+    """``(is a JSON list, its first element or None)`` of a body cut short."""
+    text = body.decode("utf-8", errors="ignore").lstrip()
+    if not text.startswith("["):
+        return False, None
+    try:
+        first, _end = json.JSONDecoder().raw_decode(text[1:].lstrip())
+    except ValueError:
+        return True, None
+    return True, first
+
+
+def detect_omeka_s(resp: Response) -> Finding | None:
+    """``/api/items``: a JSON list of items, and the ``Omeka-S-Version`` header.
+
+    Both make a confirmation: the list's structure (or an empty list) and
+    the version Omeka S sends with every API answer. Items without the
+    header make it probable. A list the probe had to cut (its body cap) is
+    judged on its first item; when even that one was cut, on the header.
+    """
+    version = resp.headers.get("omeka-s-version", "").strip() or None
+    doc = _json(resp)
+    if doc is None and len(resp.body) >= _MAX_BODY_BYTES:
+        is_list, first = _cut_list(resp.body)
+        if is_list and first is None:
+            return Finding("omeka-s", "confirmed", version) if version is not None else None
+        doc = [first] if is_list else None
+    if not isinstance(doc, list):
+        return None
+    structural = bool(doc) and all(_omeka_item(d) for d in doc)
+    if version is not None and (structural or not doc):
+        return Finding("omeka-s", "confirmed", version)
+    if structural:
+        return Finding("omeka-s", "probable")
+    return None
+
+
 DETECTORS: dict[str, Callable[[Response], Finding | None]] = {
     "es_root_version": detect_elasticsearch,
     "os_root_distribution": detect_opensearch,
     "solr_system_info": detect_solr,
     "oai_identify": detect_oai,
     "sru_explain": detect_sru,
+    "omeka_s_items": detect_omeka_s,
 }
 
 
@@ -488,7 +535,8 @@ def detect(
                 headers = {
                     k.lower(): v
                     for k, v in resp.headers.items()
-                    if k.lower() in {"content-type", "server", "www-authenticate"}
+                    if k.lower()
+                    in {"content-type", "server", "www-authenticate", "omeka-s-version"}
                 }
                 if clock() - started > budget.total_seconds:
                     return "deadline"  # arrived too late: not used

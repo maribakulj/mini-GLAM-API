@@ -1272,10 +1272,18 @@ Le système doit toujours répondre avec un code métier stable.
 - `store_corrupt` (500 : plusieurs enregistrements publiés du magasin partagent un identifiant ; l'invariant d'un enregistrement par identifiant est rompu et aucun n'est choisi en silence, décision I-15)
 - `upload_required` (une source fichier se synchronise par téléversement)
 - `run_required` (une source OAI-PMH se synchronise en la lançant, pas par téléversement)
+- `sample_unavailable` (une source fichier ne s'échantillonne pas : Silene ne garde aucun fichier téléversé, lot L4-c)
+- `mapping_invalid` (mapping proposé refusé : champ public inconnu, règle invalide, champ obligatoire sans valeur dans l'échantillon ou configuration invalide, lot L4-c)
 - `source_busy` (suppression d'une source dont un job n'est pas terminé, décision I-15)
 - `visibility_undeclared` (synchronisation refusée tant que la visibilité n'est pas déclarée)
 - `no_active_generation` (synchronisation incrémentale sans rien de publié pour la source)
+- `full_only` (une source Omeka S se synchronise en complet ou en reconstruction seulement : son API ne date pas les suppressions, lot L4-b)
+- `source_changed` (la lecture d'une source Omeka S n'est pas cohérente : les pages lues ne totalisent pas le nombre annoncé par la dernière, ou les collections ou les classes ont changé pendant leur lecture ; ou plus de 100 000 notices publiées manquent à une lecture complète, au-delà de ce que Silene revérifie une à une. Rien n'est retiré ; l'opérateur relance la synchronisation, lot L4-b. Un item supprimé pendant la lecture décale les pages suivantes : avant tout retrait, chaque notice publiée que la lecture n'a pas vue est redemandée par identifiant, et seule celle que l'API ne montre plus anonymement est retirée)
 - `mirror_full` (le magasin atteint `mirror.max_records`)
+- `not_omeka_s` (l'adresse donnée à l'assistant Omeka S ne répond pas comme un site Omeka S d'une version prise en charge, détection confirmée ou probable exigée ; rien n'est créé, lot L4-d)
+- `publication_in_service` (l'assistant Omeka S ne remplace pas une publication en service ou suspendue, lot L4-d)
+- `other_sources_declared` (l'assistant Omeka S ne reprend pas une configuration qui déclare d'autres sources, lot L4-d)
+- `sync_pending` (publier depuis l'assistant Omeka S attend une copie conforme à la configuration en vigueur, lot L4-d)
 - `empty_generation` (un résultat vide ne dépublie jamais une source)
 - `bad_resumption_token` (le dépôt OAI-PMH refuse le jeton de reprise)
 - `invalid_file` (fichier vide, illisible ou mal formé)
@@ -1295,15 +1303,15 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 
 ### 24.2 Correspondance HTTP
 
-- `400` → `invalid_parameter`, `missing_parameter`, `unsupported_operation`, `capability_check_failed`, `support_level_refused`
+- `400` → `invalid_parameter`, `missing_parameter`, `unsupported_operation`, `capability_check_failed`, `support_level_refused`, `full_only`
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`
-- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`
+- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`, `publication_in_service`, `other_sources_declared`, `sync_pending`
 - `413` → `payload_too_large`
-- `422` → `empty_generation`
+- `422` → `empty_generation`, `mapping_invalid`, `not_omeka_s`
 - `429` → `quota_exceeded`
-- `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`, `bad_resumption_token`
+- `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`, `bad_resumption_token`, et `backend_unavailable` quand une source lue par un import ou un échantillon (OAI-PMH, Omeka S) ne répond pas ou répond de façon inexploitable : l'erreur est inscrite sur le job, ou rendue par l'API d'administration ; elle vaut `503` quand la source demande d'attendre au-delà de ce que Silene accepte (`Retry-After` répété ou dépassant le délai)
 - `503` → `publication_changed` (`Retry-After: 1`), `backend_unavailable`, `backend_quota_exceeded`, `security_undetermined`, `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
 - `500` → `internal_error`, `store_corrupt`
 

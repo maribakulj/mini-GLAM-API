@@ -1,0 +1,55 @@
+{
+  "body": [
+    {
+      "@context": "http://127.0.0.1:8421/api-context",
+      "@id": "http://127.0.0.1:8421/api/resource_classes/1",
+      "@type": "o:ResourceClass",
+      "o:comment": "A resource that acts or has the power to act.",
+      "o:id": 1,
+      "o:label": "Agent",
+      "o:local_name": "Agent",
+      "o:term": "dcterms:Agent",
+      "o:vocabulary": {
+        "@id": "http://127.0.0.1:8421/api/vocabularies/1",
+        "o:id": 1
+      }
+    },
+    {
+      "@context": "http://127.0.0.1:8421/api-context",
+      "@id": "http://127.0.0.1:8421/api/resource_classes/2",
+      "@type": "o:ResourceClass",
+      "o:comment": "A group of agents.",
+      "o:id": 2,
+      "o:label": "Agent Class",
+      "o:local_name": "AgentClass",
+      "o:term": "dcterms:AgentClass",
+      "o:vocabulary": {
+        "@id": "http://127.0.0.1:8421/api/vocabularies/1",
+        "o:id": 1
+      }
+    },
+    {
+      "@context": "http://127.0.0.1:8421/api-context",
+      "@id": "http://127.0.0.1:8421/api/resource_classes/3",
+      "@type": "o:ResourceClass",
+      "o:comment": "A book, article, or other documentary resource.",
+      "o:id": 3,
+      "o:label": "Bibliographic Resource",
+      "o:local_name": "BibliographicResource",
+      "o:term": "dcterms:BibliographicResource",
+      "o:vocabulary": {
+        "@id": "http://127.0.0.1:8421/api/vocabularies/1",
+        "o:id": 1
+      }
+    }
+  ],
+  "headers": {
+    "Content-Type": "application/ld+json",
+    "Link": "<http://127.0.0.1:8421/api/resource_classes?per_page=3&sort_by_default=&sort_order_default=&sort_by=id&sort_order=asc&page=1>; rel=\"first\", <http://127.0.0.1:8421/api/resource_classes?per_page=3&sort_by_default=&sort_order_default=&sort_by=id&sort_order=asc&page=2>; rel=\"next\", <http://127.0.0.1:8421/api/resource_classes?per_page=3&sort_by_default=&sort_order_default=&sort_by=id&sort_order=asc&page=35>; rel=\"last\"",
+    "Omeka-S-Total-Results": "105",
+    "Omeka-S-Version": "4.2.1"
+  },
+  "method": "GET",
+  "status": 200,
+  "url_path": "/api/resource_classes?per_page=3"
+}

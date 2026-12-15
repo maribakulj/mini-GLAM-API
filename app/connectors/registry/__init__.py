@@ -14,12 +14,14 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from functools import lru_cache
+from functools import cache, lru_cache
 from importlib import resources
 from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.config.models import FieldMapping
 
 REGISTRY_VERSION = 1
 
@@ -228,3 +230,21 @@ def load_registry() -> dict[str, RegistryEntry]:
         if entry.fallback is not None and entry.fallback not in entries:
             raise ValueError(f"{entry.id}: unknown fallback {entry.fallback!r}")
     return entries
+
+
+@cache
+def load_mapping_profile(profile_id: str) -> dict[str, FieldMapping]:
+    """The mapping a registry ``mapping_profile`` proposes (MAP-01, lot L4).
+
+    ``mappings/<id>.yaml``, validated rule by rule; a profile proposes and
+    publishes nothing by itself (MAP-02). ``KeyError`` for an unknown id.
+    """
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", profile_id):
+        raise KeyError(profile_id)
+    item = resources.files(__package__).joinpath("mappings").joinpath(f"{profile_id}.yaml")
+    if not item.is_file():
+        raise KeyError(profile_id)
+    data = yaml.safe_load(item.read_text(encoding="utf-8"))
+    if data.get("mapping_profile_version") != 1 or data.get("id") != profile_id:
+        raise ValueError(f"{profile_id}: not a version 1 mapping profile of that id")
+    return {name: FieldMapping.model_validate(rule) for name, rule in data["mapping"].items()}

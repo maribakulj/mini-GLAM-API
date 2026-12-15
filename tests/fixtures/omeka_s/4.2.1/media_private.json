@@ -1,0 +1,14 @@
+{
+  "body": {
+    "errors": {
+      "error": "Omeka\\Entity\\Media entity with criteria {\"id\":\"12\"} not found"
+    }
+  },
+  "headers": {
+    "Content-Type": "application/ld+json",
+    "Omeka-S-Version": "4.2.1"
+  },
+  "method": "GET",
+  "status": 404,
+  "url_path": "/api/media/12"
+}

@@ -631,6 +631,8 @@ All admin routes require `x-api-key: <admin-key>`.
 | `POST /admin/v1/imports/upload?source_id=&mode=` | Synchronise a file into a declared file source (the raw request body, 200 MiB at most) as a job: its format (`csv_file`, `dc_xml_file`, `marcxml_file`, `marc_file`, `lido_file`, `ead_file`), MARC flavour and CSV encoding are the source's; `mode` `replace` (absent records deleted) or `upsert` (absent records kept; in both, a record the file now marks out of the public scope is deleted); an OAI-PMH source answers `409 run_required`; `409 source_busy` as for a run (checked before the file is written); the file is removed when the job ends or cannot be queued |
 | `DELETE /admin/v1/imports/{id}` | Delete a source and withdraw what it published (a tombstone for each identifier it served); `409 source_busy` while one of its jobs is unfinished or can resume (API and UI; never interleaved with the scheduler queueing a job for it) |
 | `GET  /admin/v1/imports/{id}/runs` | The source's latest synchronisation jobs |
+| `POST /admin/v1/imports/{id}/proposal?limit=` | Mapping proposal from a sample of the source (lot L4-c): reads up to `limit` records (default 100, at most 500) as a synchronisation would, writes nothing, and answers `{"source_id", "kind", "profile", "sampled", "fields", "proposal", "validation", "preview"}`: one profile per field path, one item per public field (`public_field`, `source`, `mode`, `category` `profile_verified`\|`strong_heuristic`\|`ambiguous`\|`absent`, `reasons`, `alternatives`, `criticality`, `rule`, `displayed`), the sample mapped through the proposal (errors, empty identifiers, identifier collisions, mixed types) and up to 10 before/after pairs; a file source answers `409 sample_unavailable`, outside mirror mode `409 imports_unavailable` |
+| `POST /admin/v1/imports/{id}/proposal/apply?limit=` | Apply the operator's rules `{"fields": {public_field: {source, mode, ...}}}` to `mapping` (through the single apply path) and never to `publication.fields`: `{"applied", "not_displayed", "warnings"}`, `not_displayed` listing the mapped fields still to approve for display; a fresh sample is read first, and an unknown field, an invalid rule, a required field reading nothing in the sample or a configuration left invalid answers `422 mapping_invalid` |
 | `GET  /admin/v1/logs?…` | Filterable structured-log query (SPECS §13.12) |
 | `GET  /admin/v1/export-config` | Dump the active config as redacted YAML |
 | `POST /admin/v1/import-config` | Validate + swap to a new config body (JSON) |
@@ -690,6 +692,31 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   non-date datestamp blocks publication with one message per field.
   An identifier stored only in `_id` and mapped fields missing from
   the index are reported as warnings.
+- `/admin/ui/setup/omeka` — **Omeka S assistant** (lot L4-d, spec V1
+  §5), linked from the setup wizard: four short steps without technical
+  vocabulary, in English and French. *Address*: the site, a public site
+  under `/s/<site>` or its `/api`, checked by the registry's anonymous,
+  bounded detection; only a confirmed or probable Omeka S goes on
+  (`422 not_omeka_s` otherwise, with nothing set up). *Information to
+  show*: the first time, the configuration moves to
+  `backend: {type: mirror}` unpublished, with Omeka's anonymous API as
+  the public scope (`verified_public_surface`), the `omeka-s-dcterms-v1`
+  mapping profile and nothing approved for display, and one `omeka_s`
+  source is declared; the L4-c proposal is shown on a fresh sample with
+  three records before and after, and the operator ticks what to show
+  (nothing is ticked by default, MAP-02). The ticked fields are mapped
+  and approved for display (and for search, for title, description,
+  creators, contributors and subjects) in one `apply_config`. *Copy*: a
+  full synchronisation job, on a page that refreshes until it ends; a
+  failure (`source_changed`, an unreachable site...) is a plain message
+  with a *Run the copy* button. *Publication*: once the copy matches the
+  configuration and holds at least one item (`409 sync_pending`,
+  `409 mirror_empty` otherwise), the status chosen (private by default,
+  partners or public) is applied and a record URL is given to try. The
+  assistant never replaces a publication served from an engine
+  (`409 publication_in_service`) nor takes over a configuration that
+  declares other sources (`409 other_sources_declared`); coming back
+  with the same address resumes the same source.
 - `/admin/ui/imports` — **Data imports** (Sprint 22-26), into
   **Silene's own store** (decisions D-1, D-2, lot L3), never into the
   engine Silene reads. With `backend: {type: mirror}` (decision I-15),
@@ -719,7 +746,33 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   Orphée, Aleph, Symphony, Mnesys, Ligeo, ArchivesSpace, PLEADE, …).
   Silene does **not** ship native connectors for those products — it
   reads the OAI-PMH / MARC / LIDO / EAD / CSV exports they already
-  expose. Nine importer kinds are available:
+  expose, and reads Omeka S directly. Ten importer kinds are available:
+  - **Omeka S — REST API** (lot L4-b): the installation's address
+    (a trailing `/api` or `/api/items` is cut back; an address with
+    credentials, a query string or a fragment is refused: `422` from
+    the admin API, `400` from the imports page; nothing is fetched).
+    Silene reads the public items anonymously,
+    page by page (`page`/`per_page`; Omeka ignores `offset`/`limit`),
+    with the public item sets and resource classes. It never reads
+    `o:title` (it can show a private first title), private values,
+    links to other resources (any value with a `value_resource_id`),
+    media or thumbnails: the title comes from the public
+    `dcterms:title` values. Other values are read by their shape,
+    whatever module made them (Custom Vocab, Value Suggest...): an
+    `@id` is a URI (its label, else the URI), an `@value` a literal.
+    Omeka S does not date its deletions, so a source runs `full` or
+    `rebuild` only (`incremental` answers `400 full_only`). An item
+    deleted while a run reads shifts the next pages and one item is
+    not read: before withdrawing anything, a full run asks again, by
+    id (`id[]=`, 50 per request), for each published record it did not
+    read; one the API still shows anonymously is kept, the others are
+    withdrawn (at most 100,000 checked, within an hour; past that the
+    run fails and withdraws nothing). An item not yet published that a
+    shifted page skipped appears at the next run. A read whose pages do
+    not add up to the count the API announces, or whose item sets or
+    classes move while read, answers `409 source_changed`: run it
+    again. Silene never forwards a search to Omeka S, whose full-text
+    search reveals private values exist.
   - **OAI-PMH — Dublin Core** (S22): universal SIGB/OAI protocol.
   - **OAI-PMH — LIDO** (S24): same protocol with the LIDO museum
     metadata prefix. Maps into the museum schema profile.
@@ -746,6 +799,29 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   - **EAD — flat XML file** (S26): archive finding aids (EAD 2002
     or EAD3) served up as a single XML file. Same tree expansion
     as the OAI variant.
+
+  **Mapping proposal** (lot L4-c, spec V1 §7.1-7.2):
+  `POST /admin/v1/imports/{id}/proposal` reads a bounded sample of an
+  OAI-PMH or Omeka S source (100 records, up to 500, within 120 seconds
+  for the whole sample, `Retry-After` waits included; of Omeka S, only
+  the item sets and classes the sampled items refer to, by id; nothing
+  is stored, logged or kept), describes every field path (types, presence, absent /
+  empty / `null`, cardinality, distinct values, examples, date, URI,
+  ARK, ISBN, ISSN, DOI and language-code patterns; a record outside the
+  declared visibility or every collection is neither profiled nor shown)
+  and proposes a rule per public field. A registry mapping profile (`omeka-s-dcterms-v1`)
+  comes first and is checked against the sample (`profile_verified`, or
+  `absent` when its path holds nothing); otherwise names (French and
+  English synonyms) and values together decide: `strong_heuristic` when
+  they agree, `ambiguous` (nothing prefilled, alternatives listed)
+  when several paths match or only one kind of evidence does, `absent`
+  otherwise. No probability is shown, and no field is approved for
+  display: the preview maps the sample as if the proposed fields were
+  approved, but only the operator's approval in `publication.fields`
+  publishes them. Applying the chosen rules
+  (`POST /admin/v1/imports/{id}/proposal/apply`) replaces `mapping`
+  only; the store then resynchronises the sources built with the
+  former mapping before serving them (decision I-15).
 
   Every source can carry an optional **Run schedule** (``hourly`` /
   ``every 6 hours`` / ``daily`` / ``weekly``; Sprint 27): a due source

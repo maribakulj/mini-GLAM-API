@@ -21,6 +21,126 @@ the old names are simply gone.
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
 
+### V1 conformity, lot L4: Omeka S vertical slice
+
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L4; spec V1 §7.1-7.2 (MAP-01,
+MAP-02, MAP-04). Tests: `tests/security/test_v1_l4_omeka.py`,
+`tests/security/test_v1_l4_mapping.py`, `tests/security/test_v1_l4_wizard.py`.
+
+- **Omeka S connector (L4-b).** New source kind `omeka_s`: the base
+  URL of an Omeka S site, read anonymously through its REST API
+  (`app/sync/omeka.py`). Items are paged with `page`/`per_page` sorted
+  by id (Omeka S ignores `offset`/`limit`, found on a real instance),
+  every page must carry `Omeka-S-Total-Results`, and a read whose pages
+  do not add up to it fails (`409 source_changed`; see the review fixes
+  below for withdrawals). A synchronisation is
+  `full` or `rebuild` only (`400 full_only`: Omeka S does not date its
+  deletions). Only public values are read; `o:title`, which can show a
+  private first title, links to other resources, media and thumbnails
+  are never read. Detection confirms Omeka S by its `Omeka-S-Version`
+  header and the shape of `/api/items` (registry profile `omeka-s`,
+  mapping profile `omeka-s-dcterms-v1`, shipped with the package).
+- **Qualification harness (L4-a).** A synthetic, seeded, CC0 data set
+  (`scripts/qualification/make_dataset.py --seed 20261214`, 240 records
+  of which 88 carry `SILENECANARY` markers in private places), scripts
+  that install Omeka S 4.2.1 and 4.1.1 on PHP and MariaDB and populate
+  them, fixtures recorded from both instances
+  (`tests/fixtures/omeka_s/`) and the `qualification` workflow that
+  runs the qualification suite against both versions.
+- **Qualification suite (L4-e).** `tests/qualification/omeka_s`, run
+  by the `qualification` workflow against Omeka S 4.2.1 and 4.1.1:
+  detection, a full synchronisation storing exactly the public items,
+  a canary sweep of every public surface and of the store (TST-07,
+  TST-21), a visibility toggle at the source (TST-08), deletions at the
+  source (TST-16, `SILENE_QUAL_DESTRUCTIVE=1`) and a resumed
+  synchronisation; a JSON report per version (`SILENE_QUAL_REPORT`).
+- **Omeka S certified 4.1 ≤ v < 4.3.** The first CI run of the
+  qualification workflow passed all six tests on 4.2.1 and 4.1.1, TST-16
+  included: the registry lists both as tested versions, and a test ties
+  them to the workflow matrix. The workflow's paths are now set in a step
+  (GitHub refuses the `runner` context in a job's `env`).
+- **Mapping proposal by sample (L4-c, MAP-01, MAP-02).** `app/mapping/`:
+  `POST /admin/v1/imports/{id}/proposal?limit=` reads a bounded sample
+  of an OAI-PMH or Omeka S source (100 records, up to 500) the way a
+  synchronisation reads it (same parsers, anonymous Omeka S client,
+  private values dropped by `flatten_item`), without writing, logging or
+  keeping it; a file source answers `409 sample_unavailable` (Silene
+  keeps no uploaded file). Each field path is profiled: types, presence,
+  absent / empty / `null`, cardinality, distinct values, three examples
+  of 80 characters at most, and value patterns (dates such as `1850?`,
+  `ca. 1700` or `[18..]`, timestamps, URIs, ARK, ISBN, ISSN, DOI,
+  language codes). A rule is proposed per public field: from the
+  registry mapping profile first (`profile_verified`, or `absent` when
+  its path holds no value in the sample), otherwise from names (French
+  and English synonyms) and values together (`strong_heuristic` when
+  both agree; `ambiguous`, with nothing prefilled and the alternatives
+  listed, when several paths match or only one kind of evidence does;
+  `absent`). Categories with their reasons, no probabilities.
+- **Preview before activation (MAP-04).** The proposal maps the sample
+  through a candidate configuration (the proposed fields approved for
+  display in the candidate only): up to 10 before/after pairs, records
+  outside the published scope shown as `excluded` without their content
+  (and left out of the field profile),
+  and a report of the records that fail (each caught, never a 500),
+  empty identifiers, identifier collisions and paths of mixed types.
+- **Applying a proposal.** `POST /admin/v1/imports/{id}/proposal/apply`
+  takes the operator's rules (`{"fields": {public_field: rule}}`),
+  checks them on a fresh sample and applies them through `apply_config`.
+  It replaces `mapping` and never touches `publication.fields`: the
+  response lists the mapped fields not yet approved for display. An
+  unknown field, an invalid rule, a required field reading nothing in
+  the sample or a configuration left invalid answers
+  `422 mapping_invalid`.
+- **Omeka S assistant (L4-d, spec V1 §5).** `/admin/ui/setup/omeka`,
+  linked from the setup wizard, in English and French: *address* (the
+  site, a public site under `/s/<site>` or its `/api`, checked by the
+  registry's anonymous, bounded detection; anything but a confirmed or
+  probable Omeka S answers `422 not_omeka_s` and sets nothing up),
+  *information to show* (the first time: mirror mode unpublished, the
+  anonymous API declared as the public scope, the `omeka-s-dcterms-v1`
+  profile, nothing approved for display, one `omeka_s` source; then the
+  L4-c proposal on a fresh sample with records before and after, and
+  only the ticked fields mapped and approved, in one `apply_config`),
+  *copy* (a full synchronisation job on a self-refreshing page, a
+  failure shown in plain words with *Run the copy*) and *publication*
+  (private by default, partners or public, once the copy matches the
+  configuration: `409 sync_pending`, `409 mirror_empty`). It never
+  replaces a publication served from an engine
+  (`409 publication_in_service`) nor takes over other sources
+  (`409 other_sources_declared`). Logic in `app/admin_ui/omeka_wizard.py`,
+  routes in `app/admin_ui/omeka_routes.py`; `apply_mapping` takes the
+  operator's approvals optionally, so rules and approvals apply as one
+  candidate. INSTALL.md: installing Silene locally in front of an
+  Omeka S site.
+- **L4 review fixes.** A full Omeka S run never withdraws a record still
+  public at the source: an item deleted during the read shifts the next
+  pages and one item went unread; each published record a run did not
+  read is now asked for again by id (`id[]=`, 50 per request, found on
+  Omeka S 4.1.1 and 4.2.1) before activation, and one the API still
+  shows anonymously joins the new generation (at most 100,000 checked
+  within an hour, else the run fails and withdraws nothing; a resumed
+  run does not read its pages again). The item read no longer fails when
+  the count moves (busy sites); it still fails when its pages do not add
+  up to the last count, and the item sets and classes must not move.
+  Omeka S values are read by their shape (`@id`: a URI, `@value`: a
+  literal), so Custom Vocab URIs, Value Suggest free text and
+  `valuesuggestall:` values are no longer dropped; any value with a
+  `value_resource_id` still is. Detection probes `/api/items?per_page=1`
+  (Omeka ignores `limit`) and judges a list cut at the probe's 256 KiB
+  cap on its first item, or on `Omeka-S-Version` when that item was cut.
+  A mapping sample has one 120 s deadline for all its requests and
+  `Retry-After` waits, and reads only the item sets and classes its
+  items refer to, by id. An `omeka_s` source's address is normalised
+  (`…/api`, `…/api/items` cut back) and refused with credentials, a
+  query string or a fragment (`422` admin API, `400` imports page).
+  `SPECS.md` §24.2 documents `backend_unavailable` as `502` for a
+  source read by an import or a sample. The qualification workflow also
+  runs on changes to the sync, the store, the mapping, the mirror
+  adapter, the public API and the Omeka S assistant. The recorded-fixture
+  tests now assert what Omeka S hides anonymously (a private value,
+  media, link or item set absent from the answer) instead of a canary
+  those answers never held.
+
 ### V1 conformity, lot L3: the store Silene owns
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L3; decisions D-1, D-2, DP-9,

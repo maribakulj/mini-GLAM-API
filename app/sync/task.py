@@ -12,8 +12,11 @@ A source record goes through, before anything is stored (SEC-04, I-6):
 
 Modes (SYN-04, SYN-06, I-8):
 
-* ``full`` (OAI) and ``replace`` (file) build a new generation, activated
-  when complete: what it no longer holds is deleted (tombstoned if served);
+* ``full`` (OAI, Omeka S) and ``replace`` (file) build a new generation,
+  activated when complete: what it no longer holds is deleted (tombstoned
+  if served). An Omeka S run first asks again, by id, for each published
+  record it did not read: one still public joins the generation (a page
+  shifted while read skipped it), so absence alone withdraws nothing;
 * ``incremental`` (OAI) and ``upsert`` (file) write in place on the active
   generation: what the source does not list is kept; a ``status="deleted"``
   record, or one now out of the published scope, is deleted (I-7).
@@ -306,6 +309,49 @@ class MirrorSyncTask:
                     {"token": page.token, "from": from_, "started": started},
                 )
 
+    def _omeka_pages(self, gen: Generation, resume: dict[str, Any]) -> Iterator[_Page]:
+        """The public items of an Omeka S installation (lot L4), read anonymously.
+
+        Then, before anything is withdrawn, each record the active
+        generation serves and this run did not read is asked for again
+        by id: one the API still shows was skipped by a shifted page and
+        joins the new generation; the others are confirmed withdrawals
+        (:func:`app.sync.omeka.still_public`).
+        """
+        from app.sync import omeka
+
+        kwargs: dict[str, Any] = {}
+        if self.sleep is not None:
+            kwargs["sleep"] = self.sleep
+        url = str(self.params["url"])
+        with self.client_factory() as client:
+            vocabulary = omeka.Vocabulary(
+                item_sets=omeka.public_item_sets(client, url, **kwargs),
+                classes=omeka.resource_classes(client, url, **kwargs),
+            )
+            if not resume.get("check"):
+                start = omeka.Position.from_dict(resume) if "page" in resume else None
+                for position, items in omeka.item_pages(
+                    client, url, vocabulary, start=start, **kwargs
+                ):
+                    yield _Page(items, [], position.as_dict())
+            # Every page is written: what the run did not read is known.
+            absent = self._absent_from(gen)
+            for found in omeka.still_public(client, url, vocabulary, absent, **kwargs):
+                yield _Page(found, [], {"check": True})
+
+    def _absent_from(self, gen: Generation) -> list[str]:
+        """Records the active generation serves that ``gen`` does not hold."""
+        active = self.store.active_generation(gen.source)
+        if active is None or active.gen_id == gen.number:
+            return []
+        rows = self.store.reader().execute(
+            "SELECT source_record_id FROM documents WHERE gen_id = ? AND source_id = ? "
+            "EXCEPT SELECT source_record_id FROM documents WHERE gen_id = ? AND source_id = ?",
+            (active.gen_id, gen.source, gen.number, gen.source),
+        )
+        return [str(r[0]) for r in rows]
+
     def _file_pages(self, resume: dict[str, Any]) -> Iterator[_Page]:
         path = Path(str(self.params["file_path"]))
         try:
@@ -341,6 +387,12 @@ class MirrorSyncTask:
             )
 
     def run(self, ctx: JobContext) -> None:
+        if self.params.get("connector") == "omeka_s" and self.mode not in {"full", "rebuild"}:
+            raise AppError(
+                "full_only",
+                "An Omeka S source is synchronised in full: its API lists no deletions",
+                status_code=400,
+            )
         config = self.config()
         built_with = fingerprint(config)
         self.store.sync_serving(config.publication.status in SERVING_STATUSES)
@@ -354,8 +406,12 @@ class MirrorSyncTask:
         resume = self._resume_point(ctx, gen)
         if resume.get("complete"):
             return  # every page was written before the interruption
-        is_file = "file_path" in self.params
-        pages = self._file_pages(resume) if is_file else self._oai_pages(gen, resume)
+        if "file_path" in self.params:
+            pages = self._file_pages(resume)
+        elif self.params.get("connector") == "omeka_s":
+            pages = self._omeka_pages(gen, resume)
+        else:
+            pages = self._oai_pages(gen, resume)
         started = resume.get("started")
         for page in pages:
             ctx.check()

@@ -1,0 +1,157 @@
+{
+  "body": {
+    "@context": "http://127.0.0.1:8421/api-context",
+    "@id": "http://127.0.0.1:8421/api/items/25",
+    "@type": [
+      "o:Item",
+      "dctype:Sound"
+    ],
+    "dcterms:creator": [
+      {
+        "@value": "Ivernois, Aurèle",
+        "is_public": true,
+        "property_id": 2,
+        "property_label": "Creator",
+        "type": "literal"
+      }
+    ],
+    "dcterms:date": [
+      {
+        "@value": "1873",
+        "is_public": true,
+        "property_id": 7,
+        "property_label": "Date",
+        "type": "literal"
+      }
+    ],
+    "dcterms:description": [
+      {
+        "@value": "Notice synthétique 11 : document illustré conservé à Hautegrive.",
+        "is_public": true,
+        "property_id": 4,
+        "property_label": "Description",
+        "type": "literal"
+      }
+    ],
+    "dcterms:identifier": [
+      {
+        "@value": "silene-v1-0011",
+        "is_public": true,
+        "property_id": 10,
+        "property_label": "Identifier",
+        "type": "literal"
+      }
+    ],
+    "dcterms:language": [
+      {
+        "@value": "fre",
+        "is_public": true,
+        "property_id": 12,
+        "property_label": "Language",
+        "type": "literal"
+      }
+    ],
+    "dcterms:rights": [
+      {
+        "@value": "CC0 1.0 (synthetic record)",
+        "is_public": true,
+        "property_id": 15,
+        "property_label": "Rights",
+        "type": "literal"
+      }
+    ],
+    "dcterms:subject": [
+      {
+        "@value": "astronomie",
+        "is_public": true,
+        "property_id": 3,
+        "property_label": "Subject",
+        "type": "literal"
+      },
+      {
+        "@value": "liturgie",
+        "is_public": true,
+        "property_id": 3,
+        "property_label": "Subject",
+        "type": "literal"
+      },
+      {
+        "@value": "minéralogie",
+        "is_public": true,
+        "property_id": 3,
+        "property_label": "Subject",
+        "type": "literal"
+      }
+    ],
+    "dcterms:title": [
+      {
+        "@value": "Cahier colorié de Valbrume n° 11",
+        "is_public": true,
+        "property_id": 1,
+        "property_label": "Title",
+        "type": "literal"
+      }
+    ],
+    "dcterms:type": [
+      {
+        "@value": "Sound",
+        "is_public": true,
+        "property_id": 8,
+        "property_label": "Type",
+        "type": "literal"
+      }
+    ],
+    "o:created": {
+      "@type": "http://www.w3.org/2001/XMLSchema#dateTime",
+      "@value": "2026-12-15T02:35:42+00:00"
+    },
+    "o:id": 25,
+    "o:is_public": true,
+    "o:item_set": [
+      {
+        "@id": "http://127.0.0.1:8421/api/item_sets/1",
+        "o:id": 1
+      }
+    ],
+    "o:media": [
+      {
+        "@id": "http://127.0.0.1:8421/api/media/27",
+        "o:id": 27
+      }
+    ],
+    "o:modified": {
+      "@type": "http://www.w3.org/2001/XMLSchema#dateTime",
+      "@value": "2026-12-15T02:35:42+00:00"
+    },
+    "o:owner": {
+      "@id": "http://127.0.0.1:8421/api/users/1",
+      "o:id": 1
+    },
+    "o:primary_media": {
+      "@id": "http://127.0.0.1:8421/api/media/27",
+      "o:id": 27
+    },
+    "o:resource_class": {
+      "@id": "http://127.0.0.1:8421/api/resource_classes/30",
+      "o:id": 30
+    },
+    "o:resource_template": null,
+    "o:site": [],
+    "o:thumbnail": null,
+    "o:title": "Cahier colorié de Valbrume n° 11",
+    "thumbnail_display_urls": {
+      "large": "http://127.0.0.1:8421/application/asset/thumbnails/default.png",
+      "medium": "http://127.0.0.1:8421/application/asset/thumbnails/default.png",
+      "square": "http://127.0.0.1:8421/application/asset/thumbnails/default.png"
+    }
+  },
+  "case": "public item, first (primary by position) media private",
+  "dataset_id": "silene-v1-0011",
+  "headers": {
+    "Content-Type": "application/ld+json",
+    "Omeka-S-Version": "4.2.1"
+  },
+  "method": "GET",
+  "status": 200,
+  "url_path": "/api/items/25"
+}

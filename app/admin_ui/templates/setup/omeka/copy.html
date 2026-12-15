@@ -1,0 +1,48 @@
+{% extends "setup/omeka/_layout.html" %}
+{% block head %}{% if state and state.phase == 'running' %}<meta http-equiv="refresh" content="3" />{% endif %}{% endblock %}
+{% block step %}
+{% if state %}
+<div class="panel" aria-live="polite">
+  <h3>{{ t('omeka.copy.title') }}</h3>
+  <p class="help">{{ t('omeka.copy.help') }}</p>
+
+  {% if state.phase == 'running' %}
+  <p>{{ t('omeka.copy.running') }}</p>
+  {% elif state.phase == 'done' %}
+  <p class="success">{{ t('omeka.copy.done') }}</p>
+  {% elif state.phase == 'outdated' %}
+  <p class="warning">{{ t('omeka.copy.outdated') }}</p>
+  {% elif state.phase == 'paused' %}
+  <p class="warning">{{ t('omeka.copy.paused') }} <a href="/admin/ui/imports">{{ t('admin.nav.imports') }}</a></p>
+  {% elif state.phase in ['failed', 'unactivated'] %}
+  <p class="error" role="alert">{{ t('omeka.copy.' ~ state.phase) }}{% if failure %} {{ failure }}{% endif %}</p>
+  {% if state.error_code %}<p class="help">{{ t('omeka.copy.reference') }}: <code class="muted">{{ state.error_code }}</code></p>{% endif %}
+  {% else %}
+  <p>{{ t('omeka.copy.none') }}</p>
+  {% endif %}
+
+  {% if state.phase != 'none' %}
+  <ul>
+    <li>{{ t('omeka.copy.read') }}: {{ state.read }}</li>
+    <li>{{ t('omeka.copy.accepted') }}: {{ state.accepted }}</li>
+    {% if state.excluded %}<li>{{ t('omeka.copy.excluded') }}: {{ state.excluded }}</li>{% endif %}
+    {% if state.invalid %}<li>{{ t('omeka.copy.invalid') }}: {{ state.invalid }}</li>{% endif %}
+  </ul>
+  {% endif %}
+
+  <div class="actions">
+    {% if state.phase == 'done' %}
+    <a href="{{ prefix }}/{{ source_id }}/publish"><button type="button">{{ t('omeka.copy.next') }}</button></a>
+    {% elif state.phase in ['failed', 'unactivated', 'outdated', 'none'] %}
+    <form class="inline-form" method="post" action="{{ prefix }}/{{ source_id }}/copy">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <button type="submit">{{ t('omeka.copy.again') }}</button>
+    </form>
+    {% endif %}
+    <a href="{{ prefix }}/{{ source_id }}/fields">{{ t('omeka.copy.back') }}</a>
+  </div>
+</div>
+{% else %}
+<p><a href="{{ prefix }}">{{ t('omeka.back.address') }}</a></p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,20 @@
+# Mapping profile omeka-s-dcterms-v1 (lot L4, MAP-01): from the flat
+# document app.sync.omeka.flatten_item makes of a public Omeka S item to
+# the public record. A profile proposes; the operator approves each field
+# for display (MAP-02): nothing here publishes a field by itself.
+mapping_profile_version: 1
+id: omeka-s-dcterms-v1
+label: Omeka S, Dublin Core terms
+mapping:
+  id: {source: id, mode: direct, criticality: required}
+  type: {source: type, mode: direct, criticality: required}
+  title: {source: title, mode: direct, criticality: recommended}
+  description: {source: description, mode: direct}
+  creators: {source: creators, mode: direct}
+  contributors: {source: contributors, mode: direct}
+  subjects: {source: subjects, mode: direct}
+  languages: {source: languages, mode: direct}
+  date.display: {source: date, mode: direct}
+  rights.label: {source: rights, mode: direct}
+  collection.label: {source: collection, mode: direct}
+  timestamps.updated_at: {source: modified, mode: direct}

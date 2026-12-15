@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import time
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -80,21 +80,41 @@ def _retry_after(value: str | None) -> float:
 def fetch(
     client: httpx.Client,
     url: str,
-    params: dict[str, str],
+    params: Mapping[str, str | Sequence[str]],
     *,
     max_bytes: int = MAX_RESPONSE_BYTES,
     sleep: Callable[[float], None] = time.sleep,
+    what: str = "OAI-PMH",
+    headers_out: dict[str, str] | None = None,
+    deadline: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> bytes:
-    """GET with a size cap, waiting out ``503``/``429`` ``Retry-After`` (bounded)."""
+    """GET with a size cap, waiting out ``503``/``429`` ``Retry-After`` (bounded).
+
+    ``what`` names the source in errors (``OAI-PMH``, ``Omeka S``);
+    ``headers_out`` receives the answer's headers, lower-cased. With a
+    ``deadline`` (a ``clock()`` value), a wait that would end past it is
+    not waited: ``503 backend_unavailable`` at once.
+    """
+    scope = "omeka_s" if what == "Omeka S" else "oaipmh"
     for attempt in range(MAX_RETRIES + 1):
         try:
             with client.stream("GET", url, params=params) as resp:
                 if resp.status_code in {429, 503} and attempt < MAX_RETRIES:
                     wait = _retry_after(resp.headers.get("retry-after"))
                     resp.close()
+                    if deadline is not None and clock() + wait > deadline:
+                        raise AppError(
+                            "backend_unavailable",
+                            f"The {what} source asked to wait past the time limit",
+                            {"scope": scope, "retry_after": wait},
+                            status_code=503,
+                        )
                     sleep(wait)
                     continue
                 resp.raise_for_status()
+                if headers_out is not None:
+                    headers_out.update({k.lower(): v for k, v in resp.headers.items()})
                 declared = resp.headers.get("content-length")
                 if declared and declared.isdigit() and int(declared) > max_bytes:
                     raise _too_large(max_bytes)
@@ -109,14 +129,14 @@ def fetch(
         except httpx.HTTPError as exc:
             raise AppError(
                 "backend_unavailable",
-                f"OAI-PMH request failed: {type(exc).__name__}",
-                {"scope": "oaipmh"},
+                f"{what} request failed: {type(exc).__name__}",
+                {"scope": scope},
                 status_code=502,
             ) from exc
     raise AppError(
         "backend_unavailable",
-        "The OAI-PMH repository kept answering 'retry later'",
-        {"scope": "oaipmh", "retries": MAX_RETRIES},
+        f"The {what} source kept answering 'retry later'",
+        {"scope": scope, "retries": MAX_RETRIES},
         status_code=503,
     )
 
@@ -194,14 +214,17 @@ def harvest_pages(
     max_pages: int = MAX_PAGES,
     max_seconds: float = MAX_HARVEST_SECONDS,
     clock: Callable[[], float] = time.monotonic,
+    deadline: float | None = None,
 ) -> Iterator[HarvestedPage]:
     """``ListRecords`` page by page, from ``token`` when resuming.
 
-    At most ``max_pages`` pages and ``max_seconds`` per call: past either,
-    the harvest stops with an error instead of running forever (P3.9).
+    At most ``max_pages`` pages and ``max_seconds`` per call (or until
+    ``deadline``, a ``clock()`` value, if sooner): past either, the
+    harvest stops with an error instead of running forever (P3.9); a
+    ``Retry-After`` that would end past it is not waited.
     """
     parse = parser or dc_record_to_doc
-    deadline = clock() + max_seconds
+    deadline = min(clock() + max_seconds, deadline if deadline is not None else float("inf"))
     pages = 0
     if token:
         params = {"verb": "ListRecords", "resumptionToken": token}
@@ -223,7 +246,8 @@ def harvest_pages(
                 status_code=502,
             )
         pages += 1
-        page = parse_page(_parse_response(fetch(client, url, params, sleep=sleep)), parse)
+        body = fetch(client, url, params, sleep=sleep, deadline=deadline, clock=clock)
+        page = parse_page(_parse_response(body), parse)
         if page.token and page.token in seen:
             raise AppError(
                 "backend_unavailable",

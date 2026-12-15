@@ -1,0 +1,93 @@
+{
+  "body": {
+    "@context": "http://127.0.0.1:8411/api-context",
+    "@id": "http://127.0.0.1:8411/api/media/11",
+    "@type": "o-cnt:ContentAsText",
+    "data": {
+      "dcterms:identifier": [
+        {
+          "@value": "silene-v1-0006-m1",
+          "is_public": true,
+          "property_id": 10,
+          "type": "literal"
+        }
+      ],
+      "dcterms:title": [
+        {
+          "@value": "Vue publique 6",
+          "is_public": true,
+          "property_id": 1,
+          "type": "literal"
+        }
+      ],
+      "html": "<p>Vue publique 6</p>",
+      "o:ingester": "html",
+      "o:is_public": true
+    },
+    "dcterms:identifier": [
+      {
+        "@value": "silene-v1-0006-m1",
+        "is_public": true,
+        "property_id": 10,
+        "property_label": "Identifier",
+        "type": "literal"
+      }
+    ],
+    "dcterms:title": [
+      {
+        "@value": "Vue publique 6",
+        "is_public": true,
+        "property_id": 1,
+        "property_label": "Title",
+        "type": "literal"
+      }
+    ],
+    "o-cnt:characterEncoding": "UTF-8",
+    "o-cnt:chars": "<p>Vue publique 6</p>",
+    "o:alt_text": null,
+    "o:created": {
+      "@type": "http://www.w3.org/2001/XMLSchema#dateTime",
+      "@value": "2026-12-15T02:37:44+00:00"
+    },
+    "o:filename": null,
+    "o:id": 11,
+    "o:ingester": "html",
+    "o:is_public": true,
+    "o:item": {
+      "@id": "http://127.0.0.1:8411/api/items/10",
+      "o:id": 10
+    },
+    "o:lang": null,
+    "o:media_type": null,
+    "o:modified": {
+      "@type": "http://www.w3.org/2001/XMLSchema#dateTime",
+      "@value": "2026-12-15T02:37:44+00:00"
+    },
+    "o:original_url": null,
+    "o:owner": {
+      "@id": "http://127.0.0.1:8411/api/users/1",
+      "o:id": 1
+    },
+    "o:renderer": "html",
+    "o:resource_class": null,
+    "o:resource_template": null,
+    "o:sha256": null,
+    "o:size": null,
+    "o:source": null,
+    "o:thumbnail": null,
+    "o:thumbnail_urls": [],
+    "o:title": "Vue publique 6",
+    "thumbnail_display_urls": {
+      "large": "http://127.0.0.1:8411/application/asset/thumbnails/default.png",
+      "medium": "http://127.0.0.1:8411/application/asset/thumbnails/default.png",
+      "square": "http://127.0.0.1:8411/application/asset/thumbnails/default.png"
+    }
+  },
+  "headers": {
+    "Content-Type": "application/ld+json",
+    "Omeka-S-Version": "4.1.1"
+  },
+  "method": "GET",
+  "status": 200,
+  "url_path": "/api/media/11"
+}

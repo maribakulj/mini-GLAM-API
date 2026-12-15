@@ -1,0 +1,722 @@
+{
+  "body": [
+    {
+      "@context": "http://127.0.0.1:8411/api-context",
+      "@id": "http://127.0.0.1:8411/api/items/10",
+      "@type": [
+        "o:Item",
+        "dctype:MovingImage"
+      ],
+      "dcterms:creator": [
+        {
+          "@value": "Lamarcq, Firmin",
+          "is_public": true,
+          "property_id": 2,
+          "property_label": "Creator",
+          "type": "literal"
+        }
+      ],
+      "dcterms:date": [
+        {
+          "@value": "1786",
+          "is_public": true,
+          "property_id": 7,
+          "property_label": "Date",
+          "type": "literal"
+        }
+      ],
+      "dcterms:description": [
+        {
+          "@value": "Notice synthétique 6 : document paroissial conservé à Marzelle.",
+          "is_public": true,
+          "property_id": 4,
+          "property_label": "Description",
+          "type": "literal"
+        }
+      ],
+      "dcterms:identifier": [
+        {
+          "@value": "silene-v1-0006",
+          "is_public": true,
+          "property_id": 10,
+          "property_label": "Identifier",
+          "type": "literal"
+        }
+      ],
+      "dcterms:language": [
+        {
+          "@value": "lat",
+          "is_public": true,
+          "property_id": 12,
+          "property_label": "Language",
+          "type": "literal"
+        }
+      ],
+      "dcterms:rights": [
+        {
+          "@value": "CC0 1.0 (synthetic record)",
+          "is_public": true,
+          "property_id": 15,
+          "property_label": "Rights",
+          "type": "literal"
+        }
+      ],
+      "dcterms:subject": [
+        {
+          "@value": "architecture",
+          "is_public": true,
+          "property_id": 3,
+          "property_label": "Subject",
+          "type": "literal"
+        },
+        {
+          "@value": "généalogie",
+          "is_public": true,
+          "property_id": 3,
+          "property_label": "Subject",
+          "type": "literal"
+        },
+        {
+          "@value": "minéralogie",
+          "is_public": true,
+          "property_id": 3,
+          "property_label": "Subject",
+          "type": "literal"
+        }
+      ],
+      "dcterms:title": [
+        {
+          "@value": "Registre paroissial de Pierrefonte n° 6",
+          "is_public": true,
+          "property_id": 1,
+          "property_label": "Title",
+          "type": "literal"
+        }
+      ],
+      "dcterms:type": [
+        {
+          "@value": "MovingImage",
+          "is_public": true,
+          "property_id": 8,
+          "property_label": "Type",
+          "type": "literal"
+        }
+      ],
+      "o:created": {
+        "@type": "http://www.w3.org/2001/XMLSchema#dateTime",
+        "@value": "2026-12-15T02:37:44+00:00"
+      },
+      "o:id": 10,
+      "o:is_public": true,
+      "o:item_set": [
+        {
+          "@id": "http://127.0.0.1:8411/api/item_sets/1",
+          "o:id": 1
+        }
+      ],
+      "o:media": [
+        {
+          "@id": "http://127.0.0.1:8411/api/media/11",
+          "o:id": 11
+        }
+      ],
+      "o:modified": {
+        "@type": "http://www.w3.org/2001/XMLSchema#dateTime",
+        "@value": "2026-12-15T02:37:44+00:00"
+      },
+      "o:owner": {
+        "@id": "http://127.0.0.1:8411/api/users/1",
+        "o:id": 1
+      },
+      "o:primary_media": {
+        "@id": "http://127.0.0.1:8411/api/media/11",
+        "o:id": 11
+      },
+      "o:resource_class": {
+        "@id": "http://127.0.0.1:8411/api/resource_classes/34",
+        "o:id": 34
+      },
+      "o:resource_template": null,
+      "o:site": [],
+      "o:thumbnail": null,
+      "o:title": "Registre paroissial de Pierrefonte n° 6",
+      "thumbnail_display_urls": {
+        "large": "http://127.0.0.1:8411/application/asset/thumbnails/default.png",
+        "medium": "http://127.0.0.1:8411/application/asset/thumbnails/default.png",
+        "square": "http://127.0.0.1:8411/application/asset/thumbnails/default.png"
+      }
+    },
+    {
+      "@context": "http://127.0.0.1:8411/api-context",
+      "@id": "http://127.0.0.1:8411/api/items/13",
+      "@type": [
+        "o:Item",
+        "dctype:Text"
+      ],
+      "dcterms:creator": [
+        {
+          "@value": "Sablon, Delphin",
+          "is_public": true,
+          "property_id": 2,
+          "property_label": "Creator",
+          "type": "literal"
+        }
+      ],
+      "dcterms:date": [
+        {
+          "@value": "1804",
+          "is_public": true,
+          "property_id": 7,
+          "property_label": "Date",
+          "type": "literal"
+        }
+      ],
+      "dcterms:description": [
+        {
+          "@value": "Notice synthétique 7 : document paroissial conservé à Marzelle.",
+          "is_public": true,
+          "property_id": 4,
+          "property_label": "Description",
+          "type": "literal"
+        }
+      ],
+      "dcterms:identifier": [
+        {
+          "@value": "silene-v1-0007",
+          "is_public": true,
+          "property_id": 10,
+          "property_label": "Identifier",
+          "type": "literal"
+        }
+      ],
+      "dcterms:language": [
+        {
+          "@value": "oci",
+          "is_public": true,
+          "property_id": 12,
+          "property_label": "Language",
+          "type": "literal"
+        }
+      ],
+      "dcterms:rights": [
+        {
+          "@value": "CC0 1.0 (synthetic record)",
+          "is_public": true,
+          "property_id": 15,
+          "property_label": "Rights",
+          "type": "literal"
+        }
+      ],
+      "dcterms:subject": [
+        {
+          "@value": "architecture",
+          "is_public": true,
+          "property_id": 3,
+          "property_label": "Subject",
+          "type": "literal"
+        },
+        {
+          "@value": "généalogie",
+          "is_public": true,
+          "property_id": 3,
+          "property_label": "Subject",
+          "type": "literal"
+        },
+        {
+          "@value": "navigation",
+          "is_public": true,
+          "property_id": 3,
+          "property_label": "Subject",
+          "type": "literal"
+        }
+      ],
+      "dcterms:title": [
+        {
+          "@value": "Cahier illustré de Ostrevant n° 7",
+          "is_public": true,
+          "property_id": 1,
+          "property_label": "Title",
+          "type": "literal"
+        }
+      ],
+      "dcterms:type": [
+        {
+          "@value": "Text",
+          "is_public": true,
+          "property_id": 8,
+          "property_label": "Type",
+          "type": "literal"
+        }
+      ],
+      "o:created": {
+        "@type": "http://www.w3.org/2001/XMLSchema#dateTime",
+        "@value": "2026-12-15T02:37:44+00:00"
+      },
+      "o:id": 13,
+      "o:is_public": true,
+      "o:item_set": [
+        {
+          "@id": "http://127.0.0.1:8411/api/item_sets/1",
+          "o:id": 1
+        }
+      ],
+      "o:media": [
+        {
+          "@id": "http://127.0.0.1:8411/api/media/14",
+          "o:id": 14
+        }
+      ],
+      "o:modified": {
+        "@type": "http://www.w3.org/2001/XMLSchema#dateTime",
+        "@value": "2026-12-15T02:37:44+00:00"
+      },
+      "o:owner": {
+        "@id": "http://127.0.0.1:8411/api/users/1",
+        "o:id": 1
+      },
+      "o:primary_media": {
+        "@id": "http://127.0.0.1:8411/api/media/14",
+        "o:id": 14
+      },
+      "o:resource_class": {
+        "@id": "http://127.0.0.1:8411/api/resource_classes/31",
+        "o:id": 31
+      },
+      "o:resource_template": null,
+      "o:site": [],
+      "o:thumbnail": null,
+      "o:title": "Cahier illustré de Ostrevant n° 7",
+      "thumbnail_display_urls": {
+        "large": "http://127.0.0.1:8411/application/asset/thumbnails/default.png",
+        "medium": "http://127.0.0.1:8411/application/asset/thumbnails/default.png",
+        "square": "http://127.0.0.1:8411/application/asset/thumbnails/default.png"
+      }
+    },
+    {
+      "@context": "http://127.0.0.1:8411/api-context",
+      "@id": "http://127.0.0.1:8411/api/items/16",
+      "@type": [
+        "o:Item",
+        "dctype:PhysicalObject"
+      ],
+      "dcterms:creator": [
+        {
+          "@value": "Morvillat, Eulalie",
+          "is_public": true,
+          "property_id": 2,
+          "property_label": "Creator",
+          "type": "literal"
+        }
+      ],
+      "dcterms:date": [
+        {
+          "@value": "1680",
+          "is_public": true,
+          "property_id": 7,
+          "property_label": "Date",
+          "type": "literal"
+        }
+      ],
+      "dcterms:description": [
+        {
+          "@value": "Notice synthétique 8 : document géologique conservé à Brenneval.",
+          "is_public": true,
+          "property_id": 4,
+          "property_label": "Description",
+          "type": "literal"
+        }
+      ],
+      "dcterms:identifier": [
+        {
+          "@value": "silene-v1-0008",
+          "is_public": true,
+          "property_id": 10,
+          "property_label": "Identifier",
+          "type": "literal"
+        }
+      ],
+      "dcterms:language": [
+        {
+          "@value": "oci",
+          "is_public": true,
+          "property_id": 12,
+          "property_label": "Language",
+          "type": "literal"
+        }
+      ],
+      "dcterms:rights": [
+        {
+          "@value": "CC0 1.0 (synthetic record)",
+          "is_public": true,
+          "property_id": 15,
+          "property_label": "Rights",
+          "type": "literal"
+        }
+      ],
+      "dcterms:subject": [
+        {
+          "@value": "minéralogie",
+          "is_public": true,
+          "property_id": 3,
+          "property_label": "Subject",
+          "type": "literal"
+        }
+      ],
+      "dcterms:title": [
+        {
+          "@value": "Cahier musical de Ostrevant n° 8",
+          "is_public": true,
+          "property_id": 1,
+          "property_label": "Title",
+          "type": "literal"
+        }
+      ],
+      "dcterms:type": [
+        {
+          "@value": "PhysicalObject",
+          "is_public": true,
+          "property_id": 8,
+          "property_label": "Type",
+          "type": "literal"
+        }
+      ],
+      "o:created": {
+        "@type": "http://www.w3.org/2001/XMLSchema#dateTime",
+        "@value": "2026-12-15T02:37:44+00:00"
+      },
+      "o:id": 16,
+      "o:is_public": true,
+      "o:item_set": [
+        {
+          "@id": "http://127.0.0.1:8411/api/item_sets/1",
+          "o:id": 1
+        }
+      ],
+      "o:media": [
+        {
+          "@id": "http://127.0.0.1:8411/api/media/17",
+          "o:id": 17
+        }
+      ],
+      "o:modified": {
+        "@type": "http://www.w3.org/2001/XMLSchema#dateTime",
+        "@value": "2026-12-15T02:37:44+00:00"
+      },
+      "o:owner": {
+        "@id": "http://127.0.0.1:8411/api/users/1",
+        "o:id": 1
+      },
+      "o:primary_media": {
+        "@id": "http://127.0.0.1:8411/api/media/17",
+        "o:id": 17
+      },
+      "o:resource_class": {
+        "@id": "http://127.0.0.1:8411/api/resource_classes/32",
+        "o:id": 32
+      },
+      "o:resource_template": null,
+      "o:site": [],
+      "o:thumbnail": null,
+      "o:title": "Cahier musical de Ostrevant n° 8",
+      "thumbnail_display_urls": {
+        "large": "http://127.0.0.1:8411/application/asset/thumbnails/default.png",
+        "medium": "http://127.0.0.1:8411/application/asset/thumbnails/default.png",
+        "square": "http://127.0.0.1:8411/application/asset/thumbnails/default.png"
+      }
+    },
+    {
+      "@context": "http://127.0.0.1:8411/api-context",
+      "@id": "http://127.0.0.1:8411/api/items/19",
+      "@type": [
+        "o:Item",
+        "dctype:MovingImage"
+      ],
+      "dcterms:creator": [
+        {
+          "@value": "Tressan, Delphin",
+          "is_public": true,
+          "property_id": 2,
+          "property_label": "Creator",
+          "type": "literal"
+        }
+      ],
+      "dcterms:date": [
+        {
+          "@value": "1662",
+          "is_public": true,
+          "property_id": 7,
+          "property_label": "Date",
+          "type": "literal"
+        }
+      ],
+      "dcterms:description": [
+        {
+          "@value": "Notice synthétique 9 : document botanique conservé à Sorelande.",
+          "is_public": true,
+          "property_id": 4,
+          "property_label": "Description",
+          "type": "literal"
+        }
+      ],
+      "dcterms:identifier": [
+        {
+          "@value": "silene-v1-0009",
+          "is_public": true,
+          "property_id": 10,
+          "property_label": "Identifier",
+          "type": "literal"
+        }
+      ],
+      "dcterms:language": [
+        {
+          "@value": "eng",
+          "is_public": true,
+          "property_id": 12,
+          "property_label": "Language",
+          "type": "literal"
+        }
+      ],
+      "dcterms:rights": [
+        {
+          "@value": "CC0 1.0 (synthetic record)",
+          "is_public": true,
+          "property_id": 15,
+          "property_label": "Rights",
+          "type": "literal"
+        }
+      ],
+      "dcterms:subject": [
+        {
+          "@value": "minéralogie",
+          "is_public": true,
+          "property_id": 3,
+          "property_label": "Subject",
+          "type": "literal"
+        },
+        {
+          "@value": "musique",
+          "is_public": true,
+          "property_id": 3,
+          "property_label": "Subject",
+          "type": "literal"
+        }
+      ],
+      "dcterms:title": [
+        {
+          "@value": "Album manuscrit de Sorelande n° 9",
+          "is_public": true,
+          "property_id": 1,
+          "property_label": "Title",
+          "type": "literal"
+        }
+      ],
+      "dcterms:type": [
+        {
+          "@value": "MovingImage",
+          "is_public": true,
+          "property_id": 8,
+          "property_label": "Type",
+          "type": "literal"
+        }
+      ],
+      "o:created": {
+        "@type": "http://www.w3.org/2001/XMLSchema#dateTime",
+        "@value": "2026-12-15T02:37:44+00:00"
+      },
+      "o:id": 19,
+      "o:is_public": true,
+      "o:item_set": [
+        {
+          "@id": "http://127.0.0.1:8411/api/item_sets/1",
+          "o:id": 1
+        }
+      ],
+      "o:media": [
+        {
+          "@id": "http://127.0.0.1:8411/api/media/20",
+          "o:id": 20
+        }
+      ],
+      "o:modified": {
+        "@type": "http://www.w3.org/2001/XMLSchema#dateTime",
+        "@value": "2026-12-15T02:37:44+00:00"
+      },
+      "o:owner": {
+        "@id": "http://127.0.0.1:8411/api/users/1",
+        "o:id": 1
+      },
+      "o:primary_media": {
+        "@id": "http://127.0.0.1:8411/api/media/20",
+        "o:id": 20
+      },
+      "o:resource_class": {
+        "@id": "http://127.0.0.1:8411/api/resource_classes/34",
+        "o:id": 34
+      },
+      "o:resource_template": null,
+      "o:site": [],
+      "o:thumbnail": null,
+      "o:title": "Album manuscrit de Sorelande n° 9",
+      "thumbnail_display_urls": {
+        "large": "http://127.0.0.1:8411/application/asset/thumbnails/default.png",
+        "medium": "http://127.0.0.1:8411/application/asset/thumbnails/default.png",
+        "square": "http://127.0.0.1:8411/application/asset/thumbnails/default.png"
+      }
+    },
+    {
+      "@context": "http://127.0.0.1:8411/api-context",
+      "@id": "http://127.0.0.1:8411/api/items/22",
+      "@type": [
+        "o:Item",
+        "dctype:Sound"
+      ],
+      "dcterms:creator": [
+        {
+          "@value": "Tressan, Côme",
+          "is_public": true,
+          "property_id": 2,
+          "property_label": "Creator",
+          "type": "literal"
+        }
+      ],
+      "dcterms:date": [
+        {
+          "@value": "1727",
+          "is_public": true,
+          "property_id": 7,
+          "property_label": "Date",
+          "type": "literal"
+        }
+      ],
+      "dcterms:description": [
+        {
+          "@value": "Notice synthétique 10 : document ancien conservé à Clairmoutier.",
+          "is_public": true,
+          "property_id": 4,
+          "property_label": "Description",
+          "type": "literal"
+        }
+      ],
+      "dcterms:identifier": [
+        {
+          "@value": "silene-v1-0010",
+          "is_public": true,
+          "property_id": 10,
+          "property_label": "Identifier",
+          "type": "literal"
+        }
+      ],
+      "dcterms:language": [
+        {
+          "@value": "lat",
+          "is_public": true,
+          "property_id": 12,
+          "property_label": "Language",
+          "type": "literal"
+        }
+      ],
+      "dcterms:rights": [
+        {
+          "@value": "CC0 1.0 (synthetic record)",
+          "is_public": true,
+          "property_id": 15,
+          "property_label": "Rights",
+          "type": "literal"
+        }
+      ],
+      "dcterms:subject": [
+        {
+          "@value": "astronomie",
+          "is_public": true,
+          "property_id": 3,
+          "property_label": "Subject",
+          "type": "literal"
+        },
+        {
+          "@value": "généalogie",
+          "is_public": true,
+          "property_id": 3,
+          "property_label": "Subject",
+          "type": "literal"
+        },
+        {
+          "@value": "liturgie",
+          "is_public": true,
+          "property_id": 3,
+          "property_label": "Subject",
+          "type": "literal"
+        }
+      ],
+      "dcterms:title": [
+        {
+          "@value": "Cahier nautique de Pierrefonte n° 10",
+          "is_public": true,
+          "property_id": 1,
+          "property_label": "Title",
+          "type": "literal"
+        }
+      ],
+      "dcterms:type": [
+        {
+          "@value": "Sound",
+          "is_public": true,
+          "property_id": 8,
+          "property_label": "Type",
+          "type": "literal"
+        }
+      ],
+      "o:created": {
+        "@type": "http://www.w3.org/2001/XMLSchema#dateTime",
+        "@value": "2026-12-15T02:37:45+00:00"
+      },
+      "o:id": 22,
+      "o:is_public": true,
+      "o:item_set": [
+        {
+          "@id": "http://127.0.0.1:8411/api/item_sets/1",
+          "o:id": 1
+        }
+      ],
+      "o:media": [
+        {
+          "@id": "http://127.0.0.1:8411/api/media/23",
+          "o:id": 23
+        }
+      ],
+      "o:modified": {
+        "@type": "http://www.w3.org/2001/XMLSchema#dateTime",
+        "@value": "2026-12-15T02:37:45+00:00"
+      },
+      "o:owner": {
+        "@id": "http://127.0.0.1:8411/api/users/1",
+        "o:id": 1
+      },
+      "o:primary_media": {
+        "@id": "http://127.0.0.1:8411/api/media/23",
+        "o:id": 23
+      },
+      "o:resource_class": {
+        "@id": "http://127.0.0.1:8411/api/resource_classes/30",
+        "o:id": 30
+      },
+      "o:resource_template": null,
+      "o:site": [],
+      "o:thumbnail": null,
+      "o:title": "Cahier nautique de Pierrefonte n° 10",
+      "thumbnail_display_urls": {
+        "large": "http://127.0.0.1:8411/application/asset/thumbnails/default.png",
+        "medium": "http://127.0.0.1:8411/application/asset/thumbnails/default.png",
+        "square": "http://127.0.0.1:8411/application/asset/thumbnails/default.png"
+      }
+    }
+  ],
+  "headers": {
+    "Content-Type": "application/ld+json",
+    "Link": "<http://127.0.0.1:8411/api/items?page=1&per_page=5&sort_by_default=&sort_order_default=&sort_by=id&sort_order=asc>; rel=\"first\", <http://127.0.0.1:8411/api/items?page=1&per_page=5&sort_by_default=&sort_order_default=&sort_by=id&sort_order=asc>; rel=\"prev\", <http://127.0.0.1:8411/api/items?page=3&per_page=5&sort_by_default=&sort_order_default=&sort_by=id&sort_order=asc>; rel=\"next\", <http://127.0.0.1:8411/api/items?page=44&per_page=5&sort_by_default=&sort_order_default=&sort_by=id&sort_order=asc>; rel=\"last\"",
+    "Omeka-S-Total-Results": "220",
+    "Omeka-S-Version": "4.1.1"
+  },
+  "method": "GET",
+  "status": 200,
+  "url_path": "/api/items?page=2&per_page=5"
+}

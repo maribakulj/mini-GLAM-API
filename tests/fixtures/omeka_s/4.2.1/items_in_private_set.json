@@ -1,0 +1,12 @@
+{
+  "body": [],
+  "headers": {
+    "Content-Type": "application/ld+json",
+    "Link": "<http://127.0.0.1:8421/api/items?item_set_id=3&sort_by_default=&sort_order_default=&sort_by=id&sort_order=asc&page=1>; rel=\"first\"",
+    "Omeka-S-Total-Results": "0",
+    "Omeka-S-Version": "4.2.1"
+  },
+  "method": "GET",
+  "status": 200,
+  "url_path": "/api/items?item_set_id=3"
+}

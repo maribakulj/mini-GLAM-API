@@ -1,0 +1,188 @@
+{
+  "body": {
+    "@context": "http://127.0.0.1:8411/api-context",
+    "@id": "http://127.0.0.1:8411/api/items/303",
+    "@type": [
+      "o:Item",
+      "dctype:MovingImage"
+    ],
+    "dcterms:creator": [
+      {
+        "@value": "Vaudrel, Aurèle",
+        "is_public": true,
+        "property_id": 2,
+        "property_label": "Creator",
+        "type": "literal"
+      },
+      {
+        "@value": "Lamarcq, Bertille",
+        "is_public": true,
+        "property_id": 2,
+        "property_label": "Creator",
+        "type": "literal"
+      },
+      {
+        "@value": "Pelissou, Côme",
+        "is_public": true,
+        "property_id": 2,
+        "property_label": "Creator",
+        "type": "literal"
+      }
+    ],
+    "dcterms:date": [
+      {
+        "@value": "1712",
+        "is_public": true,
+        "property_id": 7,
+        "property_label": "Date",
+        "type": "literal"
+      },
+      {
+        "@value": "1735",
+        "is_public": true,
+        "property_id": 7,
+        "property_label": "Date",
+        "type": "literal"
+      }
+    ],
+    "dcterms:description": [
+      {
+        "@value": "Notice synthétique 239 : document annoté conservé à Hautegrive.",
+        "is_public": true,
+        "property_id": 4,
+        "property_label": "Description",
+        "type": "literal"
+      }
+    ],
+    "dcterms:identifier": [
+      {
+        "@value": "silene-v1-e09",
+        "is_public": true,
+        "property_id": 10,
+        "property_label": "Identifier",
+        "type": "literal"
+      }
+    ],
+    "dcterms:language": [
+      {
+        "@value": "fre",
+        "is_public": true,
+        "property_id": 12,
+        "property_label": "Language",
+        "type": "literal"
+      },
+      {
+        "@value": "lat",
+        "is_public": true,
+        "property_id": 12,
+        "property_label": "Language",
+        "type": "literal"
+      }
+    ],
+    "dcterms:rights": [
+      {
+        "@value": "CC0 1.0 (synthetic record)",
+        "is_public": true,
+        "property_id": 15,
+        "property_label": "Rights",
+        "type": "literal"
+      }
+    ],
+    "dcterms:subject": [
+      {
+        "@value": "astronomie",
+        "is_public": true,
+        "property_id": 3,
+        "property_label": "Subject",
+        "type": "literal"
+      },
+      {
+        "@value": "cartographie",
+        "is_public": true,
+        "property_id": 3,
+        "property_label": "Subject",
+        "type": "literal"
+      },
+      {
+        "@value": "navigation",
+        "is_public": true,
+        "property_id": 3,
+        "property_label": "Subject",
+        "type": "literal"
+      },
+      {
+        "@value": "musique",
+        "is_public": true,
+        "property_id": 3,
+        "property_label": "Subject",
+        "type": "literal"
+      }
+    ],
+    "dcterms:title": [
+      {
+        "@value": "Cahier manuscrit de Valbrume n° 239",
+        "is_public": true,
+        "property_id": 1,
+        "property_label": "Title",
+        "type": "literal"
+      }
+    ],
+    "dcterms:type": [
+      {
+        "@value": "MovingImage",
+        "is_public": true,
+        "property_id": 8,
+        "property_label": "Type",
+        "type": "literal"
+      }
+    ],
+    "o:created": {
+      "@type": "http://www.w3.org/2001/XMLSchema#dateTime",
+      "@value": "2026-12-15T02:38:07+00:00"
+    },
+    "o:id": 303,
+    "o:is_public": true,
+    "o:item_set": [
+      {
+        "@id": "http://127.0.0.1:8411/api/item_sets/1",
+        "o:id": 1
+      },
+      {
+        "@id": "http://127.0.0.1:8411/api/item_sets/2",
+        "o:id": 2
+      }
+    ],
+    "o:media": [],
+    "o:modified": {
+      "@type": "http://www.w3.org/2001/XMLSchema#dateTime",
+      "@value": "2026-12-15T02:38:07+00:00"
+    },
+    "o:owner": {
+      "@id": "http://127.0.0.1:8411/api/users/1",
+      "o:id": 1
+    },
+    "o:primary_media": null,
+    "o:resource_class": {
+      "@id": "http://127.0.0.1:8411/api/resource_classes/34",
+      "o:id": 34
+    },
+    "o:resource_template": null,
+    "o:site": [],
+    "o:thumbnail": null,
+    "o:title": "Cahier manuscrit de Valbrume n° 239",
+    "thumbnail_display_urls": {
+      "large": null,
+      "medium": null,
+      "square": null
+    }
+  },
+  "case": "multi-valued fields, two item sets",
+  "dataset_id": "silene-v1-e09",
+  "headers": {
+    "Content-Type": "application/ld+json",
+    "Omeka-S-Version": "4.1.1"
+  },
+  "method": "GET",
+  "status": 200,
+  "url_path": "/api/items/303"
+}

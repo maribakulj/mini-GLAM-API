@@ -265,6 +265,8 @@ Revue indépendante (Opus, plage `61527d4..b092639`) : 6 constats importants, 6 
 
 Mesures après correction, à 250 000 notices : la transaction d'activation dure environ 3 s ; la purge de l'ancienne génération (54 s) se fait par lots après la bascule, sans bloquer les lectures ; une page OAI reprise passe d'environ 0,45 s à environ 18 ms avec les deux index ajoutés. Choix fait pendant les corrections : un job interrompu peut être annulé, pour libérer sa source sans le reprendre.
 
+PR [#40](https://github.com/maribakulj/mini-GLAM-API/pull/40) vers `main` : CI GitHub verte sur ses 11 jobs (tests 3.10 à 3.13, lint et types, intégration ES 7.17, ES 8.15, OS 1.3, OS 2.19, Docker de bout en bout, verrous de dépendances) ; non fusionnée.
+
 ## L4 — Tranche verticale Omeka S
 
 **Objectif :** prouver toute la chaîne sur un vrai logiciel avant d'élargir (annexe A).
@@ -283,6 +285,71 @@ Contenu :
 - pas de fausse réussite.
 
 **Décision :** D-5, la version d'Omeka S et un jeu de données de test publiable.
+
+Sous-lots :
+- [x] **L4-a** (b91cbca) Jeu `silene-synthetic-v1` (`scripts/qualification/make_dataset.py --seed 20261214`, CC0, canaris `SILENECANARY…`) et harnais Omeka S (installation scriptée de 4.2.1 et 4.1.1 sur PHP + MariaDB, clé d'amorçage pour le seul peuplement, projection Omeka : item privé, valeur privée, média privé, jeu d'items privé) ; workflow `qualification.yml` ; fixtures enregistrées depuis l'instance.
+- [x] **L4-b** (9d701f3, b6f5aea) Connecteur Omeka S : signature `omeka_s_rest_signature` (détection confirmée, version par l'en-tête `Omeka-S-Version`), source `omeka_s` lue en anonyme sur l'API REST (items, jeux d'items, médias publics), pagination bornée, synchronisation complète vers le magasin (suppressions par absence), visibilité `public_api_scope`, profil de mapping `omeka-s-dcterms-v1`.
+- [x] **L4-c** (8d05cd3) Auto-mapping par échantillon (MAP-01, MAP-02) : profil puis heuristiques, catégories `profil vérifié` / `heuristique forte` / `ambigu` / `absent`, aucun champ approuvé d'office ; aperçu avant/après sur de vraies notices.
+- [x] **L4-d** (7e94bb8) Assistant simplifié Omeka S (adresse → détection → aperçu → publication) et installation locale documentée.
+- [x] **L4-e** (e3ca86f, 8191ecf, a464262) Qualification : `pytest -m qualification tests/qualification/omeka_s` contre l'instance (0 canari exposé sur toutes les surfaces, bascule de visibilité TST-08, suppression TST-16), rapport JSON, `tested_versions` du registre.
+- Écarts L4-a/L4-b :
+  - Omeka S 4.2.1 et 4.1.1 tournent sur PHP 8.3 (bac à sable et CI) : la contrainte « PHP 8.4 seulement depuis 4.2 » notée dans D-5 ne s'est pas vérifiée ;
+  - l'instance a révélé trois faits qui orientent le connecteur : `o:title` montre un premier titre privé (jamais lu : le titre vient des valeurs `dcterms:title` publiques) ; la recherche plein texte d'Omeka révèle l'existence de valeurs privées (Silene ne relaie jamais une recherche à Omeka, il synchronise) ; Omeka ignore `offset`/`limit` (pagination par `page`/`per_page`) ;
+  - une suppression à la source pendant une lecture décalerait les pages et ferait manquer une notice, que la génération complète supprimerait : chaque page porte `Omeka-S-Total-Results`, et une lecture dont le compte bouge échoue (`409 source_changed`) ; garde insuffisante, remplacée après revue (voir « Écarts revue L4 ») ;
+  - ni les médias ni les liens entre ressources ne sont publiés en V1 (un lien vers une ressource privée disparaît en anonyme, mais un titre lié peut être privé ; les vignettes n'ont pas été vérifiées sur des fichiers).
+- Écarts L4-c :
+  - « appliquer » relit un échantillon frais : refuser un champ obligatoire dont le chemin est vide n'a pas d'autre preuve honnête ;
+  - un champ ambigu n'est jamais prérempli (MAP-02 : préremplissage en confiance haute seulement) ;
+  - les notices hors du périmètre publié ne sont ni profilées ni montrées (`before: null`), seulement comptées ;
+  - le profil `oai-dc-v1` nommé par le registre n'est pas livré : une source OAI-PMH n'a que les heuristiques ;
+  - l'échantillon prend les N premières notices, sans diversification par type ou collection (§7.1, étape 2) ;
+  - le mapping reste global à la configuration : appliqué depuis une source, il vaut pour toutes.
+- Écarts L4-d :
+  - l'ordre est adresse → détection → informations à afficher → copie → publication : le magasin ne garde que les champs approuvés (I-15), une copie faite avant le choix serait refaite aussitôt (empreinte changée) ; l'aperçu lit un échantillon frais sans copie préalable, et la seule copie suit le choix ;
+  - l'assistant refuse aussi une configuration miroir déjà publiée sans sa source, ou qui déclare d'autres sources (`409 other_sources_declared`) : le mapping est global, une autre source serait projetée avec celui d'Omeka S ; revenir avec la même adresse reprend la même source ;
+  - un champ coché est approuvé pour l'affichage et, pour titre, description, créateurs, contributeurs et sujets, pour la recherche (chercher dans un champ affiché ne révèle rien de plus) ; ni filtre, ni facette, ni tri, ni suggestion : le mode expert les garde ;
+  - seuls les champs préremplis par la proposition (`profil vérifié`, `heuristique forte`) sont proposés ; un champ ambigu est seulement nommé, son choix reste au mode expert (page Mapping) ;
+  - l'accès reprend les trois statuts du modèle L1 (privé par défaut, partenaires, public), sans création de clé : la page finale renvoie à la page des clés pour un statut privé ou partenaires ;
+  - publier exige une copie conforme à la configuration en vigueur (`409 sync_pending`) et au moins un item (`409 mirror_empty`) : `_require_published_store` n'exige qu'une génération active.
+- Écarts L4-e :
+  - suite locale verte sur 4.2.1 (5 réussis, TST-16 sauté) et 4.1.1 (6 réussis avec `SILENE_QUAL_DESTRUCTIVE=1`) ; contrôle préalable : l'API anonyme d'Omeka montre bien 13 canaris (10 `internal_note`, 3 `o:title`), aucun ne sort de Silene sur environ 1 424 réponses ;
+  - Omeka S 4.1.1 répond `500` à `DELETE /api/items/{id}` pour un item avec médias, bien que l'item soit supprimé : le harnais vérifie la suppression par un `GET` avec clé (`404`) ;
+  - une notice sans jeu d'items public sort avec `"collection": {}` (bloc vide du mapping générique) : cosmétique, sans fuite, laissé à la revue de fin de lot ;
+  - le workflow n'avait jamais démarré sur GitHub (contexte `runner` interdit dans l'`env` d'un job ; corrigé en 8191ecf, vérifié par actionlint) ;
+  - premier passage en CI sur la PR #41 (exécution 49451394445) : 6 réussis sur 6 pour 4.2.1 et 4.1.1, TST-16 compris ; le registre certifie Omeka S `4.1 ≤ v < 4.3`.
+- Écarts revue L4 (revue indépendante du lot ; corrections) :
+  - **retrait par absence** : la garde « compte inchangé et lu = compte » laissait passer un item supprimé sur une page déjà lue et un autre ajouté pendant la lecture (compte identique, pages décalées d'un cran, un item public sauté puis retiré avec pierre tombale). Désormais, avant l'activation d'une synchronisation complète Omeka S, chaque notice servie par la génération active et absente de la nouvelle est redemandée par identifiant, en anonyme (`GET /api/items?id[]=…`, 50 par requête : le filtre `id[]` existe sur 4.1.1 et 4.2.1, vérifié sur les deux instances, et un item privé ou supprimé en est simplement absent). Un item encore montré est ajouté à la nouvelle génération (aplati et projeté comme les autres) : échouer aurait rendu toute copie d'un site actif impossible, alors que l'item est la preuve directe qu'il est public. Un item absent de la réponse confirme le retrait. Une réponse qui contient un identifiant non demandé (filtre ignoré) fait échouer le job (`backend_unavailable`), sans rien retirer. Bornes explicites : 100 000 notices vérifiées au plus (`409 source_changed` au-delà, rien n'est retiré) et une heure (`backend_unavailable`). La vérification se fait dans le chemin Omeka de `MirrorSyncTask` (`_omeka_pages` puis `omeka.still_public`), après l'écriture de toutes les pages et avant la validation : la génération n'est activée, et les pierres tombales posées, qu'ensuite. Un job repris pendant la vérification ne relit aucune page (position `done`, point de reprise `check`) ;
+  - un item sauté qui n'était pas encore publié (ajouté ou rendu public pendant la lecture) n'apparaît qu'à la copie suivante : sans conséquence, rien n'est retiré à tort ; un item lu puis supprimé pendant la lecture reste jusqu'à la copie suivante, comme pour tout instantané ;
+  - **contrôle du compte** : « le compte bouge » n'est plus une erreur pour les items (un site actif ferait échouer toute longue lecture) ; la vérification ci-dessus suffit à la correction. Reste, pour les items, « les pages lues totalisent le compte annoncé par la dernière page » : avec une pagination par décalage cohérente, cette égalité tient même quand le site change (chaque suppression avant la position fait sauter un item, chaque ajout avant elle en fait relire un), et son échec signale une API incohérente. Les jeux d'items et les classes gardent le contrôle strict (compte inchangé) : listes courtes, lues en quelques secondes, et un jeu manqué changerait la projection des items lus sans qu'aucune vérification ne le voie. Le message de `source_changed` dit désormais que rien n'est retiré et que l'opérateur relance la synchronisation (SPECS) ;
+  - **détection** : la sonde du registre passe de `/api/items?limit=1` à `/api/items?per_page=1` (Omeka ignore `limit` et rendait sa page par défaut, 25 items, au-delà du plafond de 256 Kio) ; une liste coupée au plafond est jugée sur son premier item (structure + en-tête : confirmé ; structure seule : probable), et sur l'en-tête `Omeka-S-Version` seul quand ce premier item est lui-même coupé (confirmé) ;
+  - **valeurs** : lues par leur forme, quel que soit le module : `@id` = URI (libellé, sinon l'URI ; `customvocab:` d'URI, `valuesuggest:` et `valuesuggestall:`), `@value` = littéral (terme `customvocab:`, texte libre `valuesuggest:`) ; toute valeur de type `resource*` ou portant `value_resource_id` reste écartée (le titre lié peut être privé), comme `is_public: false` ;
+  - **échantillon** : un seul délai (120 s) pour tout l'échantillon, passé aux lectures et à `harvest.fetch`, qui n'attend pas un `Retry-After` finissant au-delà (`503 backend_unavailable` aussitôt) ; un échantillon Omeka S ne liste plus tous les jeux d'items : il demande par identifiant les jeux et classes cités par les items lus ;
+  - **statut de `backend_unavailable`** : les importeurs et la synchronisation le rendent en `502` (la source lue ne répond pas, l'erreur est inscrite sur le job ou rendue par l'API d'administration), en `503` quand la source fait attendre au-delà des bornes ; SPECS §24.2 le documente plutôt que de changer tout le code des importeurs ;
+  - **adresse d'une source `omeka_s`** (API d'administration et page des imports) : normalisée comme dans l'assistant (`…/api`, `…/api/items` ramenés à l'installation, schéma `https` par défaut), refusée avec identifiants, requête ou fragment (`422` côté API, `400` côté page), sans aucun appel réseau ; une adresse de site public `…/s/<site>` est gardée telle quelle (seul l'assistant, qui détecte, peut choisir entre les deux) ;
+  - **workflow de qualification** : déclenché aussi par `app/sync/**`, `app/store/**`, `app/mapping/**`, `app/mappers/**`, `app/admin_ui/omeka*`, `app/public_api/**` et `app/adapters/mirror/**` (le balayage des canaris lit les surfaces publiques) ;
+  - **tests sur fixtures enregistrées** : les cas valeur privée, média privé, média principal privé, lien vers un item privé et jeu privé ne contiennent aucun canari en anonyme (Omeka les masque déjà) ; ils vérifient désormais ce fait précis (valeur, média, lien ou jeu absents de la réponse, média et jeu privés en `404`) et que Silene ne lit rien à leur place ; le cas du premier titre privé vérifie que le canari est dans `o:title` et absent du document lu ;
+  - suite de qualification relancée sur les deux instances (sans `SILENE_QUAL_DESTRUCTIVE`) : 5 réussis, TST-16 sauté, pour 4.2.1 et 4.1.1 ; TST-08 y exerce la vérification par identifiant (items rendus privés : redemandés, absents, retirés).
+- **BLOQUÉ (humain)** : l'observation d'un utilisateur non technique (panel, L8).
+
+**Bilan L4.** Suite complète verte (ruff, format, mypy, pytest : 1627 réussis, 72 sautés, couverture 90,95 % après les corrections de revue) ; suites sur moteurs réels vertes sur Elasticsearch 8.15 et OpenSearch 2.19 (66 tests chacune, la détection ayant changé) ; qualification Omeka S verte en CI sur 4.2.1 et 4.1.1 (6 tests sur 6 chacune, TST-16 compris, exécution 49451394445) et en local après les corrections de revue ; registre : Omeka S certifié `4.1 ≤ v < 4.3`. Critères d'acceptation :
+- parcours réel bout en bout contre une instance Omeka S en CI, avec ressources privées : 0 fuite sur environ 1 424 réponses par version (toutes les surfaces publiques, en-têtes compris) et dans le magasin ; l'assistant a aussi été déroulé sur les deux instances (220 items copiés, seuls les champs choisis servis) ;
+- pas de fausse réussite : publier exige une copie conforme et non vide, une lecture douteuse échoue explicitement sans rien retirer, une suspension n'est jamais levée par l'assistant ;
+- l'observation d'un utilisateur non technique reste **BLOQUÉ (humain)** (L8).
+
+Revue indépendante (Opus, plage `origin/claude/v1-l3...claude/v1-l4`) : aucune fuite trouvée ; 3 constats importants, 7 secondaires, tous corrigés (b62e048, f420528) :
+- importants :
+  - un ajout et une suppression pendant une lecture paginée se compensaient dans le total : un item encore public pouvait être sauté puis retiré avec pierre tombale (reproduit) ; les absents sont désormais redemandés par identifiant avant l'activation (voir « Écarts revue L4 ») ;
+  - la sonde de détection `?limit=1` (ignoré par Omeka) pouvait dépasser la taille lue et faire répondre « pas Omeka S » : sonde `?per_page=1`, en-tête `Omeka-S-Version` suffisant sur un corps tronqué ;
+  - l'assistant levait une suspension d'urgence en publiant : refus `409 publication_in_service` ;
+- secondaires : workflow de qualification non déclenché par les changements du lecteur, du magasin, du mapping ou de l'API publique ; tests de fixtures qui ne prouvaient rien (remplacés par les faits qu'Omeka cache en anonyme) ; durée d'échantillon non bornée globalement (une échéance unique, `Retry-After` plafonné) ; types de valeur perdus en silence (lecture par forme) ; échec à tort quand les champs changent pendant une copie, et rafraîchissement sans fin d'un job `ready` ; troisième lecture du site sur un choix refusé ; documentation (budget de détection, `source_changed`, statut de `backend_unavailable` côté import) ; URL `omeka_s` non normalisée hors assistant.
+
+Écarts assumés et restes :
+- si le processus meurt pendant l'activation même, un job reste `ready` sans erreur et la page de copie de l'assistant se rafraîchit jusqu'au redémarrage (reprise des jobs au démarrage) ;
+- une notice sans jeu d'items public sort avec `"collection": {}` (bloc vide du mapping générique, cosmétique, sans fuite) ;
+- le profil `oai-dc-v1` n'est pas livré et l'échantillon n'est pas diversifié (L4-c) ;
+- médias, vignettes et liens entre ressources Omeka ne sont pas publiés en V1.
+
+PR [#41](https://github.com/maribakulj/mini-GLAM-API/pull/41) vers `main` : CI GitHub verte sur ses 13 jobs (les 11 de la CI et la qualification Omeka S 4.2.1 et 4.1.1) ; non fusionnée.
 
 ## L5 — Profils restants
 

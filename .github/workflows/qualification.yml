@@ -1,0 +1,125 @@
+name: Qualification
+
+# Decision D-5 (docs/decisions-v1.md): a profile is qualified only against
+# the real software, at a pinned version, populated with the synthetic
+# dataset silene-synthetic-v1 (CC0). One job per profile and version.
+# Omeka S runs from its official archive (SHA-256 pinned in
+# scripts/qualification/omeka_s/install.sh) on PHP 8.3 and the
+# mariadb:11.4 service, behind `php -S` with a router: no Docker image.
+
+on:
+  pull_request:
+    # What the suite exercises: the connector and its registry, the
+    # synchronisation and the store it writes, the mapping, the Omeka S
+    # assistant, and every public surface the canary crawl reads.
+    paths:
+      - "app/connectors/**"
+      - "app/sync/**"
+      - "app/store/**"
+      - "app/mapping/**"
+      - "app/mappers/**"
+      - "app/admin_ui/omeka*"
+      - "app/public_api/**"
+      - "app/adapters/mirror/**"
+      - "scripts/qualification/**"
+      - "tests/qualification/**"
+      - ".github/workflows/qualification.yml"
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qualification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  omeka-s:
+    name: Omeka S ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["4.2.1", "4.1.1"]
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: silene-qual-root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      SILENE_QUAL_DB_HOST: 127.0.0.1
+      SILENE_QUAL_DB_PORT: "3306"
+      # Throwaway password of a CI-only database service, not a secret.
+      SILENE_QUAL_DB_ROOT_PASSWORD: silene-qual-root
+    steps:
+      - uses: actions/checkout@v6
+
+      # The runner context is not available in a job's env: paths under
+      # the runner's temporary directory are set here.
+      - name: Paths
+        run: |
+          {
+            echo "SILENE_QUAL_WORKDIR=$RUNNER_TEMP/silene-qualification"
+            echo "SILENE_QUAL_DATASET=$RUNNER_TEMP/silene-synthetic-v1.json"
+            echo "SILENE_QUAL_REPORT=$RUNNER_TEMP/qualification-report-omeka_s-${{ matrix.version }}.json"
+          } >> "$GITHUB_ENV"
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: pdo_mysql, mbstring, xml, intl, gd, fileinfo
+          coverage: none
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install project (dev extras)
+        run: |
+          python -m pip install --upgrade pip
+          ./scripts/lock-constraints.sh > constraints.txt
+          python -m pip install -c constraints.txt -e ".[dev]"
+
+      - name: Generate silene-synthetic-v1
+        run: python scripts/qualification/make_dataset.py --seed 20261214 --out "$SILENE_QUAL_DATASET"
+
+      - name: Install Omeka S ${{ matrix.version }}
+        run: |
+          scripts/qualification/omeka_s/install.sh "${{ matrix.version }}"
+          cat "$SILENE_QUAL_WORKDIR/omeka-${{ matrix.version }}/instance.env" >> "$GITHUB_ENV"
+
+      - name: Populate
+        run: |
+          python scripts/qualification/omeka_s/populate.py \
+            --dataset "$SILENE_QUAL_DATASET" --instance-dir "$SILENE_QUAL_OMEKA_DIR"
+          echo "SILENE_QUAL_OMEKA_IDS=$SILENE_QUAL_OMEKA_DIR/omeka-ids.json" >> "$GITHUB_ENV"
+
+      - name: Qualification tests
+        env:
+          # The instance is thrown away: TST-16 may delete items at the source.
+          SILENE_QUAL_DESTRUCTIVE: "1"
+        run: pytest -m qualification --no-cov -p no:randomly tests/qualification/omeka_s
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qualification-omeka_s-${{ matrix.version }}
+          path: |
+            ${{ runner.temp }}/qualification-report-omeka_s-${{ matrix.version }}.json
+            ${{ runner.temp }}/silene-qualification/omeka-${{ matrix.version }}/omeka-ids.json
+            ${{ runner.temp }}/silene-qualification/omeka-${{ matrix.version }}/php-server.log
+          if-no-files-found: ignore

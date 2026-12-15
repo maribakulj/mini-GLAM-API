@@ -1,0 +1,27 @@
+{
+  "body": [
+    {
+      "@context": "http://127.0.0.1:8421/api-context",
+      "@id": "http://127.0.0.1:8421/api/properties/1",
+      "@type": "o:Property",
+      "o:comment": "A name given to the resource.",
+      "o:id": 1,
+      "o:label": "Title",
+      "o:local_name": "title",
+      "o:term": "dcterms:title",
+      "o:vocabulary": {
+        "@id": "http://127.0.0.1:8421/api/vocabularies/1",
+        "o:id": 1
+      }
+    }
+  ],
+  "headers": {
+    "Content-Type": "application/ld+json",
+    "Link": "<http://127.0.0.1:8421/api/properties?term=dcterms:title&sort_by_default=&sort_order_default=&sort_by=id&sort_order=asc&page=1>; rel=\"first\", <http://127.0.0.1:8421/api/properties?term=dcterms:title&sort_by_default=&sort_order_default=&sort_by=id&sort_order=asc&page=1>; rel=\"last\"",
+    "Omeka-S-Total-Results": "1",
+    "Omeka-S-Version": "4.2.1"
+  },
+  "method": "GET",
+  "status": 200,
+  "url_path": "/api/properties?term=dcterms:title"
+}

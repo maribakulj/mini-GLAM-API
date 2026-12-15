@@ -13,7 +13,7 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 | AtoM | application | Not available yet | — | — | oai_pmh (mirror) | harvest_scope |
 | CollectiveAccess | application | Not available yet | — | — | rest_json (mirror) | public_api_scope |
 | Koha | application | Not available yet | — | — | oai_pmh (mirror) | harvest_scope |
-| Omeka S | application | Not available yet | — | — | rest_json (mirror) | public_api_scope |
+| Omeka S | application | Qualified in CI | 4.2.1 (2026-12-15)<br>4.1.1 (2026-12-15) | 4.1 ≤ v < 4.3 | rest_json (mirror) | public_api_scope |
 | PMB | application | Not available yet | — | — | oai_pmh (mirror) | harvest_scope |
 | CSV, Dublin Core XML, MARC, LIDO and EAD files | file | Experimental | — | — | file (mirror) | file_scope |
 | Silene local store (SQLite FTS5) | local_store | Experimental | — | — | sqlite_fts5 (mirror) | harvest_scope |
@@ -60,13 +60,15 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 
 ### Omeka S
 
-- **Status:** Not available yet. Target Omeka S 4.2.1 (decision D-5); profile written and qualified in lot L4.
-- **Source configuration:** The Omeka S /api endpoint, anonymous.
+- **Status:** Qualified in CI
+- **Source configuration:** The Omeka S installation address (a trailing /api or /api/items is cut back; no credentials, query string or fragment), read anonymously.
 - **Authentication:** Anonymous preferred; never the source's administrator password.
 - **Formats:** REST API of public resources
 - **Limits:** Bounded harvest; Retry-After honoured.
-- **Visibility:** public_api_scope — Public resources, item sets and media only; private resources and their links tested. Unknown visibility blocks publication.
-- **Synchronisation and deletions:** Incremental where the interface allows it; otherwise full re-extraction.
+- **Visibility:** public_api_scope — Read anonymously: public items and item sets only. Values marked private, links to other resources (whose titles may be private), the stored title (o:title) and media are never read; other values are read by their shape (URI or literal), whatever module made them; private resources and their links are tested. Unknown visibility blocks publication.
+- **Synchronisation and deletions:** Full re-extraction only (the API lists no deletions): a published record a full run did not read is asked for again by id before anything is withdrawn; one the API no longer shows anonymously is deleted, with a tombstone if it was served.
+- **Qualified:** 4.2.1 on 2026-12-15 — .github/workflows/qualification.yml (Omeka S 4.2.1, tests/qualification/omeka_s); silene-synthetic-v1 (seed 20261214, CC0, 88 canaries).
+- **Qualified:** 4.1.1 on 2026-12-15 — .github/workflows/qualification.yml (Omeka S 4.1.1, tests/qualification/omeka_s); silene-synthetic-v1 (seed 20261214, CC0, 88 canaries).
 
 ### PMB
 

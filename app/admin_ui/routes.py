@@ -820,6 +820,7 @@ _ALLOWED_KINDS = {
     "csv_file",
     "ead_file",
     "dc_xml_file",
+    "omeka_s",
 }
 _MARC_FLAVORS = {"marc21", "unimarc"}
 _ALLOWED_SCHEDULES = {"hourly", "6h", "daily", "weekly"}
@@ -842,15 +843,22 @@ async def imports_add(request: Request) -> Response:
     set_spec = (data.get("set_spec") or "").strip() or None
     schema_profile = (data.get("schema_profile") or "library").strip()
 
-    if not label or (kind.startswith("oaipmh") and not url):
+    if not label or ((kind.startswith("oaipmh") or kind == "omeka_s") and not url):
         # A file source needs no path: its file is uploaded (I-15).
         return _render_imports(
             request,
-            error="A label is required, and the base URL of an OAI-PMH source.",
+            error="A label is required, and the address of an OAI-PMH or Omeka S source.",
             status_code=400,
         )
     if kind not in _ALLOWED_KINDS:
         return _render_imports(request, error="Unknown importer kind.", status_code=400)
+    if kind == "omeka_s":
+        from app.sync.omeka import installation_url
+
+        try:
+            url = installation_url(url)
+        except AppError as exc:
+            return _render_imports(request, error=exc.message, status_code=400)
     if schema_profile not in _ALLOWED_PROFILES:
         return _render_imports(request, error="Unknown schema profile.", status_code=400)
     # Per-kind handling of ``metadata_prefix``. For OAI-PMH kinds it
@@ -873,7 +881,7 @@ async def imports_add(request: Request) -> Response:
         metadata_prefix = flavor_hint
     elif kind == "oaipmh_ead":
         metadata_prefix = "ead"
-    elif kind in {"lido_file", "csv_file", "ead_file", "dc_xml_file"}:
+    elif kind in {"lido_file", "csv_file", "ead_file", "dc_xml_file", "omeka_s"}:
         metadata_prefix = ""
     elif metadata_prefix not in _ALLOWED_PREFIXES:
         return _render_imports(request, error="Unsupported metadata prefix.", status_code=400)

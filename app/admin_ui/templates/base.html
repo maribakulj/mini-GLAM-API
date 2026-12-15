@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{{ t('admin.title') if t else 'Silene Admin' }}</title>
   <link rel="stylesheet" href="/admin-static/admin.css" />
+  {% block head %}{% endblock %}
 </head>
 <body>
   <header>

@@ -1,0 +1,73 @@
+{% extends "setup/omeka/_layout.html" %}
+{% block step %}
+{% if preview %}
+<div class="panel">
+  <h3>{{ t('omeka.fields.title') }}</h3>
+  <p class="help">{{ t('omeka.fields.help') }}</p>
+  <p class="help">{{ t('omeka.fields.sampled').replace('{count}', preview.sampled|string) }}</p>
+  {% if preview.invalid %}
+  <p class="warning">{{ t('omeka.fields.invalid').replace('{count}', preview.invalid|string) }}</p>
+  {% endif %}
+
+  {% if preview.choices %}
+  <form class="stack" method="post" action="{{ prefix }}/{{ source_id }}/fields">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <fieldset>
+      <legend>{{ t('omeka.fields.show') }}</legend>
+      {% for choice in preview.choices %}
+      <label>
+        <input type="checkbox" name="show" value="{{ choice.field }}"{% if choice.shown %} checked{% endif %} />
+        <strong>{{ label(choice.field) }}</strong>
+        <span class="help">({{ t('omeka.fields.category.' ~ choice.category) }})</span>
+      </label>
+      {% endfor %}
+    </fieldset>
+    <div class="actions">
+      <button type="submit">{{ t('omeka.fields.submit') }}</button>
+      <a href="{{ prefix }}">{{ t('omeka.back.address') }}</a>
+    </div>
+  </form>
+  {% else %}
+  <p class="error" role="alert">{{ t('omeka.fields.none') }}</p>
+  {% endif %}
+
+  {% if preview.undecided %}
+  <p class="help">{{ t('omeka.fields.undecided') }}
+    {% for name in preview.undecided %}{{ label(name) }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+  {% endif %}
+  {% if preview.missing %}
+  <p class="help">{{ t('omeka.fields.missing') }}
+    {% for name in preview.missing %}{{ label(name) }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+  {% endif %}
+</div>
+
+{% if preview.records %}
+<div class="panel">
+  <h3>{{ t('omeka.fields.examples') }}</h3>
+  {% for record in preview.records %}
+  <div class="grid">
+    <table>
+      <caption>{{ t('omeka.fields.before') }}</caption>
+      <tbody>
+        {% for name, value in record.before %}
+        <tr><th scope="row">{{ name }}</th><td>{{ value }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <table>
+      <caption>{{ t('omeka.fields.after') }}</caption>
+      <tbody>
+        {% for name, value in record.after %}
+        <tr><th scope="row">{{ label(name) }}</th><td>{{ value }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+{% else %}
+{% if retry %}<p><a href="{{ prefix }}/{{ source_id }}/fields">{{ t('omeka.fields.retry') }}</a></p>{% endif %}
+<p><a href="{{ prefix }}">{{ t('omeka.back.address') }}</a></p>
+{% endif %}
+{% endblock %}
