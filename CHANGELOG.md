@@ -23,7 +23,7 @@ proposal under review; `SPECS.md` stays the specification in force.
 
 ### V1 conformity, lot L7: distribution
 
-Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13.
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13, I-19, I-24, I-25.
 
 - **Linux server archive (L7-a).** Decision D-6, I-12, INS-10, TST-23.
   Tests: `tests/security/test_v1_l7a_server_archive.py`, the
@@ -261,6 +261,72 @@ Plan [docs/plan-v1.md](./docs/plan-v1.md) L7; decisions D-6, I-12, I-13.
     `verify`, `sha256sum -c`, `gh attestation verify`, SBOM) and *Release
     dry run*; `docs/signing.md` rewritten (keyless part, secrets of each
     platform, how the steps are gated); README.
+
+- **Desktop preview installers (L7-d).** Decisions D-6, I-12, I-19,
+  I-24, I-25. Tests: `tests/security/test_v1_l7d_desktop.py`; the
+  installers themselves are only built and tested in GitHub Actions.
+  - *Fixed (CI).* `briefcase create windows MSI` failed (`Invalid format
+    'MSI'`): with Briefcase 0.4.8 the output format is `app` and MSI is a
+    packaging format, `briefcase package windows app -p msi`. The macOS
+    build failed on the configuration: the app `silene` had no source
+    package `silene` (`sources = ["app"]`); a thin
+    `packaging/desktop/silene` package (not in the wheel) now hands over
+    to `app.desktop:main`. `briefcase package macOS app` without `-p pkg`
+    would have produced a `.dmg`; the signed path gets `-p pkg` too.
+    `briefcase create linux -p AppImage` was invalid (`-p` belongs to
+    `package`), and the AppImage itself does not build (see below).
+  - *Configuration.* `[tool.briefcase]`: PEP 639 `license = "Apache-2.0"`
+    and `license-files = ["LICENSE"]` (the old `license.file` table was
+    deprecated), `authors` instead of `author`/`author_email`; Windows
+    `system_installer = false` (per-user MSI, no elevation, under
+    `%LOCALAPPDATA%\Programs`); macOS `universal_build = false` (arm64).
+  - *No Linux desktop package.* Briefcase 0.4.8 calls AppImage
+    unreliable, its AppImage template does not even render here
+    (`host_arch` missing), and its manylinux base (AlmaLinux) has neither
+    the Debian package names nor WebKitGTK 4.1 the configuration asked
+    for. The Linux matrix entry, the `linux` sections of
+    `[tool.briefcase]` and the AppImage of the release bundle are
+    removed; Linux is the server archive and the OCI image.
+  - *Install test (release gate, I-24).* After packaging, on the same
+    runner with the build tree moved away: `scripts/desktop/install-test-windows.ps1`
+    (`msiexec /i /qn ALLUSERS=2 MSIINSTALLPERUSER=1 /l*v`, per user;
+    files checked under `%LOCALAPPDATA%\Programs`, none under Program
+    Files) and `install-test-macos.sh` (`sudo installer -pkg … -target /`,
+    receipt and files checked). Then, with a `PATH` where no `python`,
+    `python3`, `py` or `pip` resolves (and no `PYTHON*` variable):
+    `--selfcheck` must exit 0 with `"fts5": true`; a headless launch on
+    `127.0.0.1:8765`; the assistant probed with curl (sign-in page,
+    sign-in with the admin key read from its file, setup wizard form,
+    `/v1/livez`; `probe.sh`); stop (SIGTERM on macOS, graceful shutdown
+    checked); uninstall (`msiexec /x`; bundle removed and receipt
+    forgotten), the user data kept. Logs uploaded as
+    `install-test-logs-<OS>`.
+  - *Workflows.* `desktop-package.yml` runs on pull requests touching the
+    desktop app (`app/desktop.py`, `packaging/desktop/`,
+    `scripts/desktop/`, `pyproject.toml`…) and on demand, reads no secret
+    and signs nothing; `release.yml`'s `desktop` job runs the same steps
+    and its pull-request paths now include the desktop files. Runners
+    pinned (I-24): `windows-2025`, `macos-15`, and `ubuntu-24.04` in
+    `ci.yml` too (a gate `release.yml` calls). Artefacts:
+    `silene-<v>-preview-windows-x64.msi`,
+    `silene-<v>-preview-macos-arm64.pkg`; the bundle requires both. The
+    signing steps of L7-c are unchanged and still gated by their secrets
+    (I-25 moves them out of `desktop` in a later step).
+  - *Launcher.* `app/desktop.py` backs up before migrating at start, like
+    `silene run` (I-12): a failed migration is restored and the start
+    refused with the reason (dialog, or stderr when headless); a running
+    instance refuses it. The server is `app.main:app` with its lifespan,
+    so a restore marker (I-19) suspends the publication before the first
+    request; `proxy_headers=False` as in `silene run`. A server that does
+    not start (lifespan refused) no longer opens a window on a dead
+    address. New options: `--selfcheck` (`silene selfcheck --json`),
+    `--headless` or `SILENE_DESKTOP_HEADLESS=1` (no window, dialog or
+    one-time link), `--port` (refused when busy).
+  - *Docs.* INSTALL, *Desktop bundle* rewritten (technical-evaluation
+    preview, unsigned; tested runners; per-user MSI; SmartScreen and
+    Gatekeeper bypass, knowingly; data kept on uninstall; options) and
+    *Release dry run* (dispatch before tagging, I-24); README;
+    `docs/signing.md`; `docs/first-launch.md`; plan, *Écarts L7-d*.
 
 ### V1 conformity, lot L2-S: Solr
 

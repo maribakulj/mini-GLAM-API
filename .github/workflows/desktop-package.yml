@@ -1,14 +1,27 @@
 name: Desktop packaging
 
-# Matrix builds of the Briefcase-packaged desktop app on Windows, macOS
-# and Linux. Runs on tags (v*) and can also be dispatched manually. The
-# artefacts are uploaded as workflow run outputs; attaching them to a
-# GitHub Release is done by release.yml when it triggers on a tag.
+# Unsigned technical-evaluation previews of the desktop app (lot L7-d;
+# decisions D-6, I-24, I-25): Windows x64 MSI and macOS arm64 .pkg, built
+# by Briefcase 0.4.8, then installed and exercised on the same clean
+# runner (install, `selfcheck` with no Python on the PATH, headless launch,
+# assistant reachable on loopback, stop, uninstall). The `desktop` job of
+# release.yml runs the same steps as a release gate; this workflow runs
+# them on the pull requests that touch the desktop app, and on demand.
+# No Linux desktop package: Linux is the server archive and the OCI image.
+# Nothing is signed here and no secret is read.
 
 on:
-  # Tag pushes trigger release.yml (which runs the same matrix and
-  # attaches the installers to the GitHub release). Keep this workflow
-  # as a manual escape hatch for dry-run builds off a branch.
+  pull_request:
+    paths:
+      - ".github/workflows/desktop-package.yml"
+      - "app/desktop.py"
+      - "app/runtime_paths.py"
+      - "app/update/**"
+      - "app/store/environment.py"
+      - "packaging/desktop/**"
+      - "scripts/desktop/**"
+      - "pyproject.toml"
+      - "LICENSE"
   workflow_dispatch:
 
 permissions:
@@ -18,66 +31,108 @@ concurrency:
   group: desktop-package-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   package:
-    name: Package (${{ matrix.name }})
+    name: Preview installer (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
+        # Pinned runners (I-24): the OS versions INSTALL.md declares tested.
         include:
-          - name: macOS
-            runner: macos-latest
-            briefcase_target: macOS app
-            artifact_glob: "dist/**/*.pkg"
           - name: Windows
-            runner: windows-latest
-            briefcase_target: windows MSI
-            artifact_glob: "dist/**/*.msi"
-          - name: Linux
-            runner: ubuntu-latest
-            briefcase_target: linux -p AppImage
-            artifact_glob: "dist/**/*.AppImage"
-
+            runner: windows-2025
+            platform: windows
+            package_format: msi
+            slug: windows-x64
+          - name: macOS
+            runner: macos-15
+            platform: macOS
+            package_format: pkg
+            slug: macos-arm64
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      PACKAGE_FORMAT: ${{ matrix.package_format }}
     steps:
       - uses: actions/checkout@v6
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Install Linux system packages for WebKitGTK
-        if: matrix.name == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libgirepository1.0-dev \
-            libcairo2-dev \
-            libpango1.0-dev \
-            libwebkit2gtk-4.1-dev \
-            gir1.2-webkit2-4.1
 
       - name: Install Briefcase
         run: |
           python -m pip install --upgrade pip
           python -m pip install briefcase==0.4.8
 
-      - name: Briefcase create
-        run: briefcase create ${{ matrix.briefcase_target }}
+      - name: Version
+        id: version
+        run: |
+          version=$(python -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["project"]["version"])' pyproject.toml)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Briefcase build
-        run: briefcase build ${{ matrix.briefcase_target }}
+      # Briefcase 0.4.8: the output format is `app` on both platforms; the
+      # installer is a packaging format of `briefcase package` (-p msi, -p pkg).
+      - name: Briefcase create and build
+        run: |
+          briefcase create "$PLATFORM" app --no-input
+          briefcase build "$PLATFORM" app --no-input
 
-      - name: Briefcase package (unsigned)
-        # --adhoc-sign is the escape hatch for macOS (ad-hoc notarization
-        # is out of scope this sprint); Windows/Linux ignore the flag.
-        run: briefcase package ${{ matrix.briefcase_target }} --adhoc-sign
+      - name: Package (unsigned)
+        run: briefcase package "$PLATFORM" app -p "$PACKAGE_FORMAT" --adhoc-sign --no-input
 
-      - name: Upload installer
+      - name: Name the preview
+        id: preview
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SLUG: ${{ matrix.slug }}
+        run: |
+          shopt -s nullglob
+          built=(dist/*."$PACKAGE_FORMAT")
+          [ "${#built[@]}" = 1 ] || { echo "::error::expected one .$PACKAGE_FORMAT in dist/, got ${#built[@]}"; exit 1; }
+          mkdir -p preview
+          name="silene-$VERSION-preview-$SLUG.$PACKAGE_FORMAT"
+          mv "${built[0]}" "preview/$name"
+          echo "path=preview/$name" >> "$GITHUB_OUTPUT"
+
+      # Same runner, the build tree moved away: the installed app must not
+      # lean on it, nor on any Python of the runner (scripts/desktop/).
+      - name: Hide the build tree
+        run: mv build build.hidden
+
+      - name: Install test (Windows, per-user MSI)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          INSTALLER: ${{ steps.preview.outputs.path }}
+          INSTALL_TEST_LOGS: ${{ runner.temp }}/install-test
+        run: ./scripts/desktop/install-test-windows.ps1 -Msi $env:INSTALLER
+
+      - name: Install test (macOS, .pkg)
+        if: matrix.platform == 'macOS'
+        env:
+          INSTALLER: ${{ steps.preview.outputs.path }}
+          INSTALL_TEST_LOGS: ${{ runner.temp }}/install-test
+        run: scripts/desktop/install-test-macos.sh "$INSTALLER"
+
+      - name: Install test logs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: silene-${{ matrix.name }}
-          path: ${{ matrix.artifact_glob }}
+          name: install-test-logs-${{ matrix.name }}
+          path: ${{ runner.temp }}/install-test
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload the preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-preview-${{ matrix.name }}
+          path: ${{ steps.preview.outputs.path }}
           if-no-files-found: error
           retention-days: 14

@@ -20,18 +20,22 @@ are dry runs: they build and verify the same artefacts and sign nothing.
 | Server archives, `SHA256SUMS` | cosign keyless `sign-blob` (`*.sigstore.json` bundles); SLSA provenance of every file of `SHA256SUMS` | nothing: the job's OIDC token |
 | Windows `.msi` | Authenticode (`signtool`) | the `WINDOWS_*` secrets below |
 | macOS `.pkg` | Developer ID + notarization (Briefcase) | the `APPLE_*` secrets below |
-| Linux AppImage | none (no platform expectation) | covered by the signed `SHA256SUMS` |
 
 Until the certificates exist (**BLOQUÉ (humain)** in the V1 plan, lot
-L7), the installers ship unsigned:
+L7), the installers ship as unsigned technical-evaluation previews
+(decision D-6, lot L7-d), named `silene-<v>-preview-<platform>-<arch>`:
 
-- **macOS**: `briefcase package macOS app --adhoc-sign` produces a
-  `.pkg`. Ad-hoc signatures let the bundle launch on the building
-  machine but Gatekeeper prompts for confirmation elsewhere.
-- **Windows**: `briefcase package windows MSI` produces an unsigned
-  `.msi`. SmartScreen will warn the first time an operator runs it.
-- **Linux**: `briefcase package linux -p AppImage`; users verify via the
-  signed checksum file.
+- **Windows**: `briefcase package windows app -p msi --adhoc-sign`
+  produces an unsigned per-user `.msi` (Briefcase 0.4.8: the output
+  format is `app`, MSI a packaging format). SmartScreen warns the first
+  time an operator runs it.
+- **macOS**: `briefcase package macOS app -p pkg --adhoc-sign` produces
+  an arm64 `.pkg` whose app is ad-hoc signed: it launches on the building
+  machine, but Gatekeeper prompts for confirmation elsewhere.
+
+Before upload, each is installed and exercised on the runner that built
+it (`scripts/desktop/`, INSTALL.md, *Desktop bundle*). There is no Linux
+desktop package (the server archive and the OCI image cover Linux).
 
 ## Keyless signing (image and archives)
 
@@ -86,8 +90,11 @@ first signed release is their first test.
 4. On a tag, the job imports the certificate into a temporary keychain
    (deleted at the end), stores the notary credentials under the profile
    Briefcase looks for (`briefcase-macOS-<team id>`), then runs
-   `briefcase package macOS app --identity "$APPLE_SIGNING_IDENTITY"`,
-   which signs, notarizes and staples.
+   `briefcase package macOS app -p pkg --identity "$APPLE_SIGNING_IDENTITY"`,
+   which signs, notarizes and staples. Untested: Briefcase may also ask
+   for the *Developer ID Installer* identity of the `.pkg`
+   (`--installer-identity`); decision I-25 moves this step to a
+   `sign-macos` job, where that is settled.
 5. **Test**: download the signed `.pkg` on a clean Mac. Gatekeeper
    should either open silently or show the standard "downloaded from
    the internet" confirmation, not the red "unidentified developer"
@@ -105,17 +112,10 @@ first signed release is their first test.
 2. **Add the repository secrets:**
    - `WINDOWS_CERTIFICATE_PFX`: base64 of the `.pfx`;
    - `WINDOWS_CERTIFICATE_PASSWORD`.
-3. On a tag, after `briefcase package windows MSI`, the job signs each
+3. On a tag, after `briefcase package windows app -p msi`, the job signs each
    `.msi` with the newest `signtool.exe` of the Windows SDK
    (`/fd sha256`, RFC 3161 timestamp from `timestamp.digicert.com`),
    checks it with `signtool verify /pa`, and deletes the `.pfx`.
-
-### Linux AppImage
-
-- No signing step is required for the OS to launch the bundle.
-- The release's `SHA256SUMS` lists it, and `SHA256SUMS` is signed
-  (keyless, above): operators verify the signature, then
-  `sha256sum -c SHA256SUMS --ignore-missing`.
 
 ## Auto-update flow
 

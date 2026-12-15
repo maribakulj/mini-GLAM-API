@@ -26,7 +26,7 @@ concurrency:
 jobs:
   lint:
     name: Lint + format + types
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
 
@@ -56,7 +56,7 @@ jobs:
     # pyproject.toml: a dependency added without regenerating the lock
     # shipped an image missing defusedxml once (audit 2026-12, D-4).
     name: Lockfiles in sync
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
 
@@ -74,7 +74,7 @@ jobs:
 
   test:
     name: Tests (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -113,7 +113,7 @@ jobs:
     # (``--user-managed``; 10.x starts SolrCloud by default): the suite
     # creates its cores from the configset in tests/real_backend/solr.
     name: Integration (${{ matrix.name }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -211,7 +211,7 @@ jobs:
     # schema change must be backed up first (I-12). See scripts/docker-e2e.sh.
     name: Docker end-to-end
     if: ${{ !inputs.skip-docker-e2e }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
         with:

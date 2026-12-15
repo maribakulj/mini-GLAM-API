@@ -13,12 +13,27 @@ Sprint 21 polish:
   old Windows, missing WebKit on headless Linux), so the operator
   still sees the URL instead of a silent crash.
 
+Lot L7-d (unsigned preview installers, decisions D-6, I-12, I-19, I-24):
+
+- at every start, before anything else touches the data, a pending
+  schema migration runs behind a backup (I-12), like ``silene run``;
+  a failure restores the backup and refuses the start with the reason;
+- the server is ``app.main:app`` with its lifespan, so a manual restore's
+  marker (I-19) suspends the publication before the first request, and
+  a refused lifespan stops the launcher instead of opening a dead window;
+- ``--selfcheck`` runs ``silene selfcheck`` (SQLite, FTS5, paths, lock)
+  with the bundle's own interpreter, then exits;
+- ``--headless`` (or ``SILENE_DESKTOP_HEADLESS=1``) serves on loopback
+  without a window, a dialog or a one-time link: the installers' CI test
+  runs the installed app this way, with no Python on the ``PATH``.
+
 No ``import webview`` at module scope: lets ``app.desktop`` be
 imported during tests on hosts that don't have pywebview installed.
 """
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import logging
 import os
@@ -26,13 +41,15 @@ import socket
 import sys
 import threading
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 import uvicorn
 
 from app.config.manager import ConfigManager
 from app.config.models import AppConfig
-from app.env import env, env_str, var_name
+from app.env import env, env_flag, var_name
+from app.errors import AppError
 from app.runtime_paths import (
     describe_bootstrap_key_source,
     desktop_home_dir,
@@ -47,6 +64,13 @@ logger = logging.getLogger("silene.desktop")
 
 DEFAULT_PORT_RANGE_START = 8765
 DEFAULT_PORT_RANGE_SIZE = 64
+LOOPBACK = "127.0.0.1"
+# Lifespan included (I-19 marker, scheduler): a slow first start of a
+# cold bundle can take more than a few seconds.
+SERVER_START_TIMEOUT = 60.0
+
+EXIT_START_REFUSED = 1  # migration failed or refused, server did not start
+EXIT_PORT_BUSY = 2
 
 
 def ensure_desktop_home() -> Path:
@@ -82,7 +106,7 @@ def setup_file_logging(home: Path) -> Path:
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / "launcher.log"
 
-    if env_str("DESKTOP_CONSOLE", "").strip().lower() in {"1", "true", "yes"}:
+    if env_flag("DESKTOP_CONSOLE"):
         return log_path
 
     # Open in append so consecutive launches keep history; line-buffered
@@ -134,12 +158,45 @@ def find_free_port(
         return int(s.getsockname()[1])
 
 
-def prepare_state_and_mint_otp(*, ttl_seconds: int = 300) -> tuple[str, str]:
-    """Make sure the config/DB exist, then mint a magic-link OTP.
+def port_is_free(port: int, host: str = LOOPBACK) -> bool:
+    """Whether ``port`` can be bound now (an explicit ``--port``)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind((host, port))
+        except OSError:
+            return False
+    return True
 
-    Returns ``(bootstrap_key, otp)``. The caller is expected to build
-    the URL and log it for the operator; never persist the OTP.
+
+def migrate_before_start() -> None:
+    """Back up, then migrate, before anything else opens the data (I-12).
+
+    Same rule as ``silene run``: nothing pending writes nothing; a
+    pending migration runs behind a backup and, on failure, the backup
+    is restored. Raises :class:`AppError` (``update_*``) when the start
+    must be refused; the caller says why and does not serve.
     """
+    from app.update.backup import Layout
+    from app.update.migrate import migrate_with_backup
+
+    outcome = migrate_with_backup(Layout.current())
+    if outcome.status == "migrated":
+        logger.info(
+            "desktop_data_migrated migrated=%s backup=%s",
+            ",".join(outcome.migrated),
+            outcome.backup,
+        )
+        print(
+            f"Data migrated ({', '.join(outcome.migrated)}); backup taken first: {outcome.backup}"
+        )
+
+
+def prepare_state() -> tuple[SQLiteStore, str]:
+    """Migrate behind a backup, then make sure config, DB and admin key exist.
+
+    Returns the store and the bootstrap admin key.
+    """
+    migrate_before_start()
     config_path = get_config_path()
     manager = ConfigManager(config_path, require_existing=False)
     if not config_path.exists():
@@ -154,19 +211,50 @@ def prepare_state_and_mint_otp(*, ttl_seconds: int = 300) -> tuple[str, str]:
 
     bootstrap_key = get_bootstrap_admin_key(cfg.auth.bootstrap_admin_key)
     store.ensure_admin_key(bootstrap_key)
+    return store, bootstrap_key
+
+
+def prepare_state_and_mint_otp(*, ttl_seconds: int = 300) -> tuple[str, str]:
+    """:func:`prepare_state`, then mint a magic-link OTP.
+
+    Returns ``(bootstrap_key, otp)``. The caller is expected to build
+    the URL and show it to the operator; never persist the OTP.
+    """
+    store, bootstrap_key = prepare_state()
     otp = store.create_setup_otp("admin", ttl_seconds=ttl_seconds)
     return bootstrap_key, otp
 
 
 def _run_server(host: str, port: int) -> None:
-    """uvicorn target; no --reload, loopback-only."""
-    uvicorn.run("app.main:app", host=host, port=port, reload=False, log_level="info")
+    """uvicorn on ``app.main:app``: no reload, loopback only, lifespan on.
+
+    The lifespan applies a pending restore marker (I-19) before the
+    first request. ``proxy_headers=False`` as in ``silene run``: only
+    ``network.trusted_proxies`` decides whose ``X-Forwarded-*`` counts.
+    """
+    uvicorn.run(
+        "app.main:app",
+        host=host,
+        port=port,
+        reload=False,
+        proxy_headers=False,
+        log_level="info",
+    )
 
 
-def _wait_for_port(host: str, port: int, timeout: float = 5.0) -> bool:
-    """Poll ``(host, port)`` until it accepts a TCP connection."""
+def _wait_for_server(
+    host: str, port: int, server: threading.Thread, timeout: float = SERVER_START_TIMEOUT
+) -> bool:
+    """Poll ``(host, port)`` until it accepts a connection.
+
+    ``False`` as soon as the server thread is gone (uvicorn binds only
+    after the lifespan started, so a refused start never opens the port)
+    or when ``timeout`` runs out.
+    """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        if not server.is_alive():
+            return False
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.settimeout(0.2)
             try:
@@ -228,14 +316,47 @@ def show_native_dialog(title: str, body: str) -> bool:
         return False
 
 
-def launch(*, host: str = "127.0.0.1", port: int | None = None) -> int:
+def _serve_headless(host: str, port: int) -> int:
+    """No window, no dialog, no one-time link: uvicorn in this thread.
+
+    For automation (the installers' CI test) and operators who open the
+    admin UI themselves. Stops on SIGINT/SIGTERM like ``silene run``; a
+    refused lifespan exits non-zero (uvicorn's own exit code).
+    """
+    config = ConfigManager(get_config_path(), require_existing=True).config
+    key_source = describe_bootstrap_key_source(config.auth.bootstrap_admin_key)
+    print(
+        f"Silene (headless) on http://{host}:{port}/admin/login: sign in with the "
+        f"admin key from {key_source}",
+        flush=True,
+    )
+    _run_server(host, port)
+    return 0
+
+
+def launch(*, host: str = LOOPBACK, port: int | None = None, headless: bool = False) -> int:
     """Top-level entry point used by the Briefcase bundle.
 
     Returns the process exit code. Keeping it importable (rather than
-    inlining everything in ``main``) makes it testable.
+    inlining everything in ``main``) makes it testable. Raises
+    :class:`AppError` when the data cannot be migrated (I-12): nothing
+    is served then.
     """
     home = ensure_desktop_home()
+    if port is not None and not port_is_free(port, host):
+        message = f"Port {port} on {host} is already in use: choose another --port."
+        logger.error("desktop_port_busy port=%s", port)
+        print(message, file=sys.stderr)
+        if not headless:
+            show_native_dialog("Silene cannot start", message)
+        return EXIT_PORT_BUSY
     selected_port = port if port is not None else find_free_port(host=host)
+
+    if headless:
+        prepare_state()
+        logger.info("desktop_headless host=%s port=%s", host, selected_port)
+        return _serve_headless(host, selected_port)
+
     _, otp = prepare_state_and_mint_otp()
     magic_url = f"http://{host}:{selected_port}/admin/setup-otp/{otp}"
 
@@ -260,7 +381,19 @@ def launch(*, host: str = "127.0.0.1", port: int | None = None) -> int:
         target=_run_server, args=(host, selected_port), daemon=True, name="silene-uvicorn"
     )
     server_thread.start()
-    _wait_for_port(host, selected_port, timeout=5.0)
+    if not _wait_for_server(host, selected_port, server_thread):
+        # Never a window on a dead address: the lifespan refused the
+        # start (e.g. a restore marker it could not apply, I-19) or the
+        # server never answered.
+        logger.error("desktop_server_not_started host=%s port=%s", host, selected_port)
+        show_native_dialog(
+            "Silene cannot start",
+            (
+                "The Silene server did not start; nothing is being served.\n"
+                f"The reason is in the log: {home}/logs/launcher.log"
+            ),
+        )
+        return EXIT_START_REFUSED
 
     try:
         import webview
@@ -303,7 +436,55 @@ def launch(*, host: str = "127.0.0.1", port: int | None = None) -> int:
     return 0
 
 
-def main() -> int:
+def run_selfcheck() -> int:
+    """``silene selfcheck --json`` with the bundle's own interpreter."""
+    from app.cli import cmd_selfcheck
+
+    ensure_desktop_home()
+    return cmd_selfcheck(argparse.Namespace(json=True))
+
+
+def _port(value: str) -> int:
+    port = int(value)
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError(f"{value} is not a TCP port")
+    return port
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="silene-desktop",
+        description="Silene desktop launcher: the admin UI in a native window, on loopback.",
+    )
+    parser.add_argument(
+        "--selfcheck",
+        action="store_true",
+        help="Check SQLite, FTS5, paths and the instance lock (as `silene selfcheck --json`), "
+        "then exit (1 on failure)",
+    )
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        help=f"Serve without a window, a dialog or a one-time link "
+        f"(also {var_name('DESKTOP_HEADLESS')}=1)",
+    )
+    parser.add_argument(
+        "--port", type=_port, default=None, help="Loopback port (default: first free from 8765)"
+    )
+    return parser
+
+
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    """Parse the launcher's options; ``-psn_*`` (old macOS Finder) is ignored."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    return build_parser().parse_args([a for a in args if not a.startswith("-psn_")])
+
+
+def headless_requested(args: argparse.Namespace) -> bool:
+    return bool(args.headless) or env_flag("DESKTOP_HEADLESS")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     # S21: the Briefcase Windows build runs windowed (console_app =
     # false), so attached-console output is not available. Redirect
     # everything to a file under SILENE_HOME **before** any print() or
@@ -313,19 +494,32 @@ def main() -> int:
     # original stdio; the launcher still works, logs just leak.
     with contextlib.suppress(Exception):
         setup_file_logging(home)
+    args = parse_args(argv)
+    if args.selfcheck:
+        return run_selfcheck()
+    headless = headless_requested(args)
     try:
-        return launch()
+        return launch(port=args.port, headless=headless)
     except KeyboardInterrupt:
         return 0
+    except AppError as exc:
+        # A migration that failed (data restored) or was refused (I-12):
+        # nothing is served, and the operator is told why.
+        logger.error("desktop_start_refused code=%s message=%s", exc.code, exc.message)
+        print(f"Silene cannot start: {exc.message}\n(code: {exc.code})", file=sys.stderr)
+        if not headless:
+            show_native_dialog("Silene cannot start", f"{exc.message}\n\n(code: {exc.code})")
+        return EXIT_START_REFUSED
     except Exception:  # pragma: no cover - defensive top-level catch
         logger.exception("desktop_launcher_failed")
-        show_native_dialog(
-            "Silene — launcher crashed",
-            (
-                "The Silene launcher crashed during startup.\n"
-                f"Check the log at: {home}/logs/launcher.log"
-            ),
-        )
+        if not headless:
+            show_native_dialog(
+                "Silene — launcher crashed",
+                (
+                    "The Silene launcher crashed during startup.\n"
+                    f"Check the log at: {home}/logs/launcher.log"
+                ),
+            )
         return 1
 
 

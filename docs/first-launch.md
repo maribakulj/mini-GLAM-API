@@ -1,7 +1,9 @@
 # First launch on Windows and macOS
 
-Silene desktop installers (`.msi`, `.pkg`, AppImage) are **not signed
-yet**: code signing costs money the project does not have today. At
+The Silene desktop installers (`silene-<v>-preview-windows-x64.msi`,
+`silene-<v>-preview-macos-arm64.pkg`) are **technical-evaluation
+previews, not signed yet** (*aperçu d'évaluation technique, non
+signé*): code signing costs money the project does not have today. At
 the first launch, Windows SmartScreen and macOS Gatekeeper warn that
 the publisher is not recognised. Getting past that warning is a
 stop-gap we accept for now, not the intended path: the target is
@@ -11,13 +13,15 @@ releases page, and check its SHA-256 against the one published there.
 
 ## Windows 10 and 11
 
-At first double-click on `Silene-x.y.z.msi`:
+At first double-click on `silene-x.y.z-preview-windows-x64.msi`:
 
 1. A blue window appears: *"Windows protected your PC. Microsoft
    Defender SmartScreen prevented an unrecognised app from starting"*.
 2. Click the small blue link **"More info"** (not *Don't run*).
 3. A new button appears: **"Run anyway"**. Click it.
-4. The installer proceeds normally.
+4. The installer proceeds normally. It installs for the current user
+   only (no administrator rights), under
+   `%LOCALAPPDATA%\Programs\Silene Contributors\Silene`.
 
 Once installed, opening the shortcut from the Start menu does **not**
 trigger SmartScreen again — the warning applies only to the installer
@@ -48,7 +52,7 @@ plan to expose the service on your LAN, click **Allow**.
 
 ## macOS 11+
 
-At first open of `Silene-x.y.z.pkg`:
+At first open of `silene-x.y.z-preview-macos-arm64.pkg` (Apple silicon):
 
 1. A dialog says *"Silene can't be opened because Apple cannot check
    it for malicious software"*. Click **OK** to dismiss.
@@ -64,18 +68,11 @@ Alternative one-liner for power users:
 xattr -d com.apple.quarantine /Applications/Silene.app
 ```
 
-## Linux (AppImage)
+## Linux
 
-AppImages don't trigger an OS-level warning but must be made
-executable:
-
-```bash
-chmod +x Silene-x.y.z.AppImage
-./Silene-x.y.z.AppImage
-```
-
-The launcher depends on **WebKitGTK 4.1** for its native window.
-Most modern distros have it pre-installed; if not:
+There is no Linux desktop package: use the server archive or the OCI
+image (INSTALL.md), or `pip install ".[desktop]"` then `silene-desktop`
+from a checkout. The launcher's native window needs **WebKitGTK 4.1**:
 
 ```bash
 # Debian / Ubuntu

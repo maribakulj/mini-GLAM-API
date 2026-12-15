@@ -421,7 +421,7 @@ def test_desktop_launcher_keeps_the_one_time_link_out_of_launcher_log(
 
     monkeypatch.setattr(desktop, "prepare_state_and_mint_otp", lambda: ("k", "OTP-SECRET-XYZ"))
     monkeypatch.setattr(desktop, "_run_server", lambda host, port: None)
-    monkeypatch.setattr(desktop, "_wait_for_port", lambda *a, **k: True)
+    monkeypatch.setattr(desktop, "_wait_for_server", lambda *a, **k: True)
 
     # ``None`` in sys.modules makes ``import webview`` raise ImportError.
     monkeypatch.setitem(__import__("sys").modules, "webview", None)
@@ -580,7 +580,7 @@ def test_review_desktop_launcher_without_stdout(
 
     monkeypatch.setattr(desktop, "prepare_state_and_mint_otp", lambda: ("k", "OTP"))
     monkeypatch.setattr(desktop, "_run_server", lambda host, port: None)
-    monkeypatch.setattr(desktop, "_wait_for_port", lambda *a, **k: True)
+    monkeypatch.setattr(desktop, "_wait_for_server", lambda *a, **k: True)
     monkeypatch.setattr(desktop, "show_native_dialog", lambda *_a: True)
     monkeypatch.setitem(sys.modules, "webview", None)
     monkeypatch.setattr(sys, "stdout", None)

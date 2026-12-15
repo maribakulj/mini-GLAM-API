@@ -55,44 +55,89 @@ pauses a running synchronisation (resume it after the restart with
 `POST /admin/v1/jobs/<id>/resume`); one cut off by a crash resumes at
 its checkpoint, except an upload, whose file is removed: upload it again.
 
-## Desktop bundle (experimental, Sprint 17)
+## Desktop bundle: technical-evaluation preview, unsigned
 
-For non-technical operators, a packaged build is in preview. The
-runtime is identical (FastAPI + SQLite) but wraps into a native
-window:
+> **Aperçu d'évaluation technique, non signé / technical-evaluation
+> preview, unsigned** (decision D-6). The desktop installers are for
+> evaluating Silene on a workstation, not the normal installation path:
+> a regular `silene run`, the [Linux server archive](#linux-server-archive-and-systemd-service)
+> or the Docker image remain the way to serve a collection. They are not
+> signed: Windows SmartScreen and macOS Gatekeeper warn about them (see
+> below). Only install one you downloaded from the project's GitHub
+> release, after checking it against `SHA256SUMS` (*Verifying a release*).
 
-```bash
-# install the extra once
-python -m pip install -e ".[desktop]"
+| File | Platform | Tested in CI on |
+|---|---|---|
+| `silene-<v>-preview-windows-x64.msi` | Windows 10/11 x64 | GitHub runner `windows-2025` |
+| `silene-<v>-preview-macos-arm64.pkg` | macOS 11+ on Apple silicon | GitHub runner `macos-15` (arm64) |
 
-# launch in a pywebview window
-silene-desktop
+There is no Linux desktop package: Briefcase 0.4.8's AppImage does not
+build this app, and on Linux the server archive and the OCI image cover
+the same need (`pip install ".[desktop]"` then `silene-desktop` still
+works from a checkout).
+
+Each installer embeds its own Python runtime: nothing else is needed.
+Every release run builds them (`release.yml`, job `desktop`, a release
+gate, decision I-24) and, on the same clean runner, installs the package,
+runs `silene selfcheck` from the installed app with no Python on the
+`PATH`, launches it headless, signs in to the setup assistant on
+loopback, stops it and uninstalls it (`scripts/desktop/`). Pull requests
+touching the desktop app run the same test (`desktop-package.yml`).
+
+**Windows (MSI, per user).** Installs for the current user only, without
+administrator rights, under `%LOCALAPPDATA%\Programs\Silene Contributors\Silene`,
+with a Start menu entry. Silent install, as the CI does:
+
+```powershell
+msiexec /i silene-<v>-preview-windows-x64.msi /qn ALLUSERS=2 MSIINSTALLPERUSER=1 /l*v install.log
+msiexec /x silene-<v>-preview-windows-x64.msi /qn          # uninstall
 ```
 
-The launcher auto-selects a loopback port, mints the same one-time
-magic link as `silene start`, and opens the wizard inside the
-native webview. Config and state live in the OS-native user data
-directory:
+SmartScreen: at the first double-click, *"Windows protected your PC"*;
+click **More info**, then **Run anyway**. Only do this for a file whose
+SHA-256 matches `SHA256SUMS` of the release.
+
+**macOS (.pkg, Apple silicon).** Installs `Silene.app` into
+`/Applications` (administrator password asked):
+`sudo installer -pkg silene-<v>-preview-macos-arm64.pkg -target /`.
+To uninstall: `sudo rm -rf /Applications/Silene.app`, then forget the
+package receipt (`pkgutil --pkgs | grep -i silene` gives its identifier,
+`sudo pkgutil --forget <identifier>`).
+
+Gatekeeper: opening the downloaded `.pkg` says Apple cannot check it for
+malicious software. Click **OK**, open **System Settings → Privacy &
+Security**, and click **Open Anyway** next to the Silene message, then
+confirm. The step-by-step version of both bypasses is in
+[docs/first-launch.md](./docs/first-launch.md); bypass a warning only
+knowingly, for a file you verified.
+
+**Data.** Config and state live in the OS-native user data directory,
+which an uninstall leaves in place (delete it by hand to remove
+everything):
 
 - Windows: `%APPDATA%\Silene`
 - macOS: `~/Library/Application Support/Silene`
-- Linux: `$XDG_DATA_HOME/silene` (or `~/.local/share/silene`)
+- Linux (`silene-desktop` from a checkout): `$XDG_DATA_HOME/silene` (or `~/.local/share/silene`)
 
-Binary installers (`.msi`, `.pkg`, AppImage) are produced by the
-`release.yml` GitHub Actions workflow on every release tag.
-**The artefacts are unsigned** until the project holds the
-certificates (no $99/year Apple fee, no Authenticode certificate yet):
-the signing steps are in `release.yml` and run only on a release tag
-whose secrets exist ([docs/signing.md](./docs/signing.md)); the
-release's signed `SHA256SUMS` covers the installers meanwhile (see
-*Verifying a release*).
-Windows SmartScreen and macOS Gatekeeper will warn at first launch;
-see [docs/first-launch.md](./docs/first-launch.md) for the 2-click
-bypass procedure.
+At each start, a schema migration pending after an update runs behind a
+backup in `backups/` (decision I-12, as `silene run`); if it fails, the
+backup is restored and the app refuses to start, saying why. A manual
+restore's marker suspends the publication at the next start (I-19).
 
-The launcher redirects its output to a log file under `SILENE_HOME`
-because the Windows build is windowed (no attached cmd console).
-Logs land at:
+**Launcher.** The app picks a loopback port, mints the same one-time
+magic link as `silene start`, and opens the wizard in its native window.
+Options of the installed executable (`Silene.exe`,
+`Silene.app/Contents/MacOS/Silene`) and of `silene-desktop`:
+
+| Option | Effect |
+|---|---|
+| `--selfcheck` | `silene selfcheck --json` (SQLite, FTS5, paths, instance lock) with the bundle's interpreter; exit 1 on failure |
+| `--headless`, or `SILENE_DESKTOP_HEADLESS=1` | serve on `127.0.0.1` without window, dialog or one-time link; sign in at `/admin/login` with the admin key (`data/bootstrap_admin.key`) |
+| `--port N` | this loopback port (refused if busy) instead of the first free one from 8765 |
+
+The launcher writes its output to a log file under `SILENE_HOME`, because
+the Windows build is windowed (no attached console); `--selfcheck`
+prints its report there too:
 
 - Windows: `%APPDATA%\Silene\logs\launcher.log`
 - macOS: `~/Library/Application Support/Silene/logs/launcher.log`
@@ -101,10 +146,14 @@ Logs land at:
 Set `SILENE_DESKTOP_CONSOLE=1` to keep stdout/stderr attached to the
 terminal when running the launcher from a shell.
 
-If the embedded `pywebview` window fails to open (missing WebView2
-on Windows 10 < 1803, missing WebKitGTK on a minimal Linux) the
-launcher falls back to a native message box with the URL to paste
-into any browser — the server itself is unaffected.
+If the embedded `pywebview` window fails to open (missing WebView2 on
+Windows 10 < 1803, missing WebKitGTK on a minimal Linux) the launcher
+falls back to a native message box with the URL to paste into any
+browser; the server itself is unaffected. If the server itself does not
+start, no window opens: a message box points to `launcher.log`.
+
+Signing: the steps exist in `release.yml` and stay inactive without the
+certificates (decisions D-6, I-25, [docs/signing.md](./docs/signing.md)).
 
 ## Admin access
 
@@ -486,7 +535,7 @@ Sigstore bundle format) to check them.
 | `silene-server-<v>-linux-<arch>.cdx.json` | CycloneDX SBOM of each archive (runtime, every package) |
 | `silene-image-<v>-linux-<amd64\|arm64>.cdx.json` | CycloneDX SBOM of each platform of the image |
 | `silene_api-<v>-*.whl`, `silene_api-<v>.tar.gz` | wheel and sdist |
-| `*.msi`, `*.pkg`, `*.AppImage` | desktop installers (see [docs/signing.md](./docs/signing.md)) |
+| `silene-<v>-preview-windows-x64.msi`, `silene-<v>-preview-macos-arm64.pkg` | desktop installers: unsigned technical-evaluation previews (see *Desktop bundle*) |
 | `SHA256SUMS` | SHA-256 of every file above |
 | `SHA256SUMS.sigstore.json`, `silene-server-*.tar.gz.sigstore.json` | Sigstore bundles: signature, certificate, transparency log entry |
 
@@ -536,9 +585,11 @@ by syft 1.57.2): feed them to a vulnerability scanner (`grype sbom:<file>`,
 Dependency-Track...). They list the Python runtime and every package the
 archive or the image ships.
 
-**Desktop installers** stay unsigned until the certificates of
-[docs/signing.md](./docs/signing.md) exist; `SHA256SUMS` and its
-signature cover them meanwhile.
+**Desktop installers** are unsigned technical-evaluation previews until
+the certificates of [docs/signing.md](./docs/signing.md) exist;
+`SHA256SUMS` and its signature cover them meanwhile. Each was installed,
+self-checked with no Python on the `PATH`, launched and probed on a
+clean runner before the release (*Desktop bundle*).
 
 ### Release dry run
 
@@ -551,9 +602,13 @@ to a throwaway registry on `127.0.0.1:5000`, then `build/release/bundle`
 with its `SHA256SUMS`, verified. `ARGS=--e2e` adds docker-e2e on the
 image; `ARGS=--no-registry` skips the registry. It needs Docker (buildx),
 skopeo, curl and the network; it signs and publishes nothing. In CI, a
-pull request touching the release chain runs the whole `release.yml` as a
-dry run, and so does a manual run (`workflow_dispatch`, `dry_run` ticked
-by default).
+pull request touching the release chain (or the desktop app, whose
+installers are release gates, decision I-24) runs the whole `release.yml`
+as a dry run, and so does a manual run (`workflow_dispatch`, `dry_run`
+ticked by default). Before pushing a release tag, run `release.yml` by
+`workflow_dispatch` on the commit to tag, and push the tag only if that
+run is green: its runners are pinned (`ubuntu-24.04`, `windows-2025`,
+`macos-15`), so the tag run builds on the same systems.
 
 ## Deploying behind a reverse proxy
 

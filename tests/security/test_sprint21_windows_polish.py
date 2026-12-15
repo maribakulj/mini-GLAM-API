@@ -193,7 +193,7 @@ def test_launch_falls_back_to_native_dialog_when_pywebview_import_fails(
     sys.modules.pop("webview", None)
     monkeypatch.setattr(
         desktop,
-        "_wait_for_port",
+        "_wait_for_server",
         lambda *a, **kw: True,  # pretend uvicorn is ready
     )
 

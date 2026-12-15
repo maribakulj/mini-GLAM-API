@@ -63,14 +63,21 @@ roadmap in early sprints are now in the codebase:
 
 1. **Admin UI setup wizard** — 7 screens (backend, source, mapping,
    access, fields, keys, live test) at ``/admin/ui/setup``. Stable.
-2. **Desktop package** (``.msi`` / ``.pkg`` / ``.AppImage``) via
-   Briefcase + ``pywebview`` — launches the FastAPI runtime in a native
-   window. **Experimental**: the installers stay unsigned until the
-   project holds the certificates (the signing steps are in
-   ``release.yml``, active only on a release tag whose secrets exist, see
-   [docs/signing.md](./docs/signing.md)); the packaging matrix runs in the
-   release workflow (and ``desktop-package.yml`` on demand). A regular
-   ``silene run`` / Docker deployment remains the production path.
+2. **Desktop previews** — *aperçu d'évaluation technique, non signé /
+   technical-evaluation preview, unsigned* (decision D-6): a Windows x64
+   MSI (per user) and a macOS arm64 ``.pkg``, built by Briefcase with
+   ``pywebview`` and their own Python runtime. Not the installation path
+   for a collection: ``silene run``, the server archive or Docker are.
+   Being unsigned, they trigger SmartScreen and Gatekeeper warnings; bypass
+   them only knowingly, for a file checked against the release's
+   ``SHA256SUMS`` ([INSTALL.md](./INSTALL.md#desktop-bundle-technical-evaluation-preview-unsigned),
+   [docs/first-launch.md](./docs/first-launch.md)). Each release run, and
+   each pull request touching the desktop app (``desktop-package.yml``),
+   installs them on a clean runner, runs ``silene selfcheck`` with no
+   Python on the ``PATH``, launches them headless and reaches the setup
+   assistant before uninstalling. No Linux desktop package. Signing steps
+   stay inactive until the certificates exist
+   ([docs/signing.md](./docs/signing.md)).
 3. **First-run UX** — ``silene start`` generates the admin key, opens
    the wizard via a one-time token, and persists runtime data under the
    OS-native user directory.
@@ -1098,6 +1105,17 @@ rollback and uninstall under systemd). The `server-archive` workflow runs
 them for x86_64 and aarch64; `tests/security/test_v1_l7a_server_archive.py`
 pins the unit's hardening and the installer's guarantees.
 
+`scripts/desktop/` tests the desktop previews on the runner that built
+them (lot L7-d): `install-test-windows.ps1` (per-user MSI) and
+`install-test-macos.sh` (`.pkg`) install the package, run the installed
+app's `--selfcheck` with no Python on the `PATH`, launch it `--headless`
+and probe the assistant with `probe.sh` (sign-in page, admin key, setup
+wizard, `/v1/livez`) before stopping and uninstalling it.
+`tests/security/test_v1_l7d_desktop.py` pins the workflows (Briefcase
+targets, pinned runners, install test, preview names, signing gated) and
+tests the launcher (selfcheck, headless, backup before migration, restore
+marker).
+
 The suite ships **~840 tests** (count grows with each sprint; run
 ``pytest`` locally for the current figure), organized as follows:
 
@@ -1150,6 +1168,7 @@ Silene/
 │   ├── storage/                     # SQLiteStore (keys, sessions, quotas, usage)
 │   ├── update/                      # backups, migration behind a backup, server-archive upgrade + rollback
 │   ├── cli.py                       # `silene` entry point
+│   ├── desktop.py                   # desktop launcher (window, --headless, --selfcheck)
 │   ├── dependencies.py              # DI container with threadsafe reload()
 │   ├── errors.py                    # AppError + JSON renderer
 │   ├── http_cache.py                # Cache-Control + ETag + 304 helper
@@ -1158,6 +1177,8 @@ Silene/
 ├── examples/config.yaml             # annotated reference config
 ├── scripts/setup.sh                 # venv + editable install
 ├── scripts/server-archive/          # Linux server archive: build, payload (install.sh, unit), tests
+├── scripts/desktop/                 # desktop previews: install tests (Windows, macOS), assistant probe
+├── packaging/desktop/silene/        # Briefcase entry package (`python -m silene` → app.desktop)
 ├── tests/                           # security + integration + unit (see above)
 ├── CHANGELOG.md
 ├── INSTALL.md
@@ -1200,9 +1221,9 @@ Silene/
   `docs/decisions-phase2.md`). Point-in-Time snapshots for OAI-PMH were
   considered and rejected (DP-1).
 - Native MCP server (SPECS explicitly lists this as future work).
-- **Signed** desktop installer. The unsigned Briefcase bundle is
-  available experimentally under *Current delivery*; signing +
-  notarisation are not in scope for V1.
+- **Signed** desktop installer. The unsigned Briefcase previews are
+  listed under *Current delivery*; signing and notarisation wait for the
+  certificates (docs/signing.md).
 
 Follow-ups for these are tracked in [CHANGELOG.md](./CHANGELOG.md) and the SPECS.
 
