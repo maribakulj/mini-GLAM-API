@@ -1272,6 +1272,8 @@ Le système doit toujours répondre avec un code métier stable.
 - `store_corrupt` (500 : plusieurs enregistrements publiés du magasin partagent un identifiant ; l'invariant d'un enregistrement par identifiant est rompu et aucun n'est choisi en silence, décision I-15)
 - `upload_required` (une source fichier se synchronise par téléversement)
 - `run_required` (une source OAI-PMH se synchronise en la lançant, pas par téléversement)
+- `sample_unavailable` (une source fichier ne s'échantillonne pas : Silene ne garde aucun fichier téléversé, lot L4-c)
+- `mapping_invalid` (mapping proposé refusé : champ public inconnu, règle invalide, champ obligatoire sans valeur dans l'échantillon ou configuration invalide, lot L4-c)
 - `source_busy` (suppression d'une source dont un job n'est pas terminé, décision I-15)
 - `visibility_undeclared` (synchronisation refusée tant que la visibilité n'est pas déclarée)
 - `no_active_generation` (synchronisation incrémentale sans rien de publié pour la source)
@@ -1299,9 +1301,9 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`
-- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`
+- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`
 - `413` → `payload_too_large`
-- `422` → `empty_generation`
+- `422` → `empty_generation`, `mapping_invalid`
 - `429` → `quota_exceeded`
 - `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`, `bad_resumption_token`
 - `503` → `publication_changed` (`Retry-After: 1`), `backend_unavailable`, `backend_quota_exceeded`, `security_undetermined`, `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`

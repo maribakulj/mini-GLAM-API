@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from functools import lru_cache
+from functools import cache, lru_cache
 from importlib import resources
 from typing import Literal
 
@@ -232,7 +232,7 @@ def load_registry() -> dict[str, RegistryEntry]:
     return entries
 
 
-@lru_cache(maxsize=None)
+@cache
 def load_mapping_profile(profile_id: str) -> dict[str, FieldMapping]:
     """The mapping a registry ``mapping_profile`` proposes (MAP-01, lot L4).
 

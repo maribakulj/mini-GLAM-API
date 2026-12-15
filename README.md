@@ -631,6 +631,8 @@ All admin routes require `x-api-key: <admin-key>`.
 | `POST /admin/v1/imports/upload?source_id=&mode=` | Synchronise a file into a declared file source (the raw request body, 200 MiB at most) as a job: its format (`csv_file`, `dc_xml_file`, `marcxml_file`, `marc_file`, `lido_file`, `ead_file`), MARC flavour and CSV encoding are the source's; `mode` `replace` (absent records deleted) or `upsert` (absent records kept; in both, a record the file now marks out of the public scope is deleted); an OAI-PMH source answers `409 run_required`; `409 source_busy` as for a run (checked before the file is written); the file is removed when the job ends or cannot be queued |
 | `DELETE /admin/v1/imports/{id}` | Delete a source and withdraw what it published (a tombstone for each identifier it served); `409 source_busy` while one of its jobs is unfinished or can resume (API and UI; never interleaved with the scheduler queueing a job for it) |
 | `GET  /admin/v1/imports/{id}/runs` | The source's latest synchronisation jobs |
+| `POST /admin/v1/imports/{id}/proposal?limit=` | Mapping proposal from a sample of the source (lot L4-c): reads up to `limit` records (default 100, at most 500) as a synchronisation would, writes nothing, and answers `{"source_id", "kind", "profile", "sampled", "fields", "proposal", "validation", "preview"}`: one profile per field path, one item per public field (`public_field`, `source`, `mode`, `category` `profile_verified`\|`strong_heuristic`\|`ambiguous`\|`absent`, `reasons`, `alternatives`, `criticality`, `rule`, `displayed`), the sample mapped through the proposal (errors, empty identifiers, identifier collisions, mixed types) and up to 10 before/after pairs; a file source answers `409 sample_unavailable`, outside mirror mode `409 imports_unavailable` |
+| `POST /admin/v1/imports/{id}/proposal/apply?limit=` | Apply the operator's rules `{"fields": {public_field: {source, mode, ...}}}` to `mapping` (through the single apply path) and never to `publication.fields`: `{"applied", "not_displayed", "warnings"}`, `not_displayed` listing the mapped fields still to approve for display; a fresh sample is read first, and an unknown field, an invalid rule, a required field reading nothing in the sample or a configuration left invalid answers `422 mapping_invalid` |
 | `GET  /admin/v1/logs?…` | Filterable structured-log query (SPECS §13.12) |
 | `GET  /admin/v1/export-config` | Dump the active config as redacted YAML |
 | `POST /admin/v1/import-config` | Validate + swap to a new config body (JSON) |
@@ -746,6 +748,27 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   - **EAD — flat XML file** (S26): archive finding aids (EAD 2002
     or EAD3) served up as a single XML file. Same tree expansion
     as the OAI variant.
+
+  **Mapping proposal** (lot L4-c, spec V1 §7.1-7.2):
+  `POST /admin/v1/imports/{id}/proposal` reads a bounded sample of an
+  OAI-PMH or Omeka S source (100 records, up to 500; nothing is stored,
+  logged or kept), describes every field path (types, presence, absent /
+  empty / `null`, cardinality, distinct values, examples, date, URI,
+  ARK, ISBN, ISSN, DOI and language-code patterns; a record outside the
+  declared visibility or every collection is neither profiled nor shown)
+  and proposes a rule per public field. A registry mapping profile (`omeka-s-dcterms-v1`)
+  comes first and is checked against the sample (`profile_verified`, or
+  `absent` when its path holds nothing); otherwise names (French and
+  English synonyms) and values together decide: `strong_heuristic` when
+  they agree, `ambiguous` (nothing prefilled, alternatives listed)
+  when several paths match or only one kind of evidence does, `absent`
+  otherwise. No probability is shown, and no field is approved for
+  display: the preview maps the sample as if the proposed fields were
+  approved, but only the operator's approval in `publication.fields`
+  publishes them. Applying the chosen rules
+  (`POST /admin/v1/imports/{id}/proposal/apply`) replaces `mapping`
+  only; the store then resynchronises the sources built with the
+  former mapping before serving them (decision I-15).
 
   Every source can carry an optional **Run schedule** (``hourly`` /
   ``every 6 hours`` / ``daily`` / ``weekly``; Sprint 27): a due source

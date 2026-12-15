@@ -21,6 +21,44 @@ the old names are simply gone.
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
 
+### V1 conformity, lot L4: Omeka S vertical slice
+
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L4; spec V1 §7.1-7.2 (MAP-01,
+MAP-02, MAP-04). Tests: `tests/security/test_v1_l4_mapping.py`.
+
+- **Mapping proposal by sample (L4-c, MAP-01, MAP-02).** `app/mapping/`:
+  `POST /admin/v1/imports/{id}/proposal?limit=` reads a bounded sample
+  of an OAI-PMH or Omeka S source (100 records, up to 500) the way a
+  synchronisation reads it (same parsers, anonymous Omeka S client,
+  private values dropped by `flatten_item`), without writing, logging or
+  keeping it; a file source answers `409 sample_unavailable` (Silene
+  keeps no uploaded file). Each field path is profiled: types, presence,
+  absent / empty / `null`, cardinality, distinct values, three examples
+  of 80 characters at most, and value patterns (dates such as `1850?`,
+  `ca. 1700` or `[18..]`, timestamps, URIs, ARK, ISBN, ISSN, DOI,
+  language codes). A rule is proposed per public field: from the
+  registry mapping profile first (`profile_verified`, or `absent` when
+  its path holds no value in the sample), otherwise from names (French
+  and English synonyms) and values together (`strong_heuristic` when
+  both agree; `ambiguous`, with nothing prefilled and the alternatives
+  listed, when several paths match or only one kind of evidence does;
+  `absent`). Categories with their reasons, no probabilities.
+- **Preview before activation (MAP-04).** The proposal maps the sample
+  through a candidate configuration (the proposed fields approved for
+  display in the candidate only): up to 10 before/after pairs, records
+  outside the published scope shown as `excluded` without their content
+  (and left out of the field profile),
+  and a report of the records that fail (each caught, never a 500),
+  empty identifiers, identifier collisions and paths of mixed types.
+- **Applying a proposal.** `POST /admin/v1/imports/{id}/proposal/apply`
+  takes the operator's rules (`{"fields": {public_field: rule}}`),
+  checks them on a fresh sample and applies them through `apply_config`.
+  It replaces `mapping` and never touches `publication.fields`: the
+  response lists the mapped fields not yet approved for display. An
+  unknown field, an invalid rule, a required field reading nothing in
+  the sample or a configuration left invalid answers
+  `422 mapping_invalid`.
+
 ### V1 conformity, lot L3: the store Silene owns
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L3; decisions D-1, D-2, DP-9,

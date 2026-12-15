@@ -234,6 +234,26 @@ _PARSER_BY_KIND = {
 }
 
 
+def pull_params(src: Any) -> dict[str, Any]:
+    """How a pulled source is read: its sync job's parameters, without the mode.
+
+    Shared by synchronisation jobs and mapping samples (lot L4-c).
+    """
+    if src.kind == "omeka_s":
+        return {"url": src.url, "connector": "omeka_s"}
+    from app.importers import _marc_flavor
+
+    parser, default_prefix = _PARSER_BY_KIND[src.kind]
+    prefix = default_prefix if parser == "marcxml" else (src.metadata_prefix or default_prefix)
+    return {
+        "url": src.url,
+        "parser": parser,
+        "metadata_prefix": prefix,
+        "set_spec": src.set_spec,
+        "marc_flavor": _marc_flavor(src) if parser == "marcxml" else None,
+    }
+
+
 class RunRequest(_StrictModel):
     # ``full`` rebuilds a generation (and reconciles deletions and
     # visibility); ``incremental`` harvests from the last one, in place.
@@ -264,8 +284,6 @@ def submit_source(src: Any, mode: str | None = None) -> Any:
             {"source_id": src.id},
             status_code=409,
         )
-    from app.importers import _marc_flavor
-
     jobs = container.jobs
     with jobs.sources_lock:
         src = _current_source(src.id)
@@ -275,26 +293,17 @@ def submit_source(src: Any, mode: str | None = None) -> Any:
             job = jobs.submit(
                 "mirror_sync",
                 source_id,
-                {"mode": "full", "url": src.url, "connector": "omeka_s"},
+                {"mode": "full", **pull_params(src)},
                 policy_revision=container.config_manager.config.publication.revision,
             )
             container.store.touch_import_source(src.id)
             return job
         if mode is None:
             mode = "incremental" if store.active_generation(source_id) is not None else "full"
-        parser, default_prefix = _PARSER_BY_KIND[src.kind]
-        prefix = default_prefix if parser == "marcxml" else (src.metadata_prefix or default_prefix)
         job = jobs.submit(
             "mirror_sync",
             source_id,
-            {
-                "mode": mode,
-                "url": src.url,
-                "parser": parser,
-                "metadata_prefix": prefix,
-                "set_spec": src.set_spec,
-                "marc_flavor": _marc_flavor(src) if parser == "marcxml" else None,
-            },
+            {"mode": mode, **pull_params(src)},
             policy_revision=container.config_manager.config.publication.revision,
         )
         container.store.touch_import_source(src.id)
