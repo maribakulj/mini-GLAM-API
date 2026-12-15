@@ -19,13 +19,13 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import structlog
 
+from app.adapters.base import AliasLayout
 from app.config.models import (
     AppConfig,
     QueryFieldsConfig,
     check_backend_url,
     check_index_name,
 )
-from app.adapters.base import AliasLayout
 from app.connectors.contracts import (
     Capabilities,
     Checkpoint,
