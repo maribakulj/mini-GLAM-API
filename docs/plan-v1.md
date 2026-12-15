@@ -432,6 +432,198 @@ Koha (OAI-PMH, SRU), PMB (entrepôt OAI), AtoM (OAI DC, EAD en option), Collecti
 
 **Bloqué** sans instances ni versions (D-5).
 
+D-5 a depuis fixé les versions et les harnais : Koha 25.11, AtoM 2.10.2 et CollectiveAccess 2.0.12 en CI, PMB 8.1 sans instance. Le blocage ne vaut donc plus que pour PMB, et pour AtoM ou CA si leur harnais échoue deux fois. Le découpage ci-dessous range les sous-lots du plus faisable au moins faisable.
+
+État au départ (audit du code sur `50c4e6d` et recherche du 2026-12-15) :
+- **Registre.** `koha`, `pmb`, `atom` et `collectiveaccess` sont `status: none`, `adapter: null`, sans signature. `sru` est `none` et n'a que le détecteur `sru_explain` (`protocol_recognized`). Le générique `oai-pmh` reste `experimental`, donc C : le repli « générique B » que promettent D-5 et le tableau « Ce qui reste bloqué » n'existe pas encore, faute de dépôt OAI réel en CI.
+- **Code.**
+  - Moissonneur OAI générique (L3-d) : `oai_dc`, MARCXML, LIDO, EAD, `deletedRecord`, sets.
+  - Aucun client SRU, aucune source `sru`.
+  - Le profil `oai-dc-v1` nommé par le registre n'est pas livré (écart L4-c).
+  - Seul Omeka S a un connecteur de profil (`app/sync/omeka.py`), dont la redemande par identifiant des absents avant l'activation est le modèle à reprendre.
+- **Qualification.**
+  - `qualification.yml` ne lance qu'Omeka S.
+  - `tests/qualification/conftest.py` (`_profile`) ne connaît qu'Omeka S.
+  - `make_dataset.py` n'a que la projection Omeka S. Les projections Koha, AtoM et CA de D-5 restent à écrire, sans changer l'empreinte de `silene-synthetic-v1` sur laquelle Omeka S est qualifié.
+- **Assistant simple (I-36) :** Omeka S, OAI-PMH générique, fichiers.
+- **Bac à sable.**
+  - `dockerd` 29.9.3 démarre (4 vCPU, 15 Gio). Les images officielles passent par `mirror.gcr.io`. Docker Hub hors bibliothèque officielle est limité en anonyme, et le miroir dépasse son quota sur `koha/koha-testing` : KTD ne tourne pas ici, la CI fait foi (D-5).
+  - `idzebra-2.0` 2.2.7 et `yaz` 5.34 s'installent par apt. Zebra indexe 105 notices MARCXML d'exemple en 0,16 s. `zebrasrv` répond à `explain` et à `searchRetrieve` SRU 1.1 et 1.2 en moins d'une seconde, avec environ 12 Mio de mémoire.
+  - Constaté sur Zebra : un `recordSchema=dc` non configuré rend du MARCXML sans diagnostic. Le client doit vérifier le schéma reçu.
+- **Exécuteurs GitHub.** Le dépôt est public, donc les exécuteurs `ubuntu-latest` ont 4 vCPU, 16 Gio et 14 Gio de SSD garantis.
+
+Faisabilité par profil (niveau A = version réelle en CI, détection confirmée avec version, preuve de visibilité ; I-2) :
+
+| Profil | Version cible | Harnais reproductible | Coût CI estimé | Preuve de visibilité | Verdict |
+|---|---|---|---|---|---|
+| SRU générique | Zebra 2.2.7 et YAZ 5.34 (apt Ubuntu 24.04 ; GPL-2 et BSD-3) | apt, `zebraidx`, `zebrasrv` ; config DOM et `cql2pqf` dans le dépôt ; pas de Docker | moins de 2 min, moins de 100 Mio | Surface anonyme seulement : bases hors périmètre, champ non approuvé, retrait par différence | Faisable, **B** au plus (protocole) |
+| Koha, OAI-PMH | 25.11.11 (tag `v25.11.11-1`) ; 25.11.05 au moins (ci-contre) | koha-testing-docker (D-5) : image `koha/koha-testing:25.11-bookworm` (1,78 Go compressés en amd64, étiquette reconstruite chaque mois, donc épinglée par digest), dépôts KTD et `koha-misc4dev` épinglés par commit, Koha au tag ; GPL-3 | 15 à 20 min (tirage, `do_all_you_can_do.pl`, construction yarn), 2,6 Gio de RAM au moins | OAI : 942$n sous `OpacSuppression` (bug 37713, depuis **25.11.05** et 26.05.00) ; `OpacHiddenItems` (bug 31161, depuis 24.11.00) ; notice lue en `interface => 'opac'` (sous-champs masqués à l'OPAC retirés) ; notice masquée rendue en en-tête `deleted` ; suppressions dans `deletedbiblio` | Faisable, **A** |
+| Koha, SRU | idem | Zebra `publicserver` à décommenter dans `koha-conf.xml` | 2 min de plus | **Impossible** : Zebra et `z3950_responder` servent l'index sans logique OPAC (bug 42952, « In Discussion » au 2026-12-01) ; une notice supprimée et une note interne 952$x y sont lisibles | **D**, par preuve négative |
+| AtoM, OAI DC | 2.10.2 (tag `v2.10.2`) ; AGPL-3 | Compose de développement du dépôt au tag : image construite (`php:8.3-fpm-alpine`), `percona/percona-server:8.4`, `elasticsearch-oss:7.10.2` (640 Mio de tas), memcached, `artefactual/gearmand`, nginx ; `tools:purge` ou `tools:install` non interactif ; `arOaiPlugin` activé en SQL ; import CSV | 20 à 30 min (image, composer, `npm run build`), environ 3 Gio de RAM, `vm.max_map_count` à relever | OAI : descriptions publiées seulement (`getUpdatedRecords`) ; `deletedRecord=no`, donc retrait par absence ; anonyme par défaut (`oai_authentication_enabled: 0`) ; version introuvable dans `Identify` | Faisable si le harnais aboutit (au plus deux sous-lots) ; **A conditionné à une preuve de version** |
+| CollectiveAccess | Providence 2.0.12 (novembre 2026) ; GPL-3 | PHP 8.3 et service `mysql:8.0`, `caUtils install --profile-name --admin-email`, sans Docker ; pas de `composer.lock` au tag, donc un verrou généré et épinglé par le harnais | 10 à 15 min, moins de 1 Gio | GraphQL : jeton JWT d'un compte non public (`noPublicUsers`), filtre `checkAccess` **fourni par le client**, donc appliqué par Silene et non par le serveur ; fournisseur OAI : `public_access_settings`, mais `privileged_networks` ouvre les codes privés à un réseau | Faisable si le harnais aboutit ; A avec défense en profondeur sur `access` |
+| PMB | 8.1 | Aucune image maintenue (`quinot/pmb` et `ced42/pmb-docker`, plus de deux ans, versions antérieures) ; installation et entrepôt par formulaires | — | — | **BLOQUÉ (humain)** (D-5) |
+
+Sous-lots (D-5, I-1 à I-8 ; chacun avec sa preuve CI, aucun ne coche un niveau A sans le rapport JSON de `qualification.yml`) :
+- [ ] **L5-a** Client SRU générique et harnais Zebra (niveau B).
+  - Contenu :
+    - source `sru` en miroir seulement (AO-1) ;
+    - `explain` lu (version, bases, index, schémas, `maximumRecords`) ;
+    - extraction exhaustive par `cql.allRecords=1` et `startRecord`, bornée (pages, durée, `Retry-After`) ;
+    - schéma et espace de noms de chaque notice vérifiés ;
+    - diagnostics SRU classés dans la taxonomie `ConnectorError` ;
+    - CQL toujours construit et échappé par Silene, jamais reçu d'un appelant ;
+    - suppressions par différence en synchronisation complète seulement, avec redemande des absents par identifiant (CQL exact sur l'index d'identifiant annoncé) avant tout retrait, comme Omeka S (L4) ;
+    - acquittement `verified_public_surface` (I-6).
+  - Harnais `scripts/qualification/sru_zebra/` : apt épinglé, deux bases, `public` et `autre`, indexées depuis la projection SRU du jeu (MARCXML et DC).
+  - Spec : §2.3 (SRU 1.1/1.2 : Explain, searchRetrieve, scan si disponible ; CQL construit par Silene), §6.3, CON-04, CON-06, TST-03, TST-14, TST-16 ; I-5, I-6.
+  - Acceptation :
+    - détection `protocol_recognized` sur l'`explain` réel de Zebra (fixture enregistrée) ;
+    - 0 faux positif : corpus enrichi de l'`explain` vide de Zebra et de la page 404 HTML de YAZ ;
+    - compte extrait égal à `numberOfRecords` ;
+    - rien de la base `autre` servi ;
+    - le canari `internal_note` (non approuvé) n'est servi sur aucune surface ;
+    - une notice retirée de l'index est supprimée, avec pierre tombale si elle avait été servie et sans trace sinon (I-7) ;
+    - un schéma reçu autre que celui demandé fait échouer le job, sans rien retirer ;
+    - le registre passe `sru` à `certified`, donc B.
+  - Preuve CI : job `SRU (Zebra 2.2.7)` de `qualification.yml`, moins de 5 min.
+- [ ] **L5-b** Harnais Koha 25.11 et projection Koha du jeu.
+  - Harnais `scripts/qualification/koha/` : KTD épinglé (digest de l'image, commits de KTD et de `koha-misc4dev`), Koha au tag `v25.11.11-1`.
+  - Préférences posées en SQL : `OAI-PMH`, `OAI-PMH:DeletedRecord=persistent`, `OpacSuppression`, une règle `OpacHiddenItems`, `OAI-PMH:ConfFile` avec `include_items`.
+  - Notices chargées par `bulkmarcimport.pl` depuis la projection Koha, MARC21 puis UNIMARC (AO-9) : 942$n, exemplaire masqué, note 952$x canari, sous-champ masqué à l'OPAC, note d'usager canari, sets OAI dont un ne contient que des notices supprimées.
+  - Fixtures enregistrées filtrées par identifiant : les données d'exemple de KTD sont écartées.
+  - Spec : §2.2 (Koha), §15.2 ; D-5.
+  - Acceptation :
+    - instance démarrée et peuplée en CI ;
+    - contrôle préalable : chaque canari est bien dans la base de Koha ;
+    - les fixtures ne contiennent que des notices du jeu.
+  - Preuve CI : job `Koha 25.11.11 (marc21)` de `qualification.yml`, rapport et journaux en artefacts, `timeout-minutes: 45`.
+- [ ] **L5-c** OAI-PMH générique certifié (B) sur le dépôt réel de Koha.
+  - Contenu :
+    - profil `oai-dc-v1` livré (reste de L4-c) ;
+    - réponses validées par les XSD OAI (`tests/fixtures/xsd`) ;
+    - jetons de reprise suivis jusqu'au bout ;
+    - incrémental `from`/`until` ;
+    - en-têtes `deleted` d'une notice jamais servie sans pierre tombale (I-7).
+  - Spec : §2.3 (OAI-PMH entrant), §15.1 (tests réels OAI, XSD et moissonneur indépendant), TST-14, TST-15, TST-16 ; I-6, I-7.
+  - Acceptation :
+    - moisson complète et incrémentale exactes sur Koha ;
+    - 0 canari servi : les notices masquées arrivent en `deleted` ;
+    - le registre passe `oai-pmh` à `certified`, donc B, avec la ligne « dépôt Koha 25.11.11 » ;
+    - le repli « générique B » de D-5 devient réel.
+  - Preuve CI : job Koha de L5-b, suite `tests/qualification/oai_generic`.
+- [ ] **L5-d** Profil Koha au niveau A (OAI-PMH).
+  - Signature et version (AO-5) :
+    - `Identify` sur `/cgi-bin/koha/oai.pl` (interface connue du profil, CON-04) ;
+    - version lue dans le suffixe des actifs de l'OPAC à la même origine (`_25.1111000`, `Koha::Template::Plugin::Asset`) ;
+    - `<meta name="generator" content="Koha">` ne porte pas de version.
+  - Mapping `koha-marc21-v1` et `koha-unimarc-v1` sur MARCXML (AO-8), sans 952/995 par défaut.
+  - Visibilité `harvest_scope`, avec les versions dangereuses en D (AO-4).
+  - Plage `25.11.05 ≤ v < 25.12`.
+  - Parcours simple de l'assistant (détection → collections = sets → aperçu → publication).
+  - Spec : §2.2 (notices publiques uniquement, politique d'exemplaires et masquage vérifiés, aucune donnée d'usager, mapping Dublin Core ou MARCXML minimal), §6.2, TST-02, TST-07, TST-08, TST-16 ; I-2, I-3, I-6.
+  - Acceptation :
+    - détection `confirmé` avec la version installée ;
+    - 0 canari sur toutes les surfaces publiques (en-têtes compris) et dans le magasin ;
+    - TST-08 : 942$n posé en cours de session, puis notice retirée à la synchronisation suivante ;
+    - règle `OpacHiddenItems` changée sans toucher la notice : retrait au plus tard à la réconciliation complète (I-6, AO-6), testé ;
+    - TST-16 : suppression à la source ;
+    - reprise au point de contrôle ;
+    - Koha 25.11.04 rendu par une fixture : D, sans repli générique ;
+    - parcours de l'assistant en navigateur, comme L6-f pour Omeka S.
+  - Preuve CI : jobs `Koha 25.11.11 (marc21)` et `(unimarc)`, `pytest -m qualification tests/qualification/koha` ; `tested_versions` inscrit avec le lien du run.
+- [ ] **L5-e** Koha en SRU : preuve négative.
+  - Sur l'instance de L5-b, avec Zebra `publicserver` activé, un test montre que la notice supprimée et la note 952$x sont lisibles en SRU.
+  - Le registre retire SRU de l'interface Koha et l'écrit dans `formats` et `source_configuration` (AO-3). L'acquittement SRU générique nomme ce cas (AO-2).
+  - Spec : §2.2 (« SRU si activé et approprié »), §2.1 (D : visibilité impossible à déterminer), TST-04.
+  - Acceptation : le test négatif passe ; la fiche d'assistance (INS-13) d'un Koha en SRU renvoie à l'OAI-PMH.
+  - Preuve CI : étape du job Koha.
+- [ ] **L5-f** Harnais AtoM 2.10.2, en deux tentatives au plus (D-5).
+  - Compose de développement au tag, images tierces épinglées par digest, `vm.max_map_count` relevé.
+  - `arOaiPlugin` activé et OAI anonyme posés en SQL.
+  - Projection AtoM du jeu importée par CSV : brouillons canaris, description non communicable, fonds privé, hiérarchie.
+  - Fixtures enregistrées.
+  - Recherche, sur l'instance, d'une preuve publique de version (AO-10).
+  - Spec : §2.2 (AtoM), §15.2 ; D-5.
+  - Acceptation : instance peuplée en CI, contrôle préalable des canaris dans AtoM.
+  - Preuve CI : job `AtoM 2.10.2`, `timeout-minutes: 60`.
+  - **BLOQUÉ (humain)** après deux échecs : une instance AtoM. Effet : générique B (L5-c), profil C.
+- [ ] **L5-g** Profil AtoM (OAI-PMH Dublin Core ; EAD hors qualification V1, D-5).
+  - Signature `Identify` sur `/;oai` et preuve de version (AO-10).
+  - Sets choisis comme collections.
+  - Retrait par absence (`deletedRecord=no`) avec redemande `GetRecord` des absents avant tout retrait.
+  - Hiérarchie conservée seulement si l'OAI la fournit.
+  - Spec : §2.2 (descriptions publiées et jeux sélectionnés, archives non communicables exclues, hiérarchie seulement si réellement fournie), TST-07, TST-08, TST-16.
+  - Acceptation :
+    - un brouillon n'est jamais servi, y compris par `GetRecord` direct ;
+    - une description publiée puis repassée en brouillon est retirée à la synchronisation complète suivante ;
+    - 0 canari ;
+    - niveau A si la version est prouvée, sinon profil C et générique B, avec un écart consigné.
+  - Preuve CI : `pytest -m qualification tests/qualification/atom` dans le job AtoM.
+- [ ] **L5-h** Harnais CollectiveAccess Providence 2.0.12, en deux tentatives au plus (D-5).
+  - Archive du tag (SHA-256) et verrou composer du harnais.
+  - `caUtils install` sur `mysql:8.0` ; utilisateur dédié au rôle en lecture seule.
+  - Projection CA du jeu : objet `access=0`, représentation restreinte, relation vers un objet privé, collection privée.
+  - Fournisseur OAI configuré aussi, pour AO-7.
+  - Spec : §2.2 (CollectiveAccess), §15.2 ; D-5.
+  - Acceptation : instance peuplée en CI ; le compte dédié est refusé sur les points d'écriture (`Edit`, `MetadataImport`, `Config`).
+  - Preuve CI : job `CollectiveAccess 2.0.12`.
+  - **BLOQUÉ (humain)** après deux échecs : une instance CA. Effet : générique B, profil C.
+- [ ] **L5-i** Profil CollectiveAccess au niveau A (GraphQL, D-5 ; AO-7).
+  - Identifiants du compte dédié en HTTPS ou en boucle locale (CON-05).
+  - `checkAccess` toujours envoyé par Silene, puis `access` relu sur chaque objet, relation et représentation : une absence vaut privé (défense en profondeur, comme `o:is_public` pour Omeka S).
+  - Énumération exhaustive vérifiée et redemande des absents.
+  - Spec : §2.2 (politique de publication réelle, codes d'accès, relations et médias, aucun accès privé implicite), CON-05, TST-07, TST-08, TST-16.
+  - Acceptation :
+    - 0 canari, y compris par les relations ;
+    - TST-08 par changement d'`access` ;
+    - une réponse qui ignore `checkAccess` (simulée) fait échouer le job sans rien publier ;
+    - niveau A si la version est prouvée.
+  - Preuve CI : `pytest -m qualification tests/qualification/collectiveaccess`.
+- [ ] **L5-j** PMB : profil C d'après la documentation (D-5, I-2).
+  - Signature de l'entrepôt OAI sortant, si la documentation en donne une, et repli générique B.
+  - Fiche d'assistance pour activer le connecteur sortant OAI.
+  - Tentative scriptée seulement si AO-11 est retenue.
+  - Spec : §2.2 (PMB).
+  - Acceptation : PMB reconnu au plus en `probable` sans instance ; publication possible en générique B après acquittement.
+  - Preuve CI : pytest.
+  - **BLOQUÉ (humain)** : une instance PMB 8.1 de référence, ou l'export d'un entrepôt OAI produit par PMB sur le jeu synthétique. Effet : PMB en générique B, profil C.
+- [ ] **L5-k** Clôture.
+  - Matrice de compatibilité régénérée.
+  - TST-02 : détection des applications réelles en CI, avec abstention justifiée pour PMB.
+  - Corpus négatif enrichi des réponses Koha, AtoM, CA et Zebra.
+  - Choix SRU d'I-5 consigné.
+  - README, INSTALL, CHANGELOG et SPECS à jour.
+  - Revue indépendante, corrections, PR.
+  - Acceptation : D-5, « Étiquetage honnête », est appliquée. Tant qu'un des cinq profils n'est pas en A, les livraisons restent des `1.0.0-rc.N`.
+
+Arbitrages ouverts (à trancher par l'agent d'analyse dans `decisions-v1.md` ; rien n'est appliqué ici) :
+- **AO-1 — Mode SRU (I-5 renvoie à L5).** Options : miroir seulement ; direct quand les capacités suffisent. Le SRU 1.2 n'a pas de facettes, les tris dépendent du serveur et un CQL serveur hétérogène ne garantit pas le périmètre ; §6.3 exclut le direct sans facettes pour le contrat complet. **Recommandation : miroir seulement en V1**, le direct reporté après V1.
+- **AO-2 — Niveau et visibilité du SRU générique.** Le SRU n'a aucune notion de public ou de privé. Le serveur SRU le plus courant des petites bibliothèques est le Zebra de Koha, dont l'index n'applique pas les règles de l'OPAC. **Recommandation :** B avec `verified_public_surface` (I-6), comme l'OAI générique. L'acquittement nomme le cas d'un Zebra de Koha et renvoie au profil Koha en OAI. Aucune attribution à Koha d'après une réponse SRU.
+- **AO-3 — SRU dans le profil Koha.** §2.2 dit « SRU si activé et approprié ». **Recommandation :** non approprié en V1. Profil Koha en OAI-PMH seulement ; preuve négative (L5-e) ; à revoir quand Koha livrera un SRU filtré par l'OPAC (bug 42952).
+- **AO-4 — Versions de Koha qui fuient et repli générique.** I-2 propose « continuer en OAI-PMH générique » pour un profil reconnu non certifié. Or Koha avant 25.11.05 (25.05.x et 24.11.x compris) sert en OAI les notices supprimées par `OpacSuppression`. **Recommandation :** un champ de registre `unsafe_ranges`, avec la raison et le correctif (« mettre à jour Koha vers 25.11.05 ou plus »), qui donne D sans repli. Une version Koha inconnue donne C, sans repli générique non plus.
+- **AO-5 — Preuve de version Koha.** `Identify` ne nomme pas Koha et la méta `generator` n'a pas de version. **Recommandation :** « confirmé » exige deux preuves indépendantes : `Identify` valide sur `/cgi-bin/koha/oai.pl` et le suffixe de version des actifs de l'OPAC à la même origine (§6.2 interdit de conclure sur une seule chaîne HTML). Sinon `probable`, donc C.
+- **AO-6 — Changements de visibilité sans datestamp.** Une règle `OpacHiddenItems` changée chez Koha, ou un statut changé chez AtoM, échappe à l'incrémental. **Recommandation :** garder I-6 (réconciliation complète en 24 h au plus, puis suspension), le tester et le documenter par profil, sans délai propre au profil en V1.
+- **AO-7 — Interface CollectiveAccess.** D-5 retient GraphQL avec un compte dédié en lecture seule. Le constat : le compte est forcément non public et peut lire le privé ; le filtre d'accès est fourni par le client ; le code porte un `TODO` sur le contrôle d'accès propre à GraphQL. Le fournisseur OAI, lui, filtre côté serveur, mais `privileged_networks` et le mapping d'export propre à chaque installation le fragilisent. **Recommandation :** garder D-5, avec la défense en profondeur de L5-i et un test de refus en écriture du compte. Si le rôle en lecture seule ne s'impose pas, arbitrer le passage au fournisseur OAI : le niveau A exigerait alors un test depuis un réseau privilégié.
+- **AO-8 — Format de lecture Koha.** **Recommandation :** MARCXML (`marc21`) par la source `oaipmh_marcxml` et un mapping de profil. L'`oai_dc` de Koha est une XSLT qui perd des données ; il reste le repli générique.
+- **AO-9 — UNIMARC.** Les bibliothèques françaises sous Koha sont en majorité en UNIMARC. **Recommandation :** qualifier 25.11 en `marc21` et en `unimarc` (deux jobs, même image), plutôt qu'une seule ligne Koha comme le prévoit D-5.
+- **AO-10 — Preuve de version AtoM.** `Identify` ne porte aucune marque d'AtoM. **Recommandation :** chercher en L5-f une réponse publique qui porte la version. À défaut, ne pas assouplir I-2 : AtoM reste en générique B et profil C, avec un écart soumis au mainteneur, plutôt qu'un niveau A sans version prouvée.
+- **AO-11 — PMB scripté.** D-5 n'y voit aucun chemin automatisable. **Recommandation :** une seule tentative bornée (un sous-lot), et seulement si une archive officielle de PMB 8.1 est téléchargeable avec une empreinte vérifiable, par formulaires scriptés comme l'installation d'Omeka S. Sinon BLOQUÉ (humain) sans autre essai.
+- **AO-12 — Échec du harnais Koha.** D-5 ne fixe la règle des deux échecs que pour AtoM et CA. **Recommandation :** la même règle pour Koha. Le repli serait l'installation par paquets `koha-common`, sous réserve que la version soit épinglable : le dépôt apt ne garde que la dernière construction de 25.11, d'où une archive mise en cache avec son SHA-256.
+- **AO-13 — Images Docker Hub en CI.** Les tirages anonymes sont limités, et le bac à sable l'a constaté. **Recommandation :** tirage par digest avec reprises ; un jeton Docker Hub en lecture seule dans un secret (humain) seulement si la CI échoue pour cette raison.
+
+Risques :
+- **Temps.** Koha prend environ 20 min par saveur MARC, AtoM 20 à 30 min, CA 10 à 15 min et Zebra moins de 2 min. La qualification de nuit, jobs en parallèle, passe d'environ 15 min à environ 45 min de temps mur. Sur une PR qui touche `app/connectors/**`, tous les jobs tournent : filtrer les chemins par profil.
+- **Disque.** L'image KTD décompressée fait environ 5 à 6 Gio. L'image AtoM construite et Elasticsearch s'y ajoutent si les jobs partagent un exécuteur, ce qu'ils ne font pas. Prévoir une étape de nettoyage sur les 14 Gio garantis.
+- **Mémoire.** Koha demande 2,6 Gio au moins ; AtoM environ 3 Gio, avec Elasticsearch et `vm.max_map_count`. Les deux tiennent dans 16 Gio.
+- **Reproductibilité.**
+  - L'étiquette `koha/koha-testing:25.11-bookworm` est reconstruite chaque mois : elle est épinglée par digest, au risque qu'un vieux digest soit purgé.
+  - KTD clone `koha-misc4dev` depuis GitLab à chaque démarrage : épingler le commit.
+  - La construction d'AtoM télécharge composer et npm : les verrous de son dépôt font foi.
+  - CA n'a pas de `composer.lock` au tag : le harnais en garde un.
+  - Le dépôt apt de Koha ne garde que la dernière 25.11.
+- **Versions mouvantes.** Koha 25.11 en est à 25.11.11 (`oldoldstable` du dépôt apt). La ligne choisie par D-5 doit suivre ses correctifs mensuels, et la borne basse de 25.11.05 est une exigence de sécurité, pas de confort.
+- **Bac à sable.** Ni KTD (quota Docker Hub) ni, sans doute, la construction d'AtoM n'y tournent : pour Koha, AtoM et CA, la boucle lit les résultats de la CI de la PR avant de cocher (D-5).
+
 ## L6 — Assistant et exploitation
 
 Contenu :
