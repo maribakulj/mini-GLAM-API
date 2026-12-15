@@ -290,7 +290,7 @@ Sous-lots :
 - [x] **L4-a** (b91cbca) Jeu `silene-synthetic-v1` (`scripts/qualification/make_dataset.py --seed 20261214`, CC0, canaris `SILENECANARY…`) et harnais Omeka S (installation scriptée de 4.2.1 et 4.1.1 sur PHP + MariaDB, clé d'amorçage pour le seul peuplement, projection Omeka : item privé, valeur privée, média privé, jeu d'items privé) ; workflow `qualification.yml` ; fixtures enregistrées depuis l'instance.
 - [x] **L4-b** (9d701f3, b6f5aea) Connecteur Omeka S : signature `omeka_s_rest_signature` (détection confirmée, version par l'en-tête `Omeka-S-Version`), source `omeka_s` lue en anonyme sur l'API REST (items, jeux d'items, médias publics), pagination bornée, synchronisation complète vers le magasin (suppressions par absence), visibilité `public_api_scope`, profil de mapping `omeka-s-dcterms-v1`.
 - [x] **L4-c** (8d05cd3) Auto-mapping par échantillon (MAP-01, MAP-02) : profil puis heuristiques, catégories `profil vérifié` / `heuristique forte` / `ambigu` / `absent`, aucun champ approuvé d'office ; aperçu avant/après sur de vraies notices.
-- [ ] **L4-d** Assistant simplifié Omeka S (adresse → détection → aperçu → publication) et installation locale documentée.
+- [x] **L4-d** (7e94bb8) Assistant simplifié Omeka S (adresse → détection → aperçu → publication) et installation locale documentée.
 - [x] **L4-e** (e3ca86f, 8191ecf, a464262) Qualification : `pytest -m qualification tests/qualification/omeka_s` contre l'instance (0 canari exposé sur toutes les surfaces, bascule de visibilité TST-08, suppression TST-16), rapport JSON, `tested_versions` du registre.
 - Écarts L4-a/L4-b :
   - Omeka S 4.2.1 et 4.1.1 tournent sur PHP 8.3 (bac à sable et CI) : la contrainte « PHP 8.4 seulement depuis 4.2 » notée dans D-5 ne s'est pas vérifiée ;
