@@ -265,7 +265,7 @@ Revue indépendante (Opus, plage `61527d4..b092639`) : 6 constats importants, 6 
 
 Mesures après correction, à 250 000 notices : la transaction d'activation dure environ 3 s ; la purge de l'ancienne génération (54 s) se fait par lots après la bascule, sans bloquer les lectures ; une page OAI reprise passe d'environ 0,45 s à environ 18 ms avec les deux index ajoutés. Choix fait pendant les corrections : un job interrompu peut être annulé, pour libérer sa source sans le reprendre.
 
-PR [#40](https://github.com/maribakulj/mini-GLAM-API/pull/40) vers `main` : CI GitHub verte sur ses 11 jobs (tests 3.10 à 3.13, lint et types, intégration ES 7.17, ES 8.15, OS 1.3, OS 2.19, Docker de bout en bout, verrous de dépendances) ; non fusionnée.
+PR [#40](https://github.com/maribakulj/mini-GLAM-API/pull/40) vers `main` : CI GitHub verte sur ses 11 jobs (tests 3.10 à 3.13, lint et types, intégration ES 7.17, ES 8.15, OS 1.3, OS 2.19, Docker de bout en bout, verrous de dépendances) ; fusionnée le 2026-12-15 avec les PR #35 à #43, dans l'ordre.
 
 ## L4 — Tranche verticale Omeka S
 
@@ -349,7 +349,7 @@ Revue indépendante (Opus, plage `origin/claude/v1-l3...claude/v1-l4`) : aucune 
 - le profil `oai-dc-v1` n'est pas livré et l'échantillon n'est pas diversifié (L4-c) ;
 - médias, vignettes et liens entre ressources Omeka ne sont pas publiés en V1.
 
-PR [#41](https://github.com/maribakulj/mini-GLAM-API/pull/41) vers `main` : CI GitHub verte sur ses 13 jobs (les 11 de la CI et la qualification Omeka S 4.2.1 et 4.1.1) ; non fusionnée.
+PR [#41](https://github.com/maribakulj/mini-GLAM-API/pull/41) vers `main` : CI GitHub verte sur ses 13 jobs (les 11 de la CI et la qualification Omeka S 4.2.1 et 4.1.1) ; fusionnée le 2026-12-15 avec les PR #35 à #43, dans l'ordre.
 
 ## L2-S — Solr en adaptateur direct
 
@@ -424,7 +424,7 @@ Revue indépendante (Opus, plage `fe0cd9c..cab7ce1`) : aucune faille d'échappem
 
 Écarts assumés : pas de recherche par phrase sur Solr (guillemets échappés) ; Solr ne refuse pas un tri multivalué, Silene le bloque ; les `invariants` d'un gestionnaire `/select` qui forceraient `defType`, `qf` ou `expandMacros` l'emporteraient sur Silene (documenté dans INSTALL, non détecté) ; une erreur `maxClauseCount` est réessayée une fois par la couche HTTP avant d'être classée.
 
-PR [#42](https://github.com/maribakulj/mini-GLAM-API/pull/42) vers `main` : CI GitHub verte sur ses 15 jobs (dont Solr 9.11 et 10.1 en conteneur et la qualification Omeka S) ; non fusionnée.
+PR [#42](https://github.com/maribakulj/mini-GLAM-API/pull/42) vers `main` : CI GitHub verte sur ses 15 jobs (dont Solr 9.11 et 10.1 en conteneur et la qualification Omeka S) ; fusionnée le 2026-12-15 avec les PR #35 à #43, dans l'ordre.
 
 ## L5 — Profils restants
 
@@ -643,7 +643,7 @@ Revue indépendante (Opus, plage `687c376..5aa9c71`) : 6 constats importants, 11
 
 **BLOQUÉ (humain)** avant le premier tag : environnement `release` (relecteur obligatoire, tags `v*` seulement) et ses secrets ; ruleset de tags `refs/tags/v*` réservé au mainteneur et protection de `main` ; organisation, projet et politique SignPath ; certificats Apple (dont `APPLE_INSTALLER_IDENTITY`) ; releases immuables ; paquet GHCR public après la première publication (condition de TST-19 à la deuxième) ; confirmation de la licence Apache-2.0 (I-27).
 
-PR [#43](https://github.com/maribakulj/mini-GLAM-API/pull/43) vers `main` : CI GitHub verte sur 001bdd1 (64 jobs réussis ; 6 sautés par construction : signature, publication et tests des installateurs signés, qui n'existent que sur tag approuvé, et le Docker de `ci.yml`, remplacé par celui de la chaîne sur l'image candidate) ; non fusionnée.
+PR [#43](https://github.com/maribakulj/mini-GLAM-API/pull/43) vers `main` : CI GitHub verte sur 001bdd1 (64 jobs réussis ; 6 sautés par construction : signature, publication et tests des installateurs signés, qui n'existent que sur tag approuvé, et le Docker de `ci.yml`, remplacé par celui de la chaîne sur l'image candidate) ; fusionnée le 2026-12-15 avec les PR #35 à #43, dans l'ordre.
 
 ## L8 — Recette
 
@@ -673,7 +673,7 @@ Mandat du mainteneur : avancer jusqu'à la réalisation complète du plan, hors 
 
 À chaque itération :
 1. Lire ce plan et `decisions-v1.md` ; prendre le premier lot ou sous-lot non coché et non bloqué, dans l'ordre (D-7) : L2, L3, L4, L2-S (Solr), L7 (serveur, OCI, mise à jour), L6, L5 (ce qui ne demande pas d'instance réelle), L8 (ce qui ne demande pas de ressource externe).
-2. Une branche `claude/v1-lN` par lot, partant du lot précédent ; une PR vers `main` par lot, jamais fusionnée.
+2. Une branche `claude/v1-lN` par lot, partant du lot précédent ; une PR vers `main` par lot, fusionnée (commit de fusion) dès que sa CI est verte, sur consigne du mainteneur du 2026-12-15 (avant cette date : jamais fusionnée).
 3. Pour chaque case : test de non-régression d'abord, puis le code ; ruff, format, mypy, pytest ; suite sur moteurs réels (ES 8.15 et OS 2.19) quand le lot touche un adaptateur ou une requête ; cocher la case avec le hash.
 4. Fin de lot : bilan et écarts dans ce plan, README / INSTALL / CHANGELOG / SPECS à jour, revue indépendante par un agent sans accès aux conclusions, corrections avec test, PR, CI GitHub vérifiée.
 5. Un arbitrage nouveau : un agent d'analyse (modèle Opus) tranche et l'ajoute à `decisions-v1.md`.
