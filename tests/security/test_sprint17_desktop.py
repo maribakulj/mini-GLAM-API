@@ -105,6 +105,10 @@ def test_find_free_port_falls_back_when_window_is_busy(
         def __exit__(self, *exc):
             return False
 
+        def setsockopt(self, *args):
+            # The probe binds like uvicorn (SO_REUSEADDR on POSIX).
+            pass
+
         def bind(self, addr):
             if addr[1] != 0:
                 raise OSError("pretend port is in use")
