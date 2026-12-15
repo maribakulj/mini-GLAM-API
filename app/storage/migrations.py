@@ -381,6 +381,23 @@ def _m018_assistant_state(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m019_jobs_halt(conn: sqlite3.Connection) -> None:
+    """Lot L6-g (spec V1 §13.4): synchronisations stopped until resumed.
+
+    One row while they are stopped: when, by whom. The scheduler and the
+    executor read it, so a restart keeps them stopped.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS jobs_halt (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            halted_at TEXT NOT NULL,
+            key_id TEXT
+        )
+        """
+    )
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline", _m001_baseline),
     Migration(2, "ui_sessions_expires_at", _m002_ui_sessions_expires_at),
@@ -404,6 +421,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(16, "drop_import_runs", _m016_drop_import_runs),
     Migration(17, "jobs_config_revision", _m017_jobs_config_revision),
     Migration(18, "assistant_state", _m018_assistant_state),
+    Migration(19, "jobs_halt", _m019_jobs_halt),
 )
 
 

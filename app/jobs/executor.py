@@ -315,6 +315,37 @@ class JobRepository:
         conn.commit()
         return rows
 
+    # -- the stop of synchronisations (lot L6-g, spec V1 §13.4) -------------
+
+    def halt(self, key_id: str | None) -> dict[str, Any]:
+        """Record that synchronisations are stopped (kept across restarts)."""
+        conn = self.store._connect()
+        conn.execute(
+            "INSERT INTO jobs_halt (id, halted_at, key_id) VALUES (1, ?, ?) "
+            "ON CONFLICT (id) DO NOTHING",
+            (_now(), key_id),
+        )
+        conn.commit()
+        return self.halted() or {}
+
+    def halted(self) -> dict[str, Any] | None:
+        """When and by whom synchronisations were stopped; ``None`` if they run."""
+        row = (
+            self.store._connect()
+            .execute("SELECT halted_at, key_id FROM jobs_halt WHERE id = 1")
+            .fetchone()
+        )
+        if row is None:
+            return None
+        return {"halted_at": str(row["halted_at"]), "key_id": row["key_id"]}
+
+    def unhalt(self) -> bool:
+        """Synchronisations may run again; ``False`` if they were not stopped."""
+        conn = self.store._connect()
+        cursor = conn.execute("DELETE FROM jobs_halt WHERE id = 1")
+        conn.commit()
+        return cursor.rowcount > 0
+
     def upload_lost(self, job_id: int) -> None:
         """An interrupted upload job whose file was removed: it cannot resume."""
         job = self.get(job_id)
@@ -430,8 +461,13 @@ class JobExecutor:
         start_thread: bool = True,
         factories: Mapping[str, TaskFactory] | None = None,
         config_revision: Callable[[], int | None] | None = None,
+        haltable: Collection[str] = (),
     ) -> None:
         self.repository = repository
+        # Kinds refused while synchronisations are stopped (L6-g): what
+        # copies from the source. A backup still runs: it is how the
+        # operator exports before removing Silene.
+        self.haltable: frozenset[str] = frozenset(haltable)
         # The live configuration revision, recorded on each job (OPS-02).
         self._config_revision = config_revision or (lambda: None)
         self._factories: dict[str, TaskFactory] = dict(factories or {})
@@ -476,6 +512,7 @@ class JobExecutor:
     ) -> Job:
         if kind not in self._factories:
             raise AppError("invalid_parameter", f"Unknown job kind: {kind}", status_code=400)
+        self._refuse_if_halted(kind)
         job = self.repository.create(
             kind,
             source_id,
@@ -516,9 +553,72 @@ class JobExecutor:
 
     def resume(self, job_id: int) -> Job:
         """A paused job, or one interrupted by a stop: back in the queue, at its checkpoint."""
+        self._refuse_if_halted(self.repository.get(job_id).kind)
         job = self.repository.transition(job_id, "queued")
         self._kick()
         return job
+
+    @property
+    def halted(self) -> dict[str, Any] | None:
+        """When synchronisations were stopped (:meth:`stop_all`); ``None`` if they run."""
+        return self.repository.halted()
+
+    def _refuse_if_halted(self, kind: str) -> None:
+        if kind in self.haltable and self.repository.halted() is not None:
+            raise AppError(
+                "jobs_halted",
+                "Synchronisations are stopped: resume them first",
+                {"kind": kind},
+                status_code=409,
+            )
+
+    def stop_all(
+        self, key_id: str | None = None, *, kinds: Collection[str] | None = None
+    ) -> dict[str, list[int]]:
+        """Stop synchronisations until :meth:`resume_all` (spec V1 §13.4, lot L6-g).
+
+        The stop is recorded first, so nothing new is queued meanwhile;
+        then every unfinished job (of ``kinds`` if given) is cancelled: at
+        once when it waits (queued, paused, ready, interrupted), at its
+        next check when it runs or validates (``stopping``). Idempotent.
+        """
+        self.repository.halt(key_id)
+        cancelled: list[int] = []
+        stopping: list[int] = []
+        interrupted = self.repository.store._connect().execute(
+            "SELECT id FROM jobs WHERE state = 'failed' AND error_code = ?", (INTERRUPTED,)
+        )
+        ids = sorted(
+            {j.id for j in self.repository.unfinished()} | {int(r[0]) for r in interrupted}
+        )
+        for job_id in ids:
+            job = self.repository.get(job_id)
+            if kinds is not None and job.kind not in kinds:
+                continue
+            if job.state in {"running", "validating"}:
+                self._requests[job_id] = "cancelled"
+                stopping.append(job_id)
+                continue
+            try:
+                self.cancel(job_id)
+            except AppError:
+                # Ended meanwhile (it was the running one): nothing to stop.
+                continue
+            cancelled.append(job_id)
+        logger.warning(
+            "jobs_stopped", extra={"cancelled": cancelled, "stopping": stopping, "key_id": key_id}
+        )
+        return {"cancelled": cancelled, "stopping": stopping}
+
+    def resume_all(self) -> bool:
+        """Let synchronisations run again; ``False`` if they were not stopped.
+
+        Cancelled jobs stay cancelled: the scheduler queues the next run.
+        """
+        resumed = self.repository.unhalt()
+        if resumed:
+            logger.info("jobs_resumed")
+        return resumed
 
     def activate(self, job_id: int) -> Job:
         """Activate a ``ready`` job that waited for the operator.
@@ -527,6 +627,7 @@ class JobExecutor:
         a running job, then answers ``409 executor_busy``.
         """
         job = self.repository.get(job_id)
+        self._refuse_if_halted(job.kind)
         if job.state != "ready":
             raise AppError("conflict", f"Job {job_id} is {job.state}, not ready", status_code=409)
         if not self._busy.acquire(timeout=self.activate_wait):
@@ -621,11 +722,17 @@ class JobExecutor:
             partial = bool(ctx.counters.get("rejected") or ctx.counters.get("invalid"))
             self.repository.transition(job.id, "ready", partial=int(partial))
             if job.auto_activate:
+                # A cancel asked while it validated (stop_all) stops it here,
+                # before anything becomes visible.
+                ctx.check()
                 task.activate(ctx)
                 self._end(job.id, "activated")
         except JobStopped as stop:
             if stop.target == "cancelled":
                 self._abandon(self.repository.get(job.id), task)
+                if self.repository.get(job.id).state == "validating":
+                    # Cancelled while it validated (stop_all): never activated.
+                    self.repository.transition(job.id, "ready")
             self._end(job.id, stop.target)
         except Exception as exc:
             code = exc.code if isinstance(exc, AppError) else "job_failed"

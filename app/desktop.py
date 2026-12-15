@@ -31,6 +31,13 @@ switched in before the migration, at every start; the launcher marks in
 memory that it restarts its own server, so the console offers "restart
 now" here.
 
+Lot L6-g (decision I-38): « Effacer toutes les données de ce poste » on
+the « Retirer Silene » page is offered by this launcher alone; once asked,
+the server stops, the databases, the lock and the log file are released,
+the desktop data directory is checked again and erased
+(:mod:`app.maintenance.erasure`), the result is printed (and shown in a
+dialog when windowed), and the launcher exits.
+
 Lot L7-e (decisions I-28, I-29):
 
 - the launcher serves on a loopback literal only (``launch`` refuses any
@@ -92,6 +99,7 @@ SERVER_START_TIMEOUT = 60.0
 EXIT_START_REFUSED = 1  # migration failed or refused, server did not start
 EXIT_PORT_BUSY = 2
 EXIT_NO_DISPLAY = 3  # windowed launch: neither a window nor a dialog (I-29)
+EXIT_ERASE_FAILED = 4  # the erasure asked from the console stopped midway (I-38)
 
 # How long --webview-check waits for the wizard in the window, and how
 # long the launcher waits for its server to stop.
@@ -323,6 +331,54 @@ def restart_in_process() -> None:
     _initialize_state()
 
 
+def erase_after_stop(home: Path) -> Any:
+    """The server has stopped for an erasure asked from the console (decision I-38).
+
+    Every database handle and the instance lock are released, the log
+    file under ``home`` is closed, then :func:`app.maintenance.erasure.erase`
+    checks ``home`` again and deletes it. Returns its
+    :class:`~app.maintenance.erasure.ErasureReport` (also kept as
+    ``erasure.control.last_report``); a refusal deletes nothing.
+    """
+    from app.dependencies import container
+    from app.maintenance import erasure
+
+    container.close_data()
+    erasure.detach_logs(home)
+    try:
+        report = erasure.erase(home)
+    except AppError as exc:
+        report = erasure.ErasureReport(str(home), False, 0, 0, exc.message)
+    erasure.control.last_report = report
+    return report
+
+
+def erasure_message(report: Any) -> str:
+    """What the operator reads once the launcher erased, or failed to (I-38)."""
+    if report.erased:
+        return (
+            f"Silene erased its data ({report.files} files) in {report.home} and closed.\n"
+            "Remove the program with your system's uninstaller if you have not yet."
+        )
+    return (
+        f"Silene could not erase all of its data in {report.home}: {report.error}\n"
+        "Silene stopped; delete what remains of that directory yourself."
+    )
+
+
+def _say_erasure(report: Any, *, windowed: bool) -> int:
+    """Print the erasure's result (original streams), and show it in a dialog when windowed."""
+    message = erasure_message(report)
+    for stream in (sys.__stdout__, sys.stdout):
+        if stream is not None:
+            with contextlib.suppress(Exception):
+                print(message, file=stream, flush=True)
+            break
+    if windowed:
+        show_native_dialog("Silene", message)
+    return 0 if report.erased else EXIT_ERASE_FAILED
+
+
 def _stopper(server: uvicorn.Server) -> Callable[[], None]:
     """What stops ``server`` at its next loop turn (a restart asked, I-33)."""
 
@@ -341,6 +397,7 @@ def _run_server(host: str, port: int) -> bool:
     by SIGINT/SIGTERM. A restart asked from the console (I-33) stops the
     server, applies what the next start applies, and serves again.
     """
+    from app.maintenance import erasure
     from app.maintenance.restart import control
 
     while True:
@@ -352,6 +409,11 @@ def _run_server(host: str, port: int) -> bool:
             control.unregister()
         if not server.started:
             return False
+        target = erasure.control.consume()
+        if target is not None:
+            # Erasing this computer's data (I-38): done, the launcher exits.
+            erase_after_stop(target)
+            return True
         if not control.consume():
             return True
         logger.warning("desktop_restart host=%s port=%s", host, port)
@@ -377,6 +439,7 @@ class BackgroundServer:
         self.thread = threading.Thread(target=self._serve, daemon=True, name="silene-uvicorn")
 
     def _serve(self) -> None:
+        from app.maintenance import erasure
         from app.maintenance.restart import control
 
         while True:
@@ -385,7 +448,16 @@ class BackgroundServer:
                 self.server.run()
             finally:
                 control.unregister()
-            if self._stopping or not self.server.started or not control.consume():
+            if self._stopping or not self.server.started:
+                return
+            target = erasure.control.consume()
+            if target is not None:
+                # Erasing this computer's data (I-38): the report is kept
+                # as erasure.control.last_report for launch() to show.
+                erase_after_stop(target)
+                _close_windows()
+                return
+            if not control.consume():
                 return
             logger.warning("desktop_restart host=%s port=%s", self.host, self.port)
             try:
@@ -414,6 +486,15 @@ class BackgroundServer:
         self.server.should_exit = True
         self.thread.join(timeout)
         return not self.thread.is_alive()
+
+
+def _close_windows() -> None:
+    """Close the launcher's window(s), from the server thread (an erasure, I-38)."""
+    with contextlib.suppress(Exception):
+        import webview
+
+        for window in list(webview.windows):
+            window.destroy()
 
 
 def _start_server(host: str, port: int, app: Any = "app.main:app") -> BackgroundServer:
@@ -580,6 +661,11 @@ def _serve_headless(host: str, port: int) -> int:
         logger.error("desktop_server_not_started host=%s port=%s", host, port)
         print("Silene cannot start: the server did not start (see the log).", file=sys.stderr)
         return EXIT_START_REFUSED
+    from app.maintenance import erasure
+
+    report, erasure.control.last_report = erasure.control.last_report, None
+    if report is not None:
+        return _say_erasure(report, windowed=False)
     return 0
 
 
@@ -992,7 +1078,13 @@ def launch(
 
     if webview_check:
         return _webview_check(server, magic_url, otp, trail)
-    return _show_window(server, home, magic_url)
+    code = _show_window(server, home, magic_url)
+    from app.maintenance import erasure
+
+    report, erasure.control.last_report = erasure.control.last_report, None
+    if report is not None:
+        return _say_erasure(report, windowed=True)
+    return code
 
 
 def run_selfcheck() -> int:

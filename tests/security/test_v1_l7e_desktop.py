@@ -908,7 +908,7 @@ def test_macos_install_test_checks_the_cookie_and_the_real_window() -> None:
     probe = text.index('"$here/probe.sh" --desktop "http://127.0.0.1:$port"')
     stop = text.index('echo "== Stop (SIGTERM)"')
     check = text.index('"$binary" --webview-check --port "$port"')
-    uninstall = text.index('echo "== Uninstall"')
+    uninstall = text.index('echo "== Uninstall: the data stay"')
     assert probe < stop < check < uninstall
     block = text[check:uninstall]
     assert 'fail "Silene --webview-check exited with $status' in block
@@ -924,7 +924,7 @@ def test_windows_install_test_checks_the_cookie_and_the_real_window() -> None:
     assert "$attributes -notcontains 'samesite=strict'" in text
     headless_off = text.index("Remove-Item Env:SILENE_DESKTOP_HEADLESS")
     check = text.index("@('--webview-check', '--port', \"$Port\")")
-    uninstall = text.index("Write-Output '== Uninstall (msiexec /x)'")
+    uninstall = text.index("Write-Output '== Uninstall (msiexec /x): the data stay'")
     assert cookie < headless_off < check < uninstall
     block = text[check:uninstall]
     assert 'Fail "Silene.exe --webview-check exited with $code' in block

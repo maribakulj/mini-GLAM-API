@@ -124,12 +124,16 @@ confirm. The step-by-step version of both bypasses is in
 knowingly, for a file you verified.
 
 **Data.** Config and state live in the OS-native user data directory,
-which an uninstall leaves in place (delete it by hand to remove
-everything):
+which an uninstall leaves in place:
 
 - Windows: `%APPDATA%\Silene`
 - macOS: `~/Library/Application Support/Silene`
 - Linux (`silene-desktop` from a checkout): `$XDG_DATA_HOME/silene` (or `~/.local/share/silene`)
+
+It holds the source credentials and the keys. To remove everything,
+erase it from Silene **before** uninstalling: *Remove Silene* in the
+console, then *Erase the data of this computer* (see
+[Removing Silene](#removing-silene)).
 
 At each start, a schema migration pending after an update runs behind a
 backup in `backups/` (decision I-12, as `silene run`); if it fails, the
@@ -581,6 +585,49 @@ Without a Chromium for Playwright (`python -m playwright install
 chromium`, from a machine that can reach its download host) the
 `tests/browser` suite is skipped; nothing else depends on it.
 
+## Removing Silene
+
+*Remove Silene* (`/admin/ui/retire`, *Retirer Silene*, spec V1 §13.4)
+lists, in this order, what to do before removing the program. Each step
+is also an admin API call (`/admin/v1/retirement/*`, SPECS §13.19);
+none touches the source.
+
+1. **Unpublish**: status `unpublished`, a new configuration revision.
+   Every public surface answers `503 unpublished`. This is not the
+   emergency suspension: there is nothing to resume, publishing again
+   goes through the assistant.
+2. **Revoke every partner key**, at once; administration keys stay.
+3. **Stop the synchronisations**: every job cancelled, and nothing
+   queued until *Resume*, across restarts. Backups still run.
+4. **Delete the copy** (mirror mode): the records Silene copied, in one
+   transaction. An OAI-PMH client receives a `deleted` header for each
+   identifier it could have been served, and for those alone (decision
+   I-7); a record never published leaves no trace.
+5. **Export**: the settings without secrets (a YAML file) and a full
+   backup (*Back up*, then download it from *Maintenance*).
+6. **Uninstall the program** and **erase the data**:
+   - desktop app: erase from Silene **first** (decision I-38), with the
+     typed word `ERASE` (or `EFFACER`): Silene stops, deletes its data
+     folder and closes; then uninstall (`msiexec /x`, or delete
+     `Silene.app` and forget its receipt). The erasure deletes only the
+     app's own folder (`%APPDATA%\Silene`, `~/Library/Application
+     Support/Silene`, `~/.local/share/silene`), and refuses, deleting
+     nothing, a folder set elsewhere with `SILENE_HOME`, a link or
+     junction inside it, or files Silene did not write;
+   - Linux server: `sudo /opt/silene/current/uninstall.sh --purge
+     --backup-to /root/silene-export` ([Uninstall](#uninstall));
+   - Docker Compose: `silene backup create` in the container first if
+     you want a copy (then copy it out of `/var/lib/silene/backups`),
+     `docker compose down`, then delete Silene's volume alone, `docker
+     volume rm <project>_silene-home` (`docker volume ls` names it).
+     Never `down --volumes`: it would also delete the volumes of the
+     other services, the example search engine's included.
+
+Until the data are erased they hold the source credentials and the
+keys: keep them, and the exports, as protected as the source itself.
+Silene cannot reach the copies others made: records harvested over
+OAI-PMH, caches, their backups. The page says so; tell your partners.
+
 ## Linux server: archive and systemd service
 
 The server archive installs Silene as a permanent systemd service
@@ -709,14 +756,39 @@ previous version too old to write it is named in the plan.
 ### Uninstall
 
 ```bash
-sudo /opt/silene/current/uninstall.sh          # keeps /var/lib/silene, /etc/silene and the account
-sudo /opt/silene/current/uninstall.sh --purge  # deletes them too
+sudo /opt/silene/current/uninstall.sh                     # keeps /var/lib/silene, /etc/silene and the account
+sudo /opt/silene/current/uninstall.sh --backup-to /root/silene-export   # the same, a backup exported first
+sudo /opt/silene/current/uninstall.sh --purge --backup-to /root/silene-export
+sudo /opt/silene/current/uninstall.sh --purge --no-backup # deletes them, nothing kept
 ```
 
 Without `--purge`, the configuration, the admin and API keys, the mirror
 and the backups stay; installing the archive again reuses them. API
-keys stop working while Silene is removed. Before `--purge`, keep a copy
-if needed: `sudo tar -C / -czf silene-data.tar.gz var/lib/silene etc/silene`.
+keys stop working while Silene is removed.
+
+`--backup-to DIR` runs `silene backup create` as `silene` first and
+copies the archive to `DIR` (root, `0700`; the file `0600`), outside
+`/opt/silene`, `/var/lib/silene` and `/etc/silene`; if the backup fails,
+nothing is removed. `--purge` asks for that choice: with a terminal it
+offers the export (`/root/silene-export` by default, `no` to skip); with
+`--yes` it refuses until `--backup-to DIR` or `--no-backup` is given.
+The backup holds no secret: source credentials are entered again after a
+restore; admin and API keys come back as hashes (with the same
+`SILENE_API_KEY_PEPPER`, if one is set).
+
+To restore it on a new install:
+
+```bash
+sudo ./install.sh --yes --enable
+sudo systemctl stop silene
+sudo install -o silene -g silene -m 0600 /root/silene-export/<name>.silene-backup /var/lib/silene/backups/
+sudo -u silene /opt/silene/current/bin/silene backup restore <name>.silene-backup
+sudo systemctl start silene
+```
+
+The publication comes back **suspended** (decisions I-19, I-33): check
+what came back, re-enter the source credentials, then resume it from the
+console.
 
 ### Build the archive
 

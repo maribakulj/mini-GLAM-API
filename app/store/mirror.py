@@ -499,6 +499,40 @@ class MirrorStore:
             self.purge(gen_id)
         return retired
 
+    def retire_all(self) -> dict[str, int]:
+        """Delete the copy: every source's records, in one transaction (spec V1 §13.4).
+
+        As :meth:`retire_source` for every source at once: a tombstone for
+        each identifier already served, and for it alone (I-7: a record
+        never served leaves no trace); the served list forgotten; every
+        generation built or being built retired, then purged. The
+        tombstones stay, so that harvesters learn of the deletions.
+        """
+        with self.write() as conn:
+            before = int(conn.execute("SELECT COUNT(*) FROM tombstones").fetchone()[0])
+            conn.execute(
+                "INSERT INTO tombstones (public_id, source_id, source_record_id, deleted_at) "
+                "SELECT public_id, source_id, source_record_id, ? FROM served_ids "
+                # ``WHERE true``: else SQLite reads ``ON`` as a join's.
+                "WHERE true ON CONFLICT (public_id) DO NOTHING",
+                (self.transaction_time,),
+            )
+            after = int(conn.execute("SELECT COUNT(*) FROM tombstones").fetchone()[0])
+            conn.execute("DELETE FROM served_ids")
+            conn.execute("DELETE FROM active_generation")
+            retired = [
+                int(r[0])
+                for r in conn.execute(
+                    "SELECT gen_id FROM generations WHERE state IN ('building', 'ready', 'active')"
+                )
+            ]
+            conn.executemany(
+                "UPDATE generations SET state = 'retired' WHERE gen_id = ?",
+                [(g,) for g in retired],
+            )
+        records = sum(self.purge(gen_id) for gen_id in retired)
+        return {"generations": len(retired), "records": records, "tombstones": after - before}
+
     def purge(self, gen_id: int, batch: int = PURGE_BATCH) -> int:
         """Delete a retired or failed generation's rows, in batches."""
         state = self.generation(gen_id).state

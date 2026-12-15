@@ -23,7 +23,7 @@ proposal under review; `SPECS.md` stays the specification in force.
 
 ### V1 conformity, lot L6: assistant and operations
 
-Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decisions I-9, I-31 to I-36.
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decisions I-7, I-9, I-31 to I-38.
 
 - **README no longer reads as Elasticsearch-only.** The introduction
   names the sources Silene reads today (Omeka S, OAI-PMH, files,
@@ -410,6 +410,64 @@ Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decisions I-9, I-31 to I-36.
     keyboard walk, the language and the simple-vocabulary tests. The
     qualification workflow runs the browser path against a real Omeka S
     4.2.1 and 4.1.1 before its destructive tests.
+- **Remove Silene (L6-g).** Spec V1 §13.4, INS-09, TST-22; decisions
+  I-7, I-38. Tests: `tests/security/test_v1_l6g_retrait.py` (on a real
+  `uvicorn`), `tests/security/test_v1_l6g_erasure.py`,
+  `tests/security/test_v1_l6g_uninstall.py`; the page joins the browser
+  axe, keyboard and language suites.
+  - *The page.* `/admin/ui/retire` (*Retirer Silene* / *Remove Silene*,
+    simple mode, in the navigation after *Maintenance*), French and
+    English: what is served now, then unpublish, revoke the partner
+    keys, stop the synchronisations, delete the copy, export, where the
+    data are kept (they hold the source credentials and the keys), what
+    Silene cannot reach (copies harvested by others), and the erasure.
+    Every action asks for a confirmation first. Admin API:
+    `/admin/v1/retirement`, `/unpublish`, `/revoke-keys`, `/stop-jobs`,
+    `/resume-jobs`, `/delete-mirror`, `/export-config`, `/erase`
+    (SPECS §13.19).
+  - *Unpublish.* Status `unpublished` through the one application path,
+    a new configuration revision (reason `unpublish`); unlike the
+    suspension, nothing to resume. Idempotent.
+  - *Revoke.* Every partner key at once, their sessions deleted, the
+    publication epoch moved on; administration keys stay.
+  - *Stop the synchronisations.* Every unfinished job cancelled (a job
+    cancelled while it validates is never activated), and no
+    synchronisation queued by the scheduler, the maintenance or an
+    operator (`409 jobs_halted`) until an explicit resume. The stop is
+    kept in the state database (migration 19, `jobs_halt`), so a restart
+    keeps it; backups still run, and the maintenance still retires
+    undeclared sources and suspends a stale publication.
+  - *Delete the copy.* The synchronisations stopped first, then the
+    whole mirror deleted in one transaction, with an OAI-PMH tombstone
+    for each identifier already served and for it alone (I-7); `409
+    no_mirror` in direct mode. Source declarations and the publication
+    status are kept.
+  - *Export.* The configuration as YAML without secrets, and a backup
+    (L6-c) from the page.
+  - *Erase (I-38).* Only in the desktop launcher, after the typed word
+    (`ERASE` or `EFFACER`): the server stops, the databases, the
+    instance lock and the log file are released, then the data folder is
+    deleted and the launcher exits (`0`, or `4` when it stopped midway,
+    with what is left). It deletes only `desktop_home_dir()`, and only
+    when it holds Silene's layout: a `SILENE_HOME` elsewhere, a link or
+    junction (the folder or anything in it), a mount point, a special
+    file or an entry Silene does not write is refused, nothing deleted
+    (`409 erase_refused`); every entry is checked again as it is
+    deleted, and links are never followed. On a server the page gives
+    the commands instead.
+  - *Server uninstaller.* `uninstall.sh --backup-to DIR` runs `silene
+    backup create` as `silene` and copies the archive out before
+    removing anything (a failed backup removes nothing); `--purge` now
+    needs `--backup-to DIR` or `--no-backup` (asked on a terminal,
+    refused with `--yes`) in place of the `tar` command it printed.
+  - *CI (only there).* `server-archive.yml`: `test-install.sh` exports on
+    uninstall and on `--purge`, `test-systemd.sh` publishes from a CSV,
+    uninstalls with an export (data kept, still served after the
+    reinstall), refuses `--purge` without a choice, purges with an
+    export, installs again and restores it: keys back, publication
+    suspended until resumed. `desktop-package.yml`: the MSI and `.pkg`
+    uninstall keeps the data, then a reinstall erases them from Silene
+    and the last uninstall leaves nothing.
 
 ### V1 conformity, lot L7: distribution
 

@@ -26,12 +26,14 @@ from app.admin_api.jobs import router as admin_jobs_router
 from app.admin_api.keys import router as admin_keys_router
 from app.admin_api.mapping import router as admin_mapping_router
 from app.admin_api.releases import router as admin_releases_router
+from app.admin_api.retirement import router as admin_retirement_router
 from app.admin_api.routes import router as admin_router
 from app.admin_ui.assistant_routes import router as admin_ui_assistant_router
 from app.admin_ui.dashboard_routes import router as admin_ui_dashboard_router
 from app.admin_ui.history_routes import router as admin_ui_history_router
 from app.admin_ui.maintenance_routes import router as admin_ui_maintenance_router
 from app.admin_ui.network_routes import router as admin_ui_network_router
+from app.admin_ui.retirement_routes import router as admin_ui_retirement_router
 from app.admin_ui.routes import router as admin_ui_router
 from app.admin_ui.setup_service import SetupDraftService
 from app.config.revisions import ServingLock
@@ -133,6 +135,7 @@ def build_scheduler() -> Scheduler:
         submit=_scheduled_submit,
         is_enabled=lambda: container.config_manager.config.mirror_mode,
         maintain=maintain_live,
+        is_halted=lambda: container.jobs.halted is not None,
     )
 
 
@@ -257,6 +260,8 @@ app.include_router(admin_imports_router)
 # /admin/v1/imports/{id}/proposal (lot L4-c): mapping proposal by sample.
 app.include_router(admin_mapping_router)
 app.include_router(admin_jobs_router)
+# /admin/v1/retirement (lot L6-g, §13.4, I-38): unpublish, revoke, stop, delete.
+app.include_router(admin_retirement_router)
 app.include_router(admin_ui_router)
 # /admin/ui (lot L6-d): the dashboard's seven zones.
 app.include_router(admin_ui_dashboard_router)
@@ -268,6 +273,8 @@ app.include_router(admin_ui_network_router)
 app.include_router(admin_ui_history_router)
 # /admin/ui/maintenance (lot L6-c): backups and restores.
 app.include_router(admin_ui_maintenance_router)
+# /admin/ui/retire (lot L6-g, I-38): the « Retirer Silene » page.
+app.include_router(admin_ui_retirement_router)
 # Sprint 28: public landing page at GET / + /about. Registered after the
 # admin routers so operator surfaces keep precedence on name-clashes.
 app.include_router(landing_router)

@@ -1053,13 +1053,13 @@ def _load_surfaces() -> None:
 
     The dashboard; the error catalogue (``errors.<code>``, decision I-35);
     the console's pages; the expert configuration; the public home page; the
-    simple assistant (lot L6-f).
+    simple assistant (lot L6-f); the « Retirer Silene » page (lot L6-g).
     """
-    from app.admin_ui.messages import assistant, console, errors, expert
+    from app.admin_ui.messages import assistant, console, errors, expert, retirement
     from app.dashboard import messages as dashboard
     from app.landing import messages as landing
 
-    for surface in (dashboard, errors, console, expert, landing, assistant):
+    for surface in (dashboard, errors, console, expert, landing, assistant, retirement):
         _merge(EN, surface.EN)
         _merge(FR, surface.FR)
 

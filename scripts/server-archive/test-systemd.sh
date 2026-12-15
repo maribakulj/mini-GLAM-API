@@ -25,7 +25,12 @@
 #     restore left pending (decisions I-19, I-33);
 #  5. upgrade to B with the service stopped (offline path), then
 #     --rollback: the pre-upgrade copy comes back, marked as restored;
-#  6. uninstall keeps the data, a reinstall reuses it, --purge removes it.
+#  6. a publication served from the mirror (a CSV synchronised); uninstall
+#     with an exported backup (`uninstall.sh --backup-to`, L6-g) keeps the
+#     data, a reinstall reuses it and still serves; --purge without a
+#     backup choice is refused, with --backup-to it exports then removes
+#     everything; a fresh install, the export restored: the keys are back
+#     and the publication is suspended until resumed (I-19, I-33).
 set -euo pipefail
 
 archive_a=$(readlink -f "$1")
@@ -113,6 +118,51 @@ conn.commit()
 }
 
 last_report() { find /var/lib/silene/backups -maxdepth 1 -name 'upgrade-*.json' | sort | tail -n 1; }
+
+config_set() {  # python statements on `cfg`, then PUT /admin/v1/config
+  admin GET /admin/v1/config >"$work/config.json"
+  /opt/silene/current/python/bin/python3 -I -c '
+import json, sys
+with open(sys.argv[1]) as f:
+    cfg = json.load(f)
+exec(sys.argv[2])
+with open(sys.argv[1], "w") as f:
+    json.dump(cfg, f)
+' "$work/config.json" "$1"
+  admin PUT /admin/v1/config "$(cat "$work/config.json")" >/dev/null
+}
+
+publication() { admin GET /admin/v1/publication | json_field "$1"; }
+
+publish_from_csv() {  # mirror mode, a CSV synchronised, publication private
+  local source job state=""
+  config_set "cfg['backend'] = {'type': 'mirror'}
+cfg['publication']['scope']['visibility'] = {'strategy': 'verified_public_surface',
+    'evidence': 'CI: records public by construction'}"
+  source=$(admin POST /admin/v1/imports '{"label": "ci", "kind": "csv_file"}' | json_field id)
+  job=$(printf 'id,title\nci-1,Carte de Cassini\nci-2,Plan de Paris\n' \
+    | curl -fsS --max-time 30 -X POST --data-binary @- \
+      -H "x-api-key: $(cat /var/lib/silene/data/bootstrap_admin.key)" \
+      "$base/admin/v1/imports/upload?source_id=$source&mode=replace" | json_field job_id)
+  for _ in $(seq 1 60); do
+    state=$(admin GET "/admin/v1/jobs/$job" | json_field state)
+    case "$state" in activated | failed | cancelled) break ;; esac
+    sleep 1
+  done
+  [ "$state" = activated ] || fail "the CSV synchronisation ended $state"
+  config_set "cfg['publication']['status'] = 'private'"
+  [ "$(publication status)" = private ] || fail "the publication does not serve"
+}
+
+exported_backup() {  # dir -> the one .silene-backup the uninstaller exported there
+  local found
+  found=$(find "$1" -maxdepth 1 -name '*.silene-backup' -type f)
+  if [ -z "$found" ] || [ "$(printf '%s\n' "$found" | wc -l)" != 1 ]; then
+    fail "no single backup exported to $1"
+  fi
+  [ "$(stat -c '%U %a' "$found")" = "root 600" ] || fail "$found: owner or mode"
+  printf '%s\n' "$found"
+}
 
 step "1. install $version_a --enable"
 "$src_a/install.sh" --yes --enable
@@ -237,9 +287,11 @@ no_restore_pending "the second rollback to $version_a"
 has_key before-upgrade || fail "key before-upgrade lost by the second rollback"
 if has_key after-offline-upgrade; then fail "the rollback did not put the pre-upgrade copy back"; fi
 
-step "6. uninstall keeps the data; reinstall reuses it; --purge removes it"
+step "6. a publication served from the mirror; uninstall with an export keeps the data"
+publish_from_csv
 key_hash=$(sha256sum /var/lib/silene/data/bootstrap_admin.key)
-/opt/silene/current/uninstall.sh --yes
+/opt/silene/current/uninstall.sh --yes --backup-to "$work/export-keep"
+exported_backup "$work/export-keep" >/dev/null
 [ ! -e /opt/silene ] || fail "/opt/silene is still there"
 [ ! -e /etc/systemd/system/silene.service ] || fail "the unit is still there"
 if curl -fsS --max-time 2 "$base/v1/livez" >/dev/null 2>&1; then fail "Silene still answers"; fi
@@ -247,10 +299,39 @@ if curl -fsS --max-time 2 "$base/v1/livez" >/dev/null 2>&1; then fail "Silene st
 "$src_a/install.sh" --yes --enable
 expect_state "$version_a" active
 has_key before-upgrade || fail "the reinstall did not reuse the data"
-"$src_a/uninstall.sh" --yes --purge
+[ "$(publication status)" = private ] || fail "the reinstall did not keep the publication"
+
+step "6b. --purge needs a backup choice; with --backup-to it exports, then removes everything"
+if "$src_a/uninstall.sh" --yes --purge; then fail "--purge without --backup-to nor --no-backup ran"; fi
+expect_state "$version_a" active
+"$src_a/uninstall.sh" --yes --purge --backup-to "$work/export-purge"
+exported=$(exported_backup "$work/export-purge")
 for path in /opt/silene /var/lib/silene /etc/silene /etc/systemd/system/silene.service; do
   [ ! -e "$path" ] || fail "$path is still there after --purge"
 done
 if getent passwd silene >/dev/null; then fail "the silene user is still there after --purge"; fi
+
+step "6c. reinstall, restore the export: keys back, publication suspended until resumed"
+"$src_a/install.sh" --yes --enable
+expect_state "$version_a" active
+if has_key before-upgrade; then fail "a fresh install already holds the old keys"; fi
+systemctl stop silene
+install -d -o silene -g silene -m 0700 /var/lib/silene/backups
+install -o silene -g silene -m 0600 "$exported" /var/lib/silene/backups/
+as_silene_cli backup restore "${exported##*/}" --json | tee "$work/restored.json"
+echo
+[ "$(json_field status <"$work/restored.json")" = restored ] || fail "the export was not restored"
+systemctl start silene
+expect_state "$version_a" active
+no_restore_pending "the restore of the export"
+has_key before-upgrade || fail "the restore did not bring the keys back"
+[ "$(publication status)" = suspended ] || fail "the restored publication is not suspended"
+[ "$(publication resume_status)" = private ] || fail "the restored publication would not resume as private"
+admin POST /admin/v1/publication/resume >/dev/null
+[ "$(publication status)" = private ] || fail "the resume did not serve again"
+"$src_a/uninstall.sh" --yes --purge --no-backup
+for path in /opt/silene /var/lib/silene /etc/silene; do
+  [ ! -e "$path" ] || fail "$path is still there after --purge --no-backup"
+done
 
 step "PASS: $version_a -> $version_b under systemd $(systemctl --version | head -n 1 | cut -d' ' -f2)"

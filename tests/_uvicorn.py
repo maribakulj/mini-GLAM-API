@@ -55,11 +55,15 @@ def raw_get(port: int, raw_path: str) -> tuple[int, Any]:
 
 
 @contextmanager
-def running_app(config: AppConfig, home: Path) -> Iterator[int]:
-    """Start ``uvicorn app.main:app`` on ``config``; yield its port."""
+def running_app(config: AppConfig | None, home: Path) -> Iterator[int]:
+    """Start ``uvicorn app.main:app`` on ``config``; yield its port.
+
+    ``None`` serves the configuration ``home`` already holds (a restart).
+    """
     home.mkdir(parents=True, exist_ok=True)
-    # The active revision is the configuration (decision I-31).
-    write_active_config(home, config)
+    if config is not None:
+        # The active revision is the configuration (decision I-31).
+        write_active_config(home, config)
     port = free_port()
     env = {
         **{k: v for k, v in os.environ.items() if k not in _HOME_PATH_VARS},

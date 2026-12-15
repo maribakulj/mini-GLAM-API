@@ -3,7 +3,9 @@ name: Server archive
 # Linux server archive (lot L7-a, decision D-6, TST-23): build
 # silene-server-<v>-linux-<arch>.tar.gz for x86_64 and aarch64, install it
 # offline in containers of the declared systems, and under a real systemd
-# on the runner (install, upgrade, rollback, uninstall). The same
+# on the runner (install, upgrade, rollback; uninstall with an exported
+# backup, with and without --purge, then the backup restored on a new
+# install, the publication suspended: lot L6-g). The same
 # containers run it in user mode, the Linux workstation path (decision
 # I-26): extracted by an ordinary account, no root, no Python. Nothing is
 # published here: the archives are workflow artifacts, which release.yml
@@ -140,7 +142,7 @@ jobs:
           name: server-archive-${{ matrix.arch }}
           path: dist/server-archive
 
-      - name: Install, upgrade, rollback and uninstall under systemd
+      - name: Install, upgrade, rollback, uninstall with export, purge and restore under systemd
         env:
           ARCH: ${{ matrix.arch }}
         run: |

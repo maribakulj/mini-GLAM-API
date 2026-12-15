@@ -26,6 +26,7 @@ SIGNED_IN_PAGES = (
     "/admin/ui/config",
     "/admin/ui/config/history",
     "/admin/ui/maintenance",
+    "/admin/ui/retire",
     "/admin/ui/network",
     "/admin/ui/mapping",
     "/admin/ui/keys",

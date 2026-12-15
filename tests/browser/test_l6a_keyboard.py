@@ -29,6 +29,7 @@ NAVIGATION = (
     "/admin/ui/network",
     "/admin/ui/keys",
     "/admin/ui/maintenance",
+    "/admin/ui/retire",
     "/admin/ui/help",
     # ... then the labelled expert group (L6-e) ...
     "/admin/ui/setup/backend",

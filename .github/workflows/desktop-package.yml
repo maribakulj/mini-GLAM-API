@@ -4,7 +4,9 @@ name: Desktop packaging
 # decisions D-6, I-24, I-25): Windows x64 MSI and macOS arm64 .pkg, built
 # by Briefcase 0.4.8, then installed and exercised on the same clean
 # runner (install, `selfcheck` with no Python on the PATH, headless launch,
-# assistant reachable on loopback, stop, uninstall). The `desktop` job of
+# assistant reachable on loopback, stop, uninstall keeping the data, then
+# reinstall and erase the data from Silene, lot L6-g, decision I-38, and
+# uninstall again: nothing left). The `desktop` job of
 # release.yml runs the same steps as a release gate; this workflow runs
 # them on the pull requests that touch the desktop app, and on demand.
 # No Linux desktop package: Linux is the server archive and the OCI image.
@@ -15,6 +17,8 @@ on:
     paths:
       - ".github/workflows/desktop-package.yml"
       - "app/desktop.py"
+      - "app/maintenance/erasure.py"
+      - "app/admin_api/retirement.py"
       - "app/auth/session_cookie.py"
       - "app/runtime_paths.py"
       - "app/update/**"

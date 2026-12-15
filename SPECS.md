@@ -772,6 +772,48 @@ mesuré le niveau C. `DELETE` retire l'acquittement (nouvelle révision) ;
 `409 conflict` s'il n'y en a pas, `400 support_level_refused` tant qu'une
 source de niveau C est servie.
 
+### 13.19 `/admin/v1/retirement` (retirer Silene)
+
+La page « Retirer Silene » (`/admin/ui/retire`, spec V1 §13.4, lot L6-g)
+et ces routes, clé d'administration requise. Aucune n'écrit dans la
+source.
+
+- `GET /admin/v1/retirement` : où en est chaque action (`publication`,
+  `keys` comptées par état, `jobs` avec `halted`, `mirror`), le type
+  d'installation (`desktop`, `server`, `other`), le dossier de données et
+  `erase` (`available`, `reason`).
+- `POST /admin/v1/retirement/unpublish` : statut `unpublished` par une
+  nouvelle révision de configuration (motif `unpublish`). Ce n'est pas la
+  suspension d'urgence : aucun statut n'est gardé pour reprendre
+  (`resume_status` nul) ; republier repasse par l'assistant. Idempotent.
+- `POST /admin/v1/retirement/revoke-keys` : toutes les clés partenaires
+  révoquées d'un coup, leurs sessions supprimées, l'époque de publication
+  avancée ; les clés d'administration restent.
+- `POST /admin/v1/retirement/stop-jobs` : tous les travaux non terminés
+  annulés, et plus aucune synchronisation lancée (planificateur,
+  maintenance, opérateur : `409 jobs_halted`) jusqu'à
+  `POST /admin/v1/retirement/resume-jobs`, y compris après un
+  redémarrage. Les sauvegardes restent possibles.
+- `POST /admin/v1/retirement/delete-mirror` : arrête d'abord les
+  synchronisations, puis supprime toute la copie en une transaction ;
+  chaque identifiant déjà servi, et lui seul, reçoit une notice de
+  suppression OAI-PMH (décision I-7). `409 no_mirror` hors mode miroir,
+  `409 jobs_running` si une synchronisation ne s'est pas arrêtée.
+- `GET /admin/v1/retirement/export-config` : la configuration active en
+  YAML, sans secret. La sauvegarde complète est `POST /admin/v1/backups`.
+- `POST /admin/v1/retirement/erase`, corps `{"confirm": "ERASE"}` (ou
+  `EFFACER`) : l'application de bureau seulement (décision I-38). `202`,
+  puis le lanceur arrête son serveur, efface son dossier de données et se
+  ferme. Refus sans rien effacer : `409 erase_unavailable` (pas le
+  lanceur de bureau), `400 erase_not_confirmed` (mot absent ou faux),
+  `409 erase_refused` avec `details.reason` (`not_desktop_home`,
+  `missing`, `symlink`, `not_a_directory`, `foreign_layout`,
+  `mount_point`, `special_file`) : le dossier n'est pas celui du bureau,
+  contient un lien ou autre chose que ce que Silene écrit.
+
+Sur un serveur, la page donne les commandes : `silene backup create`,
+puis `uninstall.sh --purge --backup-to DIR` (archive Linux).
+
 ---
 
 ## 14. Politique de dérive de schéma et erreurs de mapping
@@ -1343,6 +1385,12 @@ tant qu'une restauration préparée attend), `restart_unavailable` (aucun
 superviseur ne relancerait Silene) et `credentials_missing` (409 : les
 identifiants de la source manquent, comme après une restauration sur une
 autre installation).
+
+Retirer Silene (`/admin/v1/retirement`, §13.19, lot L6-g) ajoute :
+`jobs_halted` (409 : synchronisations arrêtées, à reprendre d'abord),
+`jobs_running` (409), `no_mirror` (409 : pas de copie hors mode miroir),
+`erase_unavailable` (409), `erase_not_confirmed` (400) et `erase_refused`
+(409, avec `details.reason`) ; un refus d'effacement n'efface rien.
 
 Les erreurs des connecteurs suivent une taxonomie fermée de sept sortes
 (`app/connectors/errors.py`, spec V1 §3.3) : accès refusé, non supporté,

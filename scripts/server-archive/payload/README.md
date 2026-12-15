@@ -72,10 +72,23 @@ when the upgrade copied or migrated it.
 
 ## Uninstall
 
+Before removing Silene, its console page *Remove Silene* unpublishes,
+revokes the partner keys, stops the synchronisations and deletes the
+copy (OAI-PMH clients receive a deletion notice for what they were
+served); then:
+
 ```sh
 sudo /opt/silene/current/uninstall.sh            # keeps /var/lib/silene and /etc/silene
-sudo /opt/silene/current/uninstall.sh --purge    # deletes them, and the silene account
+sudo /opt/silene/current/uninstall.sh --purge --backup-to /root/silene-export
+                                                 # exports a backup, then deletes them and the account
+sudo /opt/silene/current/uninstall.sh --purge --no-backup
 ```
+
+`--backup-to DIR` runs `silene backup create` first and copies the
+archive to `DIR`; if it fails, nothing is removed. `--purge` needs
+`--backup-to DIR` or `--no-backup` (it asks when run from a terminal).
+After a new install, `silene backup restore` puts the backup back, the
+publication suspended until you resume it (`INSTALL.md`, *Uninstall*).
 
 ## Workstation: user mode, no installation
 

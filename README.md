@@ -83,7 +83,9 @@ roadmap in early sprints are now in the codebase:
    installs them on a clean runner, runs ``silene selfcheck`` with no
    Python on the ``PATH``, launches them headless and reaches the setup
    assistant, then opens the real window on the one-time link
-   (``--webview-check``, decision I-28) before uninstalling. No Linux
+   (``--webview-check``, decision I-28) before uninstalling, which keeps
+   the data; then they install it again and erase the data from Silene
+   (*Remove Silene*, decision I-38) before the last uninstall. No Linux
    desktop package: a Linux workstation uses the server archive in user
    mode (decision I-26). Signing
    (SignPath for Windows, Developer ID for macOS) happens in dedicated
@@ -860,6 +862,13 @@ All admin routes require `x-api-key: <admin-key>`.
 | `POST /admin/v1/restart` | "Restart now": `202`, the server drains and exits 75, started again by its supervisor; `409 restart_unavailable` unless `SILENE_SUPERVISOR` is set (`systemd`, `container`) or the desktop launcher runs it |
 | `POST /admin/v1/publication/suspend` | Emergency suspension of every public surface (idempotent) |
 | `POST /admin/v1/publication/resume` | Restore the status in force before the suspension (`409` if not suspended) |
+| `GET  /admin/v1/retirement` | "Remove Silene" (spec V1 §13.4, lot L6-g): where each step stands (`publication`, partner `keys` by state, `jobs` with `halted`, `mirror`), the installation (`desktop`, `server`, `other`), the data directory, whether erasing is offered here (`erase.available`, `erase.reason`) |
+| `POST /admin/v1/retirement/unpublish` | Status `unpublished`, as a new configuration revision (reason `unpublish`); not the emergency suspension: nothing to resume, publishing again goes through the assistant. Idempotent |
+| `POST /admin/v1/retirement/revoke-keys` | Revoke every partner key at once (sessions deleted, publication epoch moved on); administration keys stay |
+| `POST /admin/v1/retirement/stop-jobs`, `/resume-jobs` | Cancel every unfinished job and queue no synchronisation (scheduler, maintenance, operator: `409 jobs_halted`) until resumed, across restarts; backups still run |
+| `POST /admin/v1/retirement/delete-mirror` | Stop the synchronisations, then delete the whole copy in one transaction: an OAI-PMH `deleted` header for each identifier already served, and for it alone (decision I-7); `409 no_mirror` outside mirror mode, `409 jobs_running` |
+| `GET  /admin/v1/retirement/export-config` | The active configuration as YAML, without secrets (the full backup is `POST /admin/v1/backups`) |
+| `POST /admin/v1/retirement/erase` | Desktop app only (decision I-38), `{"confirm": "ERASE"}` (or `EFFACER`): `202`, the launcher stops its server, erases its data directory and exits. Refusals erase nothing: `409 erase_unavailable`, `400 erase_not_confirmed`, `409 erase_refused` (`details.reason`: not the desktop directory, a link inside, files Silene did not write...) |
 | `GET  /admin/v1/dashboard` | The dashboard (spec V1 §13.1): `generated_at` and seven `zones` (`publication`, `source`, `collections`, `sync`, `usage`, `security`, `maintenance`), each with its `level` (the worst of its indicators) and `indicators`: `id`, `level` (`ok`, `conseil`, `incident`, `inconnu`), `message` (`<id>.<state>`, translated by the console), `measured_at` (`null` only when `inconnu`), `value`, `action` and its `href` |
 | `POST /admin/v1/support-level/acknowledgement` | Acknowledge a measured level C, `{"reason"}` (10 to 1000 characters): a new revision with `publication.level_override`, stamped with the source; `409 level_c_not_measured` unless the last check measured C |
 | `DELETE /admin/v1/support-level/acknowledgement` | Withdraw it (a new revision); `409 conflict` when there is none, `400 support_level_refused` while a C source is served |
@@ -950,6 +959,22 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   `POST /admin/v1/backups/upload`. The dashboard, the wizard and this
   page name the source **credentials to re-enter** after a restore (a
   backup never holds a secret).
+- `/admin/ui/retire` — **Remove Silene** (*Retirer Silene*, lot L6-g,
+  spec V1 §13.4), French and English, in the order to follow: what is
+  served now (publication, partner keys, synchronisations, copy);
+  *Unpublish* (status `unpublished`, a new revision, not a suspension);
+  *Revoke every partner key*; *Stop the synchronisations* (kept across
+  restarts, *Resume the synchronisations*); *Delete the copy* (a deletion notice for each
+  identifier already served, OAI-PMH clients learn of it; the source is
+  untouched); *Export* (the settings without secrets, a backup); where
+  the data are kept, with the warning that they hold the source
+  credentials and the keys, and what Silene cannot reach (copies
+  harvested by others, caches, their backups). Each action asks for a
+  confirmation first. Erasing the data: in the desktop app, a typed
+  word (`ERASE` or `EFFACER`) stops Silene, erases its data folder and
+  closes it (decision I-38); on a server, the page gives the commands
+  (`silene backup create`, `uninstall.sh --purge --backup-to DIR`).
+  The same actions are `/admin/v1/retirement/*`.
 - `/admin/ui/setup` — **setup**: screen 0 of the setup assistant
   below (the interface language, previewed for this browser only until
   *Make it the default* saves it in the active configuration; a local
@@ -1341,8 +1366,10 @@ scripts against fakes of `gh`, `cosign`, `skopeo` and `docker`.
 `scripts/server-archive/` builds and tests the Linux server archive:
 `build.sh` (also `make server-archive`), `test-install.sh` (offline
 install in a container: dry run, install, `selfcheck` without Python in
-`PATH`, `/v1/livez`, uninstall) and `test-systemd.sh` (install, upgrade,
-rollback and uninstall under systemd). The `server-archive` workflow runs
+`PATH`, `/v1/livez`, uninstall with an exported backup, `--purge`) and
+`test-systemd.sh` (install, upgrade, rollback, then uninstall with an
+exported backup, with and without `--purge`, and the backup restored on
+a new install: the publication comes back suspended). The `server-archive` workflow runs
 them for x86_64 and aarch64; `tests/security/test_v1_l7a_server_archive.py`
 pins the unit's hardening and the installer's guarantees.
 
@@ -1351,7 +1378,10 @@ them (lot L7-d): `install-test-windows.ps1` (per-user MSI) and
 `install-test-macos.sh` (`.pkg`) install the package, run the installed
 app's `--selfcheck` with no Python on the `PATH`, launch it `--headless`
 and probe the assistant with `probe.sh` (sign-in page, admin key, setup
-wizard, `/v1/livez`) before stopping and uninstalling it.
+wizard, `/v1/livez`) before stopping and uninstalling it; the uninstall
+keeps the data, then they install it again and erase the data from
+Silene (`POST /admin/v1/retirement/erase`, decision I-38) before the
+last uninstall.
 `tests/security/test_v1_l7d_desktop.py` pins the workflows (Briefcase
 targets, pinned runners, install test, preview names, no secret) and
 tests the launcher (selfcheck, headless, backup before migration, restore

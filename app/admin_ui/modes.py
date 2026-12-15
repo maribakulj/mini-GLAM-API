@@ -66,6 +66,7 @@ SIMPLE_NAV: tuple[NavLink, ...] = (
     NavLink("/admin/ui/network", "admin.nav.network", ("/admin/ui/network",)),
     NavLink("/admin/ui/keys", "admin.nav.keys", ("/admin/ui/keys",)),
     NavLink("/admin/ui/maintenance", "admin.nav.maintenance", ("/admin/ui/maintenance",)),
+    NavLink("/admin/ui/retire", "admin.nav.retire", ("/admin/ui/retire",)),
     NavLink("/admin/ui/help", "admin.nav.help"),
 )
 

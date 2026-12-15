@@ -301,7 +301,7 @@ def test_windows_install_test_covers_install_selfcheck_launch_and_uninstall() ->
     # The admin key never reaches a command line or the log.
     assert "api_key@$form" in text and "Write-Output $key" not in text
     # A clean runner, checked before installing.
-    assert text.index("not a clean runner") < text.index("'/i'")
+    assert text.index("not a clean runner") < text.index("Write-Output '== Install (msiexec /i")
 
 
 def test_macos_install_test_covers_install_selfcheck_launch_and_uninstall() -> None:
@@ -324,7 +324,7 @@ def test_macos_install_test_covers_install_selfcheck_launch_and_uninstall() -> N
         "uname -m",
     ):
         assert fragment in text, fragment
-    assert text.index("not a clean runner") < text.index('sudo installer -pkg "$pkg"')
+    assert text.index("not a clean runner") < text.index("install_pkg installer.log")
     probe = (SCRIPTS / "probe.sh").read_text(encoding="utf-8")
     for fragment in ("/admin/login", "/admin/ui/setup", "/v1/livez", 'api_key@-"'):
         assert fragment in probe, fragment

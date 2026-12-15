@@ -72,6 +72,11 @@ class RestartControl:
             return None
         return declared
 
+    def desktop_stopper(self) -> Callable[[], None] | None:
+        """What stops the desktop launcher's server, else ``None`` (decision I-38)."""
+        with self._lock:
+            return self._stopper if self._desktop else None
+
     @property
     def available(self) -> bool:
         return self._stopper is not None and self.supervisor() is not None

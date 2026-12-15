@@ -17,7 +17,11 @@
 #    one-time link to the setup wizard's form (I-28); a window that cannot
 #    open fails the test;
 # 6. uninstalls (bundle removed, receipt forgotten); the user data stay,
-#    as with every uninstall.
+#    as with every uninstall;
+# 7. installs again, launches headless on the kept data, and erases them
+#    from Silene (lot L6-g, decision I-38): a wrong confirmation word is
+#    refused, "ERASE" stops the server, deletes the data directory and
+#    the app exits 0; the last uninstall leaves nothing behind.
 #
 # Logs (installer, launcher.log, app output) go to $INSTALL_TEST_LOGS.
 # Written for the bash 3.2 of macOS.
@@ -71,6 +75,40 @@ run_bounded() {
 # The app's environment: no Python on PATH, no interpreter variables.
 no_python=(env -u PYTHONHOME -u PYTHONPATH -u PYTHONSTARTUP "PATH=$clean_path")
 
+install_pkg() {  # log name
+  sudo installer -pkg "$pkg" -target / -verbose | tee "$logs/$1"
+}
+
+uninstall_app() {  # the bundle removed, the receipt forgotten
+  local receipt
+  receipt=$(pkgutil --pkgs | grep -i 'silene' || true)
+  sudo rm -rf "$app"
+  if [ -n "$receipt" ]; then sudo pkgutil --forget "$receipt"; fi
+  [ ! -e "$app" ] || fail "$app still there"
+  if pkgutil --pkgs | grep -qi 'silene'; then fail "receipt still registered"; fi
+}
+
+wait_signin() {  # the headless app answers its sign-in page
+  local end=$((SECONDS + 180))
+  until [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/admin/login" || true)" = 200 ]; do
+    kill -0 "$app_pid" 2>/dev/null || fail "the app exited before answering"
+    [ "$SECONDS" -lt "$end" ] || fail "the sign-in page did not answer within 180 s"
+    sleep 1
+  done
+}
+
+erase_request() {  # word -> HTTP status of POST /admin/v1/retirement/erase
+  # The key goes through a private header file, never a command line.
+  local header status
+  header=$(mktemp)
+  printf 'x-api-key: %s\n' "$(tr -d '\r\n' <"$data/data/bootstrap_admin.key")" >"$header"
+  status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "@$header" \
+    -H 'content-type: application/json' --data "{\"confirm\": \"$1\"}" \
+    "http://127.0.0.1:$port/admin/v1/retirement/erase" || true)
+  rm -f "$header"
+  printf '%s\n' "$status"
+}
+
 mkdir -p "$logs"
 [ -f "$pkg" ] || fail "no package at $pkg"
 [ "$(uname -m)" = arm64 ] || fail "the runner is $(uname -m), not arm64"
@@ -79,7 +117,7 @@ mkdir -p "$logs"
 sw_vers | tee "$logs/os.txt"
 
 echo "== Install (sudo installer -pkg ... -target /)"
-sudo installer -pkg "$pkg" -target / -verbose | tee "$logs/installer.log"
+install_pkg installer.log
 receipts=$(pkgutil --pkgs | grep -i 'silene' || true)
 [ "$(printf '%s\n' "$receipts" | grep -c .)" = 1 ] || fail "expected one receipt, got: $receipts"
 pkgutil --files "$receipts" > "$logs/pkg-files.txt"
@@ -140,11 +178,39 @@ if grep -Eq 'setup-otp/[A-Za-z0-9_-]{16}' "$logs/webview-check.out" "$data/logs/
   fail "the one-time link reached a log"
 fi
 
-echo "== Uninstall"
-sudo rm -rf "$app"
-sudo pkgutil --forget "$receipts"
-[ ! -e "$app" ] || fail "$app still there"
-if pkgutil --pkgs | grep -qi 'silene'; then fail "receipt still registered"; fi
+echo "== Uninstall: the data stay"
+key_before=$(shasum -a 256 "$data/data/bootstrap_admin.key")
+uninstall_app
 # The data are the user's: an uninstall never deletes them.
 [ -s "$data/data/bootstrap_admin.key" ] || fail "uninstall removed the user data"
+
+echo "== Reinstall, then erase the data from Silene (I-38)"
+install_pkg installer-2.log
+"${no_python[@]}" SILENE_DESKTOP_HEADLESS=1 "$binary" --port "$port" > "$logs/app-erase.out" 2>&1 &
+app_pid=$!
+wait_signin
+[ "$(shasum -a 256 "$data/data/bootstrap_admin.key")" = "$key_before" ] ||
+  fail "the reinstall did not reuse the kept data"
+status=$(erase_request DELETE)
+[ "$status" = 400 ] || fail "a wrong confirmation word answered $status, not 400"
+[ -s "$data/data/bootstrap_admin.key" ] || fail "a refused erasure deleted something"
+status=$(erase_request ERASE)
+[ "$status" = 202 ] || fail "the erasure answered $status, not 202"
+end=$((SECONDS + 120))
+while kill -0 "$app_pid" 2>/dev/null && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
+if kill -0 "$app_pid" 2>/dev/null; then fail "the app did not exit within 120 s of the erasure"; fi
+status=0
+wait "$app_pid" || status=$?
+app_pid=
+cat "$logs/app-erase.out"
+[ "$status" = 0 ] || fail "the app exited with $status after the erasure"
+grep -q 'Silene erased its data' "$logs/app-erase.out" || fail "the app did not report the erasure"
+if [ -e "$data" ]; then
+  find "$data" >&2
+  fail "$data is still there after the erasure"
+fi
+
+echo "== Uninstall again: nothing left"
+uninstall_app
+[ ! -e "$data" ] || fail "$data came back"
 echo "macOS install test passed"

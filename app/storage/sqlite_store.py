@@ -355,6 +355,32 @@ class SQLiteStore:
             )
         return cur.rowcount > 0
 
+    def revoke_public_keys(self) -> list[str]:
+        """Revoke every partner (``public``) key not revoked yet, in one transaction.
+
+        Lot L6-g (spec V1 §13.4). Administration keys stay: the operator
+        keeps the console. Returns the labels revoked.
+        """
+        with self._connect() as conn:
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
+            labels = [
+                str(row["key_id"])
+                for row in conn.execute(
+                    "SELECT key_id FROM api_keys WHERE role = 'public' AND status != 'revoked' "
+                    "ORDER BY key_id"
+                )
+            ]
+            conn.execute(
+                "UPDATE api_keys SET status = 'revoked' WHERE role = 'public' "
+                "AND status != 'revoked'"
+            )
+            conn.execute(
+                "DELETE FROM ui_sessions WHERE key_id IN "
+                "(SELECT key_id FROM api_keys WHERE role = 'public')"
+            )
+        return labels
+
     def set_key_status_by_secret(self, secret: str, status: str) -> bool:
         """Flip the status row identified by its raw key value (hashed for lookup).
 

@@ -403,6 +403,8 @@ class Container:
                     JobRepository(lambda: self._state.store),
                     factories={"mirror_sync": self._sync_task, "backup": self._backup_task},
                     config_revision=lambda: self._state.config_revision,
+                    # Stopped by "stop the synchronisations" (L6-g); backups run.
+                    haltable={"mirror_sync"},
                 )
                 self._jobs = current
             return current

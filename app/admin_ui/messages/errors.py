@@ -333,6 +333,20 @@ EN: dict[str, str] = {
     "errors.credentials_missing": (
         "The source's credentials are not on this installation. Enter them again before publishing."
     ),
+    # Removing Silene (lot L6-g)
+    "errors.jobs_halted": (
+        "The synchronisations are stopped. Resume them on the page « Remove Silene » first."
+    ),
+    "errors.jobs_running": "A task is still stopping. Try again in a moment.",
+    "errors.no_mirror": "Silene reads your catalogue directly: it keeps no copy to delete.",
+    "errors.erase_unavailable": (
+        "Only the desktop app erases its data. On a server, whoever runs it erases it."
+    ),
+    "errors.erase_not_confirmed": "Type the confirmation word exactly as shown to erase.",
+    "errors.erase_refused": (
+        "Erasing is refused: the data directory is not one Silene can erase safely. Nothing "
+        "was erased."
+    ),
 }
 
 FR: dict[str, str] = {
@@ -712,5 +726,23 @@ FR: dict[str, str] = {
     "errors.credentials_missing": (
         "Les identifiants de la source ne sont pas sur cette installation. Ressaisissez-les "
         "avant de publier."
+    ),
+    # Retirer Silene (lot L6-g)
+    "errors.jobs_halted": (
+        "Les synchronisations sont arrêtées. Reprenez-les d'abord depuis la page « Retirer "
+        "Silene »."
+    ),
+    "errors.jobs_running": "Une tâche est encore en train de s'arrêter. Réessayez dans un instant.",
+    "errors.no_mirror": (
+        "Silene lit directement votre catalogue : il n'en garde aucune copie à supprimer."
+    ),
+    "errors.erase_unavailable": (
+        "Seule l'application de bureau efface ses données. Sur un serveur, la personne qui le "
+        "gère les efface."
+    ),
+    "errors.erase_not_confirmed": "Tapez le mot de confirmation exactement comme indiqué.",
+    "errors.erase_refused": (
+        "Effacement refusé : le répertoire de données n'est pas un répertoire que Silene peut "
+        "effacer sans risque. Rien n'a été effacé."
     ),
 }

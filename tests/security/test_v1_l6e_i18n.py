@@ -77,6 +77,7 @@ SIMPLE_PAGES = (
     "/admin/ui/network",
     "/admin/ui/keys",
     "/admin/ui/maintenance",
+    "/admin/ui/retire",
     "/admin/ui/help",
 )
 EXPERT_PAGES = (

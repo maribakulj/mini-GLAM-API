@@ -13,7 +13,10 @@
 #  3. `silene selfcheck` as silene with a PATH that holds no Python;
 #  4. `silene run` as silene answers on /v1/livez and /admin/login;
 #  5. a second install.sh --yes is a no-op;
-#  6. uninstall.sh --yes keeps the data, --purge removes everything.
+#  6. uninstall.sh --yes --backup-to exports a backup (`silene backup
+#     create`, L6-g) and keeps the data; --purge without a backup choice
+#     is refused; --purge --backup-to exports with the extracted archive's
+#     own program (the installed one is gone), then removes everything.
 set -euo pipefail
 # shellcheck disable=SC1091 # /etc/os-release is read on the tested host
 os_name() { (. /etc/os-release && echo "$PRETTY_NAME"); }
@@ -101,14 +104,28 @@ key_before=$(sha256sum /var/lib/silene/data/bootstrap_admin.key)
 "$src/install.sh" --yes
 [ "$(sha256sum /var/lib/silene/data/bootstrap_admin.key)" = "$key_before" ] || fail "the admin key changed"
 
-step "uninstall keeps the data"
-/opt/silene/current/uninstall.sh --yes
+exported() {  # dir: one .silene-backup (a zip archive), root's, 0600
+  local found
+  found=$(find "$1" -maxdepth 1 -name '*-uninstall.silene-backup' -type f)
+  [ -n "$found" ] || fail "no backup exported to $1"
+  [ "$(stat -c '%U %a' "$found")" = "root 600" ] || fail "$found: owner or mode"
+  [ "$(head -c 2 "$found")" = PK ] || fail "$found is not an archive"
+}
+
+step "uninstall with an exported backup keeps the data"
+/opt/silene/current/uninstall.sh --yes --backup-to "$work/export-keep"
+exported "$work/export-keep"
 [ ! -e /opt/silene ] || fail "/opt/silene is still there"
 [ -f /var/lib/silene/data/bootstrap_admin.key ] || fail "the data was not kept"
 getent passwd silene >/dev/null || fail "the silene user was removed without --purge"
 
-step "uninstall --purge removes everything"
-"$src/uninstall.sh" --yes --purge
+step "uninstall --purge needs a backup choice"
+if "$src/uninstall.sh" --yes --purge; then fail "--purge without --backup-to nor --no-backup ran"; fi
+[ -f /var/lib/silene/data/bootstrap_admin.key ] || fail "the refused --purge deleted the data"
+
+step "uninstall --purge --backup-to exports, then removes everything"
+"$src/uninstall.sh" --yes --purge --backup-to "$work/export-purge"
+exported "$work/export-purge"
 for path in /opt/silene /var/lib/silene /etc/silene; do
   [ ! -e "$path" ] || fail "$path is still there after --purge"
 done
