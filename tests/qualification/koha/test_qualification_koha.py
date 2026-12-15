@@ -265,13 +265,19 @@ class Recorder(httpx.BaseTransport):
     def __init__(self) -> None:
         self.inner = httpx.HTTPTransport()
         self.requests: list[tuple[str, dict[str, str]]] = []
-        # Raise at the n-th ListRecords request (the resume test).
+        # Raise at the n-th ListRecords request that follows a resumption
+        # token (the resume test): the format samples, one page each and
+        # as many as Koha's order makes it read, are not counted.
         self.crash_at: int | None = None
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         params = dict(request.url.params)
         self.requests.append((request.url.path, params))
-        if self.crash_at is not None and params.get("verb") == "ListRecords":
+        if (
+            self.crash_at is not None
+            and params.get("verb") == "ListRecords"
+            and "resumptionToken" in params
+        ):
             self.crash_at -= 1
             if self.crash_at == 0:
                 self.crash_at = None
@@ -563,10 +569,21 @@ def test_a_full_synchronisation_stores_exactly_what_koha_serves(
     qual_facts["full_seconds"] = round(time.monotonic() - started, 2)
     qual_facts["full_counters"] = dict(job.counters)
     asked = silene.recorder.asked()
-    # Read in the MARCXML format without items, chosen by namespace.
-    # Koha announces it first: no format with items is even sampled.
+    # Read in the MARCXML format without items, chosen by namespace: the
+    # MARCXML formats are sampled one page each in the order Koha announces
+    # them, until one carries no item field, then that one is harvested.
+    # Written reason for not asserting [PREFIX, PREFIX] (the assertion of
+    # 979574f): the order of ListMetadataFormats is that of a Perl hash
+    # (the ``format`` map of OAI-PMH:ConfFile) and changes from one Koha
+    # process to the next. marcxml came first locally, marc21 first in
+    # qualification run 49667675058. A format with items is then sampled
+    # (one page, never stored: the canary tests prove it) and passed over.
     formats = [p["metadataPrefix"] for p in asked if "metadataPrefix" in p]
-    assert formats == [PREFIX, PREFIX], formats  # the sample, then the harvest
+    marc = {f.prefix for f in koha.marc_formats(source.client, OAI_URL)}
+    assert formats[-2:] == [PREFIX, PREFIX], formats  # its sample, then the harvest
+    assert set(formats[:-2]) <= marc - {PREFIX}, formats  # one page of each passed over
+    assert len(formats[:-2]) == len(set(formats[:-2])), formats
+    qual_facts["formats_sampled"] = formats[:-1]
     tokens = [p["resumptionToken"] for p in asked if "resumptionToken" in p]
     assert tokens and len(tokens) == len(set(tokens))
     qual_facts["pages"] = len(tokens) + 1
@@ -646,9 +663,9 @@ def test_records_of_the_other_flavour_stop_the_run(
 def test_an_interrupted_run_resumes_at_its_checkpoint(
     silene: Silene, instance: Instance, source: Source, qual_facts: dict[str, Any]
 ) -> None:
-    # One ListRecords samples the format (choose_prefix); the run dies at
-    # its third page, two pages written.
-    silene.recorder.crash_at = 4
+    # The run dies at its third page, two pages written (the format
+    # samples of choose_prefix are first pages and are not counted).
+    silene.recorder.crash_at = 2
     job = silene.executor.submit("mirror_sync", silene.source_id, {**silene.params, "mode": "full"})
     with pytest.raises(_Crash):
         silene.executor.run_next()
