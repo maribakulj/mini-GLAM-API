@@ -322,18 +322,36 @@ def _omeka_item(doc: Any) -> bool:
     return "o:Item" in kinds and isinstance(doc.get("@context"), str)
 
 
+def _cut_list(body: bytes) -> tuple[bool, Any]:
+    """``(is a JSON list, its first element or None)`` of a body cut short."""
+    text = body.decode("utf-8", errors="ignore").lstrip()
+    if not text.startswith("["):
+        return False, None
+    try:
+        first, _end = json.JSONDecoder().raw_decode(text[1:].lstrip())
+    except ValueError:
+        return True, None
+    return True, first
+
+
 def detect_omeka_s(resp: Response) -> Finding | None:
     """``/api/items``: a JSON list of items, and the ``Omeka-S-Version`` header.
 
     Both make a confirmation: the list's structure (or an empty list) and
     the version Omeka S sends with every API answer. Items without the
-    header make it probable.
+    header make it probable. A list the probe had to cut (its body cap) is
+    judged on its first item; when even that one was cut, on the header.
     """
+    version = resp.headers.get("omeka-s-version", "").strip() or None
     doc = _json(resp)
+    if doc is None and len(resp.body) >= _MAX_BODY_BYTES:
+        is_list, first = _cut_list(resp.body)
+        if is_list and first is None:
+            return Finding("omeka-s", "confirmed", version) if version is not None else None
+        doc = [first] if is_list else None
     if not isinstance(doc, list):
         return None
     structural = bool(doc) and all(_omeka_item(d) for d in doc)
-    version = resp.headers.get("omeka-s-version", "").strip() or None
     if version is not None and (structural or not doc):
         return Finding("omeka-s", "confirmed", version)
     if structural:

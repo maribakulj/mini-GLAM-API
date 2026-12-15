@@ -6,9 +6,14 @@ by :func:`app.sync.omeka.flatten_item`), then kept in memory for the
 request only: it is never written to the store, logged or persisted.
 
 * target 100 records, at most :data:`MAX_LIMIT`;
+* one deadline, :data:`MAX_SECONDS`, for the whole sample: every request
+  of it, and every ``Retry-After`` wait (a wait that would end past it is
+  not waited: ``503 backend_unavailable``);
 * OAI-PMH: ``ListRecords`` pages until the sample is full, at most
   :data:`MAX_PAGES` pages;
-* Omeka S: the public items, by page, until the sample is full;
+* Omeka S: the public items, by page, until the sample is full; then the
+  public item sets and the classes these items refer to, asked for by id
+  (never the whole list of item sets);
 * a file source has no stored file to read (its upload is removed once
   its job ends): ``409 sample_unavailable``.
 
@@ -58,7 +63,12 @@ def _unavailable(kind: str) -> AppError:
 
 
 def _oai(
-    client: httpx.Client, params: dict[str, Any], limit: int, sleep: Callable[[float], None]
+    client: httpx.Client,
+    params: dict[str, Any],
+    limit: int,
+    sleep: Callable[[float], None],
+    deadline: float,
+    clock: Callable[[], float],
 ) -> list[tuple[str, dict[str, Any]]]:
     from app.sync.harvest import harvest_pages
     from app.sync.task import _oai_parser
@@ -74,6 +84,8 @@ def _oai(
         ),
         sleep=sleep,
         max_seconds=MAX_SECONDS,
+        deadline=deadline,
+        clock=clock,
     )
     for count, page in enumerate(pages, start=1):
         out.extend(page.upserts)
@@ -83,24 +95,26 @@ def _oai(
 
 
 def _omeka(
-    client: httpx.Client, params: dict[str, Any], limit: int, sleep: Callable[[float], None]
+    client: httpx.Client,
+    params: dict[str, Any],
+    limit: int,
+    sleep: Callable[[float], None],
+    deadline: float,
+    clock: Callable[[], float],
 ) -> list[tuple[str, dict[str, Any]]]:
     from app.sync import omeka
 
     url = str(params["url"])
-    kwargs: dict[str, Any] = {"sleep": sleep, "max_seconds": MAX_SECONDS}
-    vocabulary = omeka.Vocabulary(
-        item_sets=omeka.public_item_sets(client, url, **kwargs),
-        classes=omeka.resource_classes(client, url, **kwargs),
-    )
-    out: list[tuple[str, dict[str, Any]]] = []
+    kwargs: dict[str, Any] = {"sleep": sleep, "deadline": deadline, "clock": clock}
+    items: list[dict[str, Any]] = []
     # A page no larger than the sample needs (and than a sync page).
     per_page = min(omeka.PAGE_SIZE, max(limit, 20))
-    pages = omeka.item_pages(client, url, vocabulary, per_page=per_page, **kwargs)
-    for _position, items in pages:
-        out.extend(items)
-        if len(out) >= limit:
+    for page in omeka.raw_item_pages(client, url, per_page=per_page, **kwargs):
+        items.extend(page)
+        if sum(1 for item in items if omeka.is_public(item)) >= limit:
             break  # nothing more is requested
+    vocabulary = omeka.referenced_vocabulary(client, url, items, **kwargs)
+    out = [f for f in (omeka.flatten_item(item, vocabulary) for item in items) if f is not None]
     return out[:limit]
 
 
@@ -111,6 +125,7 @@ def sample_source(
     *,
     client_factory: Callable[[], httpx.Client] | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
 ) -> Sample:
     """Read up to ``limit`` records of a pulled source described by job ``params``.
 
@@ -129,5 +144,6 @@ def sample_source(
     if not params.get("url"):
         raise _unavailable(kind)
     factory = client_factory or default_client
+    deadline = clock() + MAX_SECONDS
     with factory() as client:
-        return Sample(kind, reader(client, params, limit, sleep))
+        return Sample(kind, reader(client, params, limit, sleep, deadline, clock))

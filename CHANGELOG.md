@@ -31,8 +31,9 @@ MAP-02, MAP-04). Tests: `tests/security/test_v1_l4_omeka.py`,
   URL of an Omeka S site, read anonymously through its REST API
   (`app/sync/omeka.py`). Items are paged with `page`/`per_page` sorted
   by id (Omeka S ignores `offset`/`limit`, found on a real instance),
-  every page must carry `Omeka-S-Total-Results`, and a count that moves
-  during the read fails it (`409 source_changed`). A synchronisation is
+  every page must carry `Omeka-S-Total-Results`, and a read whose pages
+  do not add up to it fails (`409 source_changed`; see the review fixes
+  below for withdrawals). A synchronisation is
   `full` or `rebuild` only (`400 full_only`: Omeka S does not date its
   deletions). Only public values are read; `o:title`, which can show a
   private first title, links to other resources, media and thumbnails
@@ -111,6 +112,34 @@ MAP-02, MAP-04). Tests: `tests/security/test_v1_l4_omeka.py`,
   operator's approvals optionally, so rules and approvals apply as one
   candidate. INSTALL.md: installing Silene locally in front of an
   Omeka S site.
+- **L4 review fixes.** A full Omeka S run never withdraws a record still
+  public at the source: an item deleted during the read shifts the next
+  pages and one item went unread; each published record a run did not
+  read is now asked for again by id (`id[]=`, 50 per request, found on
+  Omeka S 4.1.1 and 4.2.1) before activation, and one the API still
+  shows anonymously joins the new generation (at most 100,000 checked
+  within an hour, else the run fails and withdraws nothing; a resumed
+  run does not read its pages again). The item read no longer fails when
+  the count moves (busy sites); it still fails when its pages do not add
+  up to the last count, and the item sets and classes must not move.
+  Omeka S values are read by their shape (`@id`: a URI, `@value`: a
+  literal), so Custom Vocab URIs, Value Suggest free text and
+  `valuesuggestall:` values are no longer dropped; any value with a
+  `value_resource_id` still is. Detection probes `/api/items?per_page=1`
+  (Omeka ignores `limit`) and judges a list cut at the probe's 256 KiB
+  cap on its first item, or on `Omeka-S-Version` when that item was cut.
+  A mapping sample has one 120 s deadline for all its requests and
+  `Retry-After` waits, and reads only the item sets and classes its
+  items refer to, by id. An `omeka_s` source's address is normalised
+  (`…/api`, `…/api/items` cut back) and refused with credentials, a
+  query string or a fragment (`422` admin API, `400` imports page).
+  `SPECS.md` §24.2 documents `backend_unavailable` as `502` for a
+  source read by an import or a sample. The qualification workflow also
+  runs on changes to the sync, the store, the mapping, the mirror
+  adapter, the public API and the Omeka S assistant. The recorded-fixture
+  tests now assert what Omeka S hides anonymously (a private value,
+  media, link or item set absent from the answer) instead of a canary
+  those answers never held.
 
 ### V1 conformity, lot L3: the store Silene owns
 

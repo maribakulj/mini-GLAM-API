@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -66,18 +66,38 @@ def _item(oid: int, title: str = "", **extra: Any) -> dict[str, Any]:
 
 
 class Omeka:
-    """An Omeka S API answering ``page``/``per_page`` with its total, in id order."""
+    """An Omeka S API answering ``page``/``per_page`` with its total, in id order.
 
-    def __init__(self, items: list[dict[str, Any]]) -> None:
+    Like Omeka S 4.1 and 4.2, it filters on ``id[]``.
+    """
+
+    def __init__(
+        self,
+        items: list[dict[str, Any]],
+        item_sets: list[dict[str, Any]] | None = None,
+        classes: list[dict[str, Any]] | None = None,
+    ) -> None:
         self.items = items
+        self.item_sets = item_sets or []
+        self.classes = classes or []
         self.requests: list[tuple[str, dict[str, str]]] = []
+        self.on_request: Callable[[httpx.Request], httpx.Response | None] | None = None
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         params = dict(request.url.params)
         path = request.url.path.removeprefix("/s/api/")
         self.requests.append((path, params))
         assert "key_identity" not in params and "authorization" not in request.headers
-        pool = {"items": self.items, "item_sets": [], "resource_classes": []}[path]
+        if self.on_request is not None:
+            answer = self.on_request(request)
+            if answer is not None:
+                return answer
+        pool = {"items": self.items, "item_sets": self.item_sets, "resource_classes": self.classes}[
+            path
+        ]
+        ids = request.url.params.get_list("id[]")
+        if ids:
+            pool = [r for r in pool if str(r["o:id"]) in ids]
         ordered = sorted(pool, key=lambda r: r["o:id"])
         per_page = int(params.get("per_page", "25"))
         start = (int(params.get("page", "1")) - 1) * per_page
@@ -149,6 +169,83 @@ def test_an_omeka_sample_stops_at_its_limit() -> None:
     )
     assert [rid for rid, _doc in found.records] == ["1", "2", "3", "4", "5"]
     assert [p for p, _q in source.requests if p == "items"] == ["items"]
+
+
+def test_an_omeka_sample_reads_only_the_item_sets_its_items_refer_to() -> None:
+    source = Omeka(
+        [
+            _item(1, "Vue", **{"o:item_set": [{"o:id": 7}], "o:resource_class": {"o:id": 23}}),
+            _item(2, "Carte", **{"o:item_set": [{"o:id": 7}, {"o:id": 8}]}),
+        ],
+        item_sets=[_item(i, f"Fonds {i}") for i in range(1, 60)],
+        classes=[{"o:id": 23, "o:term": "dctype:Image"}, {"o:id": 24, "o:term": "dctype:Text"}],
+    )
+    found = sample_source(
+        "omeka_s", {"url": BASE}, 5, client_factory=source.client, sleep=lambda _s: None
+    )
+    docs = dict(found.records)
+    assert docs["1"]["collection"] == "Fonds 7" and docs["1"]["resource_class"] == "dctype:Image"
+    assert docs["2"]["item_sets"] == ["7", "8"]
+    asked = [(path, q) for path, q in source.requests if path != "items"]
+    # By id, in one request each: never the whole list of item sets.
+    assert [path for path, _q in asked] == ["item_sets", "resource_classes"]
+    assert all("id[]" in q for _path, q in asked)
+
+
+def test_one_deadline_bounds_the_whole_omeka_sample(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Items, then item sets, then classes: one time budget for all of them."""
+    monkeypatch.setattr(sampling, "MAX_SECONDS", 120.0)
+    now = [0.0]
+    source = Omeka(
+        [_item(1, "Vue", **{"o:item_set": [{"o:id": 7}], "o:resource_class": {"o:id": 23}})],
+        item_sets=[_item(7, "Fonds")],
+        classes=[{"o:id": 23, "o:term": "dctype:Image"}],
+    )
+
+    def slow(_request: httpx.Request) -> None:
+        now[0] += 70.0
+
+    source.on_request = slow
+    with pytest.raises(AppError) as exc:
+        sample_source(
+            "omeka_s",
+            {"url": BASE},
+            5,
+            client_factory=source.client,
+            sleep=lambda _s: None,
+            clock=lambda: now[0],
+        )
+    assert exc.value.code == "backend_unavailable"
+    assert [path for path, _q in source.requests] == ["items", "item_sets"]
+
+
+@pytest.mark.parametrize("kind", ["omeka_s", "oaipmh"])
+def test_a_retry_after_past_the_sample_deadline_is_not_waited(
+    kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sampling, "MAX_SECONDS", 120.0)
+    now = [0.0]
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        now[0] += seconds
+
+    def busy(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, headers={"Retry-After": "100"})
+
+    with pytest.raises(AppError) as exc:
+        sample_source(
+            kind,
+            {"url": BASE if kind == "omeka_s" else OAI_URL, "parser": "dc"},
+            5,
+            client_factory=lambda: httpx.Client(transport=httpx.MockTransport(busy)),
+            sleep=sleep,
+            clock=lambda: now[0],
+        )
+    assert (exc.value.code, exc.value.status_code) == ("backend_unavailable", 503)
+    # The first wait fits in the budget; the second would end past it.
+    assert waits == [100.0]
 
 
 def test_an_oai_sample_stops_at_its_limit() -> None:

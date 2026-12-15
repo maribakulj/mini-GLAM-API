@@ -747,18 +747,32 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   Silene does **not** ship native connectors for those products — it
   reads the OAI-PMH / MARC / LIDO / EAD / CSV exports they already
   expose, and reads Omeka S directly. Ten importer kinds are available:
-  - **Omeka S — REST API** (lot L4-b): the source's base URL (the
-    site, or its `/api`). Silene reads the public items anonymously,
+  - **Omeka S — REST API** (lot L4-b): the installation's address
+    (a trailing `/api` or `/api/items` is cut back; an address with
+    credentials, a query string or a fragment is refused: `422` from
+    the admin API, `400` from the imports page; nothing is fetched).
+    Silene reads the public items anonymously,
     page by page (`page`/`per_page`; Omeka ignores `offset`/`limit`),
     with the public item sets and resource classes. It never reads
     `o:title` (it can show a private first title), private values,
-    links to other resources, media or thumbnails: the title comes
-    from the public `dcterms:title` values. Omeka S does not date its
-    deletions, so a source runs `full` or `rebuild` only
-    (`incremental` answers `400 full_only`), and a read whose item
-    count moves answers `409 source_changed` (a shifted page would
-    miss a record): run it again. Silene never forwards a search to
-    Omeka S, whose full-text search reveals private values exist.
+    links to other resources (any value with a `value_resource_id`),
+    media or thumbnails: the title comes from the public
+    `dcterms:title` values. Other values are read by their shape,
+    whatever module made them (Custom Vocab, Value Suggest...): an
+    `@id` is a URI (its label, else the URI), an `@value` a literal.
+    Omeka S does not date its deletions, so a source runs `full` or
+    `rebuild` only (`incremental` answers `400 full_only`). An item
+    deleted while a run reads shifts the next pages and one item is
+    not read: before withdrawing anything, a full run asks again, by
+    id (`id[]=`, 50 per request), for each published record it did not
+    read; one the API still shows anonymously is kept, the others are
+    withdrawn (at most 100,000 checked, within an hour; past that the
+    run fails and withdraws nothing). An item not yet published that a
+    shifted page skipped appears at the next run. A read whose pages do
+    not add up to the count the API announces, or whose item sets or
+    classes move while read, answers `409 source_changed`: run it
+    again. Silene never forwards a search to Omeka S, whose full-text
+    search reveals private values exist.
   - **OAI-PMH — Dublin Core** (S22): universal SIGB/OAI protocol.
   - **OAI-PMH — LIDO** (S24): same protocol with the LIDO museum
     metadata prefix. Maps into the museum schema profile.
@@ -788,8 +802,10 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
 
   **Mapping proposal** (lot L4-c, spec V1 §7.1-7.2):
   `POST /admin/v1/imports/{id}/proposal` reads a bounded sample of an
-  OAI-PMH or Omeka S source (100 records, up to 500; nothing is stored,
-  logged or kept), describes every field path (types, presence, absent /
+  OAI-PMH or Omeka S source (100 records, up to 500, within 120 seconds
+  for the whole sample, `Retry-After` waits included; of Omeka S, only
+  the item sets and classes the sampled items refer to, by id; nothing
+  is stored, logged or kept), describes every field path (types, presence, absent /
   empty / `null`, cardinality, distinct values, examples, date, URI,
   ARK, ISBN, ISSN, DOI and language-code patterns; a record outside the
   declared visibility or every collection is neither profiled nor shown)

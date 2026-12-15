@@ -201,12 +201,16 @@ thumbnails. It never forwards a search to Omeka S.
 
 **Copies.** An Omeka S site is always copied in full: its API does not
 date deletions, so an item gone from the site (deleted or made private)
-is withdrawn by the next full copy. Silene copies the site again at
+is withdrawn by the next full copy, once Silene has asked the site for
+it by its id and the site no longer shows it (an item a page shift made
+it miss is kept, never withdrawn). Silene copies the site again at
 least once a day (`mirror.visibility_max_age_hours`, 24 h at most); if no
 copy succeeds in time, the publication is suspended rather than served
-out of date. A copy whose reading of the site cannot be trusted (the
-site changed while Silene read it, for instance) stops with an explicit
-error such as `source_changed` and changes nothing already published:
+out of date. Items added or removed during a copy do not stop it. A
+copy whose reading of the site cannot be trusted (pages that do not add
+up to the total the site announces, item sets changed during the read,
+too many items to check one by one) stops with an explicit error such as
+`source_changed` and changes nothing already published:
 run it again (*Run the copy*). Changing the information to show
 later copies the site again before the API answers.
 

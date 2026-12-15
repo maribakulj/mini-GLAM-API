@@ -852,6 +852,13 @@ async def imports_add(request: Request) -> Response:
         )
     if kind not in _ALLOWED_KINDS:
         return _render_imports(request, error="Unknown importer kind.", status_code=400)
+    if kind == "omeka_s":
+        from app.sync.omeka import installation_url
+
+        try:
+            url = installation_url(url)
+        except AppError as exc:
+            return _render_imports(request, error=exc.message, status_code=400)
     if schema_profile not in _ALLOWED_PROFILES:
         return _render_imports(request, error="Unknown schema profile.", status_code=400)
     # Per-kind handling of ``metadata_prefix``. For OAI-PMH kinds it

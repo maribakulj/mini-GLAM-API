@@ -3,7 +3,7 @@ id: omeka-s
 label: Omeka S
 category: application
 signatures:
-  - probe_path: "/api/items?limit=1"
+  - probe_path: "/api/items?per_page=1"
     detector: omeka_s_items
 interfaces:
   - protocol: rest_json
@@ -16,16 +16,21 @@ visibility:
   notes: >-
     Read anonymously: public items and item sets only. Values marked private,
     links to other resources (whose titles may be private), the stored title
-    (o:title) and media are never read; private resources and their links are
-    tested.
+    (o:title) and media are never read; other values are read by their shape
+    (URI or literal), whatever module made them; private resources and their
+    links are tested.
 mapping_profile: omeka-s-dcterms-v1
-source_configuration: "The Omeka S /api endpoint, anonymous."
+source_configuration: >-
+  The Omeka S installation address (a trailing /api or /api/items is cut
+  back; no credentials, query string or fragment), read anonymously.
 authentication: Anonymous preferred; never the source's administrator password.
 formats: ["REST API of public resources"]
 limits: Bounded harvest; Retry-After honoured.
 sync_and_deletions: >-
-  Full re-extraction only (the API lists no deletions): a record absent from a
-  full run is deleted, with a tombstone if it was served.
+  Full re-extraction only (the API lists no deletions): a published record a
+  full run did not read is asked for again by id before anything is withdrawn;
+  one the API no longer shows anonymously is deleted, with a tombstone if it
+  was served.
 qualification:
   status: certified
   tested_versions:

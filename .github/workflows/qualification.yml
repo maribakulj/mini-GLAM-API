@@ -9,8 +9,18 @@ name: Qualification
 
 on:
   pull_request:
+    # What the suite exercises: the connector and its registry, the
+    # synchronisation and the store it writes, the mapping, the Omeka S
+    # assistant, and every public surface the canary crawl reads.
     paths:
       - "app/connectors/**"
+      - "app/sync/**"
+      - "app/store/**"
+      - "app/mapping/**"
+      - "app/mappers/**"
+      - "app/admin_ui/omeka*"
+      - "app/public_api/**"
+      - "app/adapters/mirror/**"
       - "scripts/qualification/**"
       - "tests/qualification/**"
       - ".github/workflows/qualification.yml"

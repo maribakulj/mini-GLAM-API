@@ -76,6 +76,13 @@ class CreateImportSourceRequest(_StrictModel):
     def _harvested_sources_need_their_endpoint(self) -> CreateImportSourceRequest:
         if self.kind in PULLED_KINDS and not self.url:
             raise ValueError("an OAI-PMH or Omeka S source needs its base URL (url)")
+        if self.kind == "omeka_s" and self.url:
+            from app.sync.omeka import installation_url
+
+            try:
+                self.url = installation_url(self.url)
+            except AppError as exc:
+                raise ValueError(exc.message) from None
         return self
 
 

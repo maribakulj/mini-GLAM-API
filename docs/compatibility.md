@@ -61,12 +61,12 @@ synthetic dataset; a *supported range* is closed and justified (CON-01).
 ### Omeka S
 
 - **Status:** Qualified in CI
-- **Source configuration:** The Omeka S /api endpoint, anonymous.
+- **Source configuration:** The Omeka S installation address (a trailing /api or /api/items is cut back; no credentials, query string or fragment), read anonymously.
 - **Authentication:** Anonymous preferred; never the source's administrator password.
 - **Formats:** REST API of public resources
 - **Limits:** Bounded harvest; Retry-After honoured.
-- **Visibility:** public_api_scope — Read anonymously: public items and item sets only. Values marked private, links to other resources (whose titles may be private), the stored title (o:title) and media are never read; private resources and their links are tested. Unknown visibility blocks publication.
-- **Synchronisation and deletions:** Full re-extraction only (the API lists no deletions): a record absent from a full run is deleted, with a tombstone if it was served.
+- **Visibility:** public_api_scope — Read anonymously: public items and item sets only. Values marked private, links to other resources (whose titles may be private), the stored title (o:title) and media are never read; other values are read by their shape (URI or literal), whatever module made them; private resources and their links are tested. Unknown visibility blocks publication.
+- **Synchronisation and deletions:** Full re-extraction only (the API lists no deletions): a published record a full run did not read is asked for again by id before anything is withdrawn; one the API no longer shows anonymously is deleted, with a tombstone if it was served.
 - **Qualified:** 4.2.1 on 2026-12-15 — .github/workflows/qualification.yml (Omeka S 4.2.1, tests/qualification/omeka_s); silene-synthetic-v1 (seed 20261214, CC0, 88 canaries).
 - **Qualified:** 4.1.1 on 2026-12-15 — .github/workflows/qualification.yml (Omeka S 4.1.1, tests/qualification/omeka_s); silene-synthetic-v1 (seed 20261214, CC0, 88 canaries).
 
