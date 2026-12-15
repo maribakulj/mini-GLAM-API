@@ -8,6 +8,14 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.env import env_str
+from app.network.address import (
+    LOOPBACK_HOSTS,
+    check_allowed_host,
+    check_trusted_proxy,
+    parse_public_base_url,
+    public_host,
+    public_scheme,
+)
 from app.publication.models import (
     FIELD_USES,
     FILTER_PARAM_FIELDS,
@@ -336,18 +344,61 @@ class AuthConfig(BaseModel):
 
 
 class ProxyConfig(BaseModel):
+    """Network publication of a server install (spec V1 §4.2, decision I-13).
+
+    Edited by the network assistant (``/admin/ui/network``) or by hand.
+    """
+
     model_config = _StrictModel
 
-    # Trust X-Forwarded-* / Forwarded headers only from explicit hop IPs.
-    # Leave empty (the default) to disable proxy-header rewriting entirely;
-    # set to ["*"] only when the service is guaranteed to be reachable solely
-    # through the reverse proxy. Accepts individual IPs or CIDR-like strings.
+    # The address the public reaches Silene at: ``scheme://host[:port]``,
+    # no path. Once set, every generated link (OAI-PMH baseURL, links shown
+    # by the console) is built on it, never on the request's Host header;
+    # only its host, ``allowed_hosts`` and the loopback are answered
+    # (``400 invalid_host`` otherwise); HSTS is sent when it is https.
+    # Silene does not terminate TLS (I-13): https requires a reverse proxy
+    # declared in ``trusted_proxies``.
+    public_base_url: str | None = None
+    # Trust X-Forwarded-For / X-Forwarded-Proto only from these hops: IP
+    # addresses or networks (CIDR). Empty (the default) ignores them from
+    # everyone; ["*"] only when nothing but the proxy can reach Silene.
+    # ``Forwarded`` (RFC 7239) is never read.
     trusted_proxies: list[str] = Field(default_factory=list)
-    # Host names the app will answer to.  Starlette's TrustedHostMiddleware
-    # compares the ``Host`` header against this list (wildcards allowed,
-    # e.g. ``*.example.org``).  Empty disables the check — fine for local
-    # dev, risky in production behind a shared proxy.
+    # Further host names answered (wildcards allowed, e.g.
+    # ``*.example.org``). Empty with no ``public_base_url``: any Host is
+    # answered, fine on a workstation only.
     allowed_hosts: list[str] = Field(default_factory=list)
+
+    @field_validator("public_base_url")
+    @classmethod
+    def _check_public_base_url(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        return parse_public_base_url(value)
+
+    @field_validator("trusted_proxies")
+    @classmethod
+    def _check_trusted_proxies(cls, value: list[str]) -> list[str]:
+        checked = [check_trusted_proxy(v) for v in value if v.strip()]
+        if "*" in checked and len(checked) > 1:
+            raise ValueError("proxy.trusted_proxies: '*' trusts every peer and stands alone")
+        return list(dict.fromkeys(checked))
+
+    @field_validator("allowed_hosts")
+    @classmethod
+    def _check_allowed_hosts(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(check_allowed_host(v) for v in value if v.strip()))
+
+    @property
+    def public_scheme(self) -> str | None:
+        return public_scheme(self.public_base_url) if self.public_base_url else None
+
+    def effective_allowed_hosts(self) -> list[str]:
+        """The ``Host`` values answered; empty means every one (local mode)."""
+        if not self.public_base_url:
+            return list(self.allowed_hosts)
+        names = [public_host(self.public_base_url), *self.allowed_hosts, *LOOPBACK_HOSTS]
+        return list(dict.fromkeys(names))
 
 
 class CorsConfig(BaseModel):
@@ -779,6 +830,7 @@ class AppConfig(BaseModel):
                 "auth.admin_cookie_samesite='none' requires admin_cookie_secure=true; "
                 "set both or pick 'lax'/'strict'"
             )
+        self._validate_network()
         self._validate_publication_fields()
         # Required/recommended mapping rules must declare a source (or sources
         # for first_non_empty, or a constant/template) — otherwise they can
@@ -795,6 +847,22 @@ class AppConfig(BaseModel):
                         "no source/sources/constant/template"
                     )
         return self
+
+    def _validate_network(self) -> None:
+        """An https public address needs its proxy and secure cookies (I-13)."""
+        if self.proxy.public_scheme != "https":
+            return
+        if not self.proxy.trusted_proxies:
+            raise ValueError(
+                "proxy.public_base_url is https, but Silene does not terminate TLS "
+                "(decision I-13): declare the reverse proxy that does in "
+                "proxy.trusted_proxies"
+            )
+        if not self.auth.admin_cookie_secure:
+            raise ValueError(
+                "proxy.public_base_url is https: auth.admin_cookie_secure must be true "
+                "so the console session cookie never travels in clear"
+            )
 
     def _validate_publication_fields(self) -> None:
         """Every approved use must be one Silene can honour (spec V1 §8.2)."""

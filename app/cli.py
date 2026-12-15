@@ -13,6 +13,7 @@ import uvicorn
 from app.config.manager import ConfigManager
 from app.config.models import AppConfig
 from app.env import env_is_set
+from app.errors import AppError
 from app.runtime_paths import (
     describe_bootstrap_key_source,
     get_bootstrap_admin_key,
@@ -166,8 +167,34 @@ def cmd_selfcheck(args: argparse.Namespace) -> int:
     return 0 if report["ok"] else 1
 
 
+def prepare_storage() -> None:
+    """At start: back up, then migrate, before serving (decision I-12).
+
+    A failure restores the backup and stops the start with the reason:
+    never a half-migrated database served.
+    """
+    from app.update.backup import Layout
+    from app.update.migrate import migrate_with_backup
+
+    try:
+        outcome = migrate_with_backup(Layout.current())
+    except AppError as exc:
+        print(f"Silene cannot start: {exc.message}\n(code: {exc.code})", file=sys.stderr)
+        raise SystemExit(1) from None
+    if outcome.status == "migrated":
+        print(
+            f"Data migrated ({', '.join(outcome.migrated)}); backup taken first: {outcome.backup}"
+        )
+
+
 def cmd_run(args: argparse.Namespace) -> int:
-    uvicorn.run("app.main:app", host=args.host, port=args.port, reload=args.reload)
+    prepare_storage()
+    # proxy_headers=False: only ``proxy.trusted_proxies`` decides whose
+    # X-Forwarded-* is believed (spec V1 §4.2); uvicorn would otherwise
+    # trust 127.0.0.1 on its own.
+    uvicorn.run(
+        "app.main:app", host=args.host, port=args.port, reload=args.reload, proxy_headers=False
+    )
     return 0
 
 
@@ -197,8 +224,10 @@ def cmd_start(args: argparse.Namespace) -> int:
     bootstrap key or overwrite the config file. Prints the magic link
     on a terminal only: captured stdout (systemd, Docker) is a log.
     """
-    # 1. Make sure config + state DB exist.
+    # 1. Make sure config + state DB exist (migrated behind a backup, I-12).
     config_path = get_config_path()
+    if config_path.exists():
+        prepare_storage()
     manager = ConfigManager(config_path, require_existing=False)
     if not config_path.exists():
         cfg = AppConfig()
@@ -245,8 +274,118 @@ def cmd_start(args: argparse.Namespace) -> int:
     )
 
     # 4. Drop into uvicorn.
-    uvicorn.run("app.main:app", host=args.host, port=args.port, reload=False)
+    uvicorn.run("app.main:app", host=args.host, port=args.port, reload=False, proxy_headers=False)
     return 0
+
+
+# -- silene update (decision I-12) ---------------------------------------------
+
+EXIT_UPDATE_FAILED = 1  # migration failed, data restored
+EXIT_UPDATE_RESTORE_FAILED = 3
+EXIT_UPDATE_REFUSED = 4  # nothing changed
+
+
+def _update_error(exc: AppError, as_json: bool) -> int:
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "status": "failed",
+                    "code": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                }
+            )
+        )
+    else:
+        print(f"{exc.message}\n(code: {exc.code})", file=sys.stderr)
+    if exc.code == "update_migration_failed":
+        return EXIT_UPDATE_FAILED
+    if exc.code == "update_restore_failed":
+        return EXIT_UPDATE_RESTORE_FAILED
+    return EXIT_UPDATE_REFUSED
+
+
+def cmd_update_migrate(args: argparse.Namespace) -> int:
+    """Backup, then migrations; restore on failure (I-12). Service stopped."""
+    from app.update.backup import Layout
+    from app.update.migrate import migrate_with_backup
+
+    try:
+        outcome = migrate_with_backup(Layout.current(), label=args.label)
+    except AppError as exc:
+        return _update_error(exc, args.json)
+    print(json.dumps(outcome.as_dict()) if args.json else json.dumps(outcome.as_dict(), indent=2))
+    return 0
+
+
+def cmd_update_restore(args: argparse.Namespace) -> int:
+    """Put back the databases (and a changed config) of a backup."""
+    from dataclasses import asdict
+    from pathlib import Path
+
+    from app.store.environment import LOCK_FILE, InstanceLock, StoreUnavailable
+    from app.update.backup import Layout, restore
+
+    layout = Layout.current()
+    lock = InstanceLock(layout.home / LOCK_FILE)
+    try:
+        lock.acquire()
+        report = restore(Path(args.backup), layout)
+    except StoreUnavailable:
+        exc = AppError(
+            "update_service_running",
+            "Silene is running on this data directory: stop the service before restoring.",
+        )
+        return _update_error(exc, args.json)
+    except AppError as exc:
+        return _update_error(exc, args.json)
+    finally:
+        lock.release()
+    payload = {"status": "restored", **asdict(report)}
+    print(json.dumps(payload) if args.json else json.dumps(payload, indent=2))
+    return 0
+
+
+def cmd_update_apply(args: argparse.Namespace) -> int:
+    """Upgrade a server-archive install: run by ``install.sh --upgrade`` as root."""
+    from pathlib import Path
+
+    from app.update.install import (
+        EXIT_REFUSED,
+        EXIT_ROLLBACK_FAILED,
+        Installation,
+        SystemRunner,
+        upgrade,
+    )
+
+    runner = SystemRunner(
+        unit=args.service, home=Path(args.home), user=args.user or None, group=args.group or None
+    )
+    try:
+        report = upgrade(
+            Installation(Path(args.install_root)),
+            args.new,
+            runner,
+            health_url=args.health_url,
+            health_timeout=args.health_timeout,
+        )
+    except AppError as exc:
+        _update_error(exc, True)
+        return EXIT_REFUSED
+    except Exception as exc:  # systemctl failing...: the service may be stopped
+        print(
+            json.dumps(
+                {
+                    "status": "failed",
+                    "code": "update_unexpected",
+                    "message": f"{type(exc).__name__}: check the service by hand",
+                }
+            )
+        )
+        return EXIT_ROLLBACK_FAILED
+    print(json.dumps(report.as_dict()))
+    return report.exit_code
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -296,7 +435,41 @@ def build_parser() -> argparse.ArgumentParser:
     migrate = sub.add_parser("migrate", help="Apply pending schema migrations")
     migrate.set_defaults(func=cmd_migrate)
 
+    _add_update_parser(sub)
     return parser
+
+
+def _add_update_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    update = sub.add_parser(
+        "update", help="Assisted update: backup, migrate, roll back (decision I-12)"
+    )
+    steps = update.add_subparsers(dest="update_command", required=True)
+
+    migrate = steps.add_parser(
+        "migrate", help="Back up, then migrate the data; restore on failure (service stopped)"
+    )
+    migrate.add_argument("--label", default=None, help="Label in the backup's name")
+    migrate.add_argument("--json", action="store_true", help="One JSON line on stdout")
+    migrate.set_defaults(func=cmd_update_migrate)
+
+    restore = steps.add_parser("restore", help="Restore a .silene-backup (service stopped)")
+    restore.add_argument("--backup", required=True, help="Path of the .silene-backup")
+    restore.add_argument("--json", action="store_true", help="One JSON line on stdout")
+    restore.set_defaults(func=cmd_update_restore)
+
+    apply = steps.add_parser(
+        "apply",
+        help="Upgrade a server-archive install (run as root by install.sh --upgrade)",
+    )
+    apply.add_argument("--install-root", default="/opt/silene")
+    apply.add_argument("--new", required=True, help="Version directory under --install-root")
+    apply.add_argument("--home", default="/var/lib/silene", help="SILENE_HOME of the service")
+    apply.add_argument("--service", default="silene.service", help="systemd unit")
+    apply.add_argument("--user", default="silene", help="Service user ('' to keep the caller)")
+    apply.add_argument("--group", default="silene", help="Service group ('' to keep the caller)")
+    apply.add_argument("--health-url", default="http://127.0.0.1:8000/v1/livez")
+    apply.add_argument("--health-timeout", type=float, default=60.0)
+    apply.set_defaults(func=cmd_update_apply)
 
 
 def main() -> int:

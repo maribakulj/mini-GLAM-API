@@ -1,0 +1,675 @@
+"""Lot L7-b: assisted update (decision I-12) and its backups (I-10, OPS-04).
+
+Backup before migration, restore on a failed migration, rollback of a
+server-archive install (``<root>/<version>`` + ``current``) when the new
+version does not answer, and the version that keeps serving afterwards.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import zipfile
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+import yaml
+
+from app.errors import AppError
+from app.storage.sqlite_store import SQLiteStore
+from app.store.environment import LOCK_FILE, InstanceLock
+from app.store.mirror import MirrorStore
+from app.update import backup, install
+from app.update.migrate import Step, migrate_with_backup
+
+REPO = Path(__file__).resolve().parents[2]
+SECRET = "inline-backend-password-0123456789"
+
+
+# ---------------------------------------------------------------------------
+# A home with a state database one migration behind, and optionally a
+# mirror store whose schema version was reset (its migration then fails:
+# the tables already exist).
+# ---------------------------------------------------------------------------
+
+
+def _layout(home: Path) -> backup.Layout:
+    return backup.Layout(
+        home=home,
+        config=home / "config" / "silene.yaml",
+        state_db=home / "data" / "silene_state.sqlite3",
+        mirror_db=home / "data" / "mirror.sqlite3",
+    )
+
+
+def _state_versions(path: Path) -> list[int]:
+    conn = sqlite3.connect(path)
+    try:
+        return [r[0] for r in conn.execute("SELECT version FROM schema_version ORDER BY version")]
+    finally:
+        conn.close()
+
+
+def _user_version(path: Path) -> int:
+    conn = sqlite3.connect(path)
+    try:
+        return int(conn.execute("PRAGMA user_version").fetchone()[0])
+    finally:
+        conn.close()
+
+
+def _make_home(home: Path, *, broken_mirror: bool = False, inline_secret: bool = False) -> None:
+    layout = _layout(home)
+    layout.config.parent.mkdir(parents=True)
+    config: dict[str, Any] = {"storage": {"sqlite_path": str(layout.state_db)}}
+    if inline_secret:
+        config["backend"] = {"auth": {"mode": "basic", "username": "u", "password": SECRET}}
+    layout.config.write_text(yaml.safe_dump(config))
+    store = SQLiteStore(layout.state_db)
+    store.initialize()
+    store.close()
+    conn = sqlite3.connect(layout.state_db)
+    conn.execute("DELETE FROM schema_version WHERE version = 16")
+    conn.execute("CREATE TABLE import_runs (id INTEGER)")
+    conn.commit()
+    conn.close()
+    if broken_mirror:
+        MirrorStore(layout.mirror_db).close()
+        conn = sqlite3.connect(layout.mirror_db)
+        conn.execute("PRAGMA user_version = 0")
+        conn.close()
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("SILENE_HOME", str(home))
+    monkeypatch.delenv("SILENE_STATE_DB_PATH", raising=False)
+    monkeypatch.delenv("SILENE_CONFIG_PATH", raising=False)
+    monkeypatch.delenv("SILENE_MIRROR_DB_PATH", raising=False)
+    return home
+
+
+# ---------------------------------------------------------------------------
+# Backups
+# ---------------------------------------------------------------------------
+
+
+def test_backup_is_consistent_redacted_and_restorable(home: Path) -> None:
+    _make_home(home, broken_mirror=True, inline_secret=True)
+    layout = _layout(home)
+    archive = backup.create(layout, label="manual test")
+    assert archive.parent == home / "backups"
+    assert archive.name.startswith("auto-") and archive.name.endswith(".silene-backup")
+    assert oct(archive.stat().st_mode & 0o777) == "0o600"
+    assert oct((home / "backups").stat().st_mode & 0o777) == "0o700"
+    manifest = backup.verify(archive)
+    assert manifest["contains_secrets"] is False
+    assert manifest["config_redacted"] is True
+    assert set(manifest["members"]) == {"state.sqlite3", "mirror.sqlite3", "config/silene.yaml"}
+    with zipfile.ZipFile(archive) as z:
+        assert all(SECRET.encode() not in z.read(n) for n in z.namelist())
+
+    # The databases change; the restore puts them back. The config did
+    # not change: it is left as is, with the secret written in it.
+    conn = sqlite3.connect(layout.state_db)
+    conn.execute("INSERT INTO schema_version VALUES (99, 'x', 'now')")
+    conn.commit()
+    conn.close()
+    layout.mirror_db.unlink()
+    report = backup.restore(archive, layout)
+    assert report.restored == ["state.sqlite3", "mirror.sqlite3"]
+    assert 99 not in _state_versions(layout.state_db)
+    assert layout.mirror_db.exists()
+    assert report.config_restored is False
+    assert SECRET in layout.config.read_text()
+
+
+def test_restore_rewrites_a_changed_config_and_sets_aside_new_databases(home: Path) -> None:
+    _make_home(home)
+    layout = _layout(home)
+    archive = backup.create(layout, label="t")
+    layout.config.write_text("schema_profile: museum\n")
+    MirrorStore(layout.mirror_db).close()
+    report = backup.restore(archive, layout)
+    assert report.config_restored is True
+    assert "museum" not in layout.config.read_text()
+    assert not layout.mirror_db.exists()
+    assert len(report.set_aside) == 1 and ".rolled-back-" in report.set_aside[0]
+
+
+def test_tampered_or_newer_backups_are_refused(home: Path) -> None:
+    _make_home(home)
+    layout = _layout(home)
+    archive = backup.create(layout, label="t")
+    tampered = home / "tampered.silene-backup"
+    with zipfile.ZipFile(archive) as src, zipfile.ZipFile(tampered, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            dst.writestr(name, data + b"x" if name == "state.sqlite3" else data)
+    with pytest.raises(AppError) as err:
+        backup.restore(tampered, layout)
+    assert err.value.code == "backup_invalid"
+
+    newer = home / "newer.silene-backup"
+    with zipfile.ZipFile(newer, "w") as z:
+        z.writestr("manifest.json", json.dumps({"format_version": 99, "members": {}}))
+    with pytest.raises(AppError, match="newer"):
+        backup.verify(newer)
+    (home / "junk.silene-backup").write_text("not a zip")
+    with pytest.raises(AppError, match="unreadable"):
+        backup.verify(home / "junk.silene-backup")
+    with zipfile.ZipFile(home / "list.silene-backup", "w") as z:
+        z.writestr("manifest.json", "[]")
+    with pytest.raises(AppError, match="not an object"):
+        backup.verify(home / "list.silene-backup")
+    with zipfile.ZipFile(home / "nomembers.silene-backup", "w") as z:
+        z.writestr("manifest.json", json.dumps({"format_version": 1}))
+    with pytest.raises(AppError, match="no members"):
+        backup.verify(home / "nomembers.silene-backup")
+
+
+def test_a_non_mapping_config_is_refused(home: Path) -> None:
+    _make_home(home)
+    _layout(home).config.write_text("- a list\n")
+    with pytest.raises(AppError):
+        backup.create(_layout(home), label="t")
+
+
+def test_prune_keeps_the_last_seven_automatic_backups(tmp_path: Path) -> None:
+    for i in range(10):
+        (tmp_path / f"auto-2026010{i}T000000Z-x.silene-backup").write_text("")
+    (tmp_path / "manual.silene-backup").write_text("")
+    removed = backup.prune(tmp_path)
+    assert [p.name[:14] for p in removed] == [
+        "auto-20260100T",
+        "auto-20260101T",
+        "auto-20260102T",
+    ]
+    assert (tmp_path / "manual.silene-backup").exists()
+    assert len(list(tmp_path.glob("auto-*"))) == 7
+    assert len(backup.prune(tmp_path, keep=0)) == 7
+
+
+def test_a_backup_is_refused_when_space_is_short(home: Path) -> None:
+    _make_home(home)
+    layout = _layout(home)
+    with pytest.raises(AppError) as err:
+        backup.create(layout, label="t", free=lambda _p: 1024)
+    assert err.value.code == "update_insufficient_space"
+    assert err.value.details["available_bytes"] == 1024
+    assert not list((home / "backups").glob("*.silene-backup"))
+
+
+# ---------------------------------------------------------------------------
+# Migration behind a backup
+# ---------------------------------------------------------------------------
+
+
+def _fake_step(path: Path, apply: Any, target: int = 2) -> Step:
+    return Step("fake", path, _user_version, target, apply)
+
+
+def _make_fake_db(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE t (v TEXT)")
+    conn.execute("INSERT INTO t VALUES ('before')")
+    conn.execute("PRAGMA user_version = 1")
+    conn.commit()
+    conn.close()
+
+
+def test_nothing_to_migrate_writes_nothing(home: Path) -> None:
+    layout = _layout(home)
+    store = SQLiteStore(layout.state_db)
+    store.initialize()
+    store.close()
+    outcome = migrate_with_backup(layout)
+    assert outcome.status == "up_to_date"
+    assert outcome.backup is None
+    assert not (home / "backups").exists()
+
+
+def test_a_failed_migration_restores_the_backup(home: Path) -> None:
+    layout = _layout(home)
+    _make_fake_db(layout.state_db)
+
+    def half_then_fail(path: Path) -> None:
+        conn = sqlite3.connect(path)
+        conn.execute("UPDATE t SET v = 'half-migrated'")
+        conn.execute("PRAGMA user_version = 2")
+        conn.commit()
+        conn.close()
+        raise RuntimeError("boom")
+
+    with pytest.raises(AppError) as err:
+        migrate_with_backup(layout, steps=[_fake_step(layout.state_db, half_then_fail)])
+    assert err.value.code == "update_migration_failed"
+    assert err.value.details["cause"] == "RuntimeError"
+    assert Path(str(err.value.details["backup"])).exists()
+    conn = sqlite3.connect(layout.state_db)
+    assert conn.execute("SELECT v FROM t").fetchone()[0] == "before"
+    conn.close()
+    assert _user_version(layout.state_db) == 1
+
+
+def test_a_failed_restore_is_reported_loudly(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    layout = _layout(home)
+    _make_fake_db(layout.state_db)
+
+    def fail(path: Path) -> None:
+        raise RuntimeError("boom")
+
+    def broken_restore(*_a: object) -> None:
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(backup, "restore", broken_restore)
+    with pytest.raises(AppError) as err:
+        migrate_with_backup(layout, steps=[_fake_step(layout.state_db, fail)])
+    assert err.value.code == "update_restore_failed"
+    assert "silene update restore --backup" in err.value.message
+
+
+def test_a_newer_schema_is_refused_before_anything(home: Path) -> None:
+    layout = _layout(home)
+    _make_fake_db(layout.state_db)
+    with pytest.raises(AppError) as err:
+        migrate_with_backup(layout, steps=[_fake_step(layout.state_db, print, target=0)])
+    assert err.value.code == "update_schema_newer"
+    assert not (home / "backups").exists()
+
+
+def test_migrating_under_a_running_service_is_refused(home: Path) -> None:
+    layout = _layout(home)
+    _make_fake_db(layout.state_db)
+    running = InstanceLock(home / LOCK_FILE)
+    # Another open file description: what a running service holds.
+    held = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import fcntl,sys,time;f=open(sys.argv[1],'a+');"
+            "fcntl.flock(f,fcntl.LOCK_EX);print('ok',flush=True);time.sleep(30)",
+            str(running.path),
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert held.stdout is not None and held.stdout.readline().strip() == "ok"
+        with pytest.raises(AppError) as err:
+            migrate_with_backup(layout, steps=[_fake_step(layout.state_db, print)])
+        assert err.value.code == "update_service_running"
+    finally:
+        held.kill()
+        held.wait()
+
+
+def test_real_schemas_migrate_behind_a_backup_and_prune(home: Path) -> None:
+    _make_home(home)
+    layout = _layout(home)
+    for i in range(8):
+        (home / "backups").mkdir(exist_ok=True)
+        (home / "backups" / f"auto-2000010{i}T000000Z-old.silene-backup").write_text("")
+    outcome = migrate_with_backup(layout)
+    assert outcome.status == "migrated"
+    assert outcome.migrated == ["state"]
+    assert 16 in _state_versions(layout.state_db)
+    assert len(outcome.pruned) == 2
+    manifest = backup.verify(Path(str(outcome.backup)))
+    assert manifest["reason"] == "pre-update"
+    assert manifest["schema_versions"]["state.sqlite3"] == 0
+
+
+def test_real_failing_mirror_migration_restores_both_databases(home: Path) -> None:
+    _make_home(home, broken_mirror=True)
+    layout = _layout(home)
+    with pytest.raises(AppError) as err:
+        migrate_with_backup(layout)
+    assert err.value.code == "update_migration_failed"
+    assert err.value.details["step"] == "mirror"
+    # The state migration that had succeeded is undone too.
+    assert 16 not in _state_versions(layout.state_db)
+    assert _user_version(layout.mirror_db) == 0
+
+
+# ---------------------------------------------------------------------------
+# CLI: start, migrate, restore
+# ---------------------------------------------------------------------------
+
+
+def _silene(home: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    env = {
+        **{k: v for k, v in os.environ.items() if not k.startswith("SILENE_")},
+        "SILENE_HOME": str(home),
+    }
+    return subprocess.run(
+        [sys.executable, "-m", "app", *args],
+        env=env,
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+
+def test_cli_migrate_and_restore(home: Path) -> None:
+    _make_home(home)
+    migrated = _silene(home, "update", "migrate", "--json", "--label", "from-1.0")
+    assert migrated.returncode == 0, migrated.stderr
+    outcome = json.loads(migrated.stdout.strip().splitlines()[-1])
+    assert outcome["status"] == "migrated"
+    assert "from-1.0" in outcome["backup"]
+    assert 16 in _state_versions(_layout(home).state_db)
+
+    restored = _silene(home, "update", "restore", "--backup", outcome["backup"], "--json")
+    assert restored.returncode == 0, restored.stderr
+    assert json.loads(restored.stdout)["status"] == "restored"
+    assert 16 not in _state_versions(_layout(home).state_db)
+
+    again = _silene(home, "update", "migrate")
+    assert again.returncode == 0 and '"migrated"' in again.stdout
+
+
+def test_cli_migrate_failure_exit_codes(home: Path) -> None:
+    _make_home(home, broken_mirror=True)
+    failed = _silene(home, "update", "migrate", "--json")
+    assert failed.returncode == 1
+    assert json.loads(failed.stdout)["code"] == "update_migration_failed"
+    bad = _silene(home, "update", "restore", "--backup", str(home / "nope.silene-backup"))
+    assert bad.returncode == 4
+    assert "backup_invalid" in bad.stderr
+
+
+def test_cli_restore_refused_while_running(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from app import cli
+    from app.store.environment import StoreUnavailable
+
+    def held(self: InstanceLock) -> None:
+        raise StoreUnavailable("held")
+
+    monkeypatch.setattr(InstanceLock, "acquire", held)
+    code = cli.cmd_update_restore(argparse.Namespace(backup="x", json=True))
+    assert code == 4
+    assert json.loads(capsys.readouterr().out)["code"] == "update_service_running"
+
+
+def test_start_migrates_behind_a_backup_or_refuses(
+    home: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import cli
+
+    _make_home(home)
+    cli.prepare_storage()
+    assert "backup taken first" in capsys.readouterr().out
+    assert list((home / "backups").glob("auto-*.silene-backup"))
+
+    _make_home(home / "broken", broken_mirror=True)
+    monkeypatch.setenv("SILENE_HOME", str(home / "broken"))
+    with pytest.raises(SystemExit) as exit_info:
+        cli.prepare_storage()
+    assert exit_info.value.code == 1
+    assert "update_migration_failed" in capsys.readouterr().err
+
+
+def test_restore_report_is_restorable_with_restore_failure_code(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from app import cli
+
+    def fail(*_a: Any, **_k: Any) -> None:
+        raise AppError("update_restore_failed", "both failed")
+
+    monkeypatch.setattr("app.update.migrate.migrate_with_backup", fail)
+    code = cli.cmd_update_migrate(argparse.Namespace(label=None, json=False))
+    assert code == 3
+    assert "both failed" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------
+# Server-archive upgrade: <root>/<version> + current, rollback
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class FakeSystem(install.SystemRunner):
+    """systemd and the health check simulated; the CLI really runs."""
+
+    healthy_versions: set[str] = field(default_factory=set)
+    root: Path = Path()
+    events: list[str] = field(default_factory=list)
+    running: str | None = None
+    fail_restore: bool = False
+
+    def service(self, action: str) -> None:
+        self.events.append(action)
+        if action == "start":
+            self.running = os.readlink(self.root / "current")
+        else:
+            self.running = None
+
+    def silene(self, args: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        self.events.append(" ".join(args[:2]))
+        if self.fail_restore and args[1] == "restore":
+            return subprocess.CompletedProcess(list(args), 4, '{"code": "backup_invalid"}', "")
+        return super().silene(args)
+
+    def healthy(self, url: str, timeout: float) -> bool:
+        return self.running in self.healthy_versions
+
+
+def _installation(tmp_path: Path) -> install.Installation:
+    root = tmp_path / "opt" / "silene"
+    for version in ("1.0.0", "1.1.0"):
+        (root / version / "bin").mkdir(parents=True)
+    os.symlink("1.0.0", root / "current")
+    return install.Installation(root)
+
+
+def _system(inst: install.Installation, home: Path, **kwargs: Any) -> FakeSystem:
+    return FakeSystem(unit="silene.service", home=home, root=inst.root, **kwargs)
+
+
+def test_upgrade_switches_to_the_new_version(tmp_path: Path, home: Path) -> None:
+    _make_home(home)
+    inst = _installation(tmp_path)
+    system = _system(inst, home, healthy_versions={"1.1.0"})
+    report = install.upgrade(inst, "1.1.0", system, health_url="http://x/v1/livez")
+    assert report.exit_code == install.EXIT_UPDATED
+    assert report.serving == "1.1.0"
+    assert os.readlink(inst.current) == "1.1.0"
+    assert report.backup and Path(report.backup).exists()
+    assert system.events == ["stop", "update migrate", "start"]
+    assert 16 in _state_versions(_layout(home).state_db)
+
+
+def test_failed_migration_leaves_the_previous_version_serving(tmp_path: Path, home: Path) -> None:
+    _make_home(home, broken_mirror=True)
+    inst = _installation(tmp_path)
+    system = _system(inst, home, healthy_versions={"1.0.0", "1.1.0"})
+    report = install.upgrade(inst, "1.1.0", system, health_url="http://x/v1/livez")
+    assert report.status == "migration_failed"
+    assert report.exit_code == install.EXIT_MIGRATION_FAILED
+    assert report.detail["code"] == "update_migration_failed"
+    assert os.readlink(inst.current) == "1.0.0"
+    assert system.running == "1.0.0" and report.serving == "1.0.0"
+    assert 16 not in _state_versions(_layout(home).state_db)
+    assert _user_version(_layout(home).mirror_db) == 0
+
+
+def test_unhealthy_new_version_is_rolled_back(tmp_path: Path, home: Path) -> None:
+    _make_home(home)
+    inst = _installation(tmp_path)
+    system = _system(inst, home, healthy_versions={"1.0.0"})
+    report = install.upgrade(inst, "1.1.0", system, health_url="http://x/v1/livez")
+    assert report.status == "rolled_back"
+    assert report.exit_code == install.EXIT_ROLLED_BACK
+    assert system.events == [
+        "stop",
+        "update migrate",
+        "start",
+        "stop",
+        "update restore",
+        "start",
+    ]
+    assert os.readlink(inst.current) == "1.0.0"
+    assert system.running == "1.0.0" and report.serving == "1.0.0"
+    # The data is back at the previous version's schema.
+    assert 16 not in _state_versions(_layout(home).state_db)
+
+
+def test_rollback_failures_ask_for_a_human(tmp_path: Path, home: Path) -> None:
+    _make_home(home)
+    inst = _installation(tmp_path)
+    system = _system(inst, home, healthy_versions=set(), fail_restore=True)
+    report = install.upgrade(inst, "1.1.0", system, health_url="http://x/v1/livez")
+    assert report.exit_code == install.EXIT_ROLLBACK_FAILED
+    assert system.running is None  # never started on data it cannot read
+
+    _make_home(home / "b")
+    inst_b = _installation(tmp_path / "b")
+    system_b = _system(inst_b, home / "b", healthy_versions=set())
+    report_b = install.upgrade(inst_b, "1.1.0", system_b, health_url="http://x/v1/livez")
+    assert report_b.status == "rollback_failed"
+    assert os.readlink(inst_b.current) == "1.0.0"
+
+
+def test_migration_failure_with_unhealthy_previous_needs_a_human(
+    tmp_path: Path, home: Path
+) -> None:
+    _make_home(home, broken_mirror=True)
+    inst = _installation(tmp_path)
+    report = install.upgrade(inst, "1.1.0", _system(inst, home), health_url="http://x/v1/livez")
+    assert report.exit_code == install.EXIT_ROLLBACK_FAILED and report.serving is None
+
+
+def test_migration_whose_restore_failed_does_not_restart(tmp_path: Path, home: Path) -> None:
+    inst = _installation(tmp_path)
+    system = _system(inst, home, healthy_versions={"1.0.0"})
+
+    def restore_failed(args: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        system.events.append("update migrate")
+        out = json.dumps({"status": "failed", "code": "update_restore_failed"})
+        return subprocess.CompletedProcess(list(args), 3, "noise\n" + out, "")
+
+    system.silene = restore_failed  # type: ignore[method-assign]
+    report = install.upgrade(inst, "1.1.0", system, health_url="http://x/v1/livez")
+    assert report.exit_code == install.EXIT_ROLLBACK_FAILED
+    assert system.events == ["stop", "update migrate"]
+
+
+def test_upgrade_refusals_change_nothing(tmp_path: Path) -> None:
+    inst = _installation(tmp_path)
+    for bad in ("1.0.0", "current", "../elsewhere", str(tmp_path)):
+        with pytest.raises(AppError) as err:
+            install.upgrade(inst, bad, None, health_url="x")  # type: ignore[arg-type]
+        assert err.value.code == "update_refused"
+    plain = install.Installation(tmp_path / "plain")
+    (tmp_path / "plain" / "current").mkdir(parents=True)
+    with pytest.raises(AppError, match="not a symbolic link"):
+        plain.target()
+    assert os.readlink(inst.current) == "1.0.0"
+
+
+def test_switch_is_atomic_and_relative(tmp_path: Path) -> None:
+    inst = _installation(tmp_path)
+    os.symlink("stale", inst.root / f".current-{os.getpid()}")
+    inst.switch(inst.root / "1.1.0")
+    assert os.readlink(inst.current) == "1.1.0"
+    assert not (inst.root / f".current-{os.getpid()}").is_symlink()
+
+
+def test_cli_apply_reports_json_and_exit_code(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from app import cli
+
+    _make_home(home)
+    inst = _installation(tmp_path)
+
+    def system(**kwargs: Any) -> FakeSystem:
+        return FakeSystem(**kwargs, root=inst.root, healthy_versions={"1.0.0"})
+
+    monkeypatch.setattr(install, "SystemRunner", system)
+    args = argparse.Namespace(
+        install_root=str(inst.root),
+        new="1.1.0",
+        service="silene.service",
+        home=str(home),
+        user="",
+        group="",
+        health_url="http://127.0.0.1:8000/v1/livez",
+        health_timeout=1.0,
+    )
+    assert cli.cmd_update_apply(args) == install.EXIT_ROLLED_BACK
+    assert json.loads(capsys.readouterr().out)["status"] == "rolled_back"
+    args.new = "1.0.0"
+    assert cli.cmd_update_apply(args) == install.EXIT_REFUSED
+    assert json.loads(capsys.readouterr().out)["code"] == "update_refused"
+
+    def broken(*_a: Any, **_k: Any) -> None:
+        raise subprocess.CalledProcessError(1, ["systemctl"])
+
+    monkeypatch.setattr(install, "upgrade", broken)
+    assert cli.cmd_update_apply(args) == install.EXIT_ROLLBACK_FAILED
+    assert json.loads(capsys.readouterr().out)["code"] == "update_unexpected"
+
+
+def test_cli_parser_knows_the_update_commands() -> None:
+    from app.cli import build_parser
+
+    args = build_parser().parse_args(["update", "apply", "--new", "1.1.0"])
+    assert args.install_root == "/opt/silene" and args.home == "/var/lib/silene"
+    assert args.user == "silene" and args.health_url.endswith("/v1/livez")
+
+
+# ---------------------------------------------------------------------------
+# The real system runner, without systemd
+# ---------------------------------------------------------------------------
+
+
+def test_system_runner_calls_systemctl(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        install.subprocess,
+        "run",
+        lambda argv, **kw: calls.append(argv),  # type: ignore[misc]
+    )
+    install.SystemRunner(unit="silene.service", home=Path("/x")).service("stop")
+    assert calls[0][0].endswith("systemctl") and calls[0][1:] == ["stop", "silene.service"]
+
+
+def test_system_runner_health_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = iter([httpx.ConnectError("refused"), 503, 200])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return httpx.Response(answer)
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        install.httpx,
+        "Client",
+        lambda **kw: real_client(transport=httpx.MockTransport(handler)),
+    )
+    sleeps: list[float] = []
+    runner = install.SystemRunner(unit="u", home=Path("/x"), sleep=sleeps.append)
+    assert runner.healthy("http://127.0.0.1:1/v1/livez", timeout=30)
+    assert sleeps == [1.0, 1.0]
+    answers = iter([503])
+    assert not runner.healthy("http://127.0.0.1:1/v1/livez", timeout=0)

@@ -299,9 +299,15 @@ def test_c6_admin_routes_block_framing_and_set_csp(client, admin_headers) -> Non
     assert "default-src 'self'" in csp
 
 
-def test_c6_hsts_enabled_in_production(monkeypatch: pytest.MonkeyPatch, client) -> None:
-    monkeypatch.setenv("SILENE_ENV", "production")
-    response = client.get("/v1/livez")
+def test_c6_hsts_enabled_when_https_is_declared(monkeypatch: pytest.MonkeyPatch, client) -> None:
+    # Lot L7-b: HSTS follows the declared public address, not SILENE_ENV.
+    from app.config.models import ProxyConfig
+    from app.dependencies import container
+
+    container.config_manager.config.proxy = ProxyConfig(
+        public_base_url="https://silene.example.org", trusted_proxies=["127.0.0.1"]
+    )
+    response = client.get("/v1/livez", headers={"host": "silene.example.org"})
     assert "max-age=" in response.headers.get("Strict-Transport-Security", "")
 
 

@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ t('network.title') }}</h2>
+<p class="help">{{ t('network.lead') }}</p>
+
+{% if message %}<p class="success" role="status">{{ message }}</p>{% endif %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+<div class="panel" id="network-state">
+  <h3>{{ t('network.state.title') }}</h3>
+  <p class="{{ 'success' if state.state == 'external_verified' else 'warning' }}" role="status">
+    {{ t('network.state.' ~ state.state) }}
+  </p>
+  {% if state.public_base_url %}
+  <p>{{ t('network.state.address') }} <code class="muted">{{ state.public_base_url }}</code></p>
+  {% endif %}
+  {% if trust_everyone %}<p class="warning">{{ t('network.warn.trust_everyone') }}</p>{% endif %}
+  {% if state.public_base_url and not https %}<p class="warning">{{ t('network.warn.http') }}</p>{% endif %}
+</div>
+
+<div class="panel">
+  <h3>{{ t('network.form.title') }}</h3>
+  <form class="stack" method="post" action="/admin/ui/network">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <label for="network-url">{{ t('network.form.url') }}</label>
+    <input id="network-url" name="public_base_url" type="text" inputmode="url"
+           value="{{ values.public_base_url }}" placeholder="https://collections.example.org"
+           required aria-describedby="network-url-help" />
+    <p class="help" id="network-url-help">{{ t('network.form.url.help') }}</p>
+
+    <fieldset>
+      <legend>{{ t('network.form.proxy') }}</legend>
+      <label><span><input type="radio" name="behind_proxy" value="yes"
+             {% if values.behind_proxy == 'yes' %}checked{% endif %} />
+        {{ t('network.form.proxy.yes') }}</span></label>
+      <label><span><input type="radio" name="behind_proxy" value="no"
+             {% if values.behind_proxy != 'yes' %}checked{% endif %} />
+        {{ t('network.form.proxy.no') }}</span></label>
+    </fieldset>
+
+    <label for="network-trusted">{{ t('network.form.trusted') }}</label>
+    <input id="network-trusted" name="trusted_proxies" type="text"
+           value="{{ values.trusted_proxies }}" placeholder="127.0.0.1"
+           aria-describedby="network-trusted-help" />
+    <p class="help" id="network-trusted-help">{{ t('network.form.trusted.help') }}</p>
+
+    <label for="network-hosts">{{ t('network.form.hosts') }}</label>
+    <input id="network-hosts" name="allowed_hosts" type="text"
+           value="{{ values.allowed_hosts }}" placeholder="www.collections.example.org"
+           aria-describedby="network-hosts-help" />
+    <p class="help" id="network-hosts-help">{{ t('network.form.hosts.help') }}</p>
+
+    <p class="help">{{ t('network.form.https') }}</p>
+    <div class="actions">
+      <button type="submit">{{ t('network.form.submit') }}</button>
+    </div>
+  </form>
+</div>
+
+{% if state.public_base_url %}
+<div class="panel" id="network-check">
+  <h3>{{ t('network.check.title') }}</h3>
+  <p class="help">{{ t('network.check.lead') }}</p>
+  <form class="inline-form" method="post" action="/admin/ui/network/check">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <button type="submit">{{ t('network.check.submit') }}</button>
+  </form>
+  {% if report %}
+  <p class="help">{{ t('network.check.at') }} {{ report.checked_at }}</p>
+  <table>
+    <thead><tr><th>{{ t('network.check.col.check') }}</th><th>{{ t('network.check.col.result') }}</th><th>{{ t('network.check.col.detail') }}</th></tr></thead>
+    <tbody>
+      {% for c in report.checks %}
+      <tr id="check-{{ c.name }}">
+        <td>{{ t('network.check.' ~ c.name) }}</td>
+        <td>{{ t('network.result.' ~ c.status) }}</td>
+        <td>
+          {% if c.reason %}{{ t('network.reason.' ~ c.reason) }}{% endif %}
+          {% for k, v in c.detail.items() %}<br /><code class="muted">{{ k }}: {{ v }}</code>{% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+
+<div class="panel" id="network-snippets">
+  <h3>{{ t('network.snippets.title') }}</h3>
+  <p class="help">{{ t('network.snippets.lead') }}</p>
+  <form class="inline-form" method="get" action="/admin/ui/network">
+    <label for="network-upstream">{{ t('network.snippets.upstream') }}</label>
+    <input id="network-upstream" name="upstream" type="text" value="{{ upstream }}" />
+    <button type="submit">{{ t('network.snippets.refresh') }}</button>
+  </form>
+  {% for name in ['caddy', 'nginx', 'apache'] %}
+  <h4>{{ t('network.snippets.' ~ name) }}</h4>
+  <pre id="snippet-{{ name }}"><code>{{ snippets[name] }}</code></pre>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

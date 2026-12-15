@@ -381,8 +381,15 @@ def dashboard(request: Request) -> Response:
         "assessment": record.as_dict() if record is not None else None,
         "override": cfg.publication.level_override,
     }
+    from app.network import service as network_service
+
     return _render(
-        "dashboard.html", request, status=status, release=_release_state(), support=support
+        "dashboard.html",
+        request,
+        status=status,
+        release=_release_state(),
+        support=support,
+        network=network_service.state(cfg),
     )
 
 
@@ -1080,6 +1087,8 @@ async def setup_language(request: Request) -> Response:
         max_age=365 * 24 * 3600,
         httponly=True,
         samesite="lax",
+        # HTTPS-only once the public address is https (spec V1 §4.2).
+        secure=container.config.proxy.public_scheme == "https",
     )
     return response
 

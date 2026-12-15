@@ -60,13 +60,23 @@ auth:
   admin_session_ttl_hours: 12
 
 proxy:
-  # IP addresses of trusted reverse-proxy hops. Only set this if Silene
-  # sits behind nginx/Traefik/Caddy; otherwise an attacker could forge
-  # X-Forwarded-For and bypass per-IP rate limits.
-  trusted_proxies: []
-  # Host names the app will answer to. Empty = accept any Host header
-  # (fine for local dev). In production behind a shared proxy, pin this
-  # to the externally-advertised name(s), e.g. ["silene.example.org"].
+  # Network publication of a server install (spec V1 §4.2). The network
+  # assistant (/admin/ui/network) edits this block and checks it.
+  # The address the public uses: scheme and host (and port) only, no path.
+  # Once set, links Silene generates (OAI-PMH baseURL...) use it, never the
+  # request's Host header; only its host, allowed_hosts and the loopback
+  # (localhost, 127.0.0.1, ::1) are answered, others get 400 invalid_host;
+  # HSTS is sent when it is https. Silene does not terminate TLS: an https
+  # address needs the reverse proxy in trusted_proxies and
+  # auth.admin_cookie_secure: true.
+  # public_base_url: https://collections.example.org
+  # IP addresses or networks (CIDR) of the reverse proxy. Only these may set
+  # X-Forwarded-For / X-Forwarded-Proto; from anyone else they are ignored
+  # (Forwarded, RFC 7239, is never read). ["*"] only if nothing but the
+  # proxy can reach Silene.
+  trusted_proxies: []        # e.g. [127.0.0.1] when the proxy runs on this server
+  # Further host names answered (wildcards: *.example.org). Empty and no
+  # public_base_url: any Host is answered (fine on a workstation only).
   allowed_hosts: []
 
 cors:
@@ -90,7 +100,7 @@ oai:
   # repository_identifier: collections.example.org
   # admin_email: oai-admin@example.org
   # repository_name: Example heritage collections   # default: first collection label
-  # base_url: https://collections.example.org/v1/oai  # default: from the Host header
+  # base_url: https://collections.example.org/v1/oai  # default: proxy.public_base_url + /v1/oai
   # Required when enabled over a search engine read directly (decision
   # DP-9): incremental harvests are complete only if your indexer stamps
   # each record when it becomes searchable. See "OAI-PMH in direct mode"

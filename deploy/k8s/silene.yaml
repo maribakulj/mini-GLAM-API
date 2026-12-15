@@ -70,6 +70,8 @@ data:
       admin_session_ttl_hours: 12
 
     proxy:
+      # The address the ingress publishes (links, Host check, HSTS).
+      # public_base_url: https://silene.example.org
       # Trust the in-cluster NGINX ingress hop IPs. Adjust to your topology.
       trusted_proxies:
         - 10.0.0.0/8
@@ -122,7 +124,7 @@ spec:
         - name: silene
           image: ghcr.io/maribakulj/mini-GLAM-API:latest  # override per release.
           imagePullPolicy: IfNotPresent
-          args: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+          args: ["silene", "run", "--host", "0.0.0.0", "--port", "8000"]
           env:
             - name: SILENE_ENV
               value: production

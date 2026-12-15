@@ -9,6 +9,11 @@
   <div class="card"><h3>Recent errors</h3><p>{{ status.usage.errors }}</p></div>
   <div class="card"><h3>Source index</h3><p>{{ status.source }}</p></div>
   <div class="card"><h3>Publication</h3><p>{{ status.publication }} (revision {{ status.revision }})</p></div>
+  <div class="card" id="dashboard-network"><h3>{{ t('admin.dashboard.network') }}</h3>
+    <p>{{ t('network.state.' ~ network.state) }}</p>
+    {% if network.public_base_url %}<p><code class="muted">{{ network.public_base_url }}</code></p>{% endif %}
+    <p><a href="/admin/ui/network">{{ t('admin.dashboard.network.link') }}</a></p>
+  </div>
 </div>
 <section class="card" aria-labelledby="support-title">
   <h3 id="support-title">Support level</h3>

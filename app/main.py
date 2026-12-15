@@ -15,8 +15,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
-from starlette.middleware.trustedhost import TrustedHostMiddleware
-from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 import app.connectors.registry as connector_registry
 from app import __version__
@@ -26,6 +24,7 @@ from app.admin_api.keys import router as admin_keys_router
 from app.admin_api.mapping import router as admin_mapping_router
 from app.admin_api.releases import router as admin_releases_router
 from app.admin_api.routes import router as admin_router
+from app.admin_ui.network_routes import router as admin_ui_network_router
 from app.admin_ui.omeka_routes import router as admin_ui_omeka_router
 from app.admin_ui.routes import router as admin_ui_router
 from app.admin_ui.setup_service import SetupDraftService
@@ -42,6 +41,7 @@ from app.metrics import (
     request_duration,
     usage_persist_errors,
 )
+from app.network.middleware import EdgeMiddleware
 from app.public_api.routes import router as public_router
 from app.runtime_paths import check_rate_limit_worker_safety, is_production
 from app.scheduler import Scheduler
@@ -191,6 +191,8 @@ app.include_router(admin_jobs_router)
 app.include_router(admin_ui_router)
 # /admin/ui/setup/omeka (lot L4-d): the simple Omeka S assistant.
 app.include_router(admin_ui_omeka_router)
+# /admin/ui/network (lot L7-b): public address, proxies, Host (spec V1 §4.2).
+app.include_router(admin_ui_network_router)
 # Sprint 28: public landing page at GET / + /about. Registered after the
 # admin routers so operator surfaces keep precedence on name-clashes.
 app.include_router(landing_router)
@@ -249,10 +251,9 @@ async def security_headers_middleware(
             "default-src 'self'; style-src 'self'; form-action 'self'; "
             "frame-ancestors 'none'; base-uri 'self'",
         )
-    if is_production():
-        response.headers.setdefault(
-            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
-        )
+    # HSTS is sent by the edge middleware, only when the declared public
+    # address is https (spec V1 §4.2): a plain-HTTP install never asks a
+    # browser to pin HTTPS on a name it does not serve.
     return response
 
 
@@ -434,29 +435,19 @@ async def usage_audit_middleware(
 
 
 def _install_edge_middlewares(app_instance: FastAPI) -> None:
-    """Register the proxy / host middlewares as the OUTERMOST layers.
+    """Register the network edge (:mod:`app.network.middleware`) OUTERMOST.
 
-    Starlette runs the last-added middleware first. These used to be added
-    before the ``@app.middleware`` functions above, so the lockout and
-    audit middlewares read ``request.client`` before X-Forwarded-For was
-    applied: behind a reverse proxy every client shared the proxy's IP and
-    a handful of bad keys locked everyone out (audit 2026-12, P2.1).
-    Keep this call after every other middleware registration.
+    Starlette runs the last-added middleware first. The lockout and audit
+    middlewares must read ``request.client`` after a trusted proxy's
+    X-Forwarded-For was applied: behind a reverse proxy every client
+    otherwise shares the proxy's IP (audit 2026-12, P2.1). The edge reads
+    ``proxy`` from the live configuration on each request, so the network
+    assistant applies without a restart. Keep this call after every other
+    middleware registration.
     """
-    proxy_cfg = container.config_manager.config.proxy
-    # Reject requests whose ``Host`` header does not match the configured
-    # list (case-insensitive, single ``*`` suffix wildcard). Empty list ->
-    # skipped (local dev and tests use 127.0.0.1/testserver).
-    allowed_hosts = [h for h in proxy_cfg.allowed_hosts if h]
-    if allowed_hosts:
-        app_instance.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
-    # Rewrite request.client.host / scheme from X-Forwarded-* when the
-    # request arrives from a configured trusted hop. Added last, so it runs
-    # first.
-    trusted = proxy_cfg.trusted_proxies
-    if trusted:
-        trusted_hosts = "*" if trusted == ["*"] else ",".join(trusted)
-        app_instance.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_hosts)
+    app_instance.add_middleware(
+        EdgeMiddleware, proxy_config=lambda: container.config_manager.config.proxy
+    )
 
 
 _install_edge_middlewares(app)

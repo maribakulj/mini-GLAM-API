@@ -403,6 +403,127 @@ EN: dict[str, str] = {
     "omeka.field.collection.label": "Collection",
     "omeka.field.timestamps.updated_at": "Last change in Omeka S",
     "omeka.field.holding_institution.label": "Holding institution",
+    # Network assistant (spec V1 §4.2, decision I-13)
+    "admin.nav.network": "Network",
+    "network.title": "Public address",
+    "network.lead": (
+        "Tell Silene the address the public will use, and whether a reverse proxy "
+        "(Caddy, nginx, Apache) sits in front of it. Silene does not obtain "
+        "certificates, open ports or change the firewall: you install the proxy, "
+        "with the configuration shown below."
+    ),
+    "network.state.title": "State",
+    "network.state.not_declared": (
+        "No public address declared: Silene answers on any address. Fine on a "
+        "workstation, not on a server."
+    ),
+    "network.state.local_only": "Ready locally, external publication not validated.",
+    "network.state.external_verified": "Public address checked from this server.",
+    "network.state.address": "Public address:",
+    "network.warn.http": (
+        "This address is not HTTPS: keys and data travel in clear. Use HTTPS on "
+        "anything reachable from outside your institution."
+    ),
+    "network.warn.trust_everyone": (
+        "Every peer is trusted to tell the client's address (*): only safe if nothing "
+        "but the proxy can reach Silene."
+    ),
+    "network.form.title": "Declaration",
+    "network.form.url": "Public address",
+    "network.form.url.help": (
+        "Scheme and name only, e.g. https://collections.example.org. Links Silene "
+        "generates (OAI-PMH, console) use it; other names are refused."
+    ),
+    "network.form.proxy": "Is there a reverse proxy in front of Silene?",
+    "network.form.proxy.yes": "Yes, a reverse proxy forwards requests to Silene (recommended)",
+    "network.form.proxy.no": "No, the public reaches Silene directly (HTTP only)",
+    "network.form.trusted": "Address of the reverse proxy",
+    "network.form.trusted.help": (
+        "As Silene sees it: 127.0.0.1 when the proxy runs on this server, or its IP "
+        "address or network (10.0.0.0/8). Only these may tell Silene the client's "
+        "address and whether HTTPS was used."
+    ),
+    "network.form.hosts": "Other host names (optional)",
+    "network.form.hosts.help": (
+        "Further names Silene answers to, separated by commas. The public address "
+        "and this server's own loopback are always answered."
+    ),
+    "network.form.https": (
+        "HTTPS: Silene does not serve HTTPS itself. With an https address, the reverse "
+        "proxy holds the certificate (Caddy obtains one automatically); Silene then "
+        "sends HSTS and keeps its cookies HTTPS-only."
+    ),
+    "network.form.submit": "Save",
+    "network.saved": "Declaration saved and applied. Run the checks below.",
+    "network.error.public_base_url": (
+        "Enter the public address, e.g. https://collections.example.org."
+    ),
+    "network.error.trusted_proxies": (
+        "Enter the address of the reverse proxy (127.0.0.1 when it runs on this server)."
+    ),
+    "network.error.allowed_hosts": (
+        "The address you are using to reach this console would be refused. Open the "
+        "console through the public address or an SSH tunnel (http://127.0.0.1:<port>), "
+        "or add this address to the other host names."
+    ),
+    "network.error.proxy": "This declaration is refused:",
+    "network.error.upstream": "The listening address must be host:port, e.g. 127.0.0.1:8000.",
+    "network.check.title": "Checks",
+    "network.check.lead": (
+        "Run from this server: name resolution, then a request to "
+        "<public address>/v1/livez through the proxy, and what Silene saw of it."
+    ),
+    "network.check.submit": "Run the checks",
+    "network.check.at": "Last run:",
+    "network.check.col.check": "Check",
+    "network.check.col.result": "Result",
+    "network.check.col.detail": "Detail",
+    "network.check.address": "Public address declared",
+    "network.check.dns": "Name resolves (DNS)",
+    "network.check.reach": "Silene answers at the public address",
+    "network.check.identity": "The answer comes from this Silene",
+    "network.check.forwarded": "Proxy headers seen as expected",
+    "network.result.ok": "Passed",
+    "network.result.failed": "Failed",
+    "network.result.not_run": "Not run",
+    "network.reason.not_declared": "No public address is declared.",
+    "network.reason.ip_address": "An IP address: no name to resolve.",
+    "network.reason.unresolved": "The name does not resolve from this server: check the DNS record.",
+    "network.reason.unreachable": (
+        "Nothing answers at this address from this server: check the proxy, the "
+        "firewall and the port."
+    ),
+    "network.reason.timeout": "No answer within 5 seconds.",
+    "network.reason.tls_failed": (
+        "The HTTPS certificate was refused: it is missing, expired or for another name."
+    ),
+    "network.reason.redirected": (
+        "The address redirects elsewhere: declare the final address (often https)."
+    ),
+    "network.reason.bad_status": "The address answers with an error instead of Silene's liveness.",
+    "network.reason.not_this_silene": (
+        "Something answers, but not this Silene: the proxy forwards to another "
+        "server, or drops Silene's headers."
+    ),
+    "network.reason.scheme_mismatch": (
+        "Silene did not see the declared scheme: the proxy does not send "
+        "X-Forwarded-Proto, or its address is not the one declared."
+    ),
+    "network.reason.proxy_not_trusted": (
+        "The request reached Silene from an address that is not the declared proxy."
+    ),
+    "network.snippets.title": "Reverse proxy configuration",
+    "network.snippets.lead": (
+        "Copy one of these on the proxy server. Each keeps the console off the "
+        "public address: reach it through an SSH tunnel or a VPN."
+    ),
+    "network.snippets.upstream": "Silene listens on",
+    "network.snippets.refresh": "Update",
+    "network.snippets.caddy": "Caddy (certificate obtained automatically)",
+    "network.snippets.nginx": "nginx",
+    "network.snippets.apache": "Apache httpd",
+    "admin.dashboard.network": "Public address",
+    "admin.dashboard.network.link": "Network assistant",
 }
 
 FR: dict[str, str] = {
@@ -776,6 +897,132 @@ FR: dict[str, str] = {
     "omeka.field.collection.label": "Collection",
     "omeka.field.timestamps.updated_at": "Dernière modification dans Omeka S",
     "omeka.field.holding_institution.label": "Institution de conservation",
+    # Assistant réseau (spec V1 §4.2, décision I-13)
+    "admin.nav.network": "Réseau",
+    "network.title": "Adresse publique",
+    "network.lead": (
+        "Indiquez à Silene l'adresse qu'utilisera le public, et si un proxy inverse "
+        "(Caddy, nginx, Apache) est placé devant lui. Silene n'obtient pas de "
+        "certificat, n'ouvre pas de port et ne modifie pas le pare-feu : vous "
+        "installez le proxy, avec la configuration proposée plus bas."
+    ),
+    "network.state.title": "État",
+    "network.state.not_declared": (
+        "Aucune adresse publique déclarée : Silene répond sur n'importe quelle "
+        "adresse. Acceptable sur un poste, pas sur un serveur."
+    ),
+    "network.state.local_only": "Prêt localement, publication externe non validée.",
+    "network.state.external_verified": "Adresse publique vérifiée depuis ce serveur.",
+    "network.state.address": "Adresse publique :",
+    "network.warn.http": (
+        "Cette adresse n'est pas en HTTPS : clés et données circulent en clair. "
+        "Utilisez HTTPS pour tout ce qui est joignable hors de l'établissement."
+    ),
+    "network.warn.trust_everyone": (
+        "Tous les pairs peuvent indiquer l'adresse du client (*) : sûr seulement si "
+        "rien d'autre que le proxy ne peut joindre Silene."
+    ),
+    "network.form.title": "Déclaration",
+    "network.form.url": "Adresse publique",
+    "network.form.url.help": (
+        "Schéma et nom seulement, par exemple https://collections.example.org. Les "
+        "liens produits par Silene (OAI-PMH, console) l'utilisent ; les autres noms "
+        "sont refusés."
+    ),
+    "network.form.proxy": "Un proxy inverse est-il placé devant Silene ?",
+    "network.form.proxy.yes": "Oui, un proxy inverse transmet les requêtes à Silene (recommandé)",
+    "network.form.proxy.no": "Non, le public joint Silene directement (HTTP seulement)",
+    "network.form.trusted": "Adresse du proxy inverse",
+    "network.form.trusted.help": (
+        "Telle que Silene la voit : 127.0.0.1 si le proxy tourne sur ce serveur, "
+        "sinon son adresse IP ou son réseau (10.0.0.0/8). Seuls ces pairs peuvent "
+        "indiquer à Silene l'adresse du client et l'usage de HTTPS."
+    ),
+    "network.form.hosts": "Autres noms d'hôte (facultatif)",
+    "network.form.hosts.help": (
+        "Noms supplémentaires auxquels Silene répond, séparés par des virgules. "
+        "L'adresse publique et la boucle locale de ce serveur sont toujours acceptées."
+    ),
+    "network.form.https": (
+        "HTTPS : Silene ne sert pas HTTPS lui-même. Avec une adresse https, le proxy "
+        "inverse porte le certificat (Caddy en obtient un automatiquement) ; Silene "
+        "envoie alors HSTS et réserve ses cookies à HTTPS."
+    ),
+    "network.form.submit": "Enregistrer",
+    "network.saved": "Déclaration enregistrée et appliquée. Lancez les vérifications ci-dessous.",
+    "network.error.public_base_url": (
+        "Saisissez l'adresse publique, par exemple https://collections.example.org."
+    ),
+    "network.error.trusted_proxies": (
+        "Saisissez l'adresse du proxy inverse (127.0.0.1 s'il tourne sur ce serveur)."
+    ),
+    "network.error.allowed_hosts": (
+        "L'adresse par laquelle vous joignez cette console serait refusée. Ouvrez la "
+        "console par l'adresse publique ou par un tunnel SSH (http://127.0.0.1:<port>), "
+        "ou ajoutez cette adresse aux autres noms d'hôte."
+    ),
+    "network.error.proxy": "Cette déclaration est refusée :",
+    "network.error.upstream": "L'adresse d'écoute doit être hôte:port, par exemple 127.0.0.1:8000.",
+    "network.check.title": "Vérifications",
+    "network.check.lead": (
+        "Depuis ce serveur : résolution du nom, puis une requête vers "
+        "<adresse publique>/v1/livez à travers le proxy, et ce que Silene en a vu."
+    ),
+    "network.check.submit": "Lancer les vérifications",
+    "network.check.at": "Dernier passage :",
+    "network.check.col.check": "Vérification",
+    "network.check.col.result": "Résultat",
+    "network.check.col.detail": "Détail",
+    "network.check.address": "Adresse publique déclarée",
+    "network.check.dns": "Le nom se résout (DNS)",
+    "network.check.reach": "Silene répond à l'adresse publique",
+    "network.check.identity": "La réponse vient de ce Silene",
+    "network.check.forwarded": "En-têtes du proxy vus comme attendu",
+    "network.result.ok": "Réussie",
+    "network.result.failed": "Échouée",
+    "network.result.not_run": "Non exécutée",
+    "network.reason.not_declared": "Aucune adresse publique n'est déclarée.",
+    "network.reason.ip_address": "Une adresse IP : aucun nom à résoudre.",
+    "network.reason.unresolved": (
+        "Le nom ne se résout pas depuis ce serveur : vérifiez l'enregistrement DNS."
+    ),
+    "network.reason.unreachable": (
+        "Rien ne répond à cette adresse depuis ce serveur : vérifiez le proxy, le "
+        "pare-feu et le port."
+    ),
+    "network.reason.timeout": "Pas de réponse en 5 secondes.",
+    "network.reason.tls_failed": (
+        "Le certificat HTTPS est refusé : absent, expiré ou établi pour un autre nom."
+    ),
+    "network.reason.redirected": (
+        "L'adresse redirige ailleurs : déclarez l'adresse finale (souvent en https)."
+    ),
+    "network.reason.bad_status": (
+        "L'adresse répond par une erreur au lieu de la sonde de vie de Silene."
+    ),
+    "network.reason.not_this_silene": (
+        "Quelque chose répond, mais pas ce Silene : le proxy transmet à un autre "
+        "serveur, ou supprime les en-têtes de Silene."
+    ),
+    "network.reason.scheme_mismatch": (
+        "Silene n'a pas vu le schéma déclaré : le proxy n'envoie pas "
+        "X-Forwarded-Proto, ou son adresse n'est pas celle déclarée."
+    ),
+    "network.reason.proxy_not_trusted": (
+        "La requête est arrivée à Silene depuis une adresse qui n'est pas le proxy déclaré."
+    ),
+    "network.snippets.title": "Configuration du proxy inverse",
+    "network.snippets.lead": (
+        "Copiez l'une de ces configurations sur le serveur du proxy. Chacune tient la "
+        "console hors de l'adresse publique : joignez-la par un tunnel SSH ou un VPN."
+    ),
+    "network.snippets.upstream": "Silene écoute sur",
+    "network.snippets.refresh": "Mettre à jour",
+    "network.snippets.caddy": "Caddy (certificat obtenu automatiquement)",
+    "network.snippets.nginx": "nginx",
+    "network.snippets.apache": "Apache httpd",
+    "admin.dashboard.network": "Adresse publique",
+    "admin.dashboard.network.link": "Assistant réseau",
 }
 
 _CATALOGUES: dict[str, dict[str, str]] = {"en": EN, "fr": FR}

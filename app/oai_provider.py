@@ -1272,7 +1272,7 @@ def handle(
     )
 
 
-def build_request_url(*, scheme: str, host: str, path: str) -> str:
-    """Helper the route uses to reconstruct the ``<request>`` URL."""
+def build_request_url(*, origin: str, path: str) -> str:
+    """The ``<request>`` URL: the public origin (:mod:`app.network.links`) and path."""
 
-    return f"{scheme}://{host}{quote(path, safe='/:')}"
+    return f"{origin}{quote(path, safe='/:')}"

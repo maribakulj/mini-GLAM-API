@@ -473,6 +473,7 @@ def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=No
     drop its resumption token.
     """
 
+    from app.network.links import public_origin
     from app.oai_provider import build_request_url, handle
 
     if not container.config.oai.enabled:
@@ -489,9 +490,10 @@ def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=No
     if configured:
         request_url = configured
     else:
-        scheme = request.url.scheme
-        host = request.headers.get("host") or request.url.netloc
-        request_url = build_request_url(scheme=scheme, host=host, path=str(request.url.path))
+        # The declared public address, never an arbitrary Host (spec V1 §4.2).
+        request_url = build_request_url(
+            origin=public_origin(request, container.config.proxy), path=str(request.url.path)
+        )
     try:
         body = handle(
             request_url=request_url,

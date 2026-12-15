@@ -31,6 +31,7 @@ from app.dependencies import container
 from app.errors import AppError
 from app.i18n import EN, resolve_lang, translator
 from app.logging import get_logger
+from app.network.links import public_origin
 
 logger = get_logger("silene.admin_ui.omeka")
 
@@ -434,7 +435,8 @@ async def publish_submit(request: Request, source_id: int) -> Response:
         return await _publish_page(request, source_id, error=result)
     status, public_id = result
     logger.warning("omeka_published", source_id=source_id, status=status)
-    base = str(request.base_url).rstrip("/")
+    # The declared public address, never the Host of this request (§4.2).
+    base = public_origin(request, container.config.proxy)
     return _page(
         request,
         "published.html",

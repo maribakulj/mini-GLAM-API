@@ -30,7 +30,11 @@ réviser. La [spécification V1](./specs/silene-v1.md) reste une proposition
 | DP-10 | Avertir sans bloquer | L2 | — |
 | DP-11 | Jeton ou clé admin toujours exigés pour `/metrics` | L2-0 | — |
 | DP-12 | Instantané par requête et revalidation finale | L2 | — |
-| I-1 à I-14 | Arbitrages implicites (registre, niveaux, jobs, sauvegarde, etc.) | L2–L8 | Panel, audit externe, corpus réel |
+| I-1 à I-15 | Arbitrages implicites (registre, niveaux, jobs, sauvegarde, etc.) | L2–L8 | Panel, audit externe, corpus réel |
+| I-16 | Bloc `network` à la place de `proxy` ; `oai.base_url` retiré | L7-b | — |
+| I-17 | Noms de boucle locale admis seulement d'un pair local, sans en-tête de relais | L7-b | — |
+| I-18 | HSTS `max-age=31536000` sans `includeSubDomains` ni `preload`, sur les seules réponses HTTPS | L7-b | — |
+| I-19 | Restauration manuelle : publication suspendue au démarrage suivant ; retour arrière d'une mise à jour exempté | L7-b | — |
 
 ---
 
@@ -932,6 +936,278 @@ Arbitrage du sous-agent Opus de la boucle (décembre 2026).
 
 **Réviser si** les pilotes jugent l'arrêt pendant une resynchronisation
 trop long : servir l'ancienne projection pour les seuls ajouts.
+
+### I-16 — Bloc de configuration réseau (L7-b)
+
+Arbitrages I-16 à I-19 : agent d'analyse mandaté, 15 décembre 2026,
+sur les points laissés ouverts par le sous-lot L7-b (« Écarts L7-b » du
+[plan](./plan-v1.md)).
+
+**Question.** L'adresse publique, les proxies de confiance et les hôtes
+admis restent-ils dans le bloc `proxy`, où L7-b a ajouté
+`public_base_url`, ou passent-ils dans un bloc `network` ?
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder `proxy` | Aucun renommage. Mais deux champs sur trois (adresse publique, hôtes admis) ne concernent pas un proxy : une publication HTTP directe, sans proxy, déclare son adresse dans un bloc `proxy`. Le nom trompe l'exploitant. |
+| **(b) Renommer le bloc `network`, mêmes trois champs** | Le nom suit §4.2 (« publication réseau »), l'assistant (`/admin/ui/network`) et le module (`app/network/`). Rupture de configuration, sans coût : rien n'est déployé (AGENTS.md). |
+| (c) Sortir `public_base_url` au premier niveau, garder `proxy` pour le reste | Deux endroits pour une même déclaration, que l'assistant écrit d'un seul geste. |
+
+**Retenu : (b),** et `oai.base_url` disparaît. Le `baseURL` OAI devient
+`network.public_base_url` suivi du chemin de la route. Sans adresse
+déclarée, il reprend le repli de `app/network/links.py` (socket
+d'écoute).
+
+**Raisons.**
+- Le projet n'a jamais été déployé : la cohérence prime sur la
+  compatibilité.
+- Une seule adresse publique doit exister. `oai.base_url` pouvait nommer
+  un hôte que la validation `Host` refuse : les moissonneurs recevraient
+  alors `400 invalid_host`. Il pouvait aussi diverger des liens de la
+  console. L'adresse publique étant une origine sans chemin (L7-b), il
+  n'ajoutait rien.
+- Une configuration ancienne échoue au chargement avec un message
+  explicite, sans migration silencieuse.
+
+**Conséquences dans le code.**
+- `ProxyConfig` devient `NetworkConfig`, et `AppConfig.proxy` devient
+  `AppConfig.network`. Messages d'erreur en `network.*`, paramètre de
+  `EdgeMiddleware`, et tous les usages : `network_routes`, `routes.py`,
+  `landing`, `links`, `service`, `probe`, `snippets`, commentaires de
+  `cli.py`.
+- Une clé `proxy:` est refusée au chargement par un message qui nomme
+  `network` (I-16). `oai.base_url` est refusé de même, avec un message
+  qui renvoie à `network.public_base_url`. La route OAI ne passe plus que
+  par `public_origin`.
+- À mettre à jour : `examples/config.yaml`, `deploy/k8s/silene.yaml`,
+  README, INSTALL, CHANGELOG, SPECS, les tests (dont `test_oai_xsd` et
+  `test_audit_2026_12`), et la ligne correspondante des « Écarts L7-b ».
+
+**Réviser si** une release a déjà diffusé des configurations `proxy:`
+avant l'application : il faudrait alors une migration au chargement.
+Réviser aussi si la publication sous un préfixe de chemin entre en
+périmètre : le `baseURL` OAI suivrait le chemin de `public_base_url`,
+toujours depuis ce bloc.
+
+### I-17 — Noms de boucle locale une fois l'adresse publique déclarée (L7-b)
+
+**Question.** Une fois `public_base_url` déclarée, `localhost`,
+`127.0.0.1` et `::1` doivent-ils toujours être admis comme `Host` ?
+
+**Analyse.**
+- *Rebinding DNS contre un navigateur local.* Le navigateur envoie le nom
+  de l'attaquant dans `Host`, jamais `localhost` : la requête est refusée
+  dans tous les cas. L'exception n'ouvre pas ce vecteur.
+- *Proxy qui relaie le `Host` du client.* Les configurations générées
+  relaient le `Host` du client : nginx par `proxy_set_header Host $host`,
+  Apache par `ProxyPreserveHost On`. Elles le font aussi pour
+  `Host: localhost` envoyé de l'extérieur, dès que leur bloc est le
+  serveur par défaut. Si le proxy tourne sur la même machine, Silene
+  voit un pair `127.0.0.1`. La validation `Host` (SEC-15) se contourne
+  alors en écrivant `localhost`.
+  - L'effet actuel est faible : les liens sont bâtis sur l'adresse
+    déclarée, et `/admin` est fermé par chemin au proxy.
+  - Mais la garde n'en est plus une. Tout code futur qui lirait `Host`
+    (redirections de Starlette, `url_for`) hériterait du trou.
+- *Exposition de la console.* `Host` n'est pas un contrôle d'accès.
+  L'exception n'élargit pas l'accès à la console, qui repose sur
+  l'authentification et sur le blocage par chemin au proxy. Aucune règle
+  ne doit jamais tenir `Host: localhost` pour une preuve d'accès local.
+- *Exploitation.* Le contrôle de santé de `update apply`, le
+  `HEALTHCHECK` du conteneur et un tunnel SSH vers une installation
+  native arrivent tous d'un pair de boucle locale, sans en-tête de
+  relais.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Toujours admis (implémentation L7-b) | Validation `Host` contournable derrière un proxy local |
+| (b) Jamais : l'exploitant liste ces noms lui-même | Casse le contrôle de santé de `update apply` et le `HEALTHCHECK` dès qu'une adresse est déclarée |
+| (c) Seulement si le pair TCP est de boucle locale | Un proxy sur la même machine reste un contournement |
+| **(d) Seulement si le pair TCP, lu avant toute réécriture `X-Forwarded-For`, est une adresse de boucle locale et que la requête ne porte aucun en-tête de relais** (`Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Real-IP`) | Ferme le relais par proxy et garde les trois usages. Ne couvre pas un port Docker publié, vu depuis la passerelle du pont |
+
+**Retenu : (d).**
+- Un nom listé explicitement dans `network.allowed_hosts`, `localhost`
+  compris, reste admis sans condition : c'est un choix explicite de
+  l'exploitant.
+- Sans adresse déclarée, rien ne change.
+
+**Raisons.** Une garde que n'importe qui contourne en écrivant
+`localhost` ne remplit pas SEC-15. Tous les usages légitimes recensés
+viennent de la machine elle-même et sans relais. Le cas Docker se règle
+par une déclaration explicite plutôt que par une exception implicite.
+
+**Conséquences dans le code.**
+- `effective_allowed_hosts()` ne contient plus `LOOPBACK_HOSTS`.
+- Une fonction pure dans `app/network/address.py` décide de l'exception :
+  nom de boucle locale, pair `is_loopback` (IPv4 projetée `::ffff:127.0.0.1`
+  comprise), aucun en-tête de relais.
+- `EdgeMiddleware` l'applique avec le pair brut `scope["client"]`, capté
+  avant la réécriture.
+- `service.refuse_lockout` applique le même prédicat (hôte, pair brut,
+  en-têtes). Il refuse ainsi une déclaration qui couperait une console
+  jointe par un port Docker publié. Son message propose d'ajouter le nom
+  aux hôtes supplémentaires.
+- Tests :
+  - `localhost` venant de `127.0.0.1` ou de `::1` sans relais : 200 ;
+  - venant d'un pair distant ou de `testclient` : 400 ;
+  - venant de `127.0.0.1` avec `X-Forwarded-For` : 400 ;
+  - `allowed_hosts: [localhost]` : 200 depuis tout pair.
+- INSTALL et manifeste k8s :
+  - un port Docker publié n'est pas de boucle locale : passer par
+    l'adresse publique, ou lister le nom dans `network.allowed_hosts` ;
+  - les sondes kubelet envoient `Host` = IP du pod, déjà refusé dès
+    qu'une adresse est déclarée. Le manifeste doit ajouter
+    `httpHeaders: [{name: Host, value: <hôte public>}]` aux sondes, en
+    commentaire à côté de `public_base_url`.
+
+**Réviser si** un déploiement documenté doit sonder Silene depuis un pair
+non local sans pouvoir fixer `Host`, ou si Silene termine un jour TLS
+lui-même.
+
+### I-18 — HSTS (L7-b)
+
+**Question.** Garder `Strict-Transport-Security: max-age=31536000` sans
+`includeSubDomains` ni `preload`, envoyé dès que l'adresse déclarée est
+https ?
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| **(a) `max-age=31536000` seul** | Épingle HTTPS sur le seul nom publié, pour un an |
+| (b) Ajouter `includeSubDomains` | Si l'adresse est l'apex de l'établissement (`https://musee.example`), HTTPS est imposé à tous ses sous-domaines : intranet, anciens sites HTTP. Cette décision dépasse Silene |
+| (c) Ajouter `preload` | Exige (b) et une inscription aux listes des navigateurs, presque irréversible : c'est une décision institutionnelle |
+| (d) `max-age` court ou progressif | L'en-tête n'est retenu que sur une connexion HTTPS valide : une erreur de déclaration avant que TLS fonctionne n'a pas d'effet. Un délai court rouvre plus souvent la fenêtre de première visite |
+| (e) Laisser HSTS au proxy | Dispersé entre Caddy, nginx, Apache et Traefik, et absent dès que l'exploitant écrit sa propre configuration |
+
+**Retenu : (a),** avec deux précisions.
+- L'en-tête n'est émis qu'en réponse à une requête dont le schéma
+  effectif est https, c'est-à-dire après `X-Forwarded-Proto` d'un proxy
+  de confiance. La RFC 6797 (§7.2) interdit l'en-tête sur un transport
+  non sûr. Le contrôle de santé en HTTP sur la boucle locale ne le reçoit
+  plus.
+- `includeSubDomains` et `preload` restent un choix de l'établissement,
+  fait à son proxy ou à son domaine. Le proxy doit alors remplacer
+  l'en-tête de Silene, pas en ajouter un second : le navigateur ne lit
+  que le premier.
+
+**Raisons.** Un an est la valeur usuelle. Elle ne risque rien tant que
+TLS ne fonctionne pas. Silene ne contrôle ni les sous-domaines ni la
+liste de préchargement.
+
+**Conséquences dans le code.**
+- Dans `EdgeMiddleware`, HSTS exige
+  `cfg.public_scheme == "https"` et `scope["scheme"] in {"https", "wss"}`
+  après réécriture.
+- Le test HSTS passe par un pair de confiance avec
+  `X-Forwarded-Proto: https`. Sans cet en-tête, pas de HSTS.
+- Sur la page réseau, quand l'adresse est https, un avertissement en FR
+  et en EN signale que revenir à HTTP bloquera pendant un an les
+  visiteurs déjà venus.
+- INSTALL.md indique comment ajouter `includeSubDomains` ou `preload` au
+  proxy, en remplaçant l'en-tête de Silene.
+
+**Réviser si** des établissements demandent à régler HSTS depuis Silene
+(il faudrait un champ `network.hsts_include_subdomains`), ou si Silene
+termine TLS lui-même.
+
+### I-19 — Restauration et republication (L7-b)
+
+**Question.** I-10 voulait qu'un miroir restauré plus vieux que
+`visibility_max_age_hours` le soit en `suspended`. L7-b ne l'applique
+pas et s'en remet à la garde de I-15. Cela suffit-il à OPS-04 (« aucune
+republication automatique si la visibilité a expiré ») ?
+
+**Analyse.**
+- *Sur la lettre d'OPS-04, I-15 suffit.*
+  - La garde répond 503 sur toutes les surfaces publiques et sur l'OAI
+    dès la première requête.
+  - En mode miroir, l'ordonnanceur démarre avec l'application. Son
+    premier passage, avant tout import dû, appelle `maintain`, donc
+    `suspend(visibility_stale)`.
+  - La reprise est manuelle, et refusée tant que la source reste périmée.
+  - Un `full` qui aurait abouti avant ce passage aurait remplacé la
+    génération par une génération vérifiée.
+  - Rien de non vérifié n'est donc servi : la règle de I-10 fait doublon
+    pour ce cas.
+- *Deux élargissements silencieux échappent à I-15.*
+  1. La configuration est réécrite si elle a changé depuis la sauvegarde.
+     Une dépublication d'urgence (SEC-05) ou un resserrement de politique
+     postérieur à la sauvegarde est alors annulé, et le statut redevient
+     publié. C'est contraire à I-11 : un retour arrière n'élargit jamais
+     l'exposition en silence.
+  2. Un miroir restauré encore dans le délai fait revenir les notices
+     qu'un `full` avait retirées après la sauvegarde (devenues privées à
+     la source), jusqu'au `full` suivant. De même pour une source fichier
+     retéléversée depuis : un instantané acquitté n'a pas d'horloge.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) I-15 seul (L7-b) | Lettre d'OPS-04 tenue ; les cas 1 et 2 restent ouverts |
+| (b) Règle littérale de I-10 | Doublon de I-15, ne ferme ni 1 ni 2 |
+| **(c) Une restauration demandée par l'exploitant laisse toujours la publication suspendue, quels que soient le mode et l'âge** | Ferme 1 et 2 ; une reprise manuelle après chaque restauration manuelle |
+| (d) Périmer d'office les horloges de visibilité restaurées | Force un `full`, mais laisse les sources fichiers et le cas 1 ouverts |
+
+**Retenu : (c).** Cette décision remplace la puce de I-10 sur le miroir
+périmé.
+- *Raison de la suspension :* `restored_from_backup`.
+- *Reprise :* manuelle, par le service de publication, et refusée tant
+  qu'une source moissonnée est périmée (I-15).
+- *Exemption :* le retour arrière automatique d'une mise à jour. Il
+  restaure la sauvegarde que la même mise à jour a prise quelques
+  minutes plus tôt, service arrêté. I-15 y suffit.
+
+**Raisons.**
+- Une restauration manuelle remet en service un état dont l'exploitant
+  ne voit pas l'écart avec le présent. Seul un humain peut juger que
+  l'exposition qui revient est voulue.
+- Suspendre sans condition est plus simple et plus sûr que de calculer
+  ce qui a changé depuis.
+- Le retour arrière automatique reste sans effet sur le public, sinon
+  chaque mise à jour échouée deviendrait une panne publique.
+- Risque résiduel : le retour arrière d'une nouvelle version muette, qui
+  aurait tourné le temps du contrôle de santé.
+
+**Conséquences dans le code.**
+- `backup.restore()` reste une opération sur les fichiers.
+- `silene update restore` (manuel) écrit, après une restauration
+  réussie, un marqueur `SILENE_HOME/data/restore_pending.json` (0600 :
+  archive, date de la sauvegarde, date de restauration).
+  - Il ne l'écrit pas avec un drapeau explicite de retour arrière
+    (`--rollback`), que `app/update/install.py` passe pour la sauvegarde
+    de sa propre mise à jour.
+  - `migrate._restore_after`, qui restaure dans le même processus,
+    n'écrit rien.
+- Au démarrage, dans le lifespan, avant l'ordonnanceur et avant toute
+  requête servie, si le marqueur existe :
+  - quel que soit le mode, si le statut est dans `SERVING_STATUSES`,
+    appel de `service.suspend("restored_from_backup: <archive>")` ;
+  - puis suppression du marqueur.
+  - Si la suspension échoue, Silene refuse de démarrer avec une erreur
+    explicite, et le marqueur reste.
+- La sortie JSON de `update restore` porte `"publication":
+  "suspended_at_next_start"`, ou `"unchanged"` avec `--rollback`.
+- Tests :
+  - restauration manuelle, puis démarrage : suspendu, avec sa raison ;
+  - reprise acceptée sur un miroir frais, `409 visibility_stale` sur un
+    miroir périmé ;
+  - une configuration restaurée qui annulerait une suspension reste
+    suspendue ;
+  - `--rollback` : statut inchangé.
+- INSTALL (restauration) et « Écarts L7-b » sont mis à jour.
+
+**Réviser si** L6 livre la restauration sur une installation vierge et
+les révisions de configuration (I-11). La suspension s'inscrit alors
+comme une révision au moment de la restauration, sans marqueur. Réviser
+aussi si les pilotes jugent la reprise après restauration trop lourde :
+on exempterait alors une archive postérieure au dernier `full` et au
+dernier changement de configuration.
 
 ---
 

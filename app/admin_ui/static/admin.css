@@ -28,3 +28,5 @@ th, td { border: 1px solid #ddd; padding: 0.5rem; text-align: left; font-size: 0
 .actions { display: flex; gap: 0.5rem; margin-top: 1rem; }
 .actions .secondary { background: #f0f0f0; color: #333; border: 1px solid #bbb; }
 code.muted { background: #eee; padding: 0.1rem 0.3rem; border-radius: 3px; font-size: 0.85rem; }
+.warning { background: #fff8dd; border: 1px solid #e6cc6e; padding: 0.6rem; }
+pre { background: #f4f4f6; border: 1px solid #ddd; padding: 0.7rem; overflow-x: auto; font-size: 0.85rem; }
