@@ -464,7 +464,7 @@ Faisabilité par profil (niveau A = version réelle en CI, détection confirmée
 | PMB | 8.1 | Aucune image maintenue (`quinot/pmb` et `ced42/pmb-docker`, plus de deux ans, versions antérieures) ; installation et entrepôt par formulaires | — | — | **BLOQUÉ (humain)** (D-5) |
 
 Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne coche un niveau A sans le rapport JSON de `qualification.yml`) :
-- [ ] **L5-a** Client SRU générique et harnais Zebra (niveau B). Décisions : I-40, I-49.
+- [x] **L5-a** (d02b95c) Client SRU générique et harnais Zebra (niveau B). Décisions : I-40, I-49.
   - Contenu :
     - source `sru` en miroir seulement, une source par base, hors du parcours simple (I-40) ;
     - `explain` lu (version, bases, index, schémas, `maximumRecords`) ;
