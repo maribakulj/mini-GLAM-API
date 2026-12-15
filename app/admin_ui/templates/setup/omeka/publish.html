@@ -27,6 +27,8 @@
   <p><a href="{{ prefix }}/{{ source_id }}/copy">{{ t('omeka.publish.to_copy') }}</a></p>
   {% endif %}
 </div>
+{% elif dashboard %}
+<p><a href="/admin/ui">{{ t('omeka.back.dashboard') }}</a></p>
 {% else %}
 <p><a href="{{ prefix }}">{{ t('omeka.back.address') }}</a></p>
 {% endif %}

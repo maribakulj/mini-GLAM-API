@@ -14,8 +14,8 @@
   <p class="warning">{{ t('omeka.copy.outdated') }}</p>
   {% elif state.phase == 'paused' %}
   <p class="warning">{{ t('omeka.copy.paused') }} <a href="/admin/ui/imports">{{ t('admin.nav.imports') }}</a></p>
-  {% elif state.phase == 'failed' %}
-  <p class="error" role="alert">{{ t('omeka.copy.failed') }}{% if failure %} {{ failure }}{% endif %}</p>
+  {% elif state.phase in ['failed', 'unactivated'] %}
+  <p class="error" role="alert">{{ t('omeka.copy.' ~ state.phase) }}{% if failure %} {{ failure }}{% endif %}</p>
   {% if state.error_code %}<p class="help">{{ t('omeka.copy.reference') }}: <code class="muted">{{ state.error_code }}</code></p>{% endif %}
   {% else %}
   <p>{{ t('omeka.copy.none') }}</p>
@@ -33,7 +33,7 @@
   <div class="actions">
     {% if state.phase == 'done' %}
     <a href="{{ prefix }}/{{ source_id }}/publish"><button type="button">{{ t('omeka.copy.next') }}</button></a>
-    {% elif state.phase in ['failed', 'outdated', 'none'] %}
+    {% elif state.phase in ['failed', 'unactivated', 'outdated', 'none'] %}
     <form class="inline-form" method="post" action="{{ prefix }}/{{ source_id }}/copy">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
       <button type="submit">{{ t('omeka.copy.again') }}</button>

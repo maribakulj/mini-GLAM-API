@@ -8,6 +8,12 @@
   <p><a href="/admin/ui">{{ t('omeka.back.dashboard') }}</a></p>
 </div>
 {% else %}
+{% if suspended %}
+<div class="panel" id="omeka-suspended">
+  <p class="warning" role="status">{{ suspended }}</p>
+  <p><a href="/admin/ui">{{ t('omeka.back.dashboard') }}</a></p>
+</div>
+{% endif %}
 {% if resume and not detected %}
 <div class="panel" id="omeka-resume">
   <p>{{ t('omeka.resume') }} <code class="muted">{{ resume.url }}</code></p>

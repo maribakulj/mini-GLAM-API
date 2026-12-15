@@ -19,20 +19,27 @@ steps, without technical vocabulary:
    :func:`app.publication.service.apply_config`.
 3. **Copy.** A full synchronisation of the source runs as a job; the page
    follows it. A record is copied with the approved fields only, so the
-   copy comes after the choice (one read of the site, not two).
+   copy comes after the choice (one read of the site, not two). A copy
+   built for a choice changed since (it stops with
+   ``projection_changed``, or was put in service with the old choice) is
+   followed by a fresh one: the operator never sees their own change as
+   a failure.
 4. **Publication.** Once the copy matches the configuration, the status
    (private by default, INS-05) is applied through ``apply_config``.
 
 What the assistant never does: replace a live publication read from a
-search engine (``409 publication_in_service``), take over a configuration
-that declares other sources (``409 other_sources_declared``), approve a
-field on the operator's behalf, or log what a record holds.
+search engine (``409 publication_in_service``), lift a suspension (SEC-05:
+the same refusal, the dashboard's resume action lifts it), take over a
+configuration that declares other sources (``409 other_sources_declared``),
+approve a field on the operator's behalf, or log what a record holds.
 """
 
 from __future__ import annotations
 
+import contextlib
+import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 
@@ -42,6 +49,7 @@ from app.config.models import AppConfig, BackendConfig, QueryFieldsConfig
 from app.connectors import detection
 from app.dependencies import container
 from app.errors import AppError
+from app.jobs.executor import TERMINAL
 from app.publication.models import SERVING_STATUSES, FieldUsage
 
 OMEKA_KIND = "omeka_s"
@@ -58,9 +66,11 @@ STRUCTURAL = ("id", "type")
 SEARCHABLE = frozenset({"title", "description", "creators", "contributors", "subjects"})
 ACCESS_CHOICES: tuple[str, ...] = ("private", "partners", "public")
 PREVIEW_RECORDS = 3
-_RUNNING = frozenset({"queued", "running", "validating", "ready"})
+_RUNNING = frozenset({"queued", "running", "validating"})
+# Error code of a copy stopped because the choice changed while it ran.
+PROJECTION_CHANGED = "projection_changed"
 
-Phase = Literal["none", "running", "paused", "failed", "done", "outdated"]
+Phase = Literal["none", "running", "paused", "unactivated", "failed", "done", "outdated"]
 
 
 def probe_client() -> httpx.Client:
@@ -117,17 +127,32 @@ def candidate_addresses(raw: str) -> list[str]:
     return urls
 
 
-def detect_omeka(raw: str, client_factory: Callable[[], httpx.Client] | None = None) -> Detected:
+def detect_omeka(
+    raw: str,
+    client_factory: Callable[[], httpx.Client] | None = None,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+) -> Detected:
     """The Omeka S installation at ``raw``, or a refusal saying what answered.
 
+    Every address tried shares one probe budget (CON-03): requests and
+    seconds spent on ``…/s/<site>`` are not available to the installation.
     ``422 not_omeka_s`` carries ``found`` (the detection class),
     ``product`` (what answered, if anything) and, for an Omeka S outside
     the registry's supported range, its ``version``.
     """
     found: dict[str, Any] = {"found": "unknown", "product": None, "version": None}
+    budget = detection.ProbeBudget.from_env()
+    started = clock()
+    sent = 0
     with (client_factory or probe_client)() as client:
         for url in candidate_addresses(raw):
-            result = detection.detect(url, client=client)
+            seconds = budget.total_seconds - (clock() - started)
+            if sent >= budget.max_requests or seconds <= 0:
+                break
+            share = replace(budget, max_requests=budget.max_requests - sent, total_seconds=seconds)
+            result = detection.detect(url, budget=share, client=client, clock=clock)
+            sent += result.requests_made
             best = result.best
             if best is not None and best.product == PRODUCT:
                 if best.detection_class in {"confirmed", "probable"}:
@@ -154,6 +179,23 @@ def detect_omeka(raw: str, client_factory: Callable[[], httpx.Client] | None = N
 def engine_publication(live: AppConfig) -> bool:
     """A publication read from a search engine is live (or suspended)."""
     return not live.mirror_mode and live.publication.status != "unpublished"
+
+
+def refuse_suspended(live: AppConfig) -> None:
+    """``409 publication_in_service`` while publication is suspended (SEC-05).
+
+    Only the dashboard's resume action (or ``POST
+    /admin/v1/publication/resume``) lifts a suspension: publishing from
+    the assistant would bypass it.
+    """
+    if live.publication.status == "suspended":
+        raise AppError(
+            "publication_in_service",
+            "Publication is suspended: this assistant does not lift a suspension; "
+            "resume the publication from the dashboard",
+            {"status": "suspended"},
+            status_code=409,
+        )
 
 
 def refuse_engine_publication(live: AppConfig) -> None:
@@ -236,7 +278,10 @@ def connect(detected: Detected) -> Any:
     """Declare the Omeka S source of ``detected``; the source.
 
     The first time, the configuration is prepared (:func:`_prepared`);
-    coming back with the same address resumes the source as it stands.
+    coming back with the same address resumes the source as it stands,
+    whatever the publication status: fields and copies may change while
+    publication is suspended, but only the dashboard lifts the suspension
+    (:func:`publish` refuses).
     """
     from app.publication.service import apply_config
 
@@ -347,7 +392,10 @@ def _proposal(src: Any, live: AppConfig) -> dict[str, Any]:
 def preview(src: Any) -> Preview:
     """The proposal on a fresh sample: choices, and records before/after."""
     live = container.config_manager.config
-    proposal = _proposal(src, live)
+    return _preview_of(_proposal(src, live), live)
+
+
+def _preview_of(proposal: dict[str, Any], live: AppConfig) -> Preview:
     choices: list[Choice] = []
     undecided: list[str] = []
     missing: list[str] = []
@@ -380,9 +428,26 @@ def preview(src: Any) -> Preview:
     )
 
 
+class ChoiceRefused(Exception):
+    """A refused choice, with the proposal already read from the site.
+
+    The page shows it again as it is: a refusal never reads the site a
+    third time (the proposal and :func:`~app.mapping.service.apply_mapping`
+    each read a sample).
+    """
+
+    def __init__(self, error: AppError, preview: Preview) -> None:
+        super().__init__(error.message)
+        self.error = error
+        self.preview = preview
+
+
 def choose(src: Any, shown: list[str]) -> list[str]:
     """Apply the proposed rules of ``shown`` (and the structural ones), approved
-    for display; queue the copy when the store does not match. Warnings."""
+    for display; queue the copy when the store does not match. Warnings.
+
+    A refusal once the site was sampled is a :class:`ChoiceRefused`.
+    """
     from app.admin_api.imports import pull_params
     from app.mapping.service import apply_mapping
 
@@ -396,23 +461,28 @@ def choose(src: Any, shown: list[str]) -> list[str]:
         )
     live = container.config_manager.config
     proposal = _proposal(src, live)
-    rules = {
-        item["public_field"]: item["rule"]
-        for item in proposal["proposal"]
-        if item["rule"] is not None
-    }
-    offered = [name for name in rules if name not in STRUCTURAL]
-    unknown = [name for name in wanted if name not in offered]
-    if unknown:
-        raise AppError(
-            "invalid_parameter",
-            "This information cannot be shown from this site",
-            {"field": "show", "values": unknown},
-            status_code=400,
-        )
-    mapped = {name: rules[name] for name in (*STRUCTURAL, *wanted) if name in rules}
-    approvals = {name: FieldUsage(display=True, search=name in SEARCHABLE) for name in wanted}
-    result = apply_mapping(src.kind, pull_params(src), mapped, live, approvals=approvals)
+    try:
+        rules = {
+            item["public_field"]: item["rule"]
+            for item in proposal["proposal"]
+            if item["rule"] is not None
+        }
+        offered = [name for name in rules if name not in STRUCTURAL]
+        unknown = [name for name in wanted if name not in offered]
+        if unknown:
+            raise AppError(
+                "invalid_parameter",
+                "This information cannot be shown from this site",
+                {"field": "show", "values": unknown},
+                status_code=400,
+            )
+        mapped = {name: rules[name] for name in (*STRUCTURAL, *wanted) if name in rules}
+        approvals = {name: FieldUsage(display=True, search=name in SEARCHABLE) for name in wanted}
+        result = apply_mapping(src.kind, pull_params(src), mapped, live, approvals=approvals)
+    except AppError as exc:
+        raise ChoiceRefused(exc, _preview_of(proposal, live)) from None
+    # A copy running with the previous choice stops at its next page
+    # (``projection_changed``); :func:`follow_copy` queues the fresh one.
     ensure_copy(src)
     return list(result["warnings"])
 
@@ -433,21 +503,60 @@ def store_matches(src: Any) -> bool:
     return not expired_generations(live, [generation])
 
 
-def ensure_copy(src: Any) -> None:
-    """Queue a full copy unless one runs or the store already matches."""
+def _unactivated(job: Any) -> bool:
+    """A ``ready`` job nothing is putting in service.
+
+    The executor activates a job in the same pass that built it; when the
+    activation fails it records why and leaves the job ``ready`` (a job
+    queued without ``auto_activate`` waits there for an operator). A
+    ``ready`` job with neither is being activated right now.
+    """
+    return job.state == "ready" and (bool(job.errors) or not job.auto_activate)
+
+
+def _superseded(job: Any) -> bool:
+    """A finished copy built for a choice that changed since it started."""
+    return job.state == "activated" or (
+        job.state == "failed" and job.error_code == PROJECTION_CHANGED
+    )
+
+
+def ensure_copy(src: Any, *, follow_up: bool = False) -> None:
+    """Queue a full copy unless one is under way or the store already matches.
+
+    With ``follow_up``, only after a copy that the choice superseded
+    (:func:`_superseded`): a copy that failed for another reason, or that
+    an operator cancelled, is run again by the operator.
+    """
     from app.admin_api.imports import submit_source
 
     latest = _latest_job(src)
-    if latest is not None and (latest.state in _RUNNING or latest.resumable):
+    if latest is not None and (latest.state not in TERMINAL or latest.resumable):
         return
-    if not store_matches(src):
-        submit_source(src, "full")
+    if store_matches(src):
+        return
+    if follow_up and (latest is None or not _superseded(latest)):
+        return
+    submit_source(src, "full")
+
+
+def follow_copy(src: Any) -> CopyState:
+    """Where the copy stands, once a superseded copy has its successor."""
+    # Queued meanwhile (scheduler), or the store is off: the state says so.
+    with contextlib.suppress(AppError):
+        ensure_copy(src, follow_up=True)
+    return copy_state(src)
 
 
 def copy_again(src: Any) -> None:
+    """Queue a full copy; a copy left ``ready`` and never activated goes first."""
     from app.admin_api.imports import submit_source
 
-    submit_source(src, "full")
+    with container.jobs.sources_lock:
+        latest = _latest_job(src)
+        if latest is not None and _unactivated(latest):
+            container.jobs.cancel(latest.id)
+        submit_source(src, "full")
 
 
 def _latest_job(src: Any) -> Any | None:
@@ -474,6 +583,8 @@ def copy_state(src: Any) -> CopyState:
         phase = "done" if store_matches(src) else "none"
     elif job.state in _RUNNING:
         phase = "running"
+    elif job.state == "ready":
+        phase = "unactivated" if _unactivated(job) else "running"
     elif job.resumable:
         phase = "paused"
     elif job.state in {"failed", "cancelled"}:
@@ -486,8 +597,18 @@ def copy_state(src: Any) -> CopyState:
         accepted=int(counters.get("accepted", 0)),
         excluded=int(counters.get("excluded", 0)),
         invalid=int(counters.get("invalid", 0)),
-        error_code=job.error_code if job is not None and phase == "failed" else None,
+        error_code=_error_code(job, phase),
     )
+
+
+def _error_code(job: Any, phase: Phase) -> str | None:
+    if job is None:
+        return None
+    if phase == "failed":
+        return str(job.error_code) if job.error_code else None
+    if phase == "unactivated" and job.errors:
+        return str(job.errors[-1].get("code") or "") or None
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -529,8 +650,9 @@ def publish(src: Any, access: str) -> AppConfig:
             {"field": "access"},
             status_code=400,
         )
-    require_ready(src)
     live = container.config_manager.config
+    refuse_suspended(live)
+    require_ready(src)
     payload = live.model_dump(mode="python")
     payload["publication"].update(
         {"status": access, "resume_status": None, "suspension_reason": None}

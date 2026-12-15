@@ -234,6 +234,7 @@ EN: dict[str, str] = {
     "omeka.fields.missing": "Not found in your site:",
     "omeka.fields.none": "Silene found no information it can propose to show from your site.",
     "omeka.fields.examples": "Examples from your site",
+    "omeka.fields.retry": "Try this step again",
     "omeka.fields.before": "In Omeka S",
     "omeka.fields.after": "In the public API, once shown",
     "omeka.fields.submit": "Save and copy my site",
@@ -253,6 +254,10 @@ EN: dict[str, str] = {
         "The copy is paused or was interrupted. Resume or cancel it from this page:"
     ),
     "omeka.copy.failed": "The copy did not finish, and nothing was published.",
+    "omeka.copy.unactivated": (
+        "Your site was read, but the copy could not be put in service, and nothing was "
+        "published. Run the copy again."
+    ),
     "omeka.copy.reference": "Reference for support",
     "omeka.copy.read": "Items read",
     "omeka.copy.accepted": "Items copied",
@@ -327,6 +332,10 @@ EN: dict[str, str] = {
         "Silene already publishes a collection. This assistant sets up a first "
         "publication and never replaces the one in service."
     ),
+    "omeka.error.publication_suspended": (
+        "Publication is suspended (emergency stop). This assistant does not lift a "
+        "suspension: once its cause is dealt with, use Resume publication on the dashboard."
+    ),
     "omeka.error.other_sources_declared": (
         "Silene already has other sources. This assistant sets up a single Omeka S "
         "site: use the Data imports and Mapping pages instead."
@@ -342,8 +351,8 @@ EN: dict[str, str] = {
         "Your Omeka S site did not answer as expected. Check that it is online, then try again."
     ),
     "omeka.error.source_changed": (
-        "Items were added or removed on your site while Silene read it. Nothing was "
-        "lost: run the copy again."
+        "Your site changed while Silene read it, so this copy could not be trusted. "
+        "Nothing already published was changed: run the copy again."
     ),
     "omeka.error.source_busy": (
         "A copy of this site is already running, or can resume: wait for it, or resume "
@@ -585,6 +594,7 @@ FR: dict[str, str] = {
         "Silene n'a trouvé dans votre site aucune information qu'il puisse proposer d'afficher."
     ),
     "omeka.fields.examples": "Exemples tirés de votre site",
+    "omeka.fields.retry": "Recommencer cette étape",
     "omeka.fields.before": "Dans Omeka S",
     "omeka.fields.after": "Dans l'API publique, une fois affichée",
     "omeka.fields.submit": "Enregistrer et copier mon site",
@@ -605,6 +615,10 @@ FR: dict[str, str] = {
         "La copie est en pause ou a été interrompue. Reprenez-la ou annulez-la depuis cette page :"
     ),
     "omeka.copy.failed": "La copie n'a pas abouti, et rien n'a été publié.",
+    "omeka.copy.unactivated": (
+        "Votre site a été lu, mais la copie n'a pas pu être mise en service, et rien "
+        "n'a été publié. Relancez la copie."
+    ),
     "omeka.copy.reference": "Référence pour l'assistance",
     "omeka.copy.read": "Items lus",
     "omeka.copy.accepted": "Items copiés",
@@ -682,6 +696,11 @@ FR: dict[str, str] = {
         "Silene publie déjà une collection. Cet assistant prépare une première "
         "publication et ne remplace jamais celle qui est en service."
     ),
+    "omeka.error.publication_suspended": (
+        "La publication est suspendue (arrêt d'urgence). Cet assistant ne lève pas une "
+        "suspension : une fois sa cause traitée, reprenez la publication depuis le "
+        "tableau de bord (Resume publication)."
+    ),
     "omeka.error.other_sources_declared": (
         "Silene a déjà d'autres sources. Cet assistant installe un seul site Omeka S : "
         "utilisez plutôt les pages Imports de données et Mapping."
@@ -701,8 +720,8 @@ FR: dict[str, str] = {
         "puis réessayez."
     ),
     "omeka.error.source_changed": (
-        "Des items ont été ajoutés ou retirés sur votre site pendant que Silene le "
-        "lisait. Rien n'est perdu : relancez la copie."
+        "Votre site a changé pendant que Silene le lisait : cette copie n'est pas "
+        "fiable. Rien de ce qui est déjà publié n'a changé : relancez la copie."
     ),
     "omeka.error.source_busy": (
         "Une copie de ce site est déjà en cours, ou peut reprendre : attendez-la, ou "

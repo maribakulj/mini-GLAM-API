@@ -16,6 +16,7 @@ admin web UI:
 
 from __future__ import annotations
 
+import contextlib
 import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -28,6 +29,7 @@ from fastapi.testclient import TestClient
 from app.admin_ui import omeka_wizard
 from app.config.models import AppConfig
 from app.dependencies import container
+from app.errors import AppError
 from app.jobs.executor import JobExecutor, JobRepository
 from app.mapping import sample as sampling
 from app.sync.task import MirrorSyncTask
@@ -572,3 +574,268 @@ def test_an_unreachable_site_at_the_preview_is_a_plain_message(
     assert page.status_code in {502, 503}
     assert 'class="error"' in page.text
     _assert_clean(page)
+
+
+# ---------------------------------------------------------------------------
+# A suspension is lifted from the dashboard only (SEC-05)
+# ---------------------------------------------------------------------------
+
+
+def _published(client: TestClient, csrf: str, access: str = "public") -> int:
+    sid = _connect(client, csrf)
+    assert _choose(client, csrf, sid, "title").status_code == 303
+    _run_jobs()
+    response = client.post(f"{PREFIX}/{sid}/publish", data={"csrf_token": csrf, "access": access})
+    assert response.status_code == 200, response.text
+    return sid
+
+
+def test_the_assistant_never_lifts_a_suspension(
+    client: TestClient, admin_ui_session: str, omeka: Omeka
+) -> None:
+    from app.publication import service
+
+    csrf = admin_ui_session
+    sid = _published(client, csrf)
+    service.suspend()
+    suspended = container.config_manager.config.publication
+    assert (suspended.status, suspended.resume_status) == ("suspended", "public")
+
+    # The pages say why, and point to the dashboard's resume action.
+    summary = client.get(f"{PREFIX}/{sid}/publish")
+    assert summary.status_code == 409
+    assert 'class="error"' in summary.text and "dashboard" in summary.text
+    assert 'name="access"' not in summary.text
+    assert 'href="/admin/ui"' in summary.text
+    assert "dashboard" in client.get(PREFIX).text
+
+    # Coming back with the same address, changing the fields and copying
+    # again keep the suspension; publishing is refused.
+    assert _connect(client, csrf) == sid
+    assert _choose(client, csrf, sid, "title", "creators").status_code == 303
+    _run_jobs()
+    for access in ("public", "private"):
+        refused = client.post(
+            f"{PREFIX}/{sid}/publish",
+            data={"csrf_token": csrf, "access": access},
+            follow_redirects=False,
+        )
+        assert refused.status_code == 409
+        assert 'class="error"' in refused.text and 'name="access"' not in refused.text
+    after = container.config_manager.config.publication
+    assert (after.status, after.resume_status) == ("suspended", "public")
+    assert client.get("/v1/records/1").status_code == 503
+
+    # The dashboard's resume action lifts it, then the assistant works again.
+    service.resume()
+    assert container.config_manager.config.publication.status == "public"
+    assert 'name="access"' in client.get(f"{PREFIX}/{sid}/publish").text
+
+
+def test_publish_refuses_a_suspension_directly(
+    client: TestClient, admin_ui_session: str, omeka: Omeka
+) -> None:
+    from app.publication import service
+
+    sid = _published(client, admin_ui_session, "partners")
+    service.suspend("level D")
+    src = container.store.get_import_source(sid)
+    with pytest.raises(AppError) as refused:
+        omeka_wizard.publish(src, "public")
+    assert (refused.value.code, refused.value.status_code) == ("publication_in_service", 409)
+    publication = container.config_manager.config.publication
+    assert publication.status == "suspended"
+    assert publication.suspension_reason == "level D"
+
+
+# ---------------------------------------------------------------------------
+# The copy: a change of fields while it runs, an activation that failed
+# ---------------------------------------------------------------------------
+
+
+def test_changing_the_fields_while_the_copy_runs_copies_again(
+    client: TestClient, admin_ui_session: str, omeka: Omeka
+) -> None:
+    csrf = admin_ui_session
+    sid = _connect(client, csrf)
+    assert _choose(client, csrf, sid, "title").status_code == 303
+    [first] = _jobs().repository.for_source(f"source-{sid}")
+
+    # While the copy reads the site, the operator shows one more field.
+    handler = omeka.handler
+    changed: list[httpx.Response] = []
+
+    def during_copy(request: httpx.Request) -> httpx.Response:
+        if (
+            not changed
+            and request.url.path == "/omeka/api/items"
+            and _jobs().repository.get(first.id).state == "running"
+        ):
+            omeka.handler = handler  # the choice samples the site again
+            changed.append(_choose(client, csrf, sid, "title", "description"))
+        return handler(request)
+
+    omeka.handler = during_copy  # type: ignore[method-assign]
+    _run_jobs()
+    assert [r.status_code for r in changed] == [303]
+    # The copy built with the old choice stopped; it is no failure of the
+    # operator's: a fresh copy follows, and the page never says "failed".
+    assert _jobs().repository.get(first.id).error_code == "projection_changed"
+    page = client.get(f"{PREFIX}/{sid}/copy")
+    assert 'class="error"' not in page.text
+    assert 'http-equiv="refresh"' in page.text
+    jobs = _jobs().repository.for_source(f"source-{sid}")
+    assert len(jobs) == 2 and jobs[0].state == "queued"
+    # Refreshing the page queues nothing more.
+    client.get(f"{PREFIX}/{sid}/copy")
+    assert len(_jobs().repository.for_source(f"source-{sid}")) == 2
+
+    _run_jobs()
+    done = client.get(f"{PREFIX}/{sid}/copy")
+    assert f'href="{PREFIX}/{sid}/publish"' in done.text
+    assert (
+        client.post(
+            f"{PREFIX}/{sid}/publish", data={"csrf_token": csrf, "access": "public"}
+        ).status_code
+        == 200
+    )
+    assert client.get("/v1/records/1").json()["description"] == "Une vue du port de Marseille"
+
+
+def test_a_cancelled_copy_is_not_restarted_on_its_own(
+    client: TestClient, admin_ui_session: str, omeka: Omeka
+) -> None:
+    sid = _connect(client, admin_ui_session)
+    assert _choose(client, admin_ui_session, sid, "title").status_code == 303
+    [job] = _jobs().repository.for_source(f"source-{sid}")
+    _jobs().cancel(job.id)
+    page = client.get(f"{PREFIX}/{sid}/copy")
+    assert 'class="error"' in page.text
+    assert f'action="{PREFIX}/{sid}/copy"' in page.text
+    assert len(_jobs().repository.for_source(f"source-{sid}")) == 1
+
+
+def test_a_copy_that_could_not_be_put_in_service_is_not_shown_running(
+    client: TestClient, admin_ui_session: str, omeka: Omeka, monkeypatch: pytest.MonkeyPatch
+) -> None:
+
+    csrf = admin_ui_session
+    sid = _connect(client, csrf)
+    assert _choose(client, csrf, sid, "title").status_code == 303
+
+    def refuse(self: MirrorSyncTask, ctx: Any) -> None:
+        raise AppError("mirror_unavailable", "disk full", status_code=503)
+
+    monkeypatch.setattr(MirrorSyncTask, "activate", refuse)
+    _run_jobs()
+    [job] = _jobs().repository.for_source(f"source-{sid}")
+    assert job.state == "ready"  # the executor keeps it for another activation
+
+    page = client.get(f"{PREFIX}/{sid}/copy")
+    assert page.status_code == 200
+    assert 'http-equiv="refresh"' not in page.text
+    assert 'class="error"' in page.text
+    assert f'action="{PREFIX}/{sid}/copy"' in page.text
+    assert f'href="{PREFIX}/{sid}/publish"' not in page.text
+    _assert_clean(page)
+
+    # Running the copy again sets the stuck one aside and starts afresh.
+    monkeypatch.undo()
+    again = client.post(f"{PREFIX}/{sid}/copy", data={"csrf_token": csrf}, follow_redirects=False)
+    assert again.status_code == 303
+    assert _jobs().repository.get(job.id).state == "cancelled"
+    _run_jobs()
+    assert f'href="{PREFIX}/{sid}/publish"' in client.get(f"{PREFIX}/{sid}/copy").text
+
+
+# ---------------------------------------------------------------------------
+# A refused choice does not read the site again
+# ---------------------------------------------------------------------------
+
+
+def _item_reads(omeka: Omeka) -> int:
+    return sum(1 for url in omeka.requests if "/api/items" in url)
+
+
+def test_a_refused_choice_reads_the_site_once(
+    client: TestClient,
+    admin_ui_session: str,
+    omeka: Omeka,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.mapping import service as mapping_service
+
+    sid = _connect(client, admin_ui_session)
+    start = _item_reads(omeka)
+    assert client.get(f"{PREFIX}/{sid}/fields").status_code == 200
+    one_sample = _item_reads(omeka) - start
+    assert one_sample > 0
+
+    # A field the site does not offer: refused from the proposal just read.
+    start = _item_reads(omeka)
+    unknown = _choose(client, admin_ui_session, sid, "rights.uri")
+    assert unknown.status_code == 400
+    assert 'name="show" value="title"' in unknown.text
+    assert _item_reads(omeka) - start == one_sample
+
+    # A refusal from the mapping: the page shows the same proposal again.
+    def refuse(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        raise AppError("mapping_invalid", "no", status_code=400)
+
+    monkeypatch.setattr(mapping_service, "apply_mapping", refuse)
+    start = _item_reads(omeka)
+    refused = _choose(client, admin_ui_session, sid, "title")
+    assert refused.status_code == 400
+    assert 'class="error"' in refused.text and 'name="show" value="title"' in refused.text
+    assert _item_reads(omeka) - start == one_sample
+    assert container.config_manager.config.publication.fields == {}
+
+    # The site unreachable: a plain message and a way back, no second try.
+    omeka.unreachable = True
+    start = len(omeka.requests)
+    down = _choose(client, admin_ui_session, sid, "title")
+    assert down.status_code in {502, 503}
+    assert 'class="error"' in down.text
+    assert f'href="{PREFIX}/{sid}/fields"' in down.text
+    assert len(omeka.requests) - start == 1
+    _assert_clean(unknown, refused, down)
+
+
+# ---------------------------------------------------------------------------
+# Detection: one budget for every address tried
+# ---------------------------------------------------------------------------
+
+
+def test_detection_spends_one_budget_across_the_addresses_tried(
+    omeka: Omeka, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = f"{SITE}/s/expo"
+    assert omeka_wizard.candidate_addresses(site) == [f"{SITE}/s/expo", SITE]
+    found = omeka_wizard.detect_omeka(site, omeka.client)
+    assert found.url == SITE
+    assert len(omeka.requests) <= 16
+
+    # Fewer requests allowed than two addresses need: never more are sent.
+    monkeypatch.setenv("SILENE_DISCOVERY_MAX_REQUESTS", "6")
+    omeka.requests.clear()
+    with contextlib.suppress(AppError):  # the budget may stop it short
+        omeka_wizard.detect_omeka(site, omeka.client)
+    assert len(omeka.requests) <= 6
+
+    # The time budget is shared too: once spent, no other address is tried.
+    monkeypatch.delenv("SILENE_DISCOVERY_MAX_REQUESTS")
+    now = [0.0]
+    sent: list[str] = []
+
+    def slow(request: httpx.Request) -> httpx.Response:
+        sent.append(str(request.url))
+        now[0] += 11.0  # past the 10 s budget at the first answer
+        return httpx.Response(404, text="Not found")
+
+    with pytest.raises(AppError, match="Omeka S"):
+        omeka_wizard.detect_omeka(
+            site,
+            lambda: httpx.Client(transport=httpx.MockTransport(slow)),
+            clock=lambda: now[0],
+        )
+    assert sent and all(url.startswith(f"{SITE}/s/expo") for url in sent)

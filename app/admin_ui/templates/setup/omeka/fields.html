@@ -67,6 +67,7 @@
 </div>
 {% endif %}
 {% else %}
+{% if retry %}<p><a href="{{ prefix }}/{{ source_id }}/fields">{{ t('omeka.fields.retry') }}</a></p>{% endif %}
 <p><a href="{{ prefix }}">{{ t('omeka.back.address') }}</a></p>
 {% endif %}
 {% endblock %}

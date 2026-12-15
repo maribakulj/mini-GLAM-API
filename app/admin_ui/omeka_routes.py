@@ -78,6 +78,8 @@ def _tested_lines(product: str) -> str:
 def plain_message(request: Request, exc: AppError) -> str:
     """An :class:`AppError` in plain words, in the operator's language."""
     t = _t(request)
+    if exc.code == "publication_in_service" and exc.details.get("status") == "suspended":
+        return t("omeka.error.publication_suspended")
     if exc.code == "not_omeka_s":
         found, product = exc.details.get("found"), exc.details.get("product")
         if found == "unsupported" and product == wizard.PRODUCT:
@@ -159,11 +161,16 @@ def _address_page(
     error: AppError | None = None,
 ) -> HTMLResponse:
     live = container.config_manager.config
-    refusal = None
+    refusal = suspended = None
     if wizard.engine_publication(live):
         refusal = plain_message(
             request,
             AppError("publication_in_service", "in service", status_code=409),
+        )
+    elif live.publication.status == "suspended":
+        suspended = plain_message(
+            request,
+            AppError("publication_in_service", "", {"status": "suspended"}, status_code=409),
         )
     return _page(
         request,
@@ -171,6 +178,7 @@ def _address_page(
         "address",
         error=error,
         refusal=refusal,
+        suspended=suspended,
         address=address,
         detected=detected,
         resume=wizard.resumable(live),
@@ -257,8 +265,11 @@ async def fields_page(request: Request, source_id: int) -> Response:
     return await _fields_page(request, source_id)
 
 
-def _choose(source_id: int, shown: list[str]) -> list[str]:
-    return wizard.choose(wizard.wizard_source(source_id), shown)
+def _choose(source_id: int, shown: list[str]) -> list[str] | wizard.ChoiceRefused:
+    try:
+        return wizard.choose(wizard.wizard_source(source_id), shown)
+    except wizard.ChoiceRefused as refused:
+        return refused
 
 
 @router.post("/{source_id}/fields", response_class=HTMLResponse)
@@ -270,8 +281,26 @@ async def fields_submit(request: Request, source_id: int) -> Response:
     raw = (await request.body()).decode("utf-8", errors="replace")
     shown = [v.strip() for v in parse_qs(raw).get("show", []) if v.strip()]
     result = await _attempt("omeka_choose", _choose, source_id, shown)
+    if isinstance(result, wizard.ChoiceRefused):
+        # The proposal just read, shown again: the site is not read again.
+        logger.info("omeka_choose_refused", code=result.error.code)
+        return _page(
+            request,
+            "fields.html",
+            "fields",
+            error=result.error,
+            source_id=source_id,
+            preview=result.preview,
+        )
     if isinstance(result, AppError):
-        return await _fields_page(request, source_id, error=result)
+        if result.code == "invalid_parameter":
+            # Refused before the site was read: the proposal is read once.
+            return await _fields_page(request, source_id, error=result)
+        # The site could not be read (or the source is unusable): no second
+        # try on this request, a link back to the step instead.
+        return _page(
+            request, "fields.html", "fields", error=result, source_id=source_id, retry=True
+        )
     logger.info("omeka_fields_chosen", source_id=source_id, fields=len(shown))
     return RedirectResponse(f"{PREFIX}/{source_id}/copy", status_code=303)
 
@@ -283,7 +312,7 @@ async def fields_submit(request: Request, source_id: int) -> Response:
 
 def _copy_state(source_id: int) -> tuple[Any, wizard.CopyState]:
     src = wizard.wizard_source(source_id)
-    return src, wizard.copy_state(src)
+    return src, wizard.follow_copy(src)
 
 
 async def _copy_page(
@@ -298,6 +327,8 @@ async def _copy_page(
         failure = plain_message(
             request, AppError(state.error_code or "cancelled", "", status_code=409)
         )
+    elif state.phase == "unactivated" and state.error_code:
+        failure = plain_message(request, AppError(state.error_code, "", status_code=409))
     return _page(
         request,
         "copy.html",
@@ -341,6 +372,7 @@ async def copy_submit(request: Request, source_id: int) -> Response:
 def _summary(source_id: int) -> dict[str, Any]:
     src = wizard.wizard_source(source_id)
     live = container.config_manager.config
+    wizard.refuse_suspended(live)
     ready = wizard.store_matches(src)
     return {
         "src": src,
@@ -362,7 +394,14 @@ async def _publish_page(
     if found is None:
         found = await _attempt("omeka_publish_summary", _summary, source_id)
     if isinstance(found, AppError):
-        return _page(request, "publish.html", "publish", error=found, source_id=source_id)
+        return _page(
+            request,
+            "publish.html",
+            "publish",
+            error=found,
+            source_id=source_id,
+            dashboard=found.code == "publication_in_service",
+        )
     return _page(request, "publish.html", "publish", error=error, source_id=source_id, **found)
 
 
