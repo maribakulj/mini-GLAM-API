@@ -157,7 +157,7 @@ Sous-lots (boucle autonome) :
 - [x] **L2-b** registre déclaratif et versionné des profils (CON-01, CON-02), schéma, doc de compatibilité générée. — 5032613
 - [x] **L2-c** détection (§6.2) : signatures, classes, preuves, budget CON-03, HTTPS par défaut, CON-05 ; corpus sans faux positif. — 7fe9ba9
 - [x] **L2-d** niveaux A–D affichés ; C et D bloquent la publication. — 16a7d2e
-- [ ] **L2-e** CON-06 : capacité absente retirée de `/v1/schema` et de l'OpenAPI, appel en erreur typée.
+- [x] **L2-e** CON-06 : capacité absente retirée de `/v1/schema` et de l'OpenAPI, appel en erreur typée. — 3508d75
 - [ ] **L2-f** DP-10 : avertissement d'alias multi-index à la vérification de publication.
 - [ ] **L2-g** DP-12 : `RequestContext` figé par requête, `publication_epoch` et revalidation finale (`503 publication_changed`).
 - Solr passe en **L2-S**, après L4 (D-7).
