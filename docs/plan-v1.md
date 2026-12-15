@@ -242,6 +242,17 @@ Sous-lots (boucle autonome) :
 - [x] **L3-f** AGENTS.md réaligné (seule écriture : le magasin de Silene) ; générateur de 250 000 notices, rapport de performance et job CI de nuit (I-14) ; TST-16. — 4c136e7, f2e25d9, cc23a4d
   Écarts : (1) le banc est `python -m app.perf` (dans le paquet, typé et testé) ; le rapport enregistré (`docs/perf/mirror-250k-2026-12.md`) vient d'un conteneur à 4 vCPU, 2 min de charge et non 10 : la mesure de référence reste humaine (L8) ; (2) la première mesure a trouvé un classement `bm25` en sous-requête corrélée (p95 > 27 s), corrigé dans le même sous-lot ; (3) les points d'entrée d'import hérités qui écrivaient dans un moteur (`run_import`, `ingest*`) sont supprimés, leurs limites de pages et de durée (P3.9) passent à `harvest_pages` ; (4) à froid, une recherche à facettes sur un mot présent dans presque tout le corpus reste lente (p95 ≈ 3 s) : le total et les facettes sont exacts.
 
+**Bilan L3.** Suite complète verte (ruff, format, mypy, pytest : 1440 réussis, 66 sautés, couverture 90 %) ; suites sur moteurs réels vertes sur Elasticsearch 8.15.3 et OpenSearch 2.19.8 (66 tests chacune) ; doc de compatibilité régénérée (magasin, fichiers et OAI-PMH en `experimental`). Critères d'acceptation :
+- TST-16 : synchronisation coupée en pleine moisson reprise au checkpoint, compteurs justes et sans doublon, génération à moitié écrite jamais visible ; incrémental répété sans effet ; tombstones réservés aux identifiants servis (`tests/security/test_v1_l3_sync.py`) ;
+- performance §15.1 mesurée sur 250 000 notices synthétiques avec rapport (`docs/perf/mirror-250k-2026-12.md`) : p95 à chaud 88 ms (simple) et 201 ms (facettes), 0 erreur, sur un conteneur à 4 vCPU ; la mesure sur le poste de référence reste **BLOQUÉ (humain)** (L8) ;
+- une génération à moitié écrite n'est jamais visible (activation atomique, tests L3-a et TST-16).
+
+Écarts assumés (en plus de ceux notés par sous-lot) :
+- le mode miroir se choisit par `backend.type: mirror` (I-15) : une instance lit soit un moteur, soit son magasin, jamais les deux ; les imports n'existent qu'en mode miroir ;
+- l'OAI sur le magasin rend tout le point d'accès indisponible (503) pendant une reconstruction ou une suspension, plutôt qu'une liste partielle ;
+- le total et les facettes restent exacts : une requête à froid sur un mot quasi universel coûte environ 3 s à 250 000 notices ;
+- les tests du banc lancent un vrai `uvicorn` (quelques secondes) pour couvrir le chemin complet.
+
 ## L4 — Tranche verticale Omeka S
 
 **Objectif :** prouver toute la chaîne sur un vrai logiciel avant d'élargir (annexe A).
