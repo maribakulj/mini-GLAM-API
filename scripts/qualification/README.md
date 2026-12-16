@@ -476,12 +476,126 @@ in draft (`mutate hide`) kept by the incremental, withdrawn by the next
 full synchronisation after `GetRecord`, a tombstone kept, served again
 once published (`mutate show`); a deletion withdrawn (TST-16).
 
+## CollectiveAccess 2.0.12, from its tag archive (lot L5-h)
+
+```sh
+export SILENE_QUAL_WORKDIR=/tmp/silene-qualification   # never inside the repository
+export SILENE_QUAL_DATASET=/tmp/silene-synthetic-v1.json
+scripts/qualification/collectiveaccess/install.sh      # 3 to 5 minutes
+set -a; . "$SILENE_QUAL_WORKDIR/collectiveaccess/instance.env"; set +a
+SILENE_QUAL_REPORT=/tmp/qualification-report-collectiveaccess-preflight.json \
+    pytest -m qualification --no-cov -p no:randomly \
+    tests/qualification/collectiveaccess/test_preflight_collectiveaccess.py
+python scripts/qualification/collectiveaccess/record_fixtures.py \
+    --instance-env "$SILENE_QUAL_WORKDIR/collectiveaccess/instance.env"   # before any change
+# The CollectiveAccess profile (lot L5-i); its last tests change objects (ca.sh mutate).
+SILENE_QUAL_DESTRUCTIVE=1 SILENE_QUAL_REPORT=/tmp/qualification-report-collectiveaccess-2.0.12.json \
+    pytest -m qualification --no-cov -p no:randomly tests/qualification/collectiveaccess
+# The generic OAI-PMH suite (lot L5-c) last, on CollectiveAccess's provider.
+SILENE_QUAL_DESTRUCTIVE=1 SILENE_DISCOVERY_TIMEOUT=10 \
+    SILENE_QUAL_REPORT=/tmp/qualification-report-oai-generic-collectiveaccess-2.0.12.json \
+    pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic
+scripts/qualification/collectiveaccess/ca.sh logs      # into $DIR/logs
+scripts/qualification/collectiveaccess/stop.sh
+```
+
+Needs PHP 8.3 (curl, gd, intl, mbstring, mysqli, pdo_mysql, xml, zip,
+bcmath), composer 2, docker and python3 on the host. Everything is
+pinned in `collectiveaccess/ca.sh` (I-48, I-49):
+
+- Providence's archive of tag `2.0.12` as GitHub serves it, by SHA-256
+  (`04bc8895…`), the commit it was made from (`49f5d21cbfdb`, read with
+  `git get-tar-commit-id`) and `__CollectiveAccess_Version__` in
+  `app/version.php`;
+- `collectiveaccess/composer.lock`: the tag has no lock file, so the
+  harness keeps one; `composer validate` must find it current with the
+  tag's `composer.json`, and `composer install --no-dev` installs what
+  it locks;
+- `mysql:8.0` by digest, pulled as for AtoM (exit 75 and 76 are « not
+  run »).
+
+PHP's built-in server serves the installation on 127.0.0.1:63101, the
+database listens on 127.0.0.1:63103; one instance at a time on a host.
+`ca.sh install` writes `setup.php`, `conf/app.conf` (GraphQL services
+on, representations without a media file) and `conf/oai_provider.conf`
+(provider `dc`, no sets, public code `1`, no privileged network,
+deleted records shown), runs `caUtils install` (default profile) and
+loads the `oai_dc` export mapping (`conf/oai_dc.csv`).
+
+- `collectiveaccess/project.py` projects the dataset
+  (`projection.json`): 220 public objects (`access` 1), 15 private (0),
+  5 restricted (2); collections A and B public, a private one; objects
+  related to private objects; representations, some restricted (no
+  media file); the 88 canaries at their places (labels and descriptions
+  of private objects, internal notes, provenance, notes, representation
+  and collection labels). A title-less object gets CollectiveAccess's
+  `[BLANK]` label (a label cannot be empty); a date Providence refuses
+  is recorded in `ca-ids.json` (`dates_refused`).
+- `php/populate.php` loads it through Providence's own models, then the
+  role `silene_reader` (`can_use_graphql_services`,
+  `can_search_ca_objects`, `can_search_ca_collections`,
+  `can_search_ca_object_representations`) and the user
+  `silene-reader`; `ca-ids.json` maps dataset ids to CollectiveAccess's.
+- `probe.py` is the harness checking the dedicated account, never
+  Silene: `write-points.json` and `version-search.json`.
+
+What CollectiveAccess 2.0.12 shows, found on the instance:
+
+- **The dedicated role is not read-only.** GraphQL `Edit` accepts its
+  `add` and `edit` (an object `silene-write-probe` created and changed;
+  the harness then removes it for good, `mutate purge`). `DataImport`
+  (the `MetadataImport` write point) has an empty mutation type, for the
+  administrator too. `Configuration`'s `configurationFile` refuses it
+  and accepts the administrator (the control). The user interface's
+  write points were not exercised (its forms need a session and CSRF
+  token PHP's built-in server did not keep). Decision I-45: without a
+  read-only role, the profile stays C.
+- **No version readable by the account.** `Status.info` gives the API
+  version (`1.0`), OAI-PMH `Identify` the toolkit's `2.0`, the health
+  check (`/hc/index.php`) none without its key; the static `README.md`
+  names « Providence version 2.0.12 », a page string, never a proof
+  alone (I-43).
+- **The access filter is the client's.** Without `checkAccess`, the
+  dedicated account reads private objects, and the private collections,
+  objects and representations related to public ones; with it,
+  CollectiveAccess filters the objects and their related rows.
+  Intrinsic `access` values of related rows come joined in one value
+  (`delimiter` option: `1|0`), identifiers and labels one value each.
+- **The OAI-PMH provider.** Identifiers `oai:<namespace>:<object_id>`;
+  with `show_deleted`, private and deleted objects are deleted headers
+  (`deletedRecord=transient`); any path below the provider's address is
+  routed to it, and `<request>` names the provider's own address. Two
+  protocol departures (the descriptor's `protocol_deviations`, each
+  proven by the generic suite before it takes another route): an
+  `until` given alone is ignored (the whole repository is listed), and
+  a `from`/`until` window selects a record with any change in it while
+  the header's datestamp is one of its changes, not always the last.
+
+## The CollectiveAccess profile's suite (lot L5-i)
+
+`tests/qualification/collectiveaccess/test_qualification_collectiveaccess.py`
+(skipped without `SILENE_QUAL_CA_URL`) qualifies the profile on the
+instance: its level (C) and the generic fallback's (B), identity
+`probable` with no version; every request sends `checkAccess` and none
+writes (only `Auth`, `Status`, `Search`); a full synchronisation of a
+`collectiveaccess` source storing exactly the public objects with their
+public collections and titles; Silene dropping what the filter should
+have dropped (the harness reads the same objects without the filter);
+a recorder that ignores `checkAccess` failing the job with
+`source_access_breach`, nothing stored and the prior generation intact;
+a widening (`[1, 2]`) publishing the restricted objects; the canary
+crawl of every public surface; an object the search skips asked again
+by id and kept. With `SILENE_QUAL_DESTRUCTIVE=1`, last: an object made
+private (`mutate hide`) withdrawn by the next full synchronisation and
+served again once public (`mutate show`, TST-08), and a deletion
+withdrawn (TST-16).
+
 ## The generic OAI-PMH suite (lot L5-c)
 
 `tests/qualification/oai_generic` qualifies Silene's generic OAI-PMH
 connector against any real repository a harness describes in a JSON
-descriptor named by `SILENE_QUAL_OAI_REPOSITORY` (decision I-48: Koha
-and AtoM here; CollectiveAccess's provider later). `koha.sh install`
+descriptor named by `SILENE_QUAL_OAI_REPOSITORY` (decision I-48: Koha,
+AtoM and CollectiveAccess's provider here). `koha.sh install`
 writes it (`koha/oai_repository.py`, `$DIR/oai-repository.json`): the
 base URL, the OAI identifier of every dataset record and whether it is
 public, hidden or deleted, the sets, the titles, every canary, the plain

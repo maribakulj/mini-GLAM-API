@@ -50,5 +50,15 @@ what is *still* deliberately deferred.
   profile; the MARCXML, LIDO and EAD kinds over OAI-PMH use the same
   harvester but are not qualified on a real repository, and the suite
   checks only the OAI-PMH envelope of a MARC answer (no MARC21slim
-  schema in `tests/fixtures/xsd`). The AtoM job (lot L5-f) runs the same
-  suite; the CollectiveAccess job (lot L5-h) is to run it and add its line.
+  schema in `tests/fixtures/xsd`). The AtoM job (lot L5-f) and the
+  CollectiveAccess job (lot L5-h) run the same suite.
+- TODO: CollectiveAccess at level A (lots L5-h, L5-i, decision I-45). In
+  Providence 2.0.12 the dedicated role cannot be made read-only (GraphQL
+  `Edit` accepts its writes) and no answer the account reads names the
+  version: the profile stays C until the maintainer revises I-45 (or a
+  later Providence offers both). Also deferred: a CollectiveAccess path
+  in the simple assistant (the account, the access codes, a support
+  sheet for creating the role; the expert imports page and the API are
+  the way in), media files of representations, incremental reads (the
+  GraphQL search lists no deletion), and CollectiveAccess's user
+  interface write points, which the harness did not exercise.

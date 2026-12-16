@@ -1388,8 +1388,11 @@ Le système doit toujours répondre avec un code métier stable.
 - `source_busy` (suppression d'une source dont un job n'est pas terminé, décision I-15)
 - `visibility_undeclared` (synchronisation refusée tant que la visibilité n'est pas déclarée)
 - `no_active_generation` (synchronisation incrémentale sans rien de publié pour la source)
-- `full_only` (une source Omeka S se synchronise en complet ou en reconstruction seulement : son API ne date pas les suppressions, lot L4-b ; de même une source SRU, qui ne liste ni changements ni suppressions, lot L5-a)
+- `full_only` (une source Omeka S se synchronise en complet ou en reconstruction seulement : son API ne date pas les suppressions, lot L4-b ; de même une source SRU, qui ne liste ni changements ni suppressions, lot L5-a, et une source CollectiveAccess, dont la recherche GraphQL ne liste pas les suppressions, lot L5-i)
 - `acknowledgement_required` (400 : une source `sru` n'est créée qu'avec `acknowledge: true`. SRU ne connaît ni public ni privé et Silene publie tout ce que la base répond anonymement ; le texte nomme le Zebra de Koha, bogue 42952, et renvoie à l'OAI-PMH, décision I-40, lot L5-a)
+- `acknowledgement_required` (400, de même : des codes d'accès CollectiveAccess autres que `1` sont un élargissement, refusé sans `acknowledge: true`, décisions I-32, I-45, lot L5-i)
+- `source_access_breach` (502 : CollectiveAccess a répondu un objet hors des codes d'accès publics alors que Silene demandait `checkAccess` ; son filtre n'est pas appliqué, le job échoue et rien de ce qu'il a lu n'est publié, décision I-45, lot L5-i)
+- `source_credentials_missing` (409 : aucun compte gardé pour cette source à son adresse, ou un fichier d'une autre source ou d'une autre origine ; rien n'est lu, lot L5-i)
 - `support_level_refused` (409 à la synchronisation et à l'échantillon : la source est de niveau D, par exemple un Koha d'une version refusée ou de version illisible ; rien n'est lu, décision I-42, lot L5-d)
 - `marc_flavour_mismatch` (409 : les notices Koha lues ne sont pas dans la variante MARC confirmée, ou l'assistant reprend une source Koha dans l'autre variante ; rien n'est écrit, décision I-46, lot L5-d)
 - `koha_format_unavailable` (409 : l'OAI-PMH de Koha n'annonce aucun format dans l'espace de noms MARCXML, lot L5-d)
@@ -1464,11 +1467,11 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`
-- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`, `publication_in_service`, `other_sources_declared`, `sync_pending`, `level_c_not_measured`, `enumeration_refused`, `id_index_unusable`
+- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`, `publication_in_service`, `other_sources_declared`, `sync_pending`, `level_c_not_measured`, `enumeration_refused`, `id_index_unusable`, `source_credentials_missing`
 - `413` → `payload_too_large`
 - `422` → `empty_generation`, `mapping_invalid`, `not_omeka_s`
 - `429` → `quota_exceeded`
-- `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`, `bad_resumption_token`, `record_schema_mismatch`, et `backend_unavailable` quand une source lue par un import ou un échantillon (OAI-PMH, Omeka S, SRU) ne répond pas ou répond de façon inexploitable : l'erreur est inscrite sur le job, ou rendue par l'API d'administration ; elle vaut `503` quand la source demande d'attendre au-delà de ce que Silene accepte (`Retry-After` répété ou dépassant le délai)
+- `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`, `bad_resumption_token`, `record_schema_mismatch`, `source_access_breach`, et `backend_unavailable` quand une source lue par un import ou un échantillon (OAI-PMH, Omeka S, SRU, CollectiveAccess) ne répond pas ou répond de façon inexploitable : l'erreur est inscrite sur le job, ou rendue par l'API d'administration ; elle vaut `503` quand la source demande d'attendre au-delà de ce que Silene accepte (`Retry-After` répété ou dépassant le délai)
 - `503` → `publication_changed` (`Retry-After: 1`), `backend_unavailable`, `backend_quota_exceeded`, `security_undetermined`, `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
 - `500` → `internal_error`, `store_corrupt`
 
@@ -1629,6 +1632,47 @@ réviser.
   49771057405, 12 tests sur 12 avec le contrôle préalable) ; une autre
   version est C, avec le générique B. Le dépôt OAI-PMH d'AtoM 2.10.2
   ajoute sa ligne au générique (I-48).
+
+### 25.4 quinquies CollectiveAccess *(miroir, GraphQL, lots L5-h et L5-i, expérimental)*
+
+- Lecture (décision I-45) : services GraphQL de Providence (`Auth`,
+  `Status`, `Search`) avec un compte dédié (identifiant et mot de passe,
+  ou jeton), envoyé en HTTPS ou à cette machine seulement (CON-05), gardé
+  dans `secrets/sources/source-<id>.json` (0600), lié à la source, à sa
+  date de création et à son origine, supprimé avec elle, jamais dans les
+  paramètres d'un job. Documents GraphQL constants, aucun `mutation`
+  (test) : Silene n'écrit jamais dans CollectiveAccess et n'essaie jamais
+  d'écrire pour vérifier un rôle.
+- Visibilité `field_predicate` : `checkAccess` toujours envoyé avec les
+  codes publics (`1` par défaut ; un autre code est un élargissement
+  acquitté, I-32), puis `access` relu sur chaque objet, objet lié,
+  collection et représentation ; un code absent ou illisible vaut
+  privé. Une ligne liée hors des codes publics est retirée entière ; un
+  objet hors de ces codes fait échouer le job sans rien activer
+  (`source_access_breach`).
+- Synchronisation complète seulement (`full_only`) : pages comptées
+  contre le total annoncé (`source_changed` sinon), puis redemande par
+  identifiant (`find`, avec `checkAccess`) de chaque objet publié non
+  lu, avant tout retrait. Profil `collectiveaccess-v1`.
+- Niveau : C. Le harnais (jamais Silene) montre qu'en 2.0.12 le rôle
+  dédié n'est pas en lecture seule (le service `Edit` accepte ses
+  écritures ; `MetadataImport` n'a pas de mutation ; `Config` le
+  refuse) et qu'aucune réponse lisible par le compte ne nomme la version
+  (`Status` donne l'API 1.0, `Identify` la boîte à outils 2.0 ; seul le
+  `README.md` statique nomme 2.0.12, une chaîne de page, I-43). Le repli
+  est le générique OAI-PMH sur le fournisseur de CollectiveAccess (B),
+  dont l'acquittement dit que l'adresse de Silene n'est pas dans ses
+  `privileged_networks`. Réviser I-45 revient au mainteneur.
+- Assistant : pas de chemin CollectiveAccess (différé) ; le profil se
+  déclare sur la page des imports (genre `collectiveaccess`) ou par
+  l'API.
+- Qualification : `tests/qualification/collectiveaccess` dans le job
+  CollectiveAccess 2.0.12, avec la suite `oai_generic` sur son
+  fournisseur. Celui-ci ignore un `until` seul et sélectionne une fenêtre
+  sur n'importe quel changement d'une notice, en datant son en-tête d'un
+  de ses changements : écarts déclarés par le descripteur et prouvés par
+  la suite avant qu'elle prenne une autre voie ; la moisson de Silene
+  n'envoie que `from` et ne lit pas ces dates.
 
 ### 25.5 Règles
 
