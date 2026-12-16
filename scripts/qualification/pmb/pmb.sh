@@ -118,20 +118,36 @@ db_pmb() {
 }
 
 # Not run: an infrastructure failure, not the attempt's (I-48).
+# The evidence, one line each, in the file $2 if given.
 not_run() {
-    local reason="$1"
+    local reason="$1" evidence="${2:-/dev/null}"
     log "not run: $reason"
     if [ -n "${SILENE_QUAL_REPORT:-}" ]; then
-        "$PYTHON" - "$SILENE_QUAL_REPORT" "$reason" "$PMB_VERSION" <<'PY'
+        "$PYTHON" - "$SILENE_QUAL_REPORT" "$reason" "$PMB_VERSION" "$evidence" <<'PY'
 import json, sys
-path, reason, version = sys.argv[1:4]
+path, reason, version, evidence_file = sys.argv[1:5]
+with open(evidence_file, encoding="utf-8") as fh:
+    evidence = [line.rstrip("\n") for line in fh if line.strip()]
 report = {"status": "not_run", "reason": reason, "software": "PMB",
-          "version_attempted": version, "qualifies": False}
+          "version_attempted": version, "qualifies": False, "evidence": evidence}
 with open(path, "w", encoding="utf-8") as fh:
     json.dump(report, fh, indent=2)
 PY
     fi
     exit 75
+}
+
+# Whether this machine reaches the forge at all, and the network beyond it:
+# what tells an unreachable forge from a broken runner.
+reachability() {
+    local host url code
+    host="${PMB_ARCHIVE_URL#https://}"
+    host="${host%%/*}"
+    printf 'address of %s: %s\n' "$host" "$(getent ahostsv4 "$host" | awk 'NR == 1 {print $1}')"
+    for url in "https://$host/" "http://$host/" "https://github.com/"; do
+        code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 20 --max-time 60 "$url" 2>&1)" || true
+        printf '%s: %s\n' "$url" "$code"
+    done
 }
 
 # ---------------------------------------------------------------------------
@@ -142,14 +158,18 @@ fetch_archive() {
     local zip="$DIR/pmb$PMB_VERSION.zip"
     if [ ! -f "$zip" ] || ! printf '%s  %s\n' "$PMB_ARCHIVE_SHA256" "$zip" | sha256sum --check --status; then
         log "downloading $PMB_ARCHIVE_URL"
-        local attempt
+        local attempt error evidence=""
         for attempt in 1 2 3; do
-            if curl -fsSL --retry 2 -o "$zip.part" "$PMB_ARCHIVE_URL"; then
+            if error="$(curl -fsSL --connect-timeout 30 --max-time 900 -o "$zip.part" "$PMB_ARCHIVE_URL" 2>&1)"; then
                 break
             fi
-            log "download attempt $attempt failed"
-            [ "$attempt" = 3 ] && not_run "the publisher's forge did not serve $PMB_ARCHIVE_URL"
-            sleep $((attempt * 20))
+            log "download attempt $attempt failed: $error"
+            evidence="${evidence}attempt $attempt: $error"$'\n'
+            if [ "$attempt" = 3 ]; then
+                { printf '%s' "$evidence"; reachability; } >"$DIR/download-failed.txt"
+                not_run "the publisher's forge did not serve $PMB_ARCHIVE_URL" "$DIR/download-failed.txt"
+            fi
+            sleep $((attempt * 30))
         done
         mv "$zip.part" "$zip"
     fi

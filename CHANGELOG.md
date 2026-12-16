@@ -512,7 +512,9 @@ I-40 to I-42, I-48, I-49.
     (forge.sigb.net) serves `pmb8.1.1.8.zip` without an account, with
     its SHA-256; licence CeCILL 2.1 (GPL-compatible); the harness pins
     the SHA-256 and checks the version `includes/config.inc.php`
-    declares. A failed download is « not run » (exit 75, I-48).
+    declares. A failed download is « not run » (exit 75, I-48), its
+    report holding each attempt's error and whether the runner reaches
+    the forge at all (HTTPS, HTTP) and GitHub.
   - *Instance* (`scripts/qualification/pmb/pmb.sh`, `install.sh`,
     `stop.sh`). PHP 8.3's built-in server on the host (UTC) and the
     `mariadb:11.4` service; no container, no third-party image. PMB's

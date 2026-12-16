@@ -701,6 +701,7 @@ jobs:
             ${{ runner.temp }}/silene-qualification/pmb/pmb-setup.json
             ${{ runner.temp }}/silene-qualification/pmb/projection.json
             ${{ runner.temp }}/silene-qualification/pmb/logs
+            ${{ runner.temp }}/silene-qualification/pmb/download-failed.txt
           if-no-files-found: ignore
 
       - name: Stop PMB
