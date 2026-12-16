@@ -572,7 +572,7 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
     - 0 canari ;
     - niveau A si la version est prouvée, sinon profil C et générique B, avec un écart consigné et soumis au mainteneur, **BLOQUÉ (humain)** (I-43).
   - Preuve CI : `pytest -m qualification tests/qualification/atom` dans le job AtoM.
-- [x] **L5-h** (0b4dd25, 656641a, 0357a55) Harnais CollectiveAccess Providence 2.0.12, en deux tentatives au plus (D-5). Décisions : I-45, I-43, I-48, I-49.
+- [x] **L5-h** (0b4dd25, 656641a, 0357a55, 24b4ae4) Harnais CollectiveAccess Providence 2.0.12, en deux tentatives au plus (D-5). Décisions : I-45, I-43, I-48, I-49.
   - Archive du tag (SHA-256) et verrou composer du harnais.
   - `caUtils install` sur `mysql:8.0` ; utilisateur dédié au rôle en lecture seule.
   - Projection CA du jeu : objet `access=0`, représentation restreinte, relation vers un objet privé, collection privée.
@@ -596,7 +596,7 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
     - une réponse qui ignore `checkAccess` (simulée) fait échouer le job sans rien publier ;
     - niveau A si la version est prouvée.
   - Preuve CI : `pytest -m qualification tests/qualification/collectiveaccess`.
-  - Livré au niveau C, expérimental (0b4dd25, 656641a, 0357a55 ; run 49800893608, entièrement vert). Prouvé en CI : 0 canari, y compris par les relations (3 relations, 8 représentations et 10 rattachements à la collection privée retirés par Silene) ; TST-08 par changement d'`access` et TST-16 ; une réponse qui ignore `checkAccess` (simulée) fait échouer le job (`source_access_breach`) sans rien publier, au premier run comme après une publication ; documents constants sans `mutation` (test) ; énumération vérifiée et redemande des absents ; identifiants en HTTPS ou en boucle locale ; élargissement acquitté. Chemin expert (page des imports, API) ; chemin de l'assistant différé (`app/TODO.md`).
+  - Livré au niveau C, expérimental (0b4dd25, 656641a, 0357a55, 24b4ae4 ; run 49800893608, entièrement vert). Prouvé en CI : 0 canari, y compris par les relations (3 relations, 8 représentations et 10 rattachements à la collection privée retirés par Silene) ; TST-08 par changement d'`access` et TST-16 ; une réponse qui ignore `checkAccess` (simulée) fait échouer le job (`source_access_breach`) sans rien publier, au premier run comme après une publication ; documents constants sans `mutation` (test) ; énumération vérifiée et redemande des absents ; identifiants en HTTPS ou en boucle locale ; élargissement acquitté. Chemin expert (page des imports, API) ; chemin de l'assistant différé (`app/TODO.md`).
   - **Non prouvé : niveau A.** Aucune version lisible par le compte dédié (I-43, L5-h) et rôle qui n'est pas en lecture seule. **BLOQUÉ (humain)** : révision de I-45 par le mainteneur, clause prévue quand la CI montre qu'un rôle en lecture seule est impossible. D'ici là, profil C et générique B sur le fournisseur OAI de CA.
 - [ ] **L5-j0** PMB : une tentative scriptée, une seule (I-47).
   - Conditions vérifiées d'abord : archive officielle de PMB 8.1 à une adresse publique de l'éditeur, sans compte ; licence qui permet le téléchargement en CI ; SHA-256 épinglé par le harnais. Une condition manque : pas de tentative, L5-j directement.
