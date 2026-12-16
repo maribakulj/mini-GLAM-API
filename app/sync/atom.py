@@ -21,10 +21,12 @@ On Silene's side, fail closed:
   level is C and the generic OAI-PMH path (B) is the fallback;
 * withdrawal is by absence, at a full synchronisation only: each
   description the active generation serves and the run did not read is
-  asked again by ``GetRecord`` first (:func:`still_served`). One still
-  served joins the new generation (a page that shifted while it was
-  read); ``idDoesNotExist`` confirms the withdrawal; any other answer
-  stops the run before anything is withdrawn;
+  asked again by ``GetRecord`` first (:func:`still_served`), 100,000 at
+  most within an hour. One still served joins the new generation (a page
+  that shifted while it was read), unless the source reads one set and
+  the header puts the description under another root; ``idDoesNotExist``
+  confirms the withdrawal; any other answer stops the run before
+  anything is withdrawn;
 * an incremental run reads what changed in its window and withdraws
   nothing: a description put back in draft is withdrawn at the next full
   synchronisation, within ``visibility_max_age_hours`` (24 hours, I-44);
@@ -45,10 +47,10 @@ from app.connectors.detection import ProbeBudget, detect, installation_url, norm
 from app.connectors.errors import ConnectorError
 from app.connectors.levels import LevelAssessment, LiveChecks, SourceIdentity, support_level
 from app.connectors.registry import load_registry
-from app.errors import AppError
-from app.importers.oaipmh import _NS, _parse_response, _text, dc_record_to_doc
-from app.sync.harvest import NO_SET, SETS_FIELD, fetch
+from app.importers.oaipmh import dc_record_to_doc
+from app.sync import recheck
 from app.sync.koha import _identify, capabilities
+from app.sync.recheck import Repository
 
 ATOM = "atom"
 INTERFACE_PATH = "/;oai"
@@ -59,8 +61,6 @@ PREFIX = "oai_dc"
 CHECK_BUDGET = ProbeBudget(
     max_requests=3, concurrency=2, per_request_seconds=30.0, total_seconds=90.0
 )
-# Descriptions asked again per page of a withdrawal check.
-CHECK_PAGE = 50
 
 
 def oai_url(address: str) -> str:
@@ -112,53 +112,11 @@ def refuse_unreadable(assessment: LevelAssessment) -> None:
     refuse(assessment)
 
 
-def _get_record(
-    client: httpx.Client, url: str, identifier: str, sleep: Callable[[float], None]
-) -> tuple[str, dict[str, Any]] | None:
-    """The description ``identifier`` if AtoM still serves it, ``None`` if not.
-
-    ``idDoesNotExist`` (a draft, a deleted description, one denied to the
-    anonymous group) and a deleted header confirm the absence. Any other
-    answer is an error: nothing is withdrawn on a doubt.
-    """
-    params = {"verb": "GetRecord", "metadataPrefix": PREFIX, "identifier": identifier}
-    root = _parse_response(fetch(client, url, params, sleep=sleep))
-    error = root.find("oai:error", _NS)
-    if error is not None:
-        code = (error.get("code") or "").strip()
-        if code == "idDoesNotExist":
-            return None
-        raise AppError(
-            "backend_unavailable",
-            f"AtoM answered {code or 'an error'} when asked again for a description: "
-            "nothing was withdrawn",
-            {"scope": "atom", "oai_error": code},
-            status_code=502,
-        )
-    record = root.find("oai:GetRecord/oai:record", _NS)
-    header = record.find("oai:header", _NS) if record is not None else None
-    if record is None or header is None:
-        raise AppError(
-            "backend_unavailable",
-            "AtoM's GetRecord answer holds no record: nothing was withdrawn",
-            {"scope": "atom"},
-            status_code=502,
-        )
-    if _text(header.find("oai:identifier", _NS)) != identifier:
-        raise AppError(
-            "backend_unavailable",
-            "AtoM answered another description than the one asked for: nothing was withdrawn",
-            {"scope": "atom"},
-            status_code=502,
-        )
-    if header.get("status", "").strip() == "deleted":
-        return None
-    doc = dc_record_to_doc(header, record.find("oai:metadata", _NS))
-    if doc is None:
-        return None
-    sets = [s for s in (_text(e) for e in header.findall("oai:setSpec", _NS)) if s]
-    doc[SETS_FIELD] = sets or [NO_SET]
-    return identifier, doc
+def repository(url: str, set_spec: str | None = None) -> Repository:
+    """AtoM's OAI-PMH provider as a full run asks it again (``GetRecord``, Dublin Core)."""
+    return Repository(
+        url=url, prefix=PREFIX, parser=dc_record_to_doc, name="AtoM", scope=ATOM, set_spec=set_spec
+    )
 
 
 def still_served(
@@ -166,23 +124,30 @@ def still_served(
     url: str,
     absent: list[str],
     *,
+    set_spec: str | None = None,
+    max_checked: int | None = None,
+    max_seconds: float | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
 ) -> Iterator[list[tuple[str, dict[str, Any]]]]:
     """The absent descriptions AtoM still serves, asked one by one (``GetRecord``).
 
     ``absent`` are the records the active generation serves and the run
-    did not read. Those still served are yielded, a page at a time, to
-    join the new generation; the others are withdrawn when it is
-    activated (absence confirmed).
+    did not read. Those still served, and under the chosen set's root
+    when the source reads one, are yielded a page at a time to join the
+    new generation; the others are withdrawn when it is activated
+    (absence confirmed). ``idDoesNotExist`` (a draft, a deleted
+    description, one denied to the anonymous group) and a deleted header
+    confirm the absence; any other answer is an error: nothing is
+    withdrawn on a doubt. Bounded in count and time
+    (:func:`app.sync.recheck.still_served`).
     """
-    identifiers = sorted({rid.split("#", 1)[0] for rid in absent})
-    found: list[tuple[str, dict[str, Any]]] = []
-    for identifier in identifiers:
-        kept = _get_record(client, url, identifier, sleep)
-        if kept is not None:
-            found.append(kept)
-        if len(found) >= CHECK_PAGE:
-            yield found
-            found = []
-    if found:
-        yield found
+    return recheck.still_served(
+        client,
+        repository(url, set_spec),
+        absent,
+        max_checked=max_checked,
+        max_seconds=max_seconds,
+        sleep=sleep,
+        clock=clock,
+    )

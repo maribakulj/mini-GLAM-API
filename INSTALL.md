@@ -505,7 +505,11 @@ anonymous group are not served. Withdrawals:
   synchronisation withdraws nothing;
 - a full synchronisation asks AtoM again (`GetRecord`) for each
   description it did not read, and withdraws only those AtoM no longer
-  serves; any other answer stops it with nothing withdrawn. A description
+  serves, or, for a source that reads one set, serves under another
+  collection root; any other answer stops it with nothing withdrawn. At
+  most 100,000 descriptions are asked again, within an hour: past either,
+  the run fails (`source_changed`, `backend_unavailable`) and withdraws
+  nothing. A description
   put back in draft is therefore withdrawn at the next full
   synchronisation, at most `mirror.visibility_max_age_hours` (24 h)
   later (decision I-44). Lower that setting for a shorter window, or run

@@ -389,9 +389,11 @@ class MirrorSyncTask:
         read in ``oai_dc``, every set. AtoM lists no deletion
         (``deletedRecord=no``): a full run then asks again, by
         ``GetRecord``, for each description the active generation serves
-        and the run did not read (:func:`app.sync.atom.still_served`);
-        one still served joins the new generation, the others are
-        confirmed withdrawals. An incremental run withdraws nothing.
+        and the run did not read (:func:`app.sync.atom.still_served`,
+        bounded in count and time); one still served, under the chosen
+        set's root when the source reads one, joins the new generation,
+        the others are confirmed withdrawals. An incremental run
+        withdraws nothing.
         """
         from app.sync import atom
 
@@ -435,7 +437,8 @@ class MirrorSyncTask:
                 return
             # Every page is written: what the run did not read is known.
             absent = self._absent_from(gen)
-            for found in atom.still_served(client, url, absent, **kwargs):
+            set_spec = params.get("set_spec") or None
+            for found in atom.still_served(client, url, absent, set_spec=set_spec, **kwargs):
                 yield _Page(found, [], {"check": True, "started": started})
 
     def _check_oai_source(self, resume: dict[str, Any]) -> None:

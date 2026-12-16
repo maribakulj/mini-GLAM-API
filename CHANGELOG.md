@@ -556,6 +556,18 @@ I-40 to I-42, I-48, I-49.
     `pmb.sh` checks the SHA-256 of every copy, cached or downloaded, and
     discards a copy that does not match. The job is « not run » only when
     the cache is empty and the forge unreachable.
+- **L5 review fixes.** The independent review of lot L5, item by item.
+  Tests: additions to `tests/security/test_v1_l5g_atom.py`.
+  - *AtoM's absence check is bounded* (`app/sync/recheck.py`, shared
+    with Koha). At most 100,000 descriptions asked again
+    (`409 source_changed` past it, before any request) within an hour
+    (`502 backend_unavailable`), the deadline passed to every request (a
+    `Retry-After` ending past it is not waited); nothing is withdrawn
+    past either. I-44 unchanged: the full run still withdraws within
+    24 hours.
+  - *AtoM with one set.* A description `GetRecord` puts under another
+    collection root than the set the source reads is a confirmed
+    absence: withdrawn, where it was kept before.
 
 ### V1 conformity, lot L6: assistant and operations
 

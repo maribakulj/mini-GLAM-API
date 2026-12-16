@@ -54,14 +54,16 @@ formats: ["OAI-PMH Dublin Core (oai_dc); EAD 2002 out of the V1 qualification"]
 limits: >-
   Bounded harvest (pages, duration); Retry-After honoured; resumption tokens
   followed with cycle detection; one GetRecord per absent description before
-  any withdrawal.
+  any withdrawal, 100,000 at most within an hour (the run fails past either,
+  nothing withdrawn).
 sync_and_deletions: >-
   Incremental from the last harvest (OAI-PMH from/until) reads what changed
   and withdraws nothing: AtoM lists no deletion (deletedRecord=no). A full
   synchronisation, at least every 24 hours (decisions I-6, I-44), asks AtoM
   again by GetRecord for each description it did not read: one still served
-  is kept, one AtoM no longer serves (idDoesNotExist) is withdrawn, with a
-  tombstone only if Silene served it (I-7); any other answer stops the run
+  is kept, one AtoM no longer serves (idDoesNotExist), or serves under
+  another collection root than the set the source reads, is withdrawn, with
+  a tombstone only if Silene served it (I-7); any other answer stops the run
   before anything is withdrawn. A description put back in draft is therefore
   withdrawn within 24 hours.
 qualification:

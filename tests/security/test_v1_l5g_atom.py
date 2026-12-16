@@ -478,6 +478,120 @@ def test_another_description_or_no_record_withdraws_nothing() -> None:
     assert empty.value.code == "backend_unavailable"
 
 
+class _Clock:
+    """A monotonic clock that moves ``step`` seconds at each reading."""
+
+    def __init__(self, step: float) -> None:
+        self.now = 0.0
+        self.step = step
+
+    def __call__(self) -> float:
+        self.now += self.step
+        return self.now
+
+
+def test_the_absence_check_is_bounded_in_count() -> None:
+    # Review of L5 (finding 2): one GetRecord per absent description, no cap.
+    source = Atom()
+    with source.client() as client, pytest.raises(AppError) as many:
+        list(
+            atom.still_served(
+                client, OAI_URL, _page2_ids()[:3], max_checked=2, sleep=lambda _s: None
+            )
+        )
+    assert many.value.code == "source_changed"
+    assert many.value.status_code == 409
+    assert "nothing was withdrawn" in many.value.message
+    assert source.asked("GetRecord") == []  # refused before any request
+
+
+def test_the_absence_check_is_bounded_in_time() -> None:
+    source = Atom()
+    with source.client() as client, pytest.raises(AppError) as slow:
+        list(
+            atom.still_served(
+                client,
+                OAI_URL,
+                _page2_ids(),
+                max_seconds=10.0,
+                sleep=lambda _s: None,
+                clock=_Clock(step=3.0),
+            )
+        )
+    assert slow.value.code == "backend_unavailable"
+    assert "time limit" in slow.value.message and "nothing was withdrawn" in slow.value.message
+    assert 0 < len(source.asked("GetRecord")) < len(_page2_ids())
+
+
+def test_the_absence_check_does_not_wait_past_its_deadline() -> None:
+    # The deadline reaches each request: a Retry-After that would end past
+    # it is not waited.
+    class Busy(Atom):
+        def _get_record(self, identifier: str) -> httpx.Response:
+            return httpx.Response(503, headers={"retry-after": "120"})
+
+    waited: list[float] = []
+    with Busy().client() as client, pytest.raises(AppError) as busy:
+        list(
+            atom.still_served(
+                client, OAI_URL, _page2_ids()[:1], max_seconds=60.0, sleep=waited.append
+            )
+        )
+    assert busy.value.code == "backend_unavailable"
+    assert waited == []
+
+
+def test_a_description_moved_to_another_set_is_not_kept() -> None:
+    # Review of L5 (finding 3): AtoM's sets are its collection roots; a
+    # description GetRecord puts under another root is outside the set read.
+    identifier = _page2_ids()[0]
+    with Atom().client() as client:
+        assert (
+            list(
+                atom.still_served(
+                    client, OAI_URL, [identifier], set_spec=SET_B, sleep=lambda _s: None
+                )
+            )
+            == []
+        )
+        [[(rid, _doc)]] = list(
+            atom.still_served(client, OAI_URL, [identifier], set_spec=SET_A, sleep=lambda _s: None)
+        )
+    assert rid == identifier
+
+
+def test_a_full_run_on_a_set_withdraws_a_description_moved_out_of_it(
+    state: SQLiteStore, mirror: MirrorStore
+) -> None:
+    assert Harness(state, mirror, Atom()).run(set_spec=SET_B).state == "activated"
+    first = Harness(state, mirror, Atom()).stored()
+    assert len(first) == 50
+    moved = sorted(first)[0]
+    listed = Atom().records[moved]
+
+    class Moved(Atom):
+        """``moved`` now hangs under the other root: SET_B no longer lists it."""
+
+        def handler(self, request: httpx.Request) -> httpx.Response:
+            response = super().handler(request)
+            params = request.url.params
+            if params.get("verb") == "ListRecords" and params.get("set") == SET_B:
+                assert listed in response.text
+                return self._xml(response.text.replace(listed, ""))
+            return response
+
+    source = Moved()
+    source.records[moved] = listed.replace(
+        f"<setSpec>{SET_B}</setSpec>", f"<setSpec>{SET_A}</setSpec>"
+    )
+    assert source.records[moved] != listed
+    job = Harness(state, mirror, source).run(set_spec=SET_B)
+    assert job.state == "activated", job.errors
+    assert [p["identifier"] for p in source.asked("GetRecord")] == [moved]
+    stored = Harness(state, mirror, source).stored()
+    assert moved not in stored and len(stored) == 49
+
+
 def test_the_withheld_cases_are_absent_by_direct_get_record() -> None:
     for case in ("draft", "non-communicable", "in-private-fonds", "private-fonds"):
         name = f"oai-get-record-oai_dc-{case}.xml"
@@ -636,13 +750,31 @@ def test_the_descriptor_follows_each_change() -> None:
         tool.apply(descriptor, "erase", ["a"])
 
 
-def test_silene_never_writes_to_atom() -> None:
+def test_silene_never_writes_to_atom(state: SQLiteStore, mirror: MirrorStore) -> None:
     # Only the harness changes AtoM (atom.sh, its container scripts); the
     # application's AtoM code asks for nothing but OAI-PMH reads and one
     # EAD export.
-    for path in (ROOT / "app" / "sync" / "atom.py", ROOT / "app" / "connectors" / "detection.py"):
+    for path in (
+        ROOT / "app" / "sync" / "atom.py",
+        ROOT / "app" / "sync" / "recheck.py",
+        ROOT / "app" / "connectors" / "detection.py",
+    ):
         text = path.read_text(encoding="utf-8")
         assert ".post(" not in text and ".put(" not in text and ".delete(" not in text
+    # Review of L5 (finding 10): what goes over the wire, not only the text.
+    # Detection, the level check, a full run with its absence check and the
+    # sample: every request is a GET.
+    source = Atom()
+    _detect(source)
+    harness = Harness(state, mirror, source)
+    assert harness.run().state == "activated"
+    gone = Atom(pages=1)
+    gone.served -= set(_page2_ids()[:2])
+    assert Harness(state, mirror, gone).run().state == "activated"
+    assert gone.asked("GetRecord")
+    sample_source("atom", {"url": OAI_URL}, 5, client_factory=source.client)
+    sent = source.requests + gone.requests
+    assert sent and {r.method for r in sent} == {"GET"}
 
 
 def test_the_atom_job_runs_the_preflight_the_profile_then_the_generic_suite() -> None:

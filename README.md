@@ -1204,9 +1204,12 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     (a located probe, within the probe budget; I-43). AtoM keeps no
     deleted record (`deletedRecord=no`): an incremental run withdraws
     nothing; a full run asks AtoM again by `GetRecord` for each
-    description it did not read, keeps those still served, withdraws
-    those AtoM answers `idDoesNotExist` for, and stops with nothing
-    withdrawn on any other answer. A description put back in draft is
+    description it did not read, keeps those still served (under the
+    chosen set's root, when the source reads one set), withdraws those
+    AtoM answers `idDoesNotExist` for or puts under another root, and
+    stops with nothing withdrawn on any other answer. The check is
+    bounded: 100,000 descriptions (`409 source_changed` past it) within
+    an hour (`502 backend_unavailable`), nothing withdrawn past either. A description put back in draft is
     thus withdrawn at the next full synchronisation, at most
     `visibility_max_age_hours` (24 h) later (I-44). Certified, level A
     for AtoM 2.10.2 only (run 49771057405); another version is C, with

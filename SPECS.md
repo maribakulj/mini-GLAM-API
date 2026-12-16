@@ -1623,8 +1623,12 @@ réviser.
   descriptions dont la lecture est refusée à ce groupe ne sont pas
   servis, par `GetRecord` direct non plus. `deletedRecord=no` : retrait
   par absence, à la synchronisation complète seulement, après redemande
-  `GetRecord` de chaque absent (`idDoesNotExist` confirme le retrait ;
-  toute autre réponse arrête le run sans rien retirer). Une description
+  `GetRecord` de chaque absent (`idDoesNotExist` confirme le retrait,
+  comme, pour une source qui lit un seul ensemble, un en-tête qui place
+  la description sous une autre racine ; toute autre réponse arrête le
+  run sans rien retirer). Redemande bornée : 100 000 descriptions au
+  plus (`409 source_changed` au-delà) en une heure au plus
+  (`502 backend_unavailable`), rien n'est retiré au-delà. Une description
   repassée en brouillon est retirée au plus `visibility_max_age_hours`
   (24 h) plus tard ; une synchronisation incrémentale ne retire rien.
 - Assistant : une adresse AtoM suit le chemin OAI-PMH générique à
