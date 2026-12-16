@@ -53,8 +53,14 @@ def _entry(base: str, **changes: Any) -> RegistryEntry:
 
 
 def _certified_koha() -> RegistryEntry:
-    """A hypothetical certified application profile (none ships yet)."""
+    """A hypothetical certified application profile on synthetic lines.
+
+    Its refused versions are dropped: this ladder (A, B, C, fallback) is
+    about qualification; the refused versions of the real profile are
+    tested by lot L5-d (``test_v1_l5d_koha``).
+    """
     koha = load_registry()["koha"].model_dump(mode="python")
+    koha["unsafe_ranges"] = []
     koha["interfaces"] = [
         {**koha["interfaces"][0], "adapter": "koha"},
     ]
@@ -131,8 +137,12 @@ def test_access_refused_is_d() -> None:
 
 def test_no_usable_interface_is_d() -> None:
     assert support_level(ES, None, LIVE, "passed").level == "D"
-    koha = load_registry()["koha"]  # no adapter in this version
-    result = support_level(SourceIdentity("koha", "confirmed", "24.11"), koha, LIVE, "passed")
+    koha = load_registry()["koha"].model_dump(mode="python")
+    koha["interfaces"] = [{**koha["interfaces"][0], "adapter": None}]
+    unimplemented = RegistryEntry.model_validate(koha)
+    result = support_level(
+        SourceIdentity("koha", "confirmed", "25.11.11"), unimplemented, LIVE, "passed"
+    )
     assert result.level == "D"
     assert "no connector implements" in result.reasons[0]
 

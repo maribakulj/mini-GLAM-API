@@ -21,6 +21,624 @@ the old names are simply gone.
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
 
+### V1 conformity, lot L5: remaining profiles
+
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L5; decisions I-1 to I-8, I-36,
+I-40 to I-42, I-48, I-49.
+
+- **Generic SRU client and Zebra harness (L5-a).** Spec V1 §2.3, §6.3,
+  CON-04, CON-06, TST-03, TST-14, TST-16. Tests:
+  `tests/security/test_v1_l5a_sru.py`, `tests/qualification/sru_zebra`
+  (the `SRU (Zebra 2.2.7)` job of `qualification.yml`).
+  - *Source.* New import kind `sru`: one SRU 1.1 / 1.2 database per
+    source (its address, the database being the collection), mirror mode
+    only, expert only. `metadata_prefix` names the record format (`dc`,
+    `marc21`, `unimarc`; required), `set_spec` an optional exact
+    identifier index the explain announces (`rec.id`). Created only with
+    `acknowledge: true` (API) or the imports page's checkbox:
+    `400 acknowledgement_required` otherwise; the text says SRU knows
+    neither public nor private, names Koha's Zebra (bug 42952) and points
+    to OAI-PMH. No database migration: the columns of a source carry it.
+  - *Client* (`app/sync/sru.py`). Reads the explain (SRU 1.2 asked, 1.1
+    accepted after a diagnostic 5; SRU 2.0 is
+    `unsupported_backend_version`; an explain without a ZeeRex record and
+    its `serverInfo` describes nothing), lists the database with
+    `cql.allRecords = 1` by `startRecord` pages within the explain's
+    `maximumRecords` (at most 100), bounded in pages (10,000), time (6 h)
+    and `Retry-After`, anonymous, without following a redirect, through
+    the same bounded fetch as OAI-PMH and Omeka S. The record schema is
+    the one the explain announces under the format's standard identifier,
+    never a guessed name; each record's schema and root namespace are
+    checked (`502 record_schema_mismatch`; Zebra answers MARCXML to an
+    unconfigured Dublin Core request without a diagnostic). Every SRU
+    diagnostic, surrogate ones included, becomes a `ConnectorError` kind
+    (1-2 unavailable, 3 access denied, 4 unsupported operation, 5
+    unsupported version, 6-50, 66-72, 80-96 and 235 a rejected request,
+    others an unusable answer); HTTP 401/403, 404 and 429 likewise. CQL
+    is built and escaped by Silene only (`\`, `"`, `*`, `?`, `^`; a
+    control character is refused). Records are mapped with the existing
+    Dublin Core and MARCXML importers (`dc_fields`,
+    `marcxml_record_to_doc`, extracted for it); `@sets` holds the
+    database's name.
+  - *Synchronisation.* Always full (`400 full_only` for an incremental).
+    The count read must equal `numberOfRecords`, which must not move
+    between pages; a record listed twice, an empty page or a position out
+    of sequence means the database moved: `409 source_changed`. A server
+    refusing `cql.allRecords` is level D: `409 enumeration_refused`, with
+    no other query invented. In every failure nothing is withdrawn.
+    Otherwise records no longer listed are withdrawn by difference, with
+    a tombstone only if they were served (I-7); with an identifier index
+    chosen, each is first asked for again (`index == "id"` in SRU 1.2,
+    `exact` in 1.1, 20 per request), after the index found a record the
+    run read, and only it (`409 id_index_unusable` otherwise: Zebra maps
+    `exact` to a search that finds nothing). A resumed run reads no page
+    again and keeps the version and schema it started with.
+  - *Registry and levels.* `sru` is `certified`: `modes: [mirror]`,
+    adapter `sru_v1`, anonymous only, `verified_public_surface` with the
+    acknowledgement, tested lines 1.1 and 1.2, range 1.1 ≤ v < 1.3: level
+    B as a protocol, C outside the range. The detector now needs a ZeeRex
+    explain with `serverInfo` (Zebra's empty explain and YAZ's HTML 404
+    joined the negative corpus) and the probe asks for version 1.2;
+    `docs/compatibility.md` is regenerated.
+  - *Assistant and console.* An SRU address in the simple assistant is
+    explained and linked to the expert Data imports page (SRU 2.0: the
+    support sheet, version not supported); the imports page has the SRU
+    kind, record format, identifier index and acknowledgement; mapping
+    samples read SRU sources; new error codes `enumeration_refused`,
+    `record_schema_mismatch`, `id_index_unusable` in the catalogue, in
+    French and English.
+  - *Qualification harness* (`scripts/qualification/sru_zebra/`). Zebra
+    2.2.7 and YAZ 5.34 from Ubuntu 24.04 packages at exact versions, no
+    Docker: `project.py` projects `silene-synthetic-v1` into two MARCXML
+    databases, `public` (220 public records) and `autre` (20 private
+    records and their canaries), without changing the dataset's
+    fingerprint; `install.sh` indexes them (shadow register) and starts
+    `zebrasrv` with and without an explain record; `stop.sh` stops it;
+    `record_fixtures.py` records `tests/fixtures/sru/zebra-2.2.7/`. The
+    suite (13 tests, about 20 s) runs SRU 1.2 and 1.1, Dublin Core and
+    MARCXML: detection, count equal to `numberOfRecords`, nothing of
+    `autre`, no canary on any surface or in the store, withdrawal with
+    and without the identifier index, no trace when never served, the
+    1.1 index check, schema mismatch, refused listing, unknown database.
+    The workflow job pins its actions by commit. It installs
+    `idzebra-2.0-common` too, which apt only recommends: without its
+    attribute sets every `searchRetrieve` answered `info:http/404`, and
+    `install.sh` now stops when they are missing.
+  - *Deferred.* SRU direct mode, `scan` and SRU 2.0 (`app/TODO.md`).
+- **Koha 25.11.11 harness and projection (L5-b).** Spec V1 §6.3, TST-03,
+  TST-14; decisions D-5, I-46, I-48, I-49. Tests:
+  `tests/security/test_v1_l5b_koha_projection.py`,
+  `tests/qualification/koha` (the `Koha 25.11.11 (marc21)` and
+  `Koha 25.11.11 (unimarc)` jobs of `qualification.yml`). Nothing in
+  `app/` changes: the Koha profile is lot L5-d.
+  - *Harness* (`scripts/qualification/koha/`). koha-testing-docker at a
+    pinned commit runs Koha at tag `v25.11.11-1` (commit checked) with
+    koha-misc4dev pinned too, one instance per MARC flavour; the three
+    images by digest, three pull attempts (Docker Hub, `mirror.gcr.io`,
+    Docker Hub), `docker login` only with a `DOCKERHUB_TOKEN` secret. A
+    pull rate limit or a purged digest ends the job as not run (exit 75,
+    76, a `not_run` report), not as a failure. Zebra's public SRU server
+    is on, for L5-e.
+  - *Projection* (`project.py`). The dataset, fingerprint unchanged,
+    becomes MARCXML for MARC21 and UNIMARC (id in 035$a), loaded with
+    `bulkmarcimport.pl`: 15 private records suppressed (942$n,
+    `OpacSuppression`), 5 deleted (`OAI-PMH:DeletedRecord` persistent),
+    private media as items hidden by an `OpacHiddenItems` rule, the
+    internal note in the item's non-public note (952$x, 995$z), private
+    values in a subfield hidden at the OPAC (541$a, 317$a), a patron
+    with a canary in its note, collections as OAI sets through 977$a,
+    one set holding only deleted records. Preferences, framework rows
+    and sets are set by SQL; `OAI-PMH:ConfFile` serves `marc21` with
+    items. Every canary but the private collection's two has a place in
+    Koha's database, listed in `projection.json`.
+  - *Preflight and fixtures.* `tests/qualification/koha` checks each
+    canary in the database, the preferences, suppressions, deletions,
+    items and sets, then OAI-PMH `Identify`, the OPAC's asset suffix
+    (`_25.1111000`) and SRU `explain`; its report says
+    `qualified: false`. `record_fixtures.py` records OAI-PMH, OPAC and
+    SRU answers that name only dataset records (KTD's sample records
+    are refused), committed in `tests/fixtures/koha-25.11.11/`.
+- **Generic OAI-PMH suite on Koha's repository (L5-c).** Spec V1 §2.3,
+  §15.1, TST-14, TST-15, TST-16; decisions I-6, I-7, I-42, I-48. Tests:
+  `tests/qualification/oai_generic` (in both Koha jobs, its own report
+  `qualification-report-oai-generic-koha-25.11.11-<flavour>.json`),
+  `tests/security/test_v1_l5c_oai_generic.py`.
+  - *Mapping profile.* `oai-dc-v1` ships
+    (`app/connectors/registry/mappings/oai-dc-v1.yaml`): id and type
+    required, title recommended, description, creators, subjects,
+    languages, date, rights and the IIIF manifest link, from the fields
+    the Dublin Core reader gives. An OAI-PMH source's mapping proposal now
+    starts from it.
+  - *Registry.* `oai-pmh` names its adapter (`oai_pmh_v1`) and its
+    visibility is `verified_public_surface` (I-6): what the repository
+    serves anonymously, once the operator acknowledges it, the notes
+    naming library systems that serve hidden records over OAI-PMH, for
+    example Koha before 25.11.05 (I-42). It is now `certified`, level B
+    with the acknowledgement: OAI-PMH 2.0 (range 2.0 ≤ v < 2.1), Dublin
+    Core and the `oai-dc-v1` profile, on Koha 25.11.11's repository in
+    MARC 21 and UNIMARC (Qualification run 49652898497, both Koha jobs,
+    7 of 7). The D-5 fallback "generic B" is therefore real. MARCXML,
+    LIDO and EAD over OAI-PMH stay unqualified.
+  - *Acknowledgement.* The assistant's generic OAI-PMH acknowledgement,
+    its explanation, the visibility evidence it records and the imports
+    page's address help name that case, in English and French
+    (« certains SIGB servent en OAI les notices masquées à l'OPAC, par
+    exemple Koha avant 25.11.05 »).
+  - *Suite.* Parametrised by a repository descriptor
+    (`SILENE_QUAL_OAI_REPOSITORY`, version 1: base URL, the OAI identifier
+    of every dataset record, which are public, hidden or deleted, sets,
+    titles, canaries, records the suite may change and the command that
+    changes them, known schema departures with their reasons), so that
+    AtoM and CollectiveAccess jobs can run it unchanged (I-48). An
+    independent harvester validates every answer, Silene's own requests
+    included, against the OAI-PMH, oai_dc and Dublin Core XSDs
+    (`tests/fixtures/xsd`); an error not explained by a declared
+    departure fails the suite, and each departure met is reported. It
+    checks: detection (`protocol_recognized`, 2.0); a full harvest that
+    follows every resumption token to the end, ListIdentifiers and
+    ListRecords agreeing; Silene's store holding exactly the public
+    dataset records, hidden ones arriving as `deleted`, titles intact,
+    one collection per set; no canary on any public surface (search in
+    every format, facets, records, suggestions, outbound OAI-PMH, headers
+    included) or in the store; every format the repository announces
+    harvested as a control, the canaries each carries recorded, and none
+    reaching Silene by any path its generic connectors offer (an
+    `oaipmh` source asking for a leaking prefix, the MARCXML kind, which
+    always asks for `marcxml`); `from`/`until` windows that hold exactly
+    the changes made at the source, and an incremental harvest that reads
+    only them (titles changed, records hidden and deleted withdrawn with a
+    tombstone, 410 and an outbound `deleted` header; shown again, back);
+    a record hidden or deleted before it was ever served leaving no
+    tombstone and no trace (I-7).
+  - *Harness.* `koha.sh mutate FLAVOUR modify|hide|show|delete` changes
+    the records named on stdin inside the Koha container
+    (`container/mutate.pl`: title suffix, 942$n, deletion with items),
+    only for the suite: Silene never writes to Koha. `oai_repository.py`
+    writes the descriptor at install; `project.py` sets
+    `KohaAdminEmailAddress` so that `Identify` is schema-valid. Koha's
+    declared departures: a text `setDescription` in ListSets, and on
+    koha-testing-docker's sample records a `dc:relation` with a `type`
+    attribute and `INVALID_METADATA` in `about`.
+  - *Test client.* `tests/qualification/_surfaces.py` holds the canary
+    crawl of every public surface, shared with later suites, and a test
+    client that keeps one event loop: one per request opened a read
+    connection to the store per worker thread and ran out of file
+    descriptors on a crawl of thousands of requests.
+- **Koha profile over OAI-PMH (L5-d).** Spec V1 §2.2, §6.2, TST-02,
+  TST-07, TST-08, TST-16; decisions I-2, I-3, I-6, I-41 to I-46. Tests:
+  `tests/qualification/koha/test_qualification_koha.py` (step « Koha
+  profile » of both Koha jobs, the job's report),
+  `tests/browser/test_l5d_qualification_koha.py` (step « The simple
+  assistant in a browser »), `tests/security/test_v1_l5d_koha.py`.
+  - *Certified.* Run 49674543097 (at 9dce1b3) passed the Koha profile's
+    8 tests, with the 9 preflight and 3 SRU sentinel checks (20 in the
+    report, the 12 checks marked `QUALIFIES = False`), and the generic
+    OAI-PMH suite (7 of 7) in both flavours. `choose_prefix` changed
+    after it (7948f6e): the registry cites run 49842995597 (at 5757870),
+    every job green, the same counts in both Koha jobs. `koha` is
+    `certified`, level A for 25.11.05 ≤ v < 25.12, MARC 21 and UNIMARC
+    lines in `tested_versions`; `docs/compatibility.md` regenerated.
+  - *Format order.* Koha announces its formats in an order that changes
+    between requests; `choose_prefix` now samples `marcxml`, the
+    item-free format, first (last for a widening with items). Runs
+    49806456000 to 49810549559 had sampled the slower `marc21` page
+    first in the UNIMARC browser step and timed out.
+  - *Detection budget in CI.* The generic OAI-PMH step of the Koha jobs
+    runs detection with `SILENE_DISCOVERY_TIMEOUT=10`, the extension
+    CON-03 allows: Koha's UNIMARC repository answered `Identify` in
+    about 2 s behind the other probes (run 49670219556), past the 2 s
+    default. INSTALL says when to raise it.
+  - *Detection (I-43).* Koha is `confirmed` only with two proofs at the
+    same origin: a valid `Identify` on `/cgi-bin/koha/oai.pl` and the
+    version in the OPAC's asset names (`_25.1111000` is 25.11.11), on at
+    least two assets with the same value, decoded strictly; one proof
+    alone, or suffixes that disagree, is `probable` with no version. The
+    registry says which signatures prove the structure and the version
+    (`proves`, `evidence_required`) and the profile's interface path
+    (`interface_path`): Koha's probes go to the installation, whatever
+    address was typed. No SRU probe (I-41).
+  - *Refused versions (I-42).* New registry field `unsafe_ranges`
+    (reason, fix, reference; it may not overlap a supported range, nor
+    hold a tested version). Koha `0 ≤ v < 25.11.05` and
+    `25.12 ≤ v < 26.05` serve over OAI-PMH records the OPAC hides (bug
+    37713): level D, with no fallback and no acknowledgement, and so is a
+    Koha whose version cannot be read; the rule applies to the product
+    recognised, whatever the connector chosen (an `oaipmh` source on
+    Koha's path is checked as well). A later Koha is C with the generic
+    fallback, judged at B as the protocol it reads. The compatibility
+    matrix has a « Refused versions » column.
+  - *Connector.* Kind `koha` (API, imports page, assistant): the OPAC's
+    address or its OAI-PMH server's, stored as `…/cgi-bin/koha/oai.pl`;
+    the MARC flavour confirmed by the operator (`metadata_prefix`). Each
+    run proves the version before reading anything (`409
+    support_level_refused` at D), chooses the MARCXML format by namespace
+    (the first token of `metadataNamespace`; formats sampled in Koha's
+    order, one with items read only if every one before carries items),
+    and checks the records against the flavour (`409
+    marc_flavour_mismatch`, nothing written); a resumed run keeps its
+    format. Items (952, 995), local fields (9XX) and local subfields
+    (`$9`) are dropped from every record before anything reads it; the
+    record id is the biblionumber. Mapping profiles `koha-marc21-v1` and
+    `koha-unimarc-v1`, chosen by flavour (`variant_mapping_profiles`); a
+    mapping proposal reports the flavour the records show.
+  - *Assistant.* The simple path takes Koha in its supported range:
+    detection, the flavour proposed from the first records and
+    confirmed, collections = OAI-PMH sets, preview, publication. A
+    refused or unreadable version goes to the support sheet (« version
+    qui sert des notices masquées », « version illisible »); a later
+    version to the generic OAI-PMH path.
+  - *Visibility (I-44).* `harvest_scope`: 942$n and deletions are seen by
+    the next synchronisation; an `OpacHiddenItems` rule changed without
+    touching the record only by the full reconciliation, at most
+    `visibility_max_age_hours` later; the registry, the assistant and
+    INSTALL name the delay. Publishing items is not offered (deferred).
+  - *Suite.* On the live instance: detection confirmed at the installed
+    version from the OPAC's and the OAI-PMH addresses, the profile's
+    level and the generic one's; a full synchronisation storing exactly
+    the records Koha serves, in their sets, with the dataset's titles, no
+    barcode, no withheld record and no canary in the store; the canary
+    crawl of every public surface; the other flavour refused; a run
+    interrupted at its third page resumed at its checkpoint; 942$n set
+    during the session, withdrawn at the next incremental (TST-08); an
+    `OpacHiddenItems` rule changed, the record's datestamp unchanged and
+    the incremental blind to it, withdrawn by the full reconciliation;
+    a deletion at the source withdrawn (TST-16).
+  - *Harness.* `koha.sh mutate` gains `hide-items` and `show-items`
+    (barcodes added to or removed from the `OpacHiddenItems` rules, the
+    record untouched) and keeps the descriptor current
+    (`oai_repository.py apply`), so the generic suite run after the Koha
+    suite starts from what Koha serves. A module that only checks a
+    harness says `QUALIFIES = False` (the preflight, the SRU sentinel):
+    one session can run them next to the profile's suite, and the report
+    lists them (`harness_checks`). The Koha jobs run the preflight and
+    sentinel alone first (report `qualification-report-koha-preflight-*`),
+    record the fixtures, then the assistant in a browser, the Koha suite,
+    and the generic suite last; timeout 75 minutes.
+- **Koha's SRU, a sentinel (L5-e).** Spec V1 §2.1, §2.2, TST-04;
+  decisions I-40, I-41. Tests: `tests/qualification/koha/test_sru_sentinel_koha.py`
+  (step « Preflight and SRU sentinel » of both Koha jobs),
+  `tests/security/test_v1_l5e_koha_sru.py`.
+  - *Sentinel.* On the L5-b instance, Zebra's public server answers an
+    anonymous `rec.id` search with every record suppressed from the OPAC
+    (942$n), their canaries included, and every item's non-public note
+    (952$x, 995$z) (bug 42952); the OPAC-hidden subfield and hidden
+    items are recorded as facts. If it fails on a tested line, I-41 is
+    to be revised.
+  - *Registry.* The Koha profile reads OAI-PMH only: `formats` no longer
+    names SRU, and `source_configuration` says why (bug 42952) and how to
+    enable OAI-PMH (25.11.05 or later, `OAI-PMH` and
+    `OAI-PMH:DeletedRecord`).
+  - *Acknowledgement and support sheet.* The generic SRU acknowledgement
+    (API, imports page) and the assistant's SRU explanation say that
+    everything answered anonymously is published, hidden records
+    included, that Koha's Zebra serves hidden records and internal notes,
+    and that Koha is read through OAI-PMH, 25.11.05 or later. The support
+    sheet of a Koha source explains how to enable OAI-PMH, and why not
+    SRU (`assistant.sheet.interface.koha`, English and French).
+- **AtoM 2.10.2 harness (L5-f).** Spec V1 §2.2, §6.3, §15.2, TST-03;
+  decisions D-5, I-43, I-48, I-49. Tests:
+  `tests/qualification/atom/test_preflight_atom.py` (the `AtoM 2.10.2`
+  job of `qualification.yml`, `timeout-minutes: 60`).
+  - *Instance* (`scripts/qualification/atom/atom.sh`, `install.sh`,
+    `stop.sh`). AtoM's repository at tag `v2.10.2` (commit checked), its
+    development compose file with `compose.override.yml`: the six
+    third-party images by digest (php, composer, nginx, Percona 8.4,
+    memcached, Elasticsearch OSS 7.10.2), pulled three times with a
+    growing wait, Docker Hub then mirror.gcr.io (exit 75: pull rate
+    limit, 76: purged digest; both « not run », I-48, I-49); AtoM's image
+    built from its own Dockerfile with the pinned bases; no job worker;
+    `vm.max_map_count` raised to 262144. `tools:install`, arOaiPlugin
+    enabled, then by SQL (`setup.sql`): OAI-PMH without authentication,
+    the repository code, 50 records per page, the anonymous group denied
+    the non-communicable descriptions.
+  - *Projection* (`project.py`). The dataset by CSV (`csv:import`): 215
+    published descriptions, 15 drafts, 5 non-communicable, 5 in a private
+    (draft) fonds, two published fonds and a series (fonds › series ›
+    item); 80 canaries placed (draft and non-communicable titles, notes,
+    access points, archivist's notes and other elements out of the
+    Dublin Core); media are not projected (said so). `atom-ids.json`
+    maps dataset ids to AtoM's, `oai-repository.json` describes the
+    repository for the generic suite, including what AtoM lists by
+    `ListIdentifiers` only (the non-communicable descriptions: it checks
+    no permission there) and its schema deviations.
+  - *Preflight.* Every canary in AtoM's database at its place, the
+    settings and the plugin, the permissions, the statuses and the
+    hierarchy, `Identify` (`deletedRecord=no`) and the public proof of
+    version.
+  - *Version proof (I-43).* AtoM 2.10.2 writes its version in no OAI-PMH
+    answer and in no public page or static file; the EAD 2002 export of
+    a public description (`/<slug>;ead?sf_format=xml`, anonymous) names
+    it in `<profiledesc><creation>` (« Generated by Access to Memory
+    (AtoM) 2.10.2 »). That export is the second proof next to
+    `Identify` on `/;oai`.
+  - *Fixtures* (`record_fixtures.py`, `tests/fixtures/atom-2.10.2/`):
+    dataset records only.
+  - *Generic suite.* `tests/qualification/oai_generic` runs on AtoM's
+    repository: `deletedRecord=no` (a withdrawal is an absence, seen by
+    a full harvest), identifiers listed by `ListIdentifiers` only, and
+    AtoM's deviations from the OAI-PMH schema recorded as facts (an
+    undeclared `dcterms` prefix in `xsi:type`, `cursor` on `<request>`,
+    an empty `responseDate` in error answers, an IP address as
+    repository identifier). `tests/_xsd.py` reports an undeclared
+    `xsi:type` prefix instead of crashing.
+- **AtoM profile over OAI-PMH Dublin Core (L5-g).** Spec V1 §2.2,
+  TST-02, TST-07, TST-08, TST-16; decisions D-5, I-43, I-44. Tests:
+  `tests/security/test_v1_l5g_atom.py`,
+  `tests/qualification/atom/test_qualification_atom.py`.
+  - *Detection.* A signature may be a located probe (`locate`): its
+    path is read from another probe's answer by a named locator
+    (`LOCATORS`), asked at the same installation, within the probe
+    budget, and must prove a version; the probe it reads is sent only
+    once its product's own signatures matched (a server that is not
+    AtoM is asked one request on `/;oai`, no more). AtoM: `Identify`
+    on `/;oai` (structure) and the version of the EAD export of a
+    description the first `ListRecords` page names (the last one that is
+    not a collection root; its slug only), read strictly. `Identify`
+    alone is `probable` with no version: level C, the generic OAI-PMH
+    connector at B.
+  - *Connector* (`app/sync/atom.py`). Kind `atom` (API, imports page):
+    the site's address, stored as `…/;oai`; Dublin Core only; one set or
+    all. Each run assesses the level first (D: nothing read). The sets,
+    AtoM's collection roots, are the collections; no hierarchy is kept
+    (none in its Dublin Core). Withdrawal by absence (`deletedRecord=no`):
+    an incremental run withdraws nothing; a full run asks AtoM again by
+    `GetRecord` for each description it did not read, keeps those still
+    served, withdraws those answered `idDoesNotExist` (tombstone only if
+    served, I-7), and stops with nothing withdrawn on any other answer
+    (`502 backend_unavailable`). A description put back in draft is
+    withdrawn at the next full synchronisation, at most
+    `visibility_max_age_hours` (24 h) later, delay named in the registry
+    (I-44). Mapping profile `oai-dc-v1`.
+  - *Assistant.* AtoM goes to the generic OAI-PMH path at `…/;oai`; the
+    AtoM profile is declared on the imports page or by the API.
+  - *Suite.* On the live instance: detection confirmed at the installed
+    version from the site's and `/;oai`'s addresses; a full
+    synchronisation storing exactly what AtoM serves, in its sets, no
+    parent; no draft, non-communicable or private description served,
+    by direct `GetRecord` either; no canary on any public surface;
+    nothing withdrawn on absence alone, and a `GetRecord` error failing
+    the run with nothing withdrawn; a description published then put
+    back in draft kept by the incremental, withdrawn by the next full
+    synchronisation and served again once published; a deletion
+    withdrawn (TST-16).
+  - *Certification.* The AtoM job was green at the first attempt (the
+    job of run 49771057405, a run cancelled as a whole), and every job
+    of run 49778413458 (the AtoM profile's 7 tests and its 5 preflight
+    checks, 12 of 12; the generic suite 7 of 7), which the registry
+    cites: the AtoM profile is certified, level A for AtoM 2.10.2
+    only (supported range 2.10.2 ≤ v < 2.10.3; another version is C with
+    the generic B), and the generic OAI-PMH entry gains the line of
+    AtoM 2.10.2's repository (I-48). The fixtures are the job's. The
+    next run (49774604737) found level A on the live instance. Its Koha
+    UNIMARC job failed once in the browser test (the assistant's verdict
+    page did not appear within 30 s; it had passed in the run before):
+    to lower what detection asks of a server that is not AtoM, AtoM's
+    `ListRecords` probe, until then sent to every address, now waits for
+    AtoM's `Identify`.
+- **CollectiveAccess 2.0.12 harness (L5-h).** Spec V1 §2.2, §15.2;
+  decisions D-5, I-43, I-45, I-48, I-49. Tests:
+  `tests/qualification/collectiveaccess/test_preflight_collectiveaccess.py`
+  (the `CollectiveAccess 2.0.12` job of `qualification.yml`,
+  `timeout-minutes: 60`).
+  - *Instance* (`scripts/qualification/collectiveaccess/ca.sh`,
+    `install.sh`, `stop.sh`). Providence's tag archive `2.0.12` by
+    SHA-256, the commit it was made from (`git get-tar-commit-id`) and
+    the version `app/version.php` declares; the harness's own
+    `composer.lock` (the tag has none), installed without development
+    packages; PHP 8.3's built-in server on the host; `mysql:8.0` by
+    digest, pulled three times with a growing wait, Docker Hub then
+    mirror.gcr.io (exit 75, 76: « not run », I-48, I-49). `caUtils
+    install` (default profile), GraphQL services on, representations
+    without a media file allowed, the OAI-PMH provider `dc` (no sets,
+    public code `1`, no privileged network, deleted records shown) with
+    its `oai_dc` export mapping.
+  - *Projection* (`project.py`, `php/populate.php`). 220 public objects,
+    15 private (`access` 0), 5 restricted (`access` 2), two public
+    collections and a private one, relations to private objects,
+    restricted representations (no media file); 88 canaries placed
+    (labels, descriptions, internal notes, provenance, notes,
+    representation and collection labels); a dedicated account with
+    role `silene_reader` (GraphQL services, search of objects,
+    collections and representations).
+  - *Write points and version (`probe.py`).* The harness, never Silene,
+    checks the dedicated account: GraphQL `Edit` **accepts** its writes
+    (an object created and changed, then removed for good),
+    `MetadataImport` has no mutation for anyone, `Config` refuses it
+    (the administrator is accepted, the control). A read-only role is
+    therefore impossible in 2.0.12. No answer the account can read names
+    the version: `Status` gives the API version (1.0), OAI-PMH
+    `Identify` the toolkit's (2.0), the health check none; only the
+    static `README.md` names 2.0.12, a page string (I-43).
+  - *Preflight.* Every canary in CollectiveAccess at its place, the
+    access codes, relations and representations, the write points (a
+    sentinel: it fails the day `Edit` refuses the role), the version
+    search, and the OAI-PMH provider with an anonymous search refused.
+  - *Fixtures* (`record_fixtures.py`,
+    `tests/fixtures/collectiveaccess-2.0.12/`): OAI-PMH answers and the
+    GraphQL answers to Silene's documents, with and without
+    `checkAccess`; dataset records only, no token recorded.
+  - *Generic suite.* `tests/qualification/oai_generic` runs on
+    CollectiveAccess's provider. A descriptor may declare protocol
+    departures, each proven before the suite takes another route: the
+    provider ignores an `until` given alone (the earlier window is read
+    from `earliestDatestamp`), and selects a window on any change of a
+    record while stamping a header with one of its changes, not always
+    the last (the windows may overlap on the changed records only).
+    Silene's harvest sends `from` only and reads no datestamp.
+  - *Detection.* CollectiveAccess's provider answers below its own path
+    any probe appended to it: AtoM and Koha are now recognised only when
+    `<request>` names their own path (`/;oai`, `/oai.pl`).
+- **CollectiveAccess profile over GraphQL (L5-i, level C).** Spec V1
+  §2.2, CON-05, TST-07, TST-08, TST-16; decisions D-5, I-32, I-43, I-45.
+  Tests: `tests/security/test_v1_l5i_collectiveaccess.py`,
+  `tests/qualification/collectiveaccess/test_qualification_collectiveaccess.py`.
+  - *Connector* (`app/sync/collectiveaccess.py`). Kind
+    `collectiveaccess` (API, imports page): the installation's address
+    and the dedicated account (user name and password, or token). Query
+    documents are constants, none a mutation (tested), and the session
+    sends no other. `checkAccess` with the public codes on every request;
+    `access` read again on every object, related object, collection and
+    representation (an absent or unreadable code is private): a related
+    row outside the public codes is removed whole, an object outside
+    them fails the run (`502 source_access_breach`) with nothing
+    activated. Public codes: `1` by default, another code a widening
+    acknowledged (`acknowledgement_required`, I-32). Full only
+    (`full_only`): pages counted against the announced total
+    (`409 source_changed` otherwise), and each published object a run
+    did not read asked again by id before any withdrawal. Mapping
+    profile `collectiveaccess-v1`; registry: protocol `graphql`,
+    `credentials: basic_or_bearer`, visibility `field_predicate`.
+  - *Credentials* (`app/importers/source_credentials.py`). Over HTTPS or
+    to this machine only (CON-05); kept in
+    `secrets/sources/source-<id>.json` (0600 from the first byte),
+    bound to the source's id, creation time and origin
+    (`409 source_credentials_missing` otherwise), never in a job's
+    parameters or an answer, deleted with the source.
+  - *Level.* C (experimental), with the generic OAI-PMH connector on the
+    provider at B as the fallback: the dedicated role is not read-only
+    in 2.0.12 and no version is readable by the account (L5-h). Lifting
+    that is a revision of I-45, the maintainer's. The generic OAI-PMH
+    acknowledgement (assistant, imports page, registry) now names
+    `privileged_networks`.
+  - *Assistant.* No CollectiveAccess path yet (deferred, `app/TODO.md`);
+    the expert path is the imports page or the API.
+  - *Qualification.* The CollectiveAccess job was green at the first
+    real attempt (its job in run 49796496632, a run that failed on
+    Omeka S 4.2.1; the run before only printed the
+    archive's SHA-256, which the harness could not read outside the CI),
+    and the whole workflow at run 49800893608: the profile at C (not
+    certified: no read-only role, no version, L5-h), the generic OAI-PMH
+    entry gains the line of CollectiveAccess 2.0.12's provider (I-48).
+    The fixtures are the job's. The next run's Koha UNIMARC browser test
+    measured the sign-out buttons unstyled (21 px): axe now audits a page
+    once it is loaded, its stylesheet applied (`tests/browser/_axe.py`).
+- **PMB 8.1.1.8 harness (L5-j0), the one scripted attempt.** Spec V1
+  §2.2, §15.2; decisions D-5, I-47, I-48. Tests:
+  `tests/security/test_v1_l5j0_pmb.py`, and the generic OAI-PMH suite in
+  the `PMB 8.1` job of `qualification.yml` (`timeout-minutes: 45`).
+  - *Conditions (I-47), checked first.* PMB Services' forge
+    (forge.sigb.net) serves `pmb8.1.1.8.zip` without an account, with
+    its SHA-256; licence CeCILL 2.1 (GPL-compatible); the harness pins
+    the SHA-256 and checks the version `includes/config.inc.php`
+    declares. A failed download is « not run » (exit 75, I-48), its
+    report holding each attempt's error and whether the runner reaches
+    the forge at all (HTTPS, HTTP) and GitHub.
+  - *Instance* (`scripts/qualification/pmb/pmb.sh`, `install.sh`,
+    `stop.sh`). PHP 8.3's built-in server on the host (UTC) and the
+    `mariadb:11.4` service; no container, no third-party image. PMB's
+    installer form, then its administration's own forms
+    (`populate.py`): database update, a reserved status hidden at the
+    OPAC, the UNIMARC imports, a multi-criteria set of the records in
+    the default status, the outgoing OAI connector's source (persistent
+    deletions, records cached one second).
+  - *Projection* (`project.py`, `oai_repository.py`). 220 public and 20
+    private records in UNIMARC (ISO 2709, UTF-8); PMB's import refuses
+    the title-less one, which the descriptor lists as not loaded;
+    `internal_note` in 610$a; 70 canaries placed, 18 not projected with
+    the reason (private values, media, links to private records, the
+    private collection).
+  - *Generic suite.* PMB's repository answers in `oai_dc` with
+    `deletedRecord=persistent`; its descriptor declares four schema
+    departures and one protocol departure, `window_to_the_minute`
+    (`from` and `until` read to the minute): the generic suite gains
+    that code, lays its incremental windows on minute boundaries when a
+    repository declares it, and proves it first.
+  - *Found on the instance.* PMB offers a base URL with a query string
+    (`ws/connector_out.php?source_id=N`), which Silene refuses (OAI-PMH
+    2.0 §3.1.1): the harness serves the repository at `ws/oai/N` as a
+    rewrite rule would; accepting PMB's default address is the
+    maintainer's decision. A changed record keeps its datestamp for the
+    record cache's duration (a day by default); a record leaving the set
+    is recorded as deleted only when the repository refreshes the set,
+    not by the form's manual update; dates are PHP's local time marked
+    `Z`.
+  - *Qualification.* Runs 49824578313 and 49837594292 never reached
+    forge.sigb.net (connections to ports 443 and 80 timed out, GitHub
+    answered): not run, an infrastructure failure (I-48); the forge is
+    not always reachable from GitHub's runners. The next, run 49831788948, installed
+    and populated PMB in 24 s and passed the generic suite (7 of 7): the
+    generic OAI-PMH entry gains the line of PMB 8.1.1.8's repository
+    (I-48). PMB has no profile of its own yet (`app/TODO.md`).
+  - *Archive cache (I-50).* The PMB 8.1 job caches the pinned archive,
+    keyed on its SHA-256, saved only after an install that verified it;
+    `pmb.sh` checks the SHA-256 of every copy, cached or downloaded, and
+    discards a copy that does not match. The job is « not run » only when
+    the cache is empty and the forge unreachable.
+- **L5 review fixes.** The independent review of lot L5, item by item.
+  Tests: `tests/security/test_v1_l5_review.py`, additions to
+  `test_v1_l5g_atom.py`, `test_v1_l5d_koha.py`, `test_v1_l5a_sru.py` and
+  `test_v1_l5i_collectiveaccess.py`.
+  - *AtoM's absence check is bounded* (`app/sync/recheck.py`, shared
+    with Koha). At most 100,000 descriptions asked again
+    (`409 source_changed` past it, before any request) within an hour
+    (`502 backend_unavailable`), the deadline passed to every request (a
+    `Retry-After` ending past it is not waited); nothing is withdrawn
+    past either. I-44 unchanged: the full run still withdraws within
+    24 hours.
+  - *AtoM with one set.* A description `GetRecord` puts under another
+    collection root than the set the source reads is a confirmed
+    absence: withdrawn, where it was kept before.
+  - *Koha reads the set chosen.* A Koha source's `set_spec` (API and
+    imports page) was stored and never sent: `pull_params` now passes
+    it, and the format samples (`choose_prefix`), the harvest and the
+    mapping sample all send it (Koha serves OAI-PMH sets; its resumption
+    tokens carry the set).
+  - *Koha asks again before withdrawing.* A full Koha run withdrew on
+    absence alone; it now asks Koha by `GetRecord`, in the run's format,
+    for each record it did not read (`koha.still_served`, the bounded
+    check of `app/sync/recheck.py`): a record served live and in the
+    chosen set joins the new generation (its flavour checked);
+    `idDoesNotExist` or a deleted header confirms the withdrawal; any
+    other answer fails the run with nothing withdrawn. A resumed run
+    goes back to the check without listing again. Consistent with I-44
+    (the full run still withdraws within 24 hours).
+  - *Detection parses XML with defusedxml.* `app/connectors/detection.py`
+    read probed answers, the ZeeRex record an SRU explain packs as a
+    string and the cut `ListRecords` page of AtoM's located probe with
+    the standard library. All three go through defusedxml now (the cut
+    page through its `iterparse`, within the probe's 256 KB cap): an
+    answer that declares an entity or an external DTD is recognised as
+    nothing.
+  - *SRU: an identifier that is not unique says so.* Two different
+    records under one identifier (the first `dc:identifier`, or 001), or
+    one identifier twice in one answer, failed every run with « the
+    database moved… run again ». They now fail with
+    `409 duplicate_identifier`, naming the identifier and what it is
+    read from (`sru.Listed`); the same record unchanged on a later page
+    stays `source_changed`. Nothing is withdrawn either way.
+  - *CollectiveAccess: access code 0 refused.* `0` is
+    CollectiveAccess's « not accessible to public », yet `parse_access_codes`
+    and `public_codes` accepted it (with an acknowledgement) while saying
+    « positive integers ». Both refuse it now, the API, the imports page
+    and a stored job alike; the messages say it.
+  - *A qualification step that qualified nothing is red.* Each
+    qualification module skips without its instance's URL, and `pytest`
+    exits 0 when every test skips: a job could go green qualifying
+    nothing. Every `pytest -m qualification` step of `qualification.yml`
+    (14) is now followed by `scripts/qualification/check_report.py` on
+    the report it wrote: `"qualified": true` and every test passed;
+    the browser steps load the qualification conftest as a plugin
+    (`-p tests.qualification.conftest`) to write their own report
+    (the first run with the check, 49860993158, found none there);
+    `--harness` for the preflights and Koha's SRU sentinel
+    (`QUALIFIES = False`), whose reports never qualify by design. The
+    check reads the outcome, so it also catches a step skipped for any
+    other reason; failing on a missing URL whenever `CI` is set would
+    have broken the unit CI's browser job, which collects those tests
+    without an instance.
+  - *Citations the runs support.* AtoM's certification and the generic
+    OAI-PMH line of AtoM's repository cite run 49778413458, every job
+    green, instead of 49771057405, cancelled as a whole (its AtoM job was
+    green; the fixtures still come from that job's artifact). Koha cites
+    run 49842995597 (at 5757870, after `choose_prefix` changed in
+    7948f6e), both Koha jobs green, instead of 49674543097 (at 9dce1b3);
+    « both flavours 20 of 20 » now reads as what it was: the profile's 8
+    tests, with 9 preflight and 3 SRU sentinel checks that qualify
+    nothing. Run 49796496632 is the CollectiveAccess *job*'s first green
+    (the run failed on Omeka S 4.2.1). The SRU `tested_versions` cite
+    run 49636705672 (at 4be9e55, every job green), the run that proved
+    Zebra 2.2.7 in SRU 1.1 and 1.2.
+
 ### V1 conformity, lot L6: assistant and operations
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L6; decisions I-7, I-9, I-31 to I-38.

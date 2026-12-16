@@ -166,6 +166,18 @@ EN: dict[str, str] = {
     "errors.publication_rebuilding": (
         "The publication changed: Silene is rebuilding what it serves. Wait a moment."
     ),
+    "errors.marc_flavour_mismatch": (
+        "The Koha records read are not in the MARC flavour confirmed for this source "
+        "(MARC21 or UNIMARC). Confirm the flavour again; nothing was written."
+    ),
+    "errors.koha_format_unavailable": (
+        "Koha's OAI-PMH server announces no MARCXML format. Enable it in Koha's OAI-PMH "
+        "configuration, then try again."
+    ),
+    "errors.koha_items_unavailable": (
+        "Koha's OAI-PMH server serves no MARCXML format with items. Enable include_items in "
+        "Koha's OAI-PMH configuration, or keep items unpublished."
+    ),
     "errors.support_level_refused": (
         "This source cannot be published at its measured level. The dashboard says why and "
         "what to do."
@@ -203,7 +215,33 @@ EN: dict[str, str] = {
         "The source changed while it was read. Nothing was withdrawn: run the synchronisation "
         "again."
     ),
+    "errors.duplicate_identifier": (
+        "Two records of the source share one identifier, which Silene keys records on. "
+        "Nothing was withdrawn, and running again gives the same result: have the "
+        "identifiers corrected in the catalogue."
+    ),
     "errors.full_only": "This source is synchronised in full only.",
+    "errors.source_access_breach": (
+        "The source sent records it marks as not public, although Silene asked for public "
+        "ones only: its access filter does not work. Nothing from this run is published; "
+        "have the source's administrator check its access settings."
+    ),
+    "errors.source_credentials_missing": (
+        "Silene holds no account for this source at its address. Delete the source and add it "
+        "again with its dedicated account."
+    ),
+    "errors.enumeration_refused": (
+        "The SRU server refuses to list all its records (cql.allRecords): Silene cannot read "
+        "this database reliably. Nothing was withdrawn; use the catalogue's OAI-PMH provider."
+    ),
+    "errors.record_schema_mismatch": (
+        "The SRU server returned records in another format than the one asked for. Nothing was "
+        "withdrawn: check the record format of the source."
+    ),
+    "errors.id_index_unusable": (
+        "The SRU server cannot find its own records by identifier. Nothing was withdrawn: "
+        "change the identifier setting of the source, or leave it empty."
+    ),
     "errors.run_required": "This source is synchronised by running it, not by sending a file.",
     "errors.upload_required": "This source is synchronised by sending its file again.",
     "errors.resync_required": (
@@ -520,6 +558,18 @@ FR: dict[str, str] = {
     "errors.publication_rebuilding": (
         "La publication a changé : Silene reconstruit ce qu'il sert. Patientez un instant."
     ),
+    "errors.marc_flavour_mismatch": (
+        "Les notices Koha lues ne sont pas dans la variante MARC confirmée pour cette source "
+        "(MARC21 ou UNIMARC). Confirmez de nouveau la variante ; rien n'a été écrit."
+    ),
+    "errors.koha_format_unavailable": (
+        "Le serveur OAI-PMH de Koha n'annonce aucun format MARCXML. Activez-le dans la "
+        "configuration OAI-PMH de Koha, puis réessayez."
+    ),
+    "errors.koha_items_unavailable": (
+        "Le serveur OAI-PMH de Koha ne sert aucun format MARCXML avec exemplaires. Activez "
+        "include_items dans la configuration OAI-PMH de Koha, ou ne publiez pas les exemplaires."
+    ),
     "errors.support_level_refused": (
         "Cette source ne peut pas être publiée au niveau mesuré. Le tableau de bord dit "
         "pourquoi et quoi faire."
@@ -558,7 +608,35 @@ FR: dict[str, str] = {
     "errors.source_changed": (
         "La source a changé pendant sa lecture. Rien n'a été retiré : relancez la synchronisation."
     ),
+    "errors.duplicate_identifier": (
+        "Deux notices de la source partagent un identifiant, sur lequel Silene les repère. "
+        "Rien n'a été retiré, et relancer donne le même résultat : faites corriger les "
+        "identifiants dans le catalogue."
+    ),
     "errors.full_only": "Cette source se synchronise seulement en entier.",
+    "errors.source_access_breach": (
+        "La source a envoyé des notices qu'elle marque non publiques, alors que Silene ne "
+        "demandait que les publiques : son filtre d'accès ne fonctionne pas. Rien de cette "
+        "synchronisation n'est publié ; faites vérifier ses réglages d'accès par son "
+        "administrateur."
+    ),
+    "errors.source_credentials_missing": (
+        "Silene n'a pas de compte pour cette source à son adresse. Supprimez la source et "
+        "ajoutez-la de nouveau avec son compte dédié."
+    ),
+    "errors.enumeration_refused": (
+        "Le serveur SRU refuse de lister toutes ses notices (cql.allRecords) : Silene ne peut "
+        "pas lire cette base de façon sûre. Rien n'a été retiré ; utilisez l'entrepôt OAI-PMH "
+        "du catalogue."
+    ),
+    "errors.record_schema_mismatch": (
+        "Le serveur SRU a renvoyé des notices dans un autre format que celui demandé. Rien n'a "
+        "été retiré : vérifiez le format des notices de la source."
+    ),
+    "errors.id_index_unusable": (
+        "Le serveur SRU ne retrouve pas ses propres notices par identifiant. Rien n'a été "
+        "retiré : changez le réglage d'identifiant de la source, ou laissez-le vide."
+    ),
     "errors.run_required": (
         "Cette source se synchronise en la lançant, pas en envoyant un fichier."
     ),

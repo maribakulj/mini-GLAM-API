@@ -1,0 +1,2153 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
+  <responseDate>2026-12-16T10:13:15Z</responseDate>
+  <request verb="ListRecords" metadataPrefix="oai_dc" set="oai:127.0.0.1:63001:silene_2">http://127.0.0.1:63001/;oai</request>
+  <ListRecords>
+            <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_2</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Fonds synthétique Aubépine</dc:title>
+  
+  
+  
+      <dc:description>Collection publique du jeu silene-synthetic-v1.</dc:description>
+  
+  
+  
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/fonds-synth-etique-aub-epine</dc:identifier>
+
+            <dc:identifier>silene-v1-col-a</dc:identifier>
+      
+  
+  
+      <dc:relation>http://127.0.0.1:63001/d-ep-ot-synth-etique-silene</dc:relation>
+    <dc:relation>Dépôt synthétique Silene</dc:relation>
+  
+  
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_5</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Série synthétique Aubépine, premiers registres</dc:title>
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/s-erie-synth-etique-aub-epine-premiers-registres</dc:identifier>
+
+            <dc:identifier>silene-v1-col-a-s1</dc:identifier>
+      
+  
+  
+  
+  
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_6</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Atlas nautique de Sorelande n° 1</dc:title>
+  
+      <dc:creator>Lamarcq, Eulalie</dc:creator>
+  
+      <dc:subject>cartographie</dc:subject>
+      <dc:subject>musique</dc:subject>
+  
+      <dc:description>Notice synthétique 1 : document botanique conservé à Valbrume.</dc:description>
+  
+  
+  
+      <dc:date>1647</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/atlas-nautique-de-sorelande-n-0-1</dc:identifier>
+
+            <dc:identifier>silene-v1-0001</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">fra</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_7</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Herbier illustré de Sorelande n° 2</dc:title>
+  
+      <dc:creator>Lamarcq, Côme</dc:creator>
+  
+      <dc:subject>architecture</dc:subject>
+      <dc:subject>botanique</dc:subject>
+      <dc:subject>généalogie</dc:subject>
+  
+      <dc:description>Notice synthétique 2 : document colorié conservé à Valbrume.</dc:description>
+  
+  
+  
+      <dc:date>1658</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/herbier-illustr-e-de-sorelande-n-0-2</dc:identifier>
+
+            <dc:identifier>silene-v1-0002</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">eng</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_8</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Inventaire illustré de Clairmoutier n° 3</dc:title>
+  
+      <dc:creator>Ivernois, Delphin</dc:creator>
+  
+      <dc:subject>généalogie</dc:subject>
+  
+      <dc:description>Notice synthétique 3 : document paroissial conservé à Valbrume.</dc:description>
+  
+  
+  
+      <dc:date>1939</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/inventaire-illustr-e-de-clairmoutier-n-0-3</dc:identifier>
+
+            <dc:identifier>silene-v1-0003</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">lat</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_9</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Plan annoté de Sorelande n° 4</dc:title>
+  
+      <dc:creator>Pelissou, Delphin</dc:creator>
+  
+      <dc:subject>généalogie</dc:subject>
+  
+      <dc:description>Notice synthétique 4 : document musical conservé à Hautegrive.</dc:description>
+  
+  
+  
+      <dc:date>1793</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/plan-annot-e-de-sorelande-n-0-4</dc:identifier>
+
+            <dc:identifier>silene-v1-0004</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">lat</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_10</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Inventaire nautique de Clairmoutier n° 5</dc:title>
+  
+      <dc:creator>Pelissou, Firmin</dc:creator>
+  
+      <dc:subject>botanique</dc:subject>
+      <dc:subject>musique</dc:subject>
+  
+      <dc:description>Notice synthétique 5 : document manuscrit conservé à Valbrume.</dc:description>
+  
+  
+  
+      <dc:date>1672</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/inventaire-nautique-de-clairmoutier-n-0-5</dc:identifier>
+
+            <dc:identifier>silene-v1-0005</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">lat</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_11</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Registre paroissial de Pierrefonte n° 6</dc:title>
+  
+      <dc:creator>Lamarcq, Firmin</dc:creator>
+  
+      <dc:subject>architecture</dc:subject>
+      <dc:subject>généalogie</dc:subject>
+      <dc:subject>minéralogie</dc:subject>
+  
+      <dc:description>Notice synthétique 6 : document paroissial conservé à Marzelle.</dc:description>
+  
+  
+  
+      <dc:date>1786</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/registre-paroissial-de-pierrefonte-n-0-6</dc:identifier>
+
+            <dc:identifier>silene-v1-0006</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">lat</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_12</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Cahier illustré de Ostrevant n° 7</dc:title>
+  
+      <dc:creator>Sablon, Delphin</dc:creator>
+  
+      <dc:subject>architecture</dc:subject>
+      <dc:subject>généalogie</dc:subject>
+      <dc:subject>navigation</dc:subject>
+  
+      <dc:description>Notice synthétique 7 : document paroissial conservé à Marzelle.</dc:description>
+  
+  
+  
+      <dc:date>1804</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/cahier-illustr-e-de-ostrevant-n-0-7</dc:identifier>
+
+            <dc:identifier>silene-v1-0007</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">oci</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_13</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Cahier musical de Ostrevant n° 8</dc:title>
+  
+      <dc:creator>Morvillat, Eulalie</dc:creator>
+  
+      <dc:subject>minéralogie</dc:subject>
+  
+      <dc:description>Notice synthétique 8 : document géologique conservé à Brenneval.</dc:description>
+  
+  
+  
+      <dc:date>1680</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/cahier-musical-de-ostrevant-n-0-8</dc:identifier>
+
+            <dc:identifier>silene-v1-0008</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">oci</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_14</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Album manuscrit de Sorelande n° 9</dc:title>
+  
+      <dc:creator>Tressan, Delphin</dc:creator>
+  
+      <dc:subject>minéralogie</dc:subject>
+      <dc:subject>musique</dc:subject>
+  
+      <dc:description>Notice synthétique 9 : document botanique conservé à Sorelande.</dc:description>
+  
+  
+  
+      <dc:date>1662</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/album-manuscrit-de-sorelande-n-0-9</dc:identifier>
+
+            <dc:identifier>silene-v1-0009</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">eng</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_15</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Cahier nautique de Pierrefonte n° 10</dc:title>
+  
+      <dc:creator>Tressan, Côme</dc:creator>
+  
+      <dc:subject>astronomie</dc:subject>
+      <dc:subject>généalogie</dc:subject>
+      <dc:subject>liturgie</dc:subject>
+  
+      <dc:description>Notice synthétique 10 : document ancien conservé à Clairmoutier.</dc:description>
+  
+  
+  
+      <dc:date>1727</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/cahier-nautique-de-pierrefonte-n-0-10</dc:identifier>
+
+            <dc:identifier>silene-v1-0010</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">lat</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_16</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Cahier colorié de Valbrume n° 11</dc:title>
+  
+      <dc:creator>Ivernois, Aurèle</dc:creator>
+  
+      <dc:subject>astronomie</dc:subject>
+      <dc:subject>liturgie</dc:subject>
+      <dc:subject>minéralogie</dc:subject>
+  
+      <dc:description>Notice synthétique 11 : document illustré conservé à Hautegrive.</dc:description>
+  
+  
+  
+      <dc:date>1873</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/cahier-colori-e-de-valbrume-n-0-11</dc:identifier>
+
+            <dc:identifier>silene-v1-0011</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">fra</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_17</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Inventaire géologique de Clairmoutier n° 12</dc:title>
+  
+      <dc:creator>Pelissou, Bertille</dc:creator>
+  
+      <dc:subject>cartographie</dc:subject>
+      <dc:subject>musique</dc:subject>
+      <dc:subject>navigation</dc:subject>
+  
+      <dc:description>Notice synthétique 12 : document colorié conservé à Ostrevant.</dc:description>
+  
+  
+  
+      <dc:date>1850</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/inventaire-g-eologique-de-clairmoutier-n-0-12</dc:identifier>
+
+            <dc:identifier>silene-v1-0012</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">lat</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_18</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Herbier annoté de Brenneval n° 13</dc:title>
+  
+      <dc:creator>Sablon, Côme</dc:creator>
+  
+      <dc:subject>agriculture</dc:subject>
+      <dc:subject>architecture</dc:subject>
+      <dc:subject>botanique</dc:subject>
+  
+      <dc:description>Notice synthétique 13 : document nautique conservé à Hautegrive.</dc:description>
+  
+  
+  
+      <dc:date>1760</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/herbier-annot-e-de-brenneval-n-0-13</dc:identifier>
+
+            <dc:identifier>silene-v1-0013</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">eng</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_19</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Recueil annoté de Valbrume n° 14</dc:title>
+  
+      <dc:creator>Quérand, Bertille</dc:creator>
+  
+      <dc:subject>architecture</dc:subject>
+      <dc:subject>cartographie</dc:subject>
+  
+      <dc:description>Notice synthétique 14 : document manuscrit conservé à Hautegrive.</dc:description>
+  
+  
+  
+      <dc:date>1668</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/recueil-annot-e-de-valbrume-n-0-14</dc:identifier>
+
+            <dc:identifier>silene-v1-0014</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">eng</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_20</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Portulan musical de Clairmoutier n° 15</dc:title>
+  
+      <dc:creator>Vaudrel, Côme</dc:creator>
+  
+      <dc:subject>minéralogie</dc:subject>
+  
+      <dc:description>Notice synthétique 15 : document paroissial conservé à Hautegrive.</dc:description>
+  
+  
+  
+      <dc:date>1741</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/portulan-musical-de-clairmoutier-n-0-15</dc:identifier>
+
+            <dc:identifier>silene-v1-0015</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">eng</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_21</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Plan ancien de Pierrefonte n° 16</dc:title>
+  
+      <dc:creator>Vaudrel, Aurèle</dc:creator>
+  
+      <dc:subject>agriculture</dc:subject>
+      <dc:subject>architecture</dc:subject>
+      <dc:subject>musique</dc:subject>
+  
+      <dc:description>Notice synthétique 16 : document paroissial conservé à Pierrefonte.</dc:description>
+  
+  
+  
+      <dc:date>1648</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/plan-ancien-de-pierrefonte-n-0-16</dc:identifier>
+
+            <dc:identifier>silene-v1-0016</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">lat</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_22</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Cahier paroissial de Hautegrive n° 17</dc:title>
+  
+      <dc:creator>Morvillat, Hortense</dc:creator>
+  
+      <dc:subject>architecture</dc:subject>
+      <dc:subject>navigation</dc:subject>
+  
+      <dc:description>Notice synthétique 17 : document ancien conservé à Sorelande.</dc:description>
+  
+  
+  
+      <dc:date>1926</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/cahier-paroissial-de-hautegrive-n-0-17</dc:identifier>
+
+            <dc:identifier>silene-v1-0017</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">lat</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_23</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Plan illustré de Pierrefonte n° 18</dc:title>
+  
+      <dc:creator>Sablon, Bertille</dc:creator>
+  
+      <dc:subject>cartographie</dc:subject>
+  
+      <dc:description>Notice synthétique 18 : document paroissial conservé à Hautegrive.</dc:description>
+  
+  
+  
+      <dc:date>1911</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/plan-illustr-e-de-pierrefonte-n-0-18</dc:identifier>
+
+            <dc:identifier>silene-v1-0018</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">lat</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_24</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Portulan géologique de Marzelle n° 19</dc:title>
+  
+      <dc:creator>Quérand, Eulalie</dc:creator>
+  
+      <dc:subject>agriculture</dc:subject>
+  
+      <dc:description>Notice synthétique 19 : document nautique conservé à Valbrume.</dc:description>
+  
+  
+  
+      <dc:date>1909</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/portulan-g-eologique-de-marzelle-n-0-19</dc:identifier>
+
+            <dc:identifier>silene-v1-0019</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">fra</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_30</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Cahier paroissial de Ostrevant n° 25</dc:title>
+  
+      <dc:creator>Lamarcq, Aurèle</dc:creator>
+  
+      <dc:subject>architecture</dc:subject>
+      <dc:subject>botanique</dc:subject>
+      <dc:subject>musique</dc:subject>
+  
+      <dc:description>Notice synthétique 25 : document botanique conservé à Sorelande.</dc:description>
+  
+  
+  
+      <dc:date>1827</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/cahier-paroissial-de-ostrevant-n-0-25</dc:identifier>
+
+            <dc:identifier>silene-v1-0025</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">eng</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_31</identifier>
+          <datestamp>2026-12-16T10:13:00Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Atlas annoté de Brenneval n° 26</dc:title>
+  
+      <dc:creator>Ivernois, Gisèle</dc:creator>
+  
+      <dc:subject>navigation</dc:subject>
+  
+      <dc:description>Notice synthétique 26 : document botanique conservé à Ostrevant.</dc:description>
+  
+  
+  
+      <dc:date>1868</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/atlas-annot-e-de-brenneval-n-0-26</dc:identifier>
+
+            <dc:identifier>silene-v1-0026</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">oci</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_32</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Carnet paroissial de Marzelle n° 27</dc:title>
+  
+      <dc:creator>Sablon, Côme</dc:creator>
+  
+      <dc:subject>cartographie</dc:subject>
+      <dc:subject>minéralogie</dc:subject>
+      <dc:subject>musique</dc:subject>
+  
+      <dc:description>Notice synthétique 27 : document paroissial conservé à Ostrevant.</dc:description>
+  
+  
+  
+      <dc:date>1702</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/carnet-paroissial-de-marzelle-n-0-27</dc:identifier>
+
+            <dc:identifier>silene-v1-0027</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">eng</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_33</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Atlas nautique de Ostrevant n° 28</dc:title>
+  
+      <dc:creator>Lamarcq, Firmin</dc:creator>
+  
+      <dc:subject>cartographie</dc:subject>
+      <dc:subject>généalogie</dc:subject>
+      <dc:subject>liturgie</dc:subject>
+  
+      <dc:description>Notice synthétique 28 : document annoté conservé à Ostrevant.</dc:description>
+  
+  
+  
+      <dc:date>1603</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/atlas-nautique-de-ostrevant-n-0-28</dc:identifier>
+
+            <dc:identifier>silene-v1-0028</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">eng</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_34</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Livre nautique de Hautegrive n° 29</dc:title>
+  
+      <dc:creator>Quérand, Eulalie</dc:creator>
+  
+      <dc:subject>agriculture</dc:subject>
+      <dc:subject>astronomie</dc:subject>
+      <dc:subject>musique</dc:subject>
+  
+      <dc:description>Notice synthétique 29 : document paroissial conservé à Ostrevant.</dc:description>
+  
+  
+  
+      <dc:date>1919</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/livre-nautique-de-hautegrive-n-0-29</dc:identifier>
+
+            <dc:identifier>silene-v1-0029</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">lat</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_35</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Registre géologique de Sorelande n° 30</dc:title>
+  
+      <dc:creator>Pelissou, Gisèle</dc:creator>
+  
+      <dc:subject>botanique</dc:subject>
+  
+      <dc:description>Notice synthétique 30 : document botanique conservé à Marzelle.</dc:description>
+  
+  
+  
+      <dc:date>1791</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/registre-g-eologique-de-sorelande-n-0-30</dc:identifier>
+
+            <dc:identifier>silene-v1-0030</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">fra</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_36</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Carnet manuscrit de Hautegrive n° 31</dc:title>
+  
+      <dc:creator>Ivernois, Bertille</dc:creator>
+  
+      <dc:subject>généalogie</dc:subject>
+  
+      <dc:description>Notice synthétique 31 : document géologique conservé à Hautegrive.</dc:description>
+  
+  
+  
+      <dc:date>1780</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/carnet-manuscrit-de-hautegrive-n-0-31</dc:identifier>
+
+            <dc:identifier>silene-v1-0031</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">oci</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_37</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Livre manuscrit de Hautegrive n° 32</dc:title>
+  
+      <dc:creator>Tressan, Aurèle</dc:creator>
+  
+      <dc:subject>musique</dc:subject>
+      <dc:subject>navigation</dc:subject>
+  
+      <dc:description>Notice synthétique 32 : document musical conservé à Valbrume.</dc:description>
+  
+  
+  
+      <dc:date>1889</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/livre-manuscrit-de-hautegrive-n-0-32</dc:identifier>
+
+            <dc:identifier>silene-v1-0032</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">fra</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_38</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Cahier annoté de Sorelande n° 33</dc:title>
+  
+      <dc:creator>Pelissou, Hortense</dc:creator>
+  
+      <dc:subject>architecture</dc:subject>
+      <dc:subject>navigation</dc:subject>
+  
+      <dc:description>Notice synthétique 33 : document illustré conservé à Sorelande.</dc:description>
+  
+  
+  
+      <dc:date>1796</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/cahier-annot-e-de-sorelande-n-0-33</dc:identifier>
+
+            <dc:identifier>silene-v1-0033</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">oci</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_39</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Inventaire annoté de Brenneval n° 34</dc:title>
+  
+      <dc:creator>Ivernois, Aurèle</dc:creator>
+  
+      <dc:subject>agriculture</dc:subject>
+      <dc:subject>cartographie</dc:subject>
+      <dc:subject>musique</dc:subject>
+  
+      <dc:description>Notice synthétique 34 : document annoté conservé à Pierrefonte.</dc:description>
+  
+  
+  
+      <dc:date>1900</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/inventaire-annot-e-de-brenneval-n-0-34</dc:identifier>
+
+            <dc:identifier>silene-v1-0034</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">lat</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_40</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Plan manuscrit de Pierrefonte n° 35</dc:title>
+  
+      <dc:creator>Morvillat, Côme</dc:creator>
+  
+      <dc:subject>architecture</dc:subject>
+      <dc:subject>cartographie</dc:subject>
+  
+      <dc:description>Notice synthétique 35 : document botanique conservé à Marzelle.</dc:description>
+  
+  
+  
+      <dc:date>1922</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/plan-manuscrit-de-pierrefonte-n-0-35</dc:identifier>
+
+            <dc:identifier>silene-v1-0035</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">eng</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_41</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Registre géologique de Clairmoutier n° 36</dc:title>
+  
+      <dc:creator>Ivernois, Firmin</dc:creator>
+  
+      <dc:subject>liturgie</dc:subject>
+  
+      <dc:description>Notice synthétique 36 : document botanique conservé à Brenneval.</dc:description>
+  
+  
+  
+      <dc:date>1791</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/registre-g-eologique-de-clairmoutier-n-0-36</dc:identifier>
+
+            <dc:identifier>silene-v1-0036</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">fra</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_42</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Portulan paroissial de Ostrevant n° 37</dc:title>
+  
+      <dc:creator>Quérand, Delphin</dc:creator>
+  
+      <dc:subject>généalogie</dc:subject>
+  
+      <dc:description>Notice synthétique 37 : document géologique conservé à Marzelle.</dc:description>
+  
+  
+  
+      <dc:date>1710</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/portulan-paroissial-de-ostrevant-n-0-37</dc:identifier>
+
+            <dc:identifier>silene-v1-0037</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">eng</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_43</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Inventaire illustré de Brenneval n° 38</dc:title>
+  
+      <dc:creator>Lamarcq, Firmin</dc:creator>
+  
+      <dc:subject>liturgie</dc:subject>
+  
+      <dc:description>Notice synthétique 38 : document manuscrit conservé à Marzelle.</dc:description>
+  
+  
+  
+      <dc:date>1713</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/inventaire-illustr-e-de-brenneval-n-0-38</dc:identifier>
+
+            <dc:identifier>silene-v1-0038</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">fra</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_44</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Atlas paroissial de Ostrevant n° 39</dc:title>
+  
+      <dc:creator>Ivernois, Bertille</dc:creator>
+  
+      <dc:subject>cartographie</dc:subject>
+      <dc:subject>minéralogie</dc:subject>
+      <dc:subject>navigation</dc:subject>
+  
+      <dc:description>Notice synthétique 39 : document manuscrit conservé à Clairmoutier.</dc:description>
+  
+  
+  
+      <dc:date>1926</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/atlas-paroissial-de-ostrevant-n-0-39</dc:identifier>
+
+            <dc:identifier>silene-v1-0039</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">fra</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_45</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Recueil géologique de Valbrume n° 40</dc:title>
+  
+      <dc:creator>Quérand, Bertille</dc:creator>
+  
+      <dc:subject>généalogie</dc:subject>
+      <dc:subject>musique</dc:subject>
+      <dc:subject>navigation</dc:subject>
+  
+      <dc:description>Notice synthétique 40 : document musical conservé à Sorelande.</dc:description>
+  
+  
+  
+      <dc:date>1715</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/recueil-g-eologique-de-valbrume-n-0-40</dc:identifier>
+
+            <dc:identifier>silene-v1-0040</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">eng</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_46</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Carnet nautique de Brenneval n° 41</dc:title>
+  
+      <dc:creator>Pelissou, Hortense</dc:creator>
+  
+      <dc:subject>généalogie</dc:subject>
+      <dc:subject>navigation</dc:subject>
+  
+      <dc:description>Notice synthétique 41 : document botanique conservé à Marzelle.</dc:description>
+  
+  
+  
+      <dc:date>1826</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/carnet-nautique-de-brenneval-n-0-41</dc:identifier>
+
+            <dc:identifier>silene-v1-0041</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">eng</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_47</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Portulan manuscrit de Sorelande n° 42</dc:title>
+  
+      <dc:creator>Tressan, Gisèle</dc:creator>
+  
+      <dc:subject>agriculture</dc:subject>
+      <dc:subject>cartographie</dc:subject>
+      <dc:subject>liturgie</dc:subject>
+  
+      <dc:description>Notice synthétique 42 : document musical conservé à Marzelle.</dc:description>
+  
+  
+  
+      <dc:date>1868</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/portulan-manuscrit-de-sorelande-n-0-42</dc:identifier>
+
+            <dc:identifier>silene-v1-0042</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">fra</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_48</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Cahier colorié de Marzelle n° 43</dc:title>
+  
+      <dc:creator>Sablon, Firmin</dc:creator>
+  
+      <dc:subject>astronomie</dc:subject>
+  
+      <dc:description>Notice synthétique 43 : document botanique conservé à Brenneval.</dc:description>
+  
+  
+  
+      <dc:date>1719</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/cahier-colori-e-de-marzelle-n-0-43</dc:identifier>
+
+            <dc:identifier>silene-v1-0043</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">eng</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_49</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Cahier musical de Pierrefonte n° 44</dc:title>
+  
+      <dc:creator>Sablon, Côme</dc:creator>
+  
+      <dc:subject>agriculture</dc:subject>
+      <dc:subject>astronomie</dc:subject>
+  
+      <dc:description>Notice synthétique 44 : document ancien conservé à Valbrume.</dc:description>
+  
+  
+  
+      <dc:date>1853</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/cahier-musical-de-pierrefonte-n-0-44</dc:identifier>
+
+            <dc:identifier>silene-v1-0044</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">eng</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_50</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Almanach illustré de Hautegrive n° 45</dc:title>
+  
+      <dc:creator>Lamarcq, Firmin</dc:creator>
+  
+      <dc:subject>généalogie</dc:subject>
+      <dc:subject>musique</dc:subject>
+  
+      <dc:description>Notice synthétique 45 : document nautique conservé à Clairmoutier.</dc:description>
+  
+  
+  
+      <dc:date>1937</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/almanach-illustr-e-de-hautegrive-n-0-45</dc:identifier>
+
+            <dc:identifier>silene-v1-0045</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">fra</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_51</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Inventaire manuscrit de Clairmoutier n° 46</dc:title>
+  
+      <dc:creator>Morvillat, Gisèle</dc:creator>
+  
+      <dc:subject>astronomie</dc:subject>
+      <dc:subject>musique</dc:subject>
+  
+      <dc:description>Notice synthétique 46 : document illustré conservé à Valbrume.</dc:description>
+  
+  
+  
+      <dc:date>1835</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/inventaire-manuscrit-de-clairmoutier-n-0-46</dc:identifier>
+
+            <dc:identifier>silene-v1-0046</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">oci</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_52</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Registre nautique de Pierrefonte n° 47</dc:title>
+  
+      <dc:creator>Ivernois, Bertille</dc:creator>
+  
+      <dc:subject>cartographie</dc:subject>
+      <dc:subject>généalogie</dc:subject>
+  
+      <dc:description>Notice synthétique 47 : document illustré conservé à Brenneval.</dc:description>
+  
+  
+  
+      <dc:date>1903</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/registre-nautique-de-pierrefonte-n-0-47</dc:identifier>
+
+            <dc:identifier>silene-v1-0047</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">lat</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_53</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Carnet illustré de Sorelande n° 48</dc:title>
+  
+      <dc:creator>Tressan, Hortense</dc:creator>
+  
+      <dc:subject>agriculture</dc:subject>
+      <dc:subject>musique</dc:subject>
+      <dc:subject>navigation</dc:subject>
+  
+      <dc:description>Notice synthétique 48 : document géologique conservé à Clairmoutier.</dc:description>
+  
+  
+  
+      <dc:date>1705</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/carnet-illustr-e-de-sorelande-n-0-48</dc:identifier>
+
+            <dc:identifier>silene-v1-0048</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">oci</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_54</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Herbier paroissial de Sorelande n° 49</dc:title>
+  
+      <dc:creator>Morvillat, Gisèle</dc:creator>
+  
+      <dc:subject>botanique</dc:subject>
+      <dc:subject>navigation</dc:subject>
+  
+      <dc:description>Notice synthétique 49 : document annoté conservé à Sorelande.</dc:description>
+  
+  
+  
+      <dc:date>1888</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/herbier-paroissial-de-sorelande-n-0-49</dc:identifier>
+
+            <dc:identifier>silene-v1-0049</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">oci</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_55</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Album géologique de Valbrume n° 50</dc:title>
+  
+      <dc:creator>Pelissou, Hortense</dc:creator>
+  
+      <dc:subject>astronomie</dc:subject>
+      <dc:subject>liturgie</dc:subject>
+      <dc:subject>minéralogie</dc:subject>
+  
+      <dc:description>Notice synthétique 50 : document botanique conservé à Pierrefonte.</dc:description>
+  
+  
+  
+      <dc:date>1773</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/album-g-eologique-de-valbrume-n-0-50</dc:identifier>
+
+            <dc:identifier>silene-v1-0050</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">lat</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_56</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Album paroissial de Ostrevant n° 51</dc:title>
+  
+      <dc:creator>Tressan, Bertille</dc:creator>
+  
+      <dc:subject>botanique</dc:subject>
+      <dc:subject>liturgie</dc:subject>
+  
+      <dc:description>Notice synthétique 51 : document nautique conservé à Valbrume.</dc:description>
+  
+  
+  
+      <dc:date>1603</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/album-paroissial-de-ostrevant-n-0-51</dc:identifier>
+
+            <dc:identifier>silene-v1-0051</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">lat</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_57</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Registre musical de Hautegrive n° 52</dc:title>
+  
+      <dc:creator>Lamarcq, Hortense</dc:creator>
+  
+      <dc:subject>botanique</dc:subject>
+      <dc:subject>cartographie</dc:subject>
+      <dc:subject>minéralogie</dc:subject>
+  
+      <dc:description>Notice synthétique 52 : document illustré conservé à Pierrefonte.</dc:description>
+  
+  
+  
+      <dc:date>1728</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/registre-musical-de-hautegrive-n-0-52</dc:identifier>
+
+            <dc:identifier>silene-v1-0052</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">lat</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+                <record>
+        <header>
+          <identifier>oai:127.0.0.1:63001:silene_58</identifier>
+          <datestamp>2026-12-16T10:13:01Z</datestamp>
+          <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+        </header>
+        <metadata>
+                      <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Cahier annoté de Hautegrive n° 53</dc:title>
+  
+      <dc:creator>Sablon, Bertille</dc:creator>
+  
+      <dc:subject>astronomie</dc:subject>
+      <dc:subject>navigation</dc:subject>
+  
+      <dc:description>Notice synthétique 53 : document manuscrit conservé à Pierrefonte.</dc:description>
+  
+  
+  
+      <dc:date>1687</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/cahier-annot-e-de-hautegrive-n-0-53</dc:identifier>
+
+            <dc:identifier>silene-v1-0053</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">fra</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+                  </metadata>
+                    </record>
+              <resumptionToken>eyJmcm9tIjoiIiwidW50aWwiOiIiLCJjdXJzb3IiOjUwLCJtZXRhZGF0YVByZWZpeCI6Im9haV9kYyIsInNldCI6Im9haToxMjcuMC4wLjE6NjMwMDE6c2lsZW5lXzIifQ==</resumptionToken>
+    </ListRecords>
+</OAI-PMH>

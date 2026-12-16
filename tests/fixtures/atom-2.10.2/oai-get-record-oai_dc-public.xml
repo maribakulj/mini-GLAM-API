@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
+  <responseDate>2026-12-16T10:13:16Z</responseDate>
+  <request verb="GetRecord" metadataPrefix="oai_dc" identifier="oai:127.0.0.1:63001:silene_11">http://127.0.0.1:63001/;oai</request>
+  <GetRecord>
+    <record>
+      <header>
+        <identifier>oai:127.0.0.1:63001:silene_11</identifier>
+        <datestamp>2026-12-16T10:13:00Z</datestamp>
+        <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+      </header>
+      <metadata>
+                  <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Registre paroissial de Pierrefonte n° 6</dc:title>
+  
+      <dc:creator>Lamarcq, Firmin</dc:creator>
+  
+      <dc:subject>architecture</dc:subject>
+      <dc:subject>généalogie</dc:subject>
+      <dc:subject>minéralogie</dc:subject>
+  
+      <dc:description>Notice synthétique 6 : document paroissial conservé à Marzelle.</dc:description>
+  
+  
+  
+      <dc:date>1786</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/registre-paroissial-de-pierrefonte-n-0-6</dc:identifier>
+
+            <dc:identifier>silene-v1-0006</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">lat</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+              </metadata>
+          </record>
+  </GetRecord>
+</OAI-PMH>

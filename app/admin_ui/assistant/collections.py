@@ -35,7 +35,7 @@ from typing import Any
 
 import httpx
 
-from app.admin_ui.assistant.source import OAI_KIND, OMEKA_KIND
+from app.admin_ui.assistant.source import KOHA_KIND, OAI_KIND, OMEKA_KIND
 from app.admin_ui.assistant.state import AssistantState, Listed
 from app.config.models import AppConfig
 from app.dependencies import container
@@ -184,7 +184,7 @@ def list_collections(
     client_factory: Callable[[], httpx.Client] | None = None,
 ) -> list[Listed]:
     """The collections of ``src``, measured where the source says so."""
-    if src.kind not in {OMEKA_KIND, OAI_KIND}:
+    if src.kind not in {OMEKA_KIND, OAI_KIND, KOHA_KIND}:
         staged = state.file
         return [
             Listed(

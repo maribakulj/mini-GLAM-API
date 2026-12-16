@@ -38,7 +38,9 @@ VisibilityStrategy = Literal[
     "file_scope",
     "none",
 ]
-Protocol = Literal["es_rest", "solr_rest", "oai_pmh", "sru", "rest_json", "file", "sqlite_fts5"]
+Protocol = Literal[
+    "es_rest", "solr_rest", "oai_pmh", "sru", "rest_json", "graphql", "file", "sqlite_fts5"
+]
 Credentials = Literal["anonymous_preferred", "anonymous_only", "basic_or_bearer", "none"]
 # The boolean fields of :class:`app.connectors.contracts.Capabilities` an
 # entry may promise; a promised one missing on the source is level C (I-2).
@@ -65,6 +67,18 @@ def parse_version(text: str) -> tuple[int, ...]:
     return tuple(int(part) for part in text.split("."))
 
 
+def _padded(*versions: str) -> tuple[tuple[int, ...], ...]:
+    """``versions`` parsed and padded with zeros to one width."""
+    parsed = [parse_version(v) for v in versions]
+    width = max(len(p) for p in parsed)
+    return tuple(p + (0,) * (width - len(p)) for p in parsed)
+
+
+def _within(version: str, minimum: str, maximum_exclusive: str) -> bool:
+    v, lo, hi = _padded(version, minimum, maximum_exclusive)
+    return lo <= v < hi
+
+
 class VersionRange(BaseModel):
     """A closed, justified range: ``minimum <= v < maximum_exclusive``.
 
@@ -85,14 +99,44 @@ class VersionRange(BaseModel):
         return self
 
     def contains(self, version: str) -> bool:
-        v = parse_version(version)
-        lo, hi = parse_version(self.minimum), parse_version(self.maximum_exclusive)
-        width = max(len(v), len(lo), len(hi))
+        return _within(version, self.minimum, self.maximum_exclusive)
 
-        def pad(t: tuple[int, ...]) -> tuple[int, ...]:
-            return t + (0,) * (width - len(t))
 
-        return pad(lo) <= pad(v) < pad(hi)
+class UnsafeRange(BaseModel):
+    """Versions that leak what the source hides (decision I-42).
+
+    ``minimum <= v < maximum_exclusive`` (``minimum`` may be ``0``). A
+    source recognised in one is level D, with no fallback and no
+    acknowledgement; so is a source whose version cannot be read, for a
+    product that declares such ranges.
+    """
+
+    model_config = _Strict
+
+    minimum: str
+    maximum_exclusive: str
+    reason: str = Field(min_length=10)
+    fix: str = Field(min_length=10)
+    reference: str = Field(min_length=3)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> UnsafeRange:
+        if parse_version(self.minimum) >= parse_version(self.maximum_exclusive):
+            raise ValueError(f"empty unsafe range {self.minimum} .. {self.maximum_exclusive}")
+        return self
+
+    def contains(self, version: str) -> bool:
+        return _within(version, self.minimum, self.maximum_exclusive)
+
+    def overlaps(self, other: VersionRange) -> bool:
+        a_lo, b_lo, a_hi, b_hi = _padded(
+            self.minimum, other.minimum, self.maximum_exclusive, other.maximum_exclusive
+        )
+        return max(a_lo, b_lo) < min(a_hi, b_hi)
+
+
+# A MARC flavour a tested line was qualified in (decision I-46).
+Variant = Literal["marc21", "unimarc"]
 
 
 class TestedVersion(BaseModel):
@@ -105,6 +149,9 @@ class TestedVersion(BaseModel):
     qualified_on: date
     ci: str = Field(min_length=3)
     dataset: str = Field(min_length=3)
+    # The MARC flavour of the source this line was qualified with, for a
+    # profile whose sources come in several (Koha, decision I-46).
+    variant: Variant | None = None
 
     @field_validator("line", "exact")
     @classmethod
@@ -143,11 +190,25 @@ class Qualification(BaseModel):
     def in_supported_range(self, version: str) -> bool:
         return any(r.contains(version) for r in self.supported_ranges)
 
-    def tested_line(self, version: str) -> TestedVersion | None:
-        for tested in self.tested_versions:
-            if version == tested.line or version.startswith(tested.line + "."):
-                return tested
-        return None
+    def _lines(self, version: str) -> list[TestedVersion]:
+        return [
+            t for t in self.tested_versions if version == t.line or version.startswith(t.line + ".")
+        ]
+
+    def tested_line(self, version: str, variant: str | None = None) -> TestedVersion | None:
+        """The tested line ``version`` is in, for ``variant`` when lines name one.
+
+        A line qualified per MARC flavour (I-46) matches only a source of a
+        flavour it was tested with: an unknown flavour matches none.
+        """
+        lines = self._lines(version)
+        if any(t.variant is not None for t in lines):
+            return next((t for t in lines if t.variant == variant), None)
+        return lines[0] if lines else None
+
+    def line_variants(self, version: str) -> tuple[str, ...]:
+        """The flavours the tested line of ``version`` was qualified with."""
+        return tuple(sorted({t.variant for t in self._lines(version) if t.variant}))
 
 
 class Interface(BaseModel):
@@ -168,13 +229,23 @@ class Interface(BaseModel):
 
 
 class Signature(BaseModel):
-    """How detection recognises the product (spec V1 §6.2); never one HTML string."""
+    """How detection recognises the product (spec V1 §6.2); never one HTML string.
+
+    ``proves`` says what a match shows: the product's ``structure`` on its
+    interface, or only its ``version`` (an OPAC's asset suffix, I-43). A
+    version proof alone recognises nothing.
+    """
 
     model_config = _Strict
 
     probe_path: str
     detector: str
     applies_to: str = "all"
+    proves: Literal["structure", "version"] = "structure"
+    # A located probe: this locator reads the answer at ``probe_path`` and
+    # names one path of the same installation, whose answer ``detector``
+    # judges (AtoM's EAD export of a description its OAI-PMH lists, I-43).
+    locate: str | None = None
 
 
 class Visibility(BaseModel):
@@ -199,6 +270,9 @@ class RegistryEntry(BaseModel):
     interfaces: tuple[Interface, ...] = Field(min_length=1)
     visibility: Visibility
     mapping_profile: str | None = None
+    # A mapping profile per MARC flavour of the source, for a profile whose
+    # sources come in several (Koha, I-46); ``mapping_profile`` is the default.
+    variant_mapping_profiles: dict[Variant, str] = Field(default_factory=dict)
     source_configuration: str
     authentication: str
     formats: tuple[str, ...] = Field(min_length=1)
@@ -211,6 +285,41 @@ class RegistryEntry(BaseModel):
     # A generic entry this one falls back to when it is not eligible for A
     # (decision I-2): e.g. Koha → oai-pmh.
     fallback: str | None = None
+    # The detectors that must all match, at one origin, for a confirmed
+    # detection (spec V1 §6.1, decision I-43); one missing: probable.
+    evidence_required: tuple[str, ...] = ()
+    # The path of the product's own interface under its installation (CON-04):
+    # an address typed with it is probed at the installation (Koha's
+    # ``/cgi-bin/koha/oai.pl``).
+    interface_path: str | None = Field(default=None, pattern=r"^/[A-Za-z0-9_./;-]+$")
+    # Versions that leak what the source hides: level D, no fallback (I-42).
+    unsafe_ranges: tuple[UnsafeRange, ...] = ()
+
+    @model_validator(mode="after")
+    def _evidence_and_ranges(self) -> RegistryEntry:
+        detectors = {s.detector for s in self.signatures}
+        missing = [d for d in self.evidence_required if d not in detectors]
+        if missing:
+            raise ValueError(f"evidence_required names no signature: {missing}")
+        if any(s.proves == "version" for s in self.signatures) and not self.evidence_required:
+            raise ValueError("a version signature needs evidence_required (I-43)")
+        if any(s.locate and s.proves != "version" for s in self.signatures):
+            raise ValueError("a located probe proves a version only (I-43)")
+        for unsafe in self.unsafe_ranges:
+            for supported in self.qualification.supported_ranges:
+                if unsafe.overlaps(supported):
+                    raise ValueError(
+                        f"unsafe range {unsafe.minimum} .. {unsafe.maximum_exclusive} overlaps "
+                        f"supported range {supported.minimum} .. {supported.maximum_exclusive}"
+                    )
+            for tested in self.qualification.tested_versions:
+                if unsafe.contains(tested.exact):
+                    raise ValueError(f"tested version {tested.exact} is in an unsafe range")
+        return self
+
+    def unsafe_range(self, version: str) -> UnsafeRange | None:
+        """The unsafe range ``version`` is in, if any."""
+        return next((r for r in self.unsafe_ranges if r.contains(version)), None)
 
 
 @lru_cache(maxsize=1)

@@ -2,22 +2,117 @@ registry_version: 1
 id: koha
 label: Koha
 category: application
+# Two proofs at one origin make a confirmed detection (decision I-43):
+# Identify on Koha's own OAI-PMH path, and the version in the suffix of the
+# OPAC's assets (Koha::Template::Plugin::Asset), the same on two assets at
+# least. Identify alone is probable, with an unknown version: level D (I-42).
+signatures:
+  - probe_path: "/cgi-bin/koha/oai.pl?verb=Identify"
+    detector: koha_oai_identify
+    proves: structure
+  - probe_path: "/cgi-bin/koha/opac-main.pl"
+    detector: koha_opac_assets
+    proves: version
+evidence_required: [koha_oai_identify, koha_opac_assets]
+interface_path: /cgi-bin/koha/oai.pl
 interfaces:
   - protocol: oai_pmh
     modes: [mirror]
     mode_preferred: mirror
-    credentials: anonymous_preferred
-    adapter: null
+    credentials: anonymous_only
+    adapter: koha_oai_v1
 visibility:
   strategy: harvest_scope
-  notes: "Public records only; item policy and hidden records verified; no patron data."
-mapping_profile: null
-source_configuration: "A Koha OPAC with the OAI-PMH server enabled (system preference OAI-PMH)."
-authentication: Anonymous preferred; never the source's administrator password.
-formats: ["OAI-PMH (oai_dc, MARCXML); SRU if enabled"]
-limits: Bounded harvest; Retry-After honoured.
-sync_and_deletions: Incremental where the interface allows it; otherwise full re-extraction.
+  notes: >-
+    What Koha's OAI-PMH serves anonymously, which applies the OPAC's rules
+    since 25.11.05: a record suppressed from the OPAC (942$n, OpacSuppression)
+    or whose items are all hidden (OpacHiddenItems with
+    OpacHiddenItemsHidesRecord) is served as deleted and withdrawn; subfields
+    hidden at the OPAC are left out. Read in MARCXML without items: item
+    fields (952, 995), local fields (9XX) and local subfields ($9) are
+    dropped before anything is stored; publishing items, a widening (I-32),
+    is not offered in this version. Suppressing a record changes
+    its datestamp and is withdrawn at the next synchronisation; a change of
+    the OpacHiddenItems rules does not, and is withdrawn at the next full
+    reconciliation, at most visibility_max_age_hours (24 hours) later
+    (decision I-44). No patron data is read.
+mapping_profile: koha-marc21-v1
+variant_mapping_profiles:
+  marc21: koha-marc21-v1
+  unimarc: koha-unimarc-v1
+source_configuration: >-
+  The address of a Koha OPAC, 25.11.05 or later (before 25.12), with its
+  OAI-PMH server enabled (Administration, System preferences, Web services:
+  OAI-PMH set to Enable, OAI-PMH:DeletedRecord set to persistent), read
+  anonymously at /cgi-bin/koha/oai.pl; the OPAC's home page at the same
+  address proves the version. The MARC flavour (MARC 21 or UNIMARC) is
+  proposed from the records and confirmed by the operator; the OAI sets are
+  the collections, all read, or the one the operator chooses (set_spec). Never through SRU: Koha's Zebra server answers records
+  suppressed from the OPAC and non-public item notes (bug 42952), so Silene
+  reads Koha through OAI-PMH only (decision I-41).
+authentication: Anonymous only; never a Koha account.
+formats: ["OAI-PMH, MARCXML (prefix chosen by its namespace)"]
+limits: >-
+  Bounded harvest (pages, duration); Retry-After honoured; resumption tokens
+  followed with cycle detection; one GetRecord per absent record before any
+  withdrawal by absence, 100,000 at most within an hour (the run fails past
+  either, nothing withdrawn).
+sync_and_deletions: >-
+  Incremental from the last harvest (OAI-PMH from/until), and a full
+  reconciliation at least every 24 hours (decision I-6): a record Koha serves
+  as deleted (deleted, suppressed, or all its items hidden) is withdrawn, with
+  a tombstone only if Silene served it (I-7). A full reconciliation asks Koha
+  again by GetRecord, in the run's format, for each record it did not read:
+  one Koha still serves live, in the chosen set, is kept; one answered
+  idDoesNotExist, deleted (Koha applies its OPAC rules to GetRecord too), or
+  in another set is withdrawn; any other answer stops the run before anything
+  is withdrawn. Changes of the OpacHiddenItems rules do not move a record's
+  datestamp: they are taken up at the full reconciliation (I-44).
 qualification:
-  status: none
-  note: "Target Koha 25.11 (decision D-5); profile written and qualified in lot L5."
+  status: certified
+  tested_versions:
+    - line: "25.11"
+      exact: "25.11.11"
+      variant: marc21
+      qualified_on: 2026-12-16
+      ci: >-
+        .github/workflows/qualification.yml (Koha 25.11.11 (marc21),
+        tests/qualification/koha, run 49842995597)
+      dataset: silene-synthetic-v1 (seed 20261214, CC0, Koha projection)
+    - line: "25.11"
+      exact: "25.11.11"
+      variant: unimarc
+      qualified_on: 2026-12-16
+      ci: >-
+        .github/workflows/qualification.yml (Koha 25.11.11 (unimarc),
+        tests/qualification/koha, run 49842995597)
+      dataset: silene-synthetic-v1 (seed 20261214, CC0, Koha projection)
+  supported_ranges:
+    - minimum: "25.11.05"
+      maximum_exclusive: "25.12"
+      justification: >-
+        25.11.05 is the first 25.11 release whose OAI-PMH applies OpacSuppression
+        (bug 37713); 25.11.11 is qualified in CI in MARC 21 and UNIMARC, and a
+        later 25.11 maintenance release keeps that code.
+  note: >-
+    Lot L5-d: certified against Koha 25.11.11 in MARC 21 and UNIMARC by the
+    Koha jobs of the qualification workflow (tests/qualification/koha, run
+    49842995597, every job green; in each flavour the Koha profile's 8 tests
+    passed, with the 9 preflight and 3 SRU sentinel checks, which qualify
+    nothing by themselves), read over OAI-PMH in MARCXML without items.
+unsafe_ranges:
+  - minimum: "0"
+    maximum_exclusive: "25.11.05"
+    reason: >-
+      OpacSuppression is not applied to OAI-PMH (Koha bug 37713): records
+      hidden from the OPAC are served
+    fix: Update Koha to 25.11.05 or later.
+    reference: https://bugs.koha-community.org/bugzilla3/show_bug.cgi?id=37713
+  - minimum: "25.12"
+    maximum_exclusive: "26.05"
+    reason: >-
+      Koha's development series before 26.05.00, which may predate the fix of
+      bug 37713: records hidden from the OPAC may be served over OAI-PMH
+    fix: Use a stable Koha release, 25.11.05 or later.
+    reference: https://bugs.koha-community.org/bugzilla3/show_bug.cgi?id=37713
 fallback: oai-pmh

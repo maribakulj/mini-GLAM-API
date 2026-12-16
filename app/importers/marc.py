@@ -430,6 +430,14 @@ def marc_record_to_doc(record: MarcRecord, flavor: str = "marc21") -> dict[str, 
     return doc
 
 
+def marcxml_record_to_doc(record_el: ET.Element, flavor: str = "marc21") -> dict[str, Any] | None:
+    """One MARCXML ``<record>`` element → document; ``None`` without a 001.
+
+    Shared by the OAI-PMH harvest and the SRU client (lot L5-a).
+    """
+    return marc_record_to_doc(_marcxml_record_to_marc_record(record_el), flavor)
+
+
 # ---------------------------------------------------------------------------
 # OAI-PMH hook
 # ---------------------------------------------------------------------------

@@ -309,7 +309,7 @@ answers from that copy: the Omeka S site is only read, never changed.
 4. **The setup assistant.** *Setup* (`/admin/ui/setup`), in English or
    French (language switch in the header; on the first screen, choosing
    a language previews it, and *Make it the default* saves it in the
-   configuration). Seven screens, the same for an Omeka S site, an
+   configuration). Seven screens, the same for an Omeka S site, a Koha catalogue, an
    OAI-PMH repository and a file:
    0. *Welcome*: the language; Silene runs **on this computer** (a trial
       or a small collection) or **as a service** for other people; the
@@ -323,17 +323,47 @@ answers from that copy: the Omeka S site is only read, never changed.
       repository), or a file (CSV or Dublin Core XML). Silene checks an
       address with a few anonymous requests: 16 requests at most and
       10 s in all, shared by every address it tries
-      (`SILENE_DISCOVERY_MAX_REQUESTS`, `SILENE_DISCOVERY_DEADLINE`).
+      (`SILENE_DISCOVERY_MAX_REQUESTS`, `SILENE_DISCOVERY_DEADLINE`),
+      2 s each (`SILENE_DISCOVERY_TIMEOUT`). A large repository can take
+      longer than that to answer `Identify`: raise the per-request limit
+      if the address is not recognised (the generic OAI-PMH suite on
+      Koha's UNIMARC repository runs with 10 s).
       - Omeka S 4.1 or 4.2: the assistant goes on.
+      - Koha 25.11.05 to 25.11.x, at the OPAC's address
+        (`https://opac.example.org`) or its OAI-PMH server's
+        (`…/cgi-bin/koha/oai.pl`): Silene proves the version (Koha's
+        OAI-PMH `Identify` and the version in the OPAC's style and script
+        names, both needed), then proposes the MARC flavour its first
+        records show (MARC 21 or UNIMARC), which you confirm. Silene reads
+        its OAI-PMH server only, in MARCXML, never items (952, 995) or
+        local fields (9XX). Koha before 25.11.05, or 25.12 to 26.04, serves
+        over OAI-PMH records its OPAC hides (bug 37713): the assistant
+        refuses it, and the support sheet says what to ask for; so it does
+        when the version cannot be read. A later Koha goes on as an
+        OAI-PMH repository (below).
+      - AtoM, at the site's address or its OAI-PMH provider's (`…/;oai`):
+        the assistant goes on as an OAI-PMH repository (below) at
+        `…/;oai`; the AtoM profile, which withdraws drafts within 24 h,
+        is declared on the *Data imports* page (see « Silene in front of
+        an AtoM site »).
       - An OAI-PMH repository: you confirm that what it shows without a
         password is meant for publication, then the assistant goes on.
+        Some library systems serve over OAI-PMH records their OPAC
+        hides, for example Koha before 25.11.05: check yours, or update
+        it, before you confirm. Others serve more to addresses they trust
+        (CollectiveAccess's `privileged_networks`): check that Silene's
+        address is not one of them.
       - Elasticsearch, OpenSearch or Solr: the page explains that this
         source is set up in the expert configuration and links to it.
+      - An SRU server (1.1 or 1.2): the page explains that an SRU source
+        is set up on the expert *Data imports* page, with an
+        acknowledgement, and links to it (see below).
       - Anything else (software not recognised, a password asked, a
         version not tested): a plain message and a **support sheet** for
         the person who runs the source, to print or to download as text
         (`/admin/ui/setup/support-sheet`, `…/support-sheet.txt`). It
-        names the software found, the interface to enable and the
+        names the software found, the interface to enable (for Koha:
+        how to turn on its OAI-PMH server, never its SRU server) and the
         minimal access to grant, and never holds a password, a key or
         the query part of the address.
       - A file: you confirm it is meant for publication; it is kept in
@@ -403,6 +433,240 @@ too many items to check one by one) stops with an explicit error such as
 `source_changed` and changes nothing already published:
 run it again (*Run the copy*). Changing the information to show
 later copies the site again before the API answers.
+
+## Silene in front of a Koha catalogue
+
+Koha is read through its OAI-PMH server, anonymously, in MARCXML (lot
+L5-d). On Koha's side (staff interface, *Administration › System
+preferences › Web services*): `OAI-PMH` set to *Enable*,
+`OAI-PMH:DeletedRecord` set to *persistent*. Koha 25.11.05 or later is
+needed: before it (and from 25.12 to 26.04), Koha serves over OAI-PMH
+records its OPAC hides (bug 37713), and Silene refuses to read it, with
+every connector, the generic OAI-PMH one included.
+
+- **Simple path**: give the assistant the OPAC's address (see above).
+- **Expert path**: on the *Data imports* page, kind *Koha 25.11 —
+  OAI-PMH, MARCXML*, the OPAC's address (Silene stores
+  `…/cgi-bin/koha/oai.pl`) and the MARC flavour; with the admin API,
+  `{"kind": "koha", "url": "https://opac.example.org",
+  "metadata_prefix": "marc21"}` (or `unimarc`), and `"set_spec"` to read
+  one of Koha's OAI-PMH sets only (every set by default). Without a flavour the
+  source is declared, its mapping proposal says which flavour its records
+  show (`marc_flavour.proposed`), and nothing is synchronised until a
+  source is declared with it.
+
+Each synchronisation proves Koha's version again before reading anything
+(`409 support_level_refused` otherwise), chooses the MARCXML format by
+its namespace (Koha's `marcxml`, without items) and checks the records
+against the flavour (`409 marc_flavour_mismatch`: nothing written).
+Withdrawals:
+
+- a record suppressed from the OPAC (942$n) or deleted changes in Koha:
+  the next synchronisation, incremental or full, withdraws it;
+- a change of the `OpacHiddenItems` rules does not touch the records
+  (their date stays): only the full reconciliation sees it, at most
+  `mirror.visibility_max_age_hours` (24 h) later (decision I-44). Lower
+  that setting for a shorter window, or run a full synchronisation after
+  changing the rules;
+- a full synchronisation asks Koha again (`GetRecord`) for each record
+  it did not read before withdrawing it: kept if Koha still serves it
+  (live, in the chosen set), withdrawn if Koha answers that it does not
+  exist or is deleted; any other answer stops it with nothing withdrawn.
+  At most 100,000 records within an hour (past either, the run fails and
+  withdraws nothing).
+
+Items are never read; publishing them is not available in this version.
+
+## Silene in front of an AtoM site
+
+AtoM is read through its OAI-PMH provider, anonymously, in Dublin Core
+(lot L5-g; EAD is outside the V1 qualification). On AtoM's side (*Admin ›
+Plugins*): `arOaiPlugin` enabled; *Admin › Settings › OAI repository*:
+*Require API key authentication* off. The provider answers at
+`https://<site>/;oai`. AtoM 2.10.2 is the qualified version (level A);
+another version is level C, with the generic OAI-PMH connector (B) as
+the fallback.
+
+- **Expert path**: on the *Data imports* page, kind *AtoM 2.10 —
+  OAI-PMH, Dublin Core*, the site's address (Silene stores `…/;oai`);
+  with the admin API, `{"kind": "atom", "url": "https://atom.example.org"}`,
+  and optionally `"set_spec"` to read one collection root (an OAI set,
+  `oai:<host>:<code>_<id>`). Every set is a collection.
+- **Simple path**: the assistant reads an AtoM site as a generic
+  OAI-PMH repository (level B), which you confirm.
+
+Silene proves AtoM's version before each synchronisation: `Identify` on
+`/;oai`, and the version the EAD export of one public description names
+(`/<slug>;ead?sf_format=xml`, one request). If that export is not
+reachable anonymously, AtoM is recognised without a version: the AtoM
+profile is at level C, and the generic OAI-PMH connector (B) is the
+fallback.
+
+What is published: the descriptions AtoM's OAI-PMH provider serves
+anonymously, that is published descriptions the anonymous group may
+read. Drafts and descriptions whose *read* permission is denied to the
+anonymous group are not served. Withdrawals:
+
+- AtoM keeps no deleted record (`deletedRecord=no`): a description
+  deleted or put back in draft is simply absent. An incremental
+  synchronisation withdraws nothing;
+- a full synchronisation asks AtoM again (`GetRecord`) for each
+  description it did not read, and withdraws only those AtoM no longer
+  serves, or, for a source that reads one set, serves under another
+  collection root; any other answer stops it with nothing withdrawn. At
+  most 100,000 descriptions are asked again, within an hour: past either,
+  the run fails (`source_changed`, `backend_unavailable`) and withdraws
+  nothing. A description
+  put back in draft is therefore withdrawn at the next full
+  synchronisation, at most `mirror.visibility_max_age_hours` (24 h)
+  later (decision I-44). Lower that setting for a shorter window, or run
+  a full synchronisation after unpublishing.
+
+AtoM's Dublin Core names no parent: the hierarchy below a collection
+root is not kept. Digital objects are not read.
+
+## Silene in front of a CollectiveAccess installation (expert, experimental)
+
+CollectiveAccess (Providence 2.0.12) is read through its GraphQL services
+with a dedicated account, from the expert *Data imports* page or the
+admin API (lots L5-h, L5-i, decision I-45). The profile is experimental,
+level C: it needs the expert acknowledgement of that level. The simple
+assistant has no CollectiveAccess path yet.
+
+1. **On CollectiveAccess's side.** Enable the GraphQL services
+   (`app/conf/local/app.conf`: `graphql_services_enabled = 1`) and serve
+   the installation over HTTPS. Create a role holding only
+   `can_use_graphql_services`, `can_search_ca_objects`,
+   `can_search_ca_collections` and `can_search_ca_object_representations`,
+   and a user with that role only, for Silene. Never give Silene an
+   administrator's account. In 2.0.12 such a role is **not read-only**:
+   the GraphQL `Edit` service accepts its writes (the qualification
+   harness shows it). Silene sends no write, but guard that password as
+   you would an editor's.
+2. **Expert path.** On the *Data imports* page, kind *CollectiveAccess
+   2.0*, the installation's address (`https://ca.example.org/providence`;
+   an address ending in `/service.php/…` is cut back to it), the
+   account's user name and password, or its token. With the admin API:
+   `{"kind": "collectiveaccess", "url": "https://ca.example.org/providence",
+   "username": "silene-reader", "password": "…"}`. The credentials are
+   only sent over HTTPS, or to this machine (CON-05); Silene keeps them in
+   `SILENE_HOME/secrets/sources/source-<id>.json` (mode 0600), bound to
+   the source and its address, never shows them again, and deletes them
+   with the source.
+3. **Access codes.** Silene publishes the objects whose `access` is `1`
+   (`public_access`). Another code (`"metadata_prefix": "1,2"`, or the
+   *Public access codes* field) publishes every object carrying it: a
+   widening, refused without the acknowledgement (`"acknowledge": true`,
+   or the box under the field). Codes are positive integers: `0`,
+   CollectiveAccess's *not accessible to public*, is always refused.
+
+What is published: Silene sends the public codes with every request
+(`checkAccess`) and reads `access` again on every object, related object,
+collection and representation. A related row with another code, or with
+none, is removed whole (no identifier, no label). An object with another
+code means the server did not filter: the synchronisation fails
+(`source_access_breach`) and nothing it read is published.
+
+Synchronisation is full only. Each run reads every public object; an
+object Silene publishes that the run did not read is asked for again by
+id, kept if still public, withdrawn otherwise. An object made private or
+deleted is therefore withdrawn at the next full synchronisation, at most
+`mirror.visibility_max_age_hours` (24 h) later.
+
+**Fallback.** CollectiveAccess's OAI-PMH provider can be read as a
+generic OAI-PMH repository (level B), anonymously, once you confirm
+that what it serves is public **and** that Silene's address is not in
+the provider's `privileged_networks` (which would serve it non-public
+records). The provider ignores an `until` given alone and stamps some
+records with an earlier change than their last; Silene's harvest sends
+`from` only and does not read those stamps.
+
+## Silene in front of PMB (generic OAI-PMH)
+
+Silene has no PMB profile yet: PMB is read through its outgoing OAI
+connector as a generic OAI-PMH repository (level B, with the generic
+acknowledgement). The qualification ran that path against PMB 8.1.1.8
+(lot L5-j0). On PMB's side (*Administration › Connecteurs*):
+
+1. **A set** (*Sets*) of the records to publish, for example a
+   multi-criteria set on the records' status: only what it holds is
+   served. A record that leaves it is listed as deleted when the
+   repository next refreshes it.
+2. **The outgoing OAI connector's source** (*Connecteurs sortants ›
+   OAI*): *Sets inclus dans la source*, that set; *Mode de gestion des
+   suppressions des enregistrements*, *Persistant*; *Mettre en cache les
+   enregistrements complets* ticked with a short *Durée de vie des
+   enregistrements dans le cache*, a few seconds: PMB keeps each record,
+   its datestamp included, for that long (a day by default, and an
+   unticked box means a day), so a change waits that long before an
+   incremental synchronisation sees it.
+3. **A base URL without a query string.** PMB offers
+   `…/ws/connector_out.php?source_id=N`, which Silene refuses (OAI-PMH
+   2.0 defines a base URL as a host and a path). Give the repository a
+   path of its own with a rewrite rule on the web server (for example
+   `…/ws/oai/N` to `ws/connector_out.php?source_id=N`), and declare it in
+   *URL de base de l'entrepot*.
+4. **PHP in UTC.** PMB writes its dates in PHP's local time, marked
+   `Z`: set `date.timezone = UTC` for the web server's PHP.
+
+Then the simple assistant or the *Data imports* page (kind OAI-PMH,
+Dublin Core) on that address. PMB reads `from` to the minute: an
+incremental synchronisation may read a few records twice, never fewer.
+
+## Silene in front of an SRU server (expert)
+
+An SRU 1.1 or 1.2 server (a library catalogue's Z39.50/SRU interface,
+an index server) is read in mirror mode only, one database per source,
+from the expert *Data imports* page (`/admin/ui/imports`) or the admin
+API (lot L5-a, decision I-40). It is never on the simple path.
+
+1. **Prefer OAI-PMH when the catalogue has it.** SRU knows neither public
+   nor private: Silene publishes every record the database answers
+   without a password, including what the catalogue hides from its
+   OPAC. Some index servers answer records their catalogue hides: Koha's
+   Zebra serves suppressed records and non-public item notes (Koha bug
+   42952, shown on Koha 25.11.11 by the qualification workflow). A
+   catalogue's OAI-PMH provider can leave them out. **Never read Koha
+   through SRU**: enable its OAI-PMH server instead (Koha 25.11.05 or
+   later; staff interface, *Administration › System preferences › Web
+   services*: `OAI-PMH` set to *Enable*, `OAI-PMH:DeletedRecord` set to
+   *persistent*) and give Silene `https://<OPAC>/cgi-bin/koha/oai.pl`.
+2. **Check what the server answers**, anonymously, in a browser:
+   `http://server:port/database?operation=explain&version=1.2` must show
+   the server's description (its record schemas and indexes);
+   `…?operation=searchRetrieve&version=1.2&query=cql.allRecords%3D1&maximumRecords=5`
+   the first records, as anyone would see them.
+3. **Create the source** on the *Data imports* page: kind *SRU 1.1 / 1.2
+   — one database*, the database's address (no password, no `?…`), the
+   record format (Dublin Core, MARCXML in MARC 21 or UNIMARC), and,
+   optionally, the exact identifier index the explain announces (such as
+   `rec.id`). Tick the acknowledgement: without it the source is refused.
+   With the admin API:
+
+   ```sh
+   curl -X POST http://127.0.0.1:8000/admin/v1/imports \
+     -H "x-api-key: $ADMIN_KEY" -H "content-type: application/json" \
+     -d '{"label": "Catalogue", "kind": "sru", "url": "http://sru.example.org:210/biblios",
+          "metadata_prefix": "marc21", "set_spec": "rec.id", "acknowledge": true}'
+   ```
+
+4. **Run it** (*Run now*, or `POST /admin/v1/imports/{id}/run`). Every run
+   is a full copy. It stops and changes nothing already published when
+   the server refuses to list everything (`enumeration_refused`: this
+   database cannot be read reliably), when the number of records read
+   differs from the number the server announces or a record comes twice
+   (`source_changed`: run it again), when two different records share
+   the identifier Silene keys them on, the first `dc:identifier` in Dublin
+   Core or 001 in MARCXML (`duplicate_identifier`: running again does not
+   help; have the catalogue's identifiers corrected, or try the other
+   format), when a record arrives in another
+   format than asked (`record_schema_mismatch`), or when the identifier
+   index does not find the server's own records (`id_index_unusable`:
+   change it or leave it empty). Otherwise a record the server no longer
+   lists is withdrawn (a tombstone if it was served).
+
+Then map and publish the source as any other (*Mapping*, *Publication*).
+Searching an SRU server live (direct mode) is not offered in this version.
 
 ## Silene in front of Apache Solr
 

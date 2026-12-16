@@ -1388,7 +1388,19 @@ Le système doit toujours répondre avec un code métier stable.
 - `source_busy` (suppression d'une source dont un job n'est pas terminé, décision I-15)
 - `visibility_undeclared` (synchronisation refusée tant que la visibilité n'est pas déclarée)
 - `no_active_generation` (synchronisation incrémentale sans rien de publié pour la source)
-- `full_only` (une source Omeka S se synchronise en complet ou en reconstruction seulement : son API ne date pas les suppressions, lot L4-b)
+- `full_only` (une source Omeka S se synchronise en complet ou en reconstruction seulement : son API ne date pas les suppressions, lot L4-b ; de même une source SRU, qui ne liste ni changements ni suppressions, lot L5-a, et une source CollectiveAccess, dont la recherche GraphQL ne liste pas les suppressions, lot L5-i)
+- `acknowledgement_required` (400 : une source `sru` n'est créée qu'avec `acknowledge: true`. SRU ne connaît ni public ni privé et Silene publie tout ce que la base répond anonymement ; le texte nomme le Zebra de Koha, bogue 42952, et renvoie à l'OAI-PMH, décision I-40, lot L5-a)
+- `acknowledgement_required` (400, de même : des codes d'accès CollectiveAccess autres que `1` sont un élargissement, refusé sans `acknowledge: true`, décisions I-32, I-45, lot L5-i)
+- `source_access_breach` (502 : CollectiveAccess a répondu un objet hors des codes d'accès publics alors que Silene demandait `checkAccess` ; son filtre n'est pas appliqué, le job échoue et rien de ce qu'il a lu n'est publié, décision I-45, lot L5-i)
+- `source_credentials_missing` (409 : aucun compte gardé pour cette source à son adresse, ou un fichier d'une autre source ou d'une autre origine ; rien n'est lu, lot L5-i)
+- `support_level_refused` (409 à la synchronisation et à l'échantillon : la source est de niveau D, par exemple un Koha d'une version refusée ou de version illisible ; rien n'est lu, décision I-42, lot L5-d)
+- `marc_flavour_mismatch` (409 : les notices Koha lues ne sont pas dans la variante MARC confirmée, ou l'assistant reprend une source Koha dans l'autre variante ; rien n'est écrit, décision I-46, lot L5-d)
+- `koha_format_unavailable` (409 : l'OAI-PMH de Koha n'annonce aucun format dans l'espace de noms MARCXML, lot L5-d)
+- `koha_items_unavailable` (409 : aucun format MARCXML de Koha ne porte les exemplaires demandés ; réservé à l'élargissement aux exemplaires, reporté, lot L5-d)
+- `enumeration_refused` (409 : le serveur SRU refuse `cql.allRecords`, niveau D ; aucune autre requête n'est inventée et rien n'est retiré, décision I-40, lot L5-a)
+- `record_schema_mismatch` (502 : une notice SRU arrive dans un autre schéma ou un autre espace de noms que celui demandé ; le job échoue et rien n'est retiré, lot L5-a)
+- `id_index_unusable` (409 : l'index d'identifiant exact choisi pour une source SRU ne retrouve pas une notice que la lecture vient de lister, ou en rend d'autres ; rien n'est retiré, lot L5-a)
+- `duplicate_identifier` (409 : deux notices différentes d'une base SRU partagent l'identifiant sur lequel Silene les repère, premier `dc:identifier` en Dublin Core, 001 en MARCXML, ou une même réponse le liste deux fois ; il n'est pas unique et relancer n'y change rien ; rien n'est retiré. La même notice, inchangée, revenue sur une page suivante reste `source_changed`, revue du lot L5)
 - `source_changed` (la lecture d'une source Omeka S n'est pas cohérente : les pages lues ne totalisent pas le nombre annoncé par la dernière, ou les collections ou les classes ont changé pendant leur lecture ; ou plus de 100 000 notices publiées manquent à une lecture complète, au-delà de ce que Silene revérifie une à une. Rien n'est retiré ; l'opérateur relance la synchronisation, lot L4-b. Un item supprimé pendant la lecture décale les pages suivantes : avant tout retrait, chaque notice publiée que la lecture n'a pas vue est redemandée par identifiant, et seule celle que l'API ne montre plus anonymement est retirée)
 - `mirror_full` (le magasin atteint `mirror.max_records`)
 - `not_omeka_s` (l'adresse donnée à l'assistant Omeka S ne répond pas comme un site Omeka S d'une version prise en charge, détection confirmée ou probable exigée ; rien n'est créé, lot L4-d)
@@ -1452,15 +1464,15 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 
 ### 24.2 Correspondance HTTP
 
-- `400` → `invalid_parameter`, `missing_parameter`, `invalid_host`, `unsupported_operation`, `capability_check_failed`, `support_level_refused`, `full_only`
+- `400` → `invalid_parameter`, `missing_parameter`, `invalid_host`, `unsupported_operation`, `capability_check_failed`, `support_level_refused`, `full_only`, `acknowledgement_required`
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`
-- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`, `publication_in_service`, `other_sources_declared`, `sync_pending`, `level_c_not_measured`
+- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`, `duplicate_identifier`, `publication_in_service`, `other_sources_declared`, `sync_pending`, `level_c_not_measured`, `enumeration_refused`, `id_index_unusable`, `source_credentials_missing`
 - `413` → `payload_too_large`
 - `422` → `empty_generation`, `mapping_invalid`, `not_omeka_s`
 - `429` → `quota_exceeded`
-- `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`, `bad_resumption_token`, et `backend_unavailable` quand une source lue par un import ou un échantillon (OAI-PMH, Omeka S) ne répond pas ou répond de façon inexploitable : l'erreur est inscrite sur le job, ou rendue par l'API d'administration ; elle vaut `503` quand la source demande d'attendre au-delà de ce que Silene accepte (`Retry-After` répété ou dépassant le délai)
+- `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`, `bad_resumption_token`, `record_schema_mismatch`, `source_access_breach`, et `backend_unavailable` quand une source lue par un import ou un échantillon (OAI-PMH, Omeka S, SRU, CollectiveAccess) ne répond pas ou répond de façon inexploitable : l'erreur est inscrite sur le job, ou rendue par l'API d'administration ; elle vaut `503` quand la source demande d'attendre au-delà de ce que Silene accepte (`Retry-After` répété ou dépassant le délai)
 - `503` → `publication_changed` (`Retry-After: 1`), `backend_unavailable`, `backend_quota_exceeded`, `security_undetermined`, `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
 - `500` → `internal_error`, `store_corrupt`
 
@@ -1493,11 +1505,229 @@ Détection par :
 > Statut v1.0.0 : aucun adapter Solr n'est livré. Les règles de détection
 > ci-dessus sont conservées comme cahier des charges pour l'ajout futur.
 
-### 25.4 Règles
+### 25.4 SRU 1.1 / 1.2 *(miroir seulement, lot L5-a)*
+
+Détection par :
+
+- `?operation=explain&version=1.2` sous l'adresse de la base : une
+  réponse `explainResponse` SRU 1.x (ou 2.0) dont la notice est un
+  `explain` ZeeRex avec `serverInfo` ; un `explain` vide ou une page HTML
+  ne prouvent rien ;
+- classe `protocol_recognized`, version celle de la réponse ; le logiciel
+  derrière le protocole n'est jamais nommé (TST-03).
+
+Une source `sru` se crée dans la configuration experte avec un
+acquittement (décision I-40) ; l'assistant simple l'explique et renvoie
+à la page des imports. Plage prise en charge : 1.1 ≤ v < 1.3, lignes 1.1
+et 1.2 qualifiées sur Zebra 2.2.7 ; niveau B au plus (protocole). Le mode
+direct est reporté après la V1.
+
+Koha ne se lit jamais en SRU (décision I-41, lot L5-e) : son serveur
+Zebra sert les notices supprimées de l'OPAC et les notes internes
+d'exemplaire (bogue 42952). Le profil Koha n'a que l'interface OAI-PMH ;
+Silene ne reconnaissant pas Koha derrière une URL SRU, c'est
+l'acquittement SRU générique qui nomme ce cas et renvoie à l'OAI-PMH de
+Koha (25.11.05 ou plus), et la fiche d'assistance d'une source Koha
+explique comment l'activer. Une sentinelle de la CI
+(`tests/qualification/koha/test_sru_sentinel_koha.py`) montre la fuite
+sur Koha 25.11.11 ; si elle échoue sur une ligne testée, I-41 est à
+réviser.
+
+### 25.4 bis OAI-PMH 2.0 générique *(miroir, lot L5-c)*
+
+- Détection par `?verb=Identify` : classe `protocol_recognized`, version
+  `protocolVersion` ; le logiciel n'est pas nommé.
+- Visibilité `verified_public_surface` (décision I-6) : ce que le dépôt
+  sert anonymement, restreint aux sets choisis, sur acquittement de
+  l'opérateur. L'acquittement nomme le cas des SIGB qui servent en OAI
+  les notices masquées à l'OPAC, par exemple Koha avant 25.11.05
+  (décision I-42).
+- Profil de correspondance `oai-dc-v1` (Dublin Core simple).
+- La suite `tests/qualification/oai_generic` qualifie le connecteur sur
+  tout dépôt réel décrit par son harnais (décision I-48) : réponses
+  validées par les XSD OAI-PMH et Dublin Core, jetons de reprise suivis
+  jusqu'au bout, fenêtres `from`/`until` et moisson incrémentale sur des
+  changements réels faits par le harnais à la source (jamais par
+  Silene), notices masquées reçues en `deleted`, aucune pierre tombale
+  pour une notice jamais servie (I-7), aucun canari sur une surface
+  publique ni dans le magasin.
+- Statut : certifié, donc niveau B avec l'acquittement, pour OAI-PMH
+  2.0 (2.0 ≤ v < 2.1) en Dublin Core avec `oai-dc-v1`, sur le dépôt de
+  Koha 25.11.11 en MARC 21 et en UNIMARC, sur celui d'AtoM 2.10.2
+  (`deletedRecord=no`, run 49778413458) et sur celui de CollectiveAccess
+  2.0.12 (`deletedRecord=transient`, deux écarts au protocole déclarés et
+  prouvés, run 49800893608) et sur le connecteur sortant OAI de PMB
+  8.1.1.8 (`deletedRecord=persistent`, un écart au protocole déclaré et
+  prouvé, run 49831788948). Chaque autre dépôt réel de
+  la CI ajoute sa ligne (I-48). MARCXML, LIDO et EAD en OAI-PMH ne
+  sont pas qualifiés par cette ligne.
+
+### 25.4 ter Koha *(miroir, OAI-PMH, lot L5-d)*
+
+- Détection (décision I-43) : `Identify` valide sur `/cgi-bin/koha/oai.pl`
+  (preuve de structure) et version lue dans le suffixe des actifs de
+  l'OPAC à la même origine (`_25.1111000` = 25.11.11), sur au moins deux
+  actifs de même valeur, décodée strictement. `confirmé` exige les deux
+  preuves ; sinon `probable`, version inconnue. Les sondes de Koha vont à
+  l'installation, quelle que soit l'adresse donnée ; aucune sonde SRU.
+- Versions refusées (champ de registre `unsafe_ranges`, décision I-42) :
+  `0 ≤ v < 25.11.05` et `25.12 ≤ v < 26.05` (bogue 37713, l'OAI-PMH sert
+  les notices masquées à l'OPAC) et version illisible : niveau D, sans
+  repli ni acquittement, quel que soit le connecteur choisi (une source
+  `oaipmh` sur le chemin de Koha est vérifiée aussi). Une plage refusée
+  ne chevauche aucune plage prise en charge. Plage prise en charge :
+  `25.11.05 ≤ v < 25.12` ; au-delà des plages refusées, C avec repli
+  générique B.
+- Lecture : MARCXML, format choisi par l'espace de noms (premier jeton
+  de `metadataNamespace`), sans exemplaires ; variante MARC (MARC 21 ou
+  UNIMARC) proposée d'après l'échantillon et confirmée par l'opérateur,
+  vérifiée sur chaque page (décision I-46). Exemplaires (952, 995),
+  champs locaux (9XX) et sous-champs `$9` écartés avant toute lecture ;
+  identifiant : le biblionumber. Profils `koha-marc21-v1` et
+  `koha-unimarc-v1`. Tous les ensembles OAI-PMH, ou celui que l'opérateur
+  choisit (`set_spec`), envoyé à chaque liste qui commence : échantillons
+  de format, moisson et échantillon de mapping. La version est reprouvée
+  avant chaque synchronisation.
+- Visibilité `harvest_scope` (décision I-44) : 942$n et suppressions
+  vus à la synchronisation suivante ; une règle `OpacHiddenItems`
+  changée sans toucher la notice, à la réconciliation complète, au plus
+  `visibility_max_age_hours` plus tard. La réconciliation complète ne
+  retire jamais sur la seule absence : chaque notice non lue est
+  redemandée par `GetRecord` dans le format du run ; servie vivante et
+  dans l'ensemble choisi, elle est gardée ; `idDoesNotExist` ou en-tête
+  supprimé confirment le retrait ; toute autre réponse arrête le run
+  sans rien retirer (100 000 notices au plus, en une heure au plus). La
+  publication des exemplaires n'est pas offerte en V1.
+- Assistant : détection → variante confirmée → collections = sets →
+  aperçu → publication ; version refusée ou illisible : fiche
+  d'assistance.
+- Qualification : `tests/qualification/koha` dans les jobs Koha 25.11.11
+  (MARC 21, UNIMARC) ; `variant` dans `tested_versions`. Statut : certifié,
+  donc niveau A pour 25.11.05 ≤ v < 25.12, en MARC 21 et en UNIMARC
+  (run 49842995597, tous ses jobs verts : dans chaque saveur, les 8 tests
+  du profil Koha, avec les 9 contrôles préalables et les 3 de la
+  sentinelle SRU, qui ne qualifient rien seuls).
+
+### 25.4 quater AtoM *(miroir, OAI-PMH Dublin Core, lots L5-f et L5-g)*
+
+- Détection (décision I-43) : `Identify` valide sur `/;oai` (preuve de
+  structure) et version nommée par l'export EAD 2002 d'une description
+  publique à la même origine (`<profiledesc><creation>` : « Access to
+  Memory (AtoM) 2.10.2 »), lue strictement. AtoM n'écrit sa version dans
+  aucune réponse OAI-PMH ni aucune page publique : l'export est une
+  *sonde située* (`locate`), dont le chemin est lu dans la première page
+  de `ListRecords` (la dernière description qui n'est pas une racine de
+  collection, son slug seul), demandée à l'installation sondée, dans le
+  budget de sondes ; cette page n'est demandée qu'une fois `Identify`
+  reconnu sur `/;oai` (trois vagues : un serveur qui n'est pas AtoM ne
+  reçoit qu'une requête sur `/;oai`). `confirmé` exige les deux
+  preuves ; sinon `probable`, version inconnue : profil C, repli
+  générique B.
+- Lecture : `oai_dc` seulement (EAD hors qualification V1, D-5), tous
+  les sets ou un seul ; les sets d'AtoM (ses racines de collection) sont
+  les collections ; son Dublin Core ne porte pas la hiérarchie, qui
+  n'est pas gardée. Profil `oai-dc-v1`. Le niveau est évalué avant
+  chaque synchronisation.
+- Visibilité `harvest_scope` (décision I-44) : AtoM sert les
+  descriptions publiées que le groupe anonyme peut lire ; brouillons et
+  descriptions dont la lecture est refusée à ce groupe ne sont pas
+  servis, par `GetRecord` direct non plus. `deletedRecord=no` : retrait
+  par absence, à la synchronisation complète seulement, après redemande
+  `GetRecord` de chaque absent (`idDoesNotExist` confirme le retrait,
+  comme, pour une source qui lit un seul ensemble, un en-tête qui place
+  la description sous une autre racine ; toute autre réponse arrête le
+  run sans rien retirer). Redemande bornée : 100 000 descriptions au
+  plus (`409 source_changed` au-delà) en une heure au plus
+  (`502 backend_unavailable`), rien n'est retiré au-delà. Une description
+  repassée en brouillon est retirée au plus `visibility_max_age_hours`
+  (24 h) plus tard ; une synchronisation incrémentale ne retire rien.
+- Assistant : une adresse AtoM suit le chemin OAI-PMH générique à
+  `…/;oai` ; le profil AtoM se déclare sur la page des imports (genre
+  `atom`) ou par l'API.
+- Qualification : `tests/qualification/atom` dans le job AtoM 2.10.2,
+  avec la suite `oai_generic` sur son dépôt. Statut : certifié, donc
+  niveau A pour AtoM 2.10.2 seulement (2.10.2 ≤ v < 2.10.3 ; run
+  49778413458, tous ses jobs verts : les 7 tests du profil et les 5
+  contrôles préalables, 12 sur 12) ; une autre
+  version est C, avec le générique B. Le dépôt OAI-PMH d'AtoM 2.10.2
+  ajoute sa ligne au générique (I-48).
+
+### 25.4 quinquies CollectiveAccess *(miroir, GraphQL, lots L5-h et L5-i, expérimental)*
+
+- Lecture (décision I-45) : services GraphQL de Providence (`Auth`,
+  `Status`, `Search`) avec un compte dédié (identifiant et mot de passe,
+  ou jeton), envoyé en HTTPS ou à cette machine seulement (CON-05), gardé
+  dans `secrets/sources/source-<id>.json` (0600), lié à la source, à sa
+  date de création et à son origine, supprimé avec elle, jamais dans les
+  paramètres d'un job. Documents GraphQL constants, aucun `mutation`
+  (test) : Silene n'écrit jamais dans CollectiveAccess et n'essaie jamais
+  d'écrire pour vérifier un rôle.
+- Visibilité `field_predicate` : `checkAccess` toujours envoyé avec les
+  codes publics (`1` par défaut ; un autre code est un élargissement
+  acquitté, I-32 ; entiers positifs seulement : `0`, « non accessible au
+  public » chez CollectiveAccess, est toujours refusé), puis `access` relu sur chaque objet, objet lié,
+  collection et représentation ; un code absent ou illisible vaut
+  privé. Une ligne liée hors des codes publics est retirée entière ; un
+  objet hors de ces codes fait échouer le job sans rien activer
+  (`source_access_breach`).
+- Synchronisation complète seulement (`full_only`) : pages comptées
+  contre le total annoncé (`source_changed` sinon), puis redemande par
+  identifiant (`find`, avec `checkAccess`) de chaque objet publié non
+  lu, avant tout retrait. Profil `collectiveaccess-v1`.
+- Niveau : C. Le harnais (jamais Silene) montre qu'en 2.0.12 le rôle
+  dédié n'est pas en lecture seule (le service `Edit` accepte ses
+  écritures ; `MetadataImport` n'a pas de mutation ; `Config` le
+  refuse) et qu'aucune réponse lisible par le compte ne nomme la version
+  (`Status` donne l'API 1.0, `Identify` la boîte à outils 2.0 ; seul le
+  `README.md` statique nomme 2.0.12, une chaîne de page, I-43). Le repli
+  est le générique OAI-PMH sur le fournisseur de CollectiveAccess (B),
+  dont l'acquittement dit que l'adresse de Silene n'est pas dans ses
+  `privileged_networks`. Réviser I-45 revient au mainteneur.
+- Assistant : pas de chemin CollectiveAccess (différé) ; le profil se
+  déclare sur la page des imports (genre `collectiveaccess`) ou par
+  l'API.
+- Qualification : `tests/qualification/collectiveaccess` dans le job
+  CollectiveAccess 2.0.12, avec la suite `oai_generic` sur son
+  fournisseur. Celui-ci ignore un `until` seul et sélectionne une fenêtre
+  sur n'importe quel changement d'une notice, en datant son en-tête d'un
+  de ses changements : écarts déclarés par le descripteur et prouvés par
+  la suite avant qu'elle prenne une autre voie ; la moisson de Silene
+  n'envoie que `from` et ne lit pas ces dates. Vert au run 49800893608 :
+  profil C, ligne du fournisseur ajoutée au générique (I-48).
+
+### 25.4 sexies PMB *(OAI-PMH générique, lot L5-j0)*
+
+- Pas de profil PMB : PMB se lit par son connecteur sortant OAI, comme
+  un dépôt OAI-PMH générique (§25.4 bis, niveau B avec l'acquittement).
+- Harnais (décision I-47, une tentative scriptée) : PMB 8.1.1.8 tiré de
+  la forge de l'éditeur (forge.sigb.net, sans compte, licence CeCILL 2.1,
+  SHA-256 épinglé), PHP 8.3 et `mariadb:11.4`, installé et configuré par
+  ses propres formulaires, sans image tierce ; projection UNIMARC du jeu
+  synthétique, statut réservé caché à l'OPAC pour les notices privées,
+  set multicritère des notices publiques, suppressions persistantes. Job
+  `PMB 8.1` de `qualification.yml`, suite `oai_generic` : vert au run
+  49831788948 (le run 49824578313 n'a pas joint la forge, panne
+  d'infrastructure, I-48), ligne du dépôt de PMB ajoutée au générique.
+- Écarts du dépôt, déclarés par le descripteur et prouvés par la suite :
+  `from` et `until` lus à la minute (`window_to_the_minute` : la suite
+  pose ses fenêtres sur des frontières de minute ; la moisson de Silene,
+  `from` seul, relit au plus quelques notices) ; quatre écarts aux XSD
+  (`dcterms:created` dans `oai_dc:dc`, `<notice>` de `pmb_xml_unimarc`
+  sans espace de noms, `setSpec` avant `datestamp` et `<record>` dans
+  ListIdentifiers pour une notice supprimée).
+- Adresse : PMB propose `ws/connector_out.php?source_id=N`, une URL de
+  base avec requête que Silene refuse (OAI-PMH 2.0 §3.1.1) ; le harnais
+  sert le dépôt à `ws/oai/N`, comme une règle de réécriture. Accepter
+  l'adresse par défaut de PMB revient au mainteneur.
+
+### 25.5 Règles
 
 - si plusieurs détections réussissent, proposer un classement de confiance ;
 - si aucune détection ne réussit, permettre un mode manuel ;
-- ne jamais persister les secrets backend en clair dans les journaux.
+- ne jamais persister les secrets backend en clair dans les journaux ;
+- lire le XML des réponses sondées avec `defusedxml`, page coupée
+  comprise : aucune entité de DTD développée, aucune entité ni DTD
+  externe chargée ; une réponse qui en déclare n'est reconnue comme rien.
 
 ---
 

@@ -1,0 +1,2934 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?xml-stylesheet type='text/xsl' href='/opac-tmpl/xslt/OAI.xslt'?><OAI-PMH xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.openarchives.org/OAI/2.0/' xsi:schemaLocation='http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd'><responseDate>2026-12-15T20:17:25Z</responseDate><request resumptionToken='marc21/50///silene-v1-col-a/0/0/21703' verb='ListRecords'>http://127.0.0.1:8080/opac/oai.pl</request><ListRecords><record><header><identifier>KOHA-OAI-TEST:21703</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim'>
+
+  <leader>00588nam a2200217   4500</leader>
+  <controlfield tag='001'>21703</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' ind1=' ' tag='035'>
+    <subfield code='a'>silene-v1-0056</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21703</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1749    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='101' ind1='0'>
+    <subfield code='a'>fre</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='200' ind1='1'>
+    <subfield code='a'>Atlas nautique de Hautegrive n° 56</subfield>
+    <subfield code='f'>Tressan, Eulalie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='210' ind1=' '>
+    <subfield code='d'>1749</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='330'>
+    <subfield code='a'>Notice synthétique 56 : document nautique conservé à Ostrevant.</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='371' ind1='1'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>minéralogie</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>musique</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='608' ind2=' '>
+    <subfield code='a'>PhysicalObject</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Tressan, Eulalie</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='942' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='977' ind1=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='995' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23211</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0056-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+    <subfield code='u'>Vue publique 56</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21704</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00592nam a2200217   4500</leader>
+  <controlfield tag='001'>21704</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield tag='035' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-0057</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='090' ind2=' '>
+    <subfield code='a'>21704</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='100' ind2=' '>
+    <subfield code='a'>20261214d1926    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='101' ind1='0'>
+    <subfield code='a'>lat</subfield>
+  </datafield>
+  <datafield tag='200' ind1='1' ind2=' '>
+    <subfield code='a'>Livre nautique de Marzelle n° 57</subfield>
+    <subfield code='f'>Ivernois, Delphin</subfield>
+  </datafield>
+  <datafield tag='210' ind1=' ' ind2=' '>
+    <subfield code='d'>1926</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='330' ind1=' '>
+    <subfield code='a'>Notice synthétique 57 : document illustré conservé à Hautegrive.</subfield>
+  </datafield>
+  <datafield tag='371' ind1='1' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>agriculture</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>astronomie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='608'>
+    <subfield code='a'>PhysicalObject</subfield>
+  </datafield>
+  <datafield tag='700' ind1=' ' ind2='1'>
+    <subfield code='a'>Ivernois, Delphin</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='942' ind1=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='995' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23212</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0057-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21705</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00613nam a2200229   4500</leader>
+  <controlfield tag='001'>21705</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0058</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='090' ind1=' '>
+    <subfield code='a'>21705</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='100' ind1=' '>
+    <subfield code='a'>20261214d1785    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='0' tag='101'>
+    <subfield code='a'>eng</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='200' ind1='1'>
+    <subfield code='a'>Recueil manuscrit de Pierrefonte n° 58</subfield>
+    <subfield code='f'>Morvillat, Firmin</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='210' ind1=' '>
+    <subfield code='d'>1785</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='330' ind1=' '>
+    <subfield code='a'>Notice synthétique 58 : document musical conservé à Brenneval.</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='371'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>cartographie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>musique</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='608' ind1=' '>
+    <subfield code='a'>Sound</subfield>
+  </datafield>
+  <datafield tag='700' ind1=' ' ind2='1'>
+    <subfield code='a'>Morvillat, Firmin</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='977' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='995' ind1=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23213</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0058-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21706</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00564nam a2200205   4500</leader>
+  <controlfield tag='001'>21706</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield tag='035' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-0059</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='090' ind1=' '>
+    <subfield code='a'>21706</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='100' ind1=' '>
+    <subfield code='a'>20261214d1660    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>lat</subfield>
+  </datafield>
+  <datafield ind1='1' tag='200' ind2=' '>
+    <subfield code='a'>Recueil paroissial de Marzelle n° 59</subfield>
+    <subfield code='f'>Pelissou, Aurèle</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='210' ind1=' '>
+    <subfield code='d'>1660</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='330' ind2=' '>
+    <subfield code='a'>Notice synthétique 59 : document géologique conservé à Brenneval.</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='371' ind1='1'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>liturgie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='608'>
+    <subfield code='a'>MovingImage</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Pelissou, Aurèle</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='977' ind1=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23214</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0059-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21707</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim'>
+
+  <leader>00589nam a2200217   4500</leader>
+  <controlfield tag='001'>21707</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind1=' ' tag='035' ind2=' '>
+    <subfield code='a'>silene-v1-0060</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='090' ind2=' '>
+    <subfield code='a'>21707</subfield>
+  </datafield>
+  <datafield tag='100' ind1=' ' ind2=' '>
+    <subfield code='a'>20261214d1816    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>eng</subfield>
+  </datafield>
+  <datafield ind1='1' tag='200' ind2=' '>
+    <subfield code='a'>Album paroissial de Sorelande n° 60</subfield>
+    <subfield code='f'>Lamarcq, Aurèle</subfield>
+  </datafield>
+  <datafield tag='210' ind1=' ' ind2=' '>
+    <subfield code='d'>1816</subfield>
+  </datafield>
+  <datafield tag='330' ind1=' ' ind2=' '>
+    <subfield code='a'>Notice synthétique 60 : document botanique conservé à Brenneval.</subfield>
+  </datafield>
+  <datafield ind1='1' tag='371' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>cartographie</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>navigation</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='608' ind1=' '>
+    <subfield code='a'>StillImage</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Lamarcq, Aurèle</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='942' ind1=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='977' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23215</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0060-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+    <subfield code='u'>Vue publique 60</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21708</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'>
+
+  <leader>00582nam a2200217   4500</leader>
+  <controlfield tag='001'>21708</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield tag='035' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-0061</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21708</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='100' ind2=' '>
+    <subfield code='a'>20261214d1793    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>fre</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Album botanique de Valbrume n° 61</subfield>
+    <subfield code='f'>Pelissou, Aurèle</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1793</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='330' ind2=' '>
+    <subfield code='a'>Notice synthétique 61 : document ancien conservé à Clairmoutier.</subfield>
+  </datafield>
+  <datafield ind1='1' tag='371' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>agriculture</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>astronomie</subfield>
+  </datafield>
+  <datafield tag='608' ind1=' ' ind2=' '>
+    <subfield code='a'>Text</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='700' ind2='1'>
+    <subfield code='a'>Pelissou, Aurèle</subfield>
+  </datafield>
+  <datafield tag='942' ind1=' ' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='977' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='995' ind1=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23216</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0061-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21709</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'>
+
+  <leader>00615nam a2200229   4500</leader>
+  <controlfield tag='001'>21709</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield tag='035' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-0062</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='090' ind1=' '>
+    <subfield code='a'>21709</subfield>
+  </datafield>
+  <datafield tag='100' ind1=' ' ind2=' '>
+    <subfield code='a'>20261214d1884    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>fre</subfield>
+  </datafield>
+  <datafield tag='200' ind1='1' ind2=' '>
+    <subfield code='a'>Carnet paroissial de Marzelle n° 62</subfield>
+    <subfield code='f'>Sablon, Delphin</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1884</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='330' ind1=' '>
+    <subfield code='a'>Notice synthétique 62 : document colorié conservé à Clairmoutier.</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='371'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>agriculture</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>astronomie</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>navigation</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='608' ind1=' '>
+    <subfield code='a'>StillImage</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Sablon, Delphin</subfield>
+  </datafield>
+  <datafield tag='942' ind1=' ' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='977' ind1=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='995' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23217</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0062-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21710</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00615nam a2200229   4500</leader>
+  <controlfield tag='001'>21710</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield tag='035' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-0063</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21710</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='100' ind2=' '>
+    <subfield code='a'>20261214d1838    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield tag='101' ind1='0' ind2=' '>
+    <subfield code='a'>fre</subfield>
+  </datafield>
+  <datafield ind1='1' tag='200' ind2=' '>
+    <subfield code='a'>Atlas musical de Sorelande n° 63</subfield>
+    <subfield code='f'>Pelissou, Gisèle</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='210' ind1=' '>
+    <subfield code='d'>1838</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='330' ind1=' '>
+    <subfield code='a'>Notice synthétique 63 : document botanique conservé à Marzelle.</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='371'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>agriculture</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>généalogie</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>navigation</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='608' ind1=' '>
+    <subfield code='a'>StillImage</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Pelissou, Gisèle</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='977' ind1=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='995' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23218</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0063-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21711</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00558nam a2200205   4500</leader>
+  <controlfield tag='001'>21711</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0064</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='090' ind1=' '>
+    <subfield code='a'>21711</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1618    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='101' ind1='0'>
+    <subfield code='a'>eng</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='200' ind1='1'>
+    <subfield code='a'>Album paroissial de Sorelande n° 64</subfield>
+    <subfield code='f'>Quérand, Côme</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1618</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='330' ind1=' '>
+    <subfield code='a'>Notice synthétique 64 : document ancien conservé à Pierrefonte.</subfield>
+  </datafield>
+  <datafield ind1='1' tag='371' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>astronomie</subfield>
+  </datafield>
+  <datafield tag='608' ind1=' ' ind2=' '>
+    <subfield code='a'>MovingImage</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Quérand, Côme</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23219</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0064-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+    <subfield code='u'>Vue publique 64</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21712</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00593nam a2200217   4500</leader>
+  <controlfield tag='001'>21712</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0065</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21712</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1716    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield tag='101' ind1='0' ind2=' '>
+    <subfield code='a'>lat</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='200' ind1='1'>
+    <subfield code='a'>Carnet paroissial de Pierrefonte n° 65</subfield>
+    <subfield code='f'>Sablon, Gisèle</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='210' ind2=' '>
+    <subfield code='d'>1716</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='330'>
+    <subfield code='a'>Notice synthétique 65 : document manuscrit conservé à Clairmoutier.</subfield>
+  </datafield>
+  <datafield ind1='1' tag='371' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>botanique</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='608'>
+    <subfield code='a'>MovingImage</subfield>
+  </datafield>
+  <datafield tag='700' ind1=' ' ind2='1'>
+    <subfield code='a'>Sablon, Gisèle</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='942' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='977' ind1=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23220</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0065-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21713</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'>
+
+  <leader>00624nam a2200229   4500</leader>
+  <controlfield tag='001'>21713</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' ind1=' ' tag='035'>
+    <subfield code='a'>silene-v1-0066</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21713</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1817    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='0' tag='101'>
+    <subfield code='a'>lat</subfield>
+  </datafield>
+  <datafield tag='200' ind1='1' ind2=' '>
+    <subfield code='a'>Almanach paroissial de Sorelande n° 66</subfield>
+    <subfield code='f'>Ivernois, Côme</subfield>
+  </datafield>
+  <datafield tag='210' ind1=' ' ind2=' '>
+    <subfield code='d'>1817</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='330' ind1=' '>
+    <subfield code='a'>Notice synthétique 66 : document géologique conservé à Clairmoutier.</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='371' ind1='1'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>astronomie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>minéralogie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='608'>
+    <subfield code='a'>StillImage</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Ivernois, Côme</subfield>
+  </datafield>
+  <datafield tag='942' ind1=' ' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='995' ind1=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23221</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0066-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21714</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00560nam a2200205   4500</leader>
+  <controlfield tag='001'>21714</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0067</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='090'>
+    <subfield code='a'>21714</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1602    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='101' ind1='0'>
+    <subfield code='a'>fre</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Portulan ancien de Pierrefonte n° 67</subfield>
+    <subfield code='f'>Pelissou, Bertille</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='210' ind2=' '>
+    <subfield code='d'>1602</subfield>
+  </datafield>
+  <datafield tag='330' ind1=' ' ind2=' '>
+    <subfield code='a'>Notice synthétique 67 : document musical conservé à Ostrevant.</subfield>
+  </datafield>
+  <datafield tag='371' ind1='1' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>généalogie</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='608' ind2=' '>
+    <subfield code='a'>Sound</subfield>
+  </datafield>
+  <datafield ind2='1' ind1=' ' tag='700'>
+    <subfield code='a'>Pelissou, Bertille</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='977' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23222</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0067-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21715</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00552nam a2200205   4500</leader>
+  <controlfield tag='001'>21715</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0068</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='090' ind2=' '>
+    <subfield code='a'>21715</subfield>
+  </datafield>
+  <datafield tag='100' ind1=' ' ind2=' '>
+    <subfield code='a'>20261214d1799    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='0' tag='101'>
+    <subfield code='a'>oci</subfield>
+  </datafield>
+  <datafield ind1='1' tag='200' ind2=' '>
+    <subfield code='a'>Inventaire colorié de Sorelande n° 68</subfield>
+    <subfield code='f'>Sablon, Côme</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1799</subfield>
+  </datafield>
+  <datafield tag='330' ind1=' ' ind2=' '>
+    <subfield code='a'>Notice synthétique 68 : document illustré conservé à Marzelle.</subfield>
+  </datafield>
+  <datafield ind1='1' tag='371' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>généalogie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='608' ind1=' '>
+    <subfield code='a'>Text</subfield>
+  </datafield>
+  <datafield ind2='1' ind1=' ' tag='700'>
+    <subfield code='a'>Sablon, Côme</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='995' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23223</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0068-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+    <subfield code='u'>Vue publique 68</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21716</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00568nam a2200205   4500</leader>
+  <controlfield tag='001'>21716</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' ind1=' ' tag='035'>
+    <subfield code='a'>silene-v1-0069</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21716</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='100' ind1=' '>
+    <subfield code='a'>20261214d1748    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>lat</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='200' ind1='1'>
+    <subfield code='a'>Carnet paroissial de Ostrevant n° 69</subfield>
+    <subfield code='f'>Lamarcq, Hortense</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='210' ind1=' '>
+    <subfield code='d'>1748</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='330'>
+    <subfield code='a'>Notice synthétique 69 : document musical conservé à Hautegrive.</subfield>
+  </datafield>
+  <datafield tag='371' ind1='1' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='608'>
+    <subfield code='a'>PhysicalObject</subfield>
+  </datafield>
+  <datafield ind2='1' ind1=' ' tag='700'>
+    <subfield code='a'>Lamarcq, Hortense</subfield>
+  </datafield>
+  <datafield tag='942' ind1=' ' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='977' ind1=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23224</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0069-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21717</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim'>
+
+  <leader>00603nam a2200229   4500</leader>
+  <controlfield tag='001'>21717</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind1=' ' tag='035' ind2=' '>
+    <subfield code='a'>silene-v1-0070</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='090' ind2=' '>
+    <subfield code='a'>21717</subfield>
+  </datafield>
+  <datafield tag='100' ind1=' ' ind2=' '>
+    <subfield code='a'>20261214d1859    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>oci</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='200' ind1='1'>
+    <subfield code='a'>Registre nautique de Sorelande n° 70</subfield>
+    <subfield code='f'>Sablon, Côme</subfield>
+  </datafield>
+  <datafield tag='210' ind1=' ' ind2=' '>
+    <subfield code='d'>1859</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='330' ind2=' '>
+    <subfield code='a'>Notice synthétique 70 : document nautique conservé à Pierrefonte.</subfield>
+  </datafield>
+  <datafield ind1='1' tag='371' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>généalogie</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>musique</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>navigation</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='608' ind2=' '>
+    <subfield code='a'>Text</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='700' ind2='1'>
+    <subfield code='a'>Sablon, Côme</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='942' ind1=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield tag='977' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield tag='995' ind1=' ' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23225</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0070-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21718</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00603nam a2200229   4500</leader>
+  <controlfield tag='001'>21718</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' ind1=' ' tag='035'>
+    <subfield code='a'>silene-v1-0071</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21718</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1847    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield tag='101' ind1='0' ind2=' '>
+    <subfield code='a'>fre</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Cahier colorié de Hautegrive n° 71</subfield>
+    <subfield code='f'>Sablon, Eulalie</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='210' ind2=' '>
+    <subfield code='d'>1847</subfield>
+  </datafield>
+  <datafield tag='330' ind1=' ' ind2=' '>
+    <subfield code='a'>Notice synthétique 71 : document musical conservé à Marzelle.</subfield>
+  </datafield>
+  <datafield tag='371' ind1='1' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>astronomie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>liturgie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='608' ind1=' '>
+    <subfield code='a'>Text</subfield>
+  </datafield>
+  <datafield ind2='1' ind1=' ' tag='700'>
+    <subfield code='a'>Sablon, Eulalie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='942' ind1=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='977' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23226</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0071-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21719</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00595nam a2200217   4500</leader>
+  <controlfield tag='001'>21719</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind1=' ' tag='035' ind2=' '>
+    <subfield code='a'>silene-v1-0072</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='090' ind1=' '>
+    <subfield code='a'>21719</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='100' ind2=' '>
+    <subfield code='a'>20261214d1845    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>lat</subfield>
+  </datafield>
+  <datafield tag='200' ind1='1' ind2=' '>
+    <subfield code='a'>Recueil ancien de Sorelande n° 72</subfield>
+    <subfield code='f'>Morvillat, Hortense</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1845</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='330' ind1=' '>
+    <subfield code='a'>Notice synthétique 72 : document illustré conservé à Marzelle.</subfield>
+  </datafield>
+  <datafield ind1='1' tag='371' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>agriculture</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>astronomie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='608' ind1=' '>
+    <subfield code='a'>PhysicalObject</subfield>
+  </datafield>
+  <datafield ind2='1' ind1=' ' tag='700'>
+    <subfield code='a'>Morvillat, Hortense</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='942' ind1=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield tag='995' ind1=' ' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23227</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0072-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+    <subfield code='u'>Vue publique 72</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21720</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00589nam a2200217   4500</leader>
+  <controlfield tag='001'>21720</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0073</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='090' ind2=' '>
+    <subfield code='a'>21720</subfield>
+  </datafield>
+  <datafield tag='100' ind1=' ' ind2=' '>
+    <subfield code='a'>20261214d1889    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='101' ind1='0'>
+    <subfield code='a'>oci</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='200' ind1='1'>
+    <subfield code='a'>Cahier géologique de Sorelande n° 73</subfield>
+    <subfield code='f'>Lamarcq, Eulalie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1889</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='330' ind1=' '>
+    <subfield code='a'>Notice synthétique 73 : document illustré conservé à Sorelande.</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='371' ind1='1'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>musique</subfield>
+  </datafield>
+  <datafield tag='608' ind1=' ' ind2=' '>
+    <subfield code='a'>MovingImage</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Lamarcq, Eulalie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='942' ind1=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='977' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23228</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0073-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21721</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim'>
+
+  <leader>00610nam a2200229   4500</leader>
+  <controlfield tag='001'>21721</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield tag='035' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-0074</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21721</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='100' ind1=' '>
+    <subfield code='a'>20261214d1782    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>oci</subfield>
+  </datafield>
+  <datafield tag='200' ind1='1' ind2=' '>
+    <subfield code='a'>Atlas musical de Ostrevant n° 74</subfield>
+    <subfield code='f'>Quérand, Hortense</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='210' ind1=' '>
+    <subfield code='d'>1782</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='330'>
+    <subfield code='a'>Notice synthétique 74 : document illustré conservé à Hautegrive.</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='371' ind1='1'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>botanique</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>cartographie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>liturgie</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='608' ind2=' '>
+    <subfield code='a'>Sound</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='700' ind2='1'>
+    <subfield code='a'>Quérand, Hortense</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='942' ind1=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='977' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='995' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23229</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0074-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21722</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00615nam a2200229   4500</leader>
+  <controlfield tag='001'>21722</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0075</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21722</subfield>
+  </datafield>
+  <datafield tag='100' ind1=' ' ind2=' '>
+    <subfield code='a'>20261214d1805    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>lat</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='200' ind1='1'>
+    <subfield code='a'>Atlas illustré de Brenneval n° 75</subfield>
+    <subfield code='f'>Quérand, Côme</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='210' ind1=' '>
+    <subfield code='d'>1805</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='330' ind2=' '>
+    <subfield code='a'>Notice synthétique 75 : document musical conservé à Sorelande.</subfield>
+  </datafield>
+  <datafield tag='371' ind1='1' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>astronomie</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>minéralogie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>navigation</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='608' ind1=' '>
+    <subfield code='a'>PhysicalObject</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Quérand, Côme</subfield>
+  </datafield>
+  <datafield tag='942' ind1=' ' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='995' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23230</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0075-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21723</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00580nam a2200217   4500</leader>
+  <controlfield tag='001'>21723</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0076</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='090' ind1=' '>
+    <subfield code='a'>21723</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1780    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='101' ind1='0'>
+    <subfield code='a'>fre</subfield>
+  </datafield>
+  <datafield tag='200' ind1='1' ind2=' '>
+    <subfield code='a'>Album géologique de Valbrume n° 76</subfield>
+    <subfield code='f'>Pelissou, Gisèle</subfield>
+  </datafield>
+  <datafield tag='210' ind1=' ' ind2=' '>
+    <subfield code='d'>1780</subfield>
+  </datafield>
+  <datafield tag='330' ind1=' ' ind2=' '>
+    <subfield code='a'>Notice synthétique 76 : document ancien conservé à Brenneval.</subfield>
+  </datafield>
+  <datafield ind1='1' tag='371' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>liturgie</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>minéralogie</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='608' ind2=' '>
+    <subfield code='a'>Text</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='700' ind2='1'>
+    <subfield code='a'>Pelissou, Gisèle</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='942' ind1=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield tag='995' ind1=' ' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23231</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0076-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+    <subfield code='u'>Vue publique 76</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21724</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'>
+
+  <leader>00613nam a2200229   4500</leader>
+  <controlfield tag='001'>21724</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield tag='035' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-0077</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='090'>
+    <subfield code='a'>21724</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='100' ind2=' '>
+    <subfield code='a'>20261214d1628    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='0' tag='101'>
+    <subfield code='a'>eng</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Portulan paroissial de Brenneval n° 77</subfield>
+    <subfield code='f'>Vaudrel, Eulalie</subfield>
+  </datafield>
+  <datafield tag='210' ind1=' ' ind2=' '>
+    <subfield code='d'>1628</subfield>
+  </datafield>
+  <datafield tag='330' ind1=' ' ind2=' '>
+    <subfield code='a'>Notice synthétique 77 : document ancien conservé à Hautegrive.</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='371'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>botanique</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>musique</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='608' ind1=' '>
+    <subfield code='a'>StillImage</subfield>
+  </datafield>
+  <datafield ind2='1' ind1=' ' tag='700'>
+    <subfield code='a'>Vaudrel, Eulalie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='977' ind1=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='995' ind1=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23232</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0077-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21725</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'>
+
+  <leader>00605nam a2200217   4500</leader>
+  <controlfield tag='001'>21725</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0078</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='090'>
+    <subfield code='a'>21725</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='100' ind1=' '>
+    <subfield code='a'>20261214d1853    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='0' tag='101'>
+    <subfield code='a'>lat</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Almanach botanique de Pierrefonte n° 78</subfield>
+    <subfield code='f'>Morvillat, Bertille</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='210' ind2=' '>
+    <subfield code='d'>1853</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='330' ind2=' '>
+    <subfield code='a'>Notice synthétique 78 : document ancien conservé à Clairmoutier.</subfield>
+  </datafield>
+  <datafield tag='371' ind1='1' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>minéralogie</subfield>
+  </datafield>
+  <datafield tag='608' ind1=' ' ind2=' '>
+    <subfield code='a'>PhysicalObject</subfield>
+  </datafield>
+  <datafield ind2='1' ind1=' ' tag='700'>
+    <subfield code='a'>Morvillat, Bertille</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='942' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23233</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0078-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21726</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim'>
+
+  <leader>00584nam a2200217   4500</leader>
+  <controlfield tag='001'>21726</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield tag='035' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-0079</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21726</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1725    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>oci</subfield>
+  </datafield>
+  <datafield tag='200' ind1='1' ind2=' '>
+    <subfield code='a'>Plan nautique de Sorelande n° 79</subfield>
+    <subfield code='f'>Quérand, Aurèle</subfield>
+  </datafield>
+  <datafield tag='210' ind1=' ' ind2=' '>
+    <subfield code='d'>1725</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='330'>
+    <subfield code='a'>Notice synthétique 79 : document géologique conservé à Sorelande.</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='371' ind1='1'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>astronomie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>cartographie</subfield>
+  </datafield>
+  <datafield tag='608' ind1=' ' ind2=' '>
+    <subfield code='a'>Text</subfield>
+  </datafield>
+  <datafield ind2='1' ind1=' ' tag='700'>
+    <subfield code='a'>Quérand, Aurèle</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='942' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='977' ind1=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='995' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23234</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0079-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21727</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00567nam a2200205   4500</leader>
+  <controlfield tag='001'>21727</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind1=' ' tag='035' ind2=' '>
+    <subfield code='a'>silene-v1-0080</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21727</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='100' ind1=' '>
+    <subfield code='a'>20261214d1651    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>fre</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Atlas nautique de Clairmoutier n° 80</subfield>
+    <subfield code='f'>Quérand, Eulalie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1651</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='330'>
+    <subfield code='a'>Notice synthétique 80 : document annoté conservé à Brenneval.</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='371'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>généalogie</subfield>
+  </datafield>
+  <datafield tag='608' ind1=' ' ind2=' '>
+    <subfield code='a'>PhysicalObject</subfield>
+  </datafield>
+  <datafield ind2='1' ind1=' ' tag='700'>
+    <subfield code='a'>Quérand, Eulalie</subfield>
+  </datafield>
+  <datafield tag='942' ind1=' ' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='977' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='995' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23235</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0080-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+    <subfield code='u'>Vue publique 80</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21728</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'>
+
+  <leader>00565nam a2200205   4500</leader>
+  <controlfield tag='001'>21728</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0081</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='090' ind1=' '>
+    <subfield code='a'>21728</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='100' ind1=' '>
+    <subfield code='a'>20261214d1758    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='101' ind1='0'>
+    <subfield code='a'>lat</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Carnet annoté de Clairmoutier n° 81</subfield>
+    <subfield code='f'>Ivernois, Aurèle</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='210' ind2=' '>
+    <subfield code='d'>1758</subfield>
+  </datafield>
+  <datafield tag='330' ind1=' ' ind2=' '>
+    <subfield code='a'>Notice synthétique 81 : document paroissial conservé à Pierrefonte.</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='371'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>botanique</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='608' ind1=' '>
+    <subfield code='a'>StillImage</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='700' ind2='1'>
+    <subfield code='a'>Ivernois, Aurèle</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='942' ind1=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23236</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0081-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21729</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim'>
+
+  <leader>00596nam a2200217   4500</leader>
+  <controlfield tag='001'>21729</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind1=' ' tag='035' ind2=' '>
+    <subfield code='a'>silene-v1-0082</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21729</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1691    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='0' tag='101'>
+    <subfield code='a'>oci</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Registre botanique de Ostrevant n° 82</subfield>
+    <subfield code='f'>Pelissou, Hortense</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='210' ind1=' '>
+    <subfield code='d'>1691</subfield>
+  </datafield>
+  <datafield tag='330' ind1=' ' ind2=' '>
+    <subfield code='a'>Notice synthétique 82 : document géologique conservé à Sorelande.</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='371' ind1='1'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>généalogie</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>liturgie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='608'>
+    <subfield code='a'>MovingImage</subfield>
+  </datafield>
+  <datafield tag='700' ind1=' ' ind2='1'>
+    <subfield code='a'>Pelissou, Hortense</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='995' ind1=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23237</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0082-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21730</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'>
+
+  <leader>00565nam a2200205   4500</leader>
+  <controlfield tag='001'>21730</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0083</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='090' ind1=' '>
+    <subfield code='a'>21730</subfield>
+  </datafield>
+  <datafield tag='100' ind1=' ' ind2=' '>
+    <subfield code='a'>20261214d1847    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='0' tag='101'>
+    <subfield code='a'>fre</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Almanach géologique de Marzelle n° 83</subfield>
+    <subfield code='f'>Morvillat, Hortense</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1847</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='330'>
+    <subfield code='a'>Notice synthétique 83 : document ancien conservé à Clairmoutier.</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='371' ind1='1'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>minéralogie</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='608' ind2=' '>
+    <subfield code='a'>Text</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Morvillat, Hortense</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='942' ind1=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield tag='977' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23238</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0083-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21731</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00560nam a2200205   4500</leader>
+  <controlfield tag='001'>21731</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' ind1=' ' tag='035'>
+    <subfield code='a'>silene-v1-0084</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21731</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1767    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>fre</subfield>
+  </datafield>
+  <datafield ind1='1' tag='200' ind2=' '>
+    <subfield code='a'>Registre géologique de Sorelande n° 84</subfield>
+    <subfield code='f'>Pelissou, Hortense</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1767</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='330'>
+    <subfield code='a'>Notice synthétique 84 : document botanique conservé à Valbrume.</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='371'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>botanique</subfield>
+  </datafield>
+  <datafield tag='608' ind1=' ' ind2=' '>
+    <subfield code='a'>Text</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Pelissou, Hortense</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='995' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23239</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0084-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+    <subfield code='u'>Vue publique 84</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21732</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim'>
+
+  <leader>00578nam a2200217   4500</leader>
+  <controlfield tag='001'>21732</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield tag='035' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-0085</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='090' ind1=' '>
+    <subfield code='a'>21732</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1854    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='101' ind1='0'>
+    <subfield code='a'>fre</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Plan colorié de Clairmoutier n° 85</subfield>
+    <subfield code='f'>Lamarcq, Delphin</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='210' ind1=' '>
+    <subfield code='d'>1854</subfield>
+  </datafield>
+  <datafield tag='330' ind1=' ' ind2=' '>
+    <subfield code='a'>Notice synthétique 85 : document annoté conservé à Valbrume.</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='371'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>astronomie</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>botanique</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='608' ind1=' '>
+    <subfield code='a'>Sound</subfield>
+  </datafield>
+  <datafield tag='700' ind1=' ' ind2='1'>
+    <subfield code='a'>Lamarcq, Delphin</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='942' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield tag='977' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23240</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0085-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21733</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'>
+
+  <leader>00589nam a2200217   4500</leader>
+  <controlfield tag='001'>21733</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0086</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='090' ind2=' '>
+    <subfield code='a'>21733</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='100' ind2=' '>
+    <subfield code='a'>20261214d1617    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield tag='101' ind1='0' ind2=' '>
+    <subfield code='a'>fre</subfield>
+  </datafield>
+  <datafield tag='200' ind1='1' ind2=' '>
+    <subfield code='a'>Portulan géologique de Marzelle n° 86</subfield>
+    <subfield code='f'>Ivernois, Hortense</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1617</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='330' ind1=' '>
+    <subfield code='a'>Notice synthétique 86 : document manuscrit conservé à Brenneval.</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='371' ind1='1'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>liturgie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='608'>
+    <subfield code='a'>Sound</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Ivernois, Hortense</subfield>
+  </datafield>
+  <datafield tag='942' ind1=' ' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield tag='995' ind1=' ' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23241</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0086-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21734</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim'>
+
+  <leader>00555nam a2200205   4500</leader>
+  <controlfield tag='001'>21734</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' ind1=' ' tag='035'>
+    <subfield code='a'>silene-v1-0087</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21734</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='100' ind2=' '>
+    <subfield code='a'>20261214d1717    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='0' tag='101'>
+    <subfield code='a'>fre</subfield>
+  </datafield>
+  <datafield ind1='1' tag='200' ind2=' '>
+    <subfield code='a'>Plan botanique de Sorelande n° 87</subfield>
+    <subfield code='f'>Quérand, Delphin</subfield>
+  </datafield>
+  <datafield tag='210' ind1=' ' ind2=' '>
+    <subfield code='d'>1717</subfield>
+  </datafield>
+  <datafield tag='330' ind1=' ' ind2=' '>
+    <subfield code='a'>Notice synthétique 87 : document nautique conservé à Hautegrive.</subfield>
+  </datafield>
+  <datafield tag='371' ind1='1' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>astronomie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='608'>
+    <subfield code='a'>Sound</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Quérand, Delphin</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield tag='977' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23242</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0087-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21735</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00621nam a2200229   4500</leader>
+  <controlfield tag='001'>21735</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' ind1=' ' tag='035'>
+    <subfield code='a'>silene-v1-0088</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='090' ind2=' '>
+    <subfield code='a'>21735</subfield>
+  </datafield>
+  <datafield tag='100' ind1=' ' ind2=' '>
+    <subfield code='a'>20261214d1837    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='101' ind1='0'>
+    <subfield code='a'>eng</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Plan paroissial de Brenneval n° 88</subfield>
+    <subfield code='f'>Ivernois, Bertille</subfield>
+  </datafield>
+  <datafield tag='210' ind1=' ' ind2=' '>
+    <subfield code='d'>1837</subfield>
+  </datafield>
+  <datafield tag='330' ind1=' ' ind2=' '>
+    <subfield code='a'>Notice synthétique 88 : document manuscrit conservé à Pierrefonte.</subfield>
+  </datafield>
+  <datafield tag='371' ind1='1' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>botanique</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>minéralogie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>musique</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='608' ind2=' '>
+    <subfield code='a'>PhysicalObject</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='700' ind2='1'>
+    <subfield code='a'>Ivernois, Bertille</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='942' ind1=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23243</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0088-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+    <subfield code='u'>Vue publique 88</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21736</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'>
+
+  <leader>00562nam a2200205   4500</leader>
+  <controlfield tag='001'>21736</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0089</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21736</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1663    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='0' tag='101'>
+    <subfield code='a'>lat</subfield>
+  </datafield>
+  <datafield tag='200' ind1='1' ind2=' '>
+    <subfield code='a'>Album géologique de Ostrevant n° 89</subfield>
+    <subfield code='f'>Quérand, Aurèle</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1663</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='330' ind1=' '>
+    <subfield code='a'>Notice synthétique 89 : document botanique conservé à Valbrume.</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='371'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>astronomie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='608'>
+    <subfield code='a'>StillImage</subfield>
+  </datafield>
+  <datafield tag='700' ind1=' ' ind2='1'>
+    <subfield code='a'>Quérand, Aurèle</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield tag='995' ind1=' ' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23244</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0089-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21737</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim'>
+
+  <leader>00618nam a2200229   4500</leader>
+  <controlfield tag='001'>21737</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' ind1=' ' tag='035'>
+    <subfield code='a'>silene-v1-0090</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21737</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='100' ind2=' '>
+    <subfield code='a'>20261214d1812    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='101' ind1='0'>
+    <subfield code='a'>fre</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Registre botanique de Clairmoutier n° 90</subfield>
+    <subfield code='f'>Tressan, Bertille</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1812</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='330' ind1=' '>
+    <subfield code='a'>Notice synthétique 90 : document colorié conservé à Clairmoutier.</subfield>
+  </datafield>
+  <datafield tag='371' ind1='1' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>astronomie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>liturgie</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>minéralogie</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='608' ind2=' '>
+    <subfield code='a'>Sound</subfield>
+  </datafield>
+  <datafield ind2='1' ind1=' ' tag='700'>
+    <subfield code='a'>Tressan, Bertille</subfield>
+  </datafield>
+  <datafield tag='942' ind1=' ' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield tag='995' ind1=' ' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23245</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0090-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21738</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim'>
+
+  <leader>00592nam a2200217   4500</leader>
+  <controlfield tag='001'>21738</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' ind1=' ' tag='035'>
+    <subfield code='a'>silene-v1-0091</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='090'>
+    <subfield code='a'>21738</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='100' ind2=' '>
+    <subfield code='a'>20261214d1691    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>eng</subfield>
+  </datafield>
+  <datafield ind1='1' tag='200' ind2=' '>
+    <subfield code='a'>Inventaire annoté de Pierrefonte n° 91</subfield>
+    <subfield code='f'>Ivernois, Bertille</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='210' ind1=' '>
+    <subfield code='d'>1691</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='330' ind2=' '>
+    <subfield code='a'>Notice synthétique 91 : document colorié conservé à Clairmoutier.</subfield>
+  </datafield>
+  <datafield tag='371' ind1='1' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>liturgie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='608' ind1=' '>
+    <subfield code='a'>Sound</subfield>
+  </datafield>
+  <datafield tag='700' ind1=' ' ind2='1'>
+    <subfield code='a'>Ivernois, Bertille</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='942' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='977' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='995' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23246</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0091-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21739</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00614nam a2200229   4500</leader>
+  <controlfield tag='001'>21739</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' ind1=' ' tag='035'>
+    <subfield code='a'>silene-v1-0092</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='090' ind2=' '>
+    <subfield code='a'>21739</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1866    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield tag='101' ind1='0' ind2=' '>
+    <subfield code='a'>eng</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='200' ind1='1'>
+    <subfield code='a'>Album paroissial de Hautegrive n° 92</subfield>
+    <subfield code='f'>Sablon, Hortense</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='210' ind1=' '>
+    <subfield code='d'>1866</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='330'>
+    <subfield code='a'>Notice synthétique 92 : document manuscrit conservé à Marzelle.</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='371' ind1='1'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>agriculture</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>cartographie</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='608' ind2=' '>
+    <subfield code='a'>Sound</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='700' ind2='1'>
+    <subfield code='a'>Sablon, Hortense</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='942' ind1=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='977' ind1=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='995' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23247</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0092-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+    <subfield code='u'>Vue publique 92</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21740</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim'>
+
+  <leader>00611nam a2200229   4500</leader>
+  <controlfield tag='001'>21740</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0093</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='090' ind1=' '>
+    <subfield code='a'>21740</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1635    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>oci</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Cahier manuscrit de Valbrume n° 93</subfield>
+    <subfield code='f'>Morvillat, Côme</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1635</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='330'>
+    <subfield code='a'>Notice synthétique 93 : document géologique conservé à Brenneval.</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='371' ind1='1'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>botanique</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>généalogie</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>navigation</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='608' ind2=' '>
+    <subfield code='a'>Sound</subfield>
+  </datafield>
+  <datafield tag='700' ind1=' ' ind2='1'>
+    <subfield code='a'>Morvillat, Côme</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='942' ind1=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='977' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='995' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23248</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0093-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21741</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00613nam a2200229   4500</leader>
+  <controlfield tag='001'>21741</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0094</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='090' ind1=' '>
+    <subfield code='a'>21741</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='100' ind1=' '>
+    <subfield code='a'>20261214d1600    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='0' tag='101'>
+    <subfield code='a'>eng</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='200' ind1='1'>
+    <subfield code='a'>Plan illustré de Valbrume n° 94</subfield>
+    <subfield code='f'>Quérand, Aurèle</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='210' ind2=' '>
+    <subfield code='d'>1600</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='330'>
+    <subfield code='a'>Notice synthétique 94 : document géologique conservé à Brenneval.</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='371'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>astronomie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>généalogie</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>minéralogie</subfield>
+  </datafield>
+  <datafield tag='608' ind1=' ' ind2=' '>
+    <subfield code='a'>Text</subfield>
+  </datafield>
+  <datafield ind2='1' ind1=' ' tag='700'>
+    <subfield code='a'>Quérand, Aurèle</subfield>
+  </datafield>
+  <datafield tag='942' ind1=' ' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='977' ind1=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23249</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0094-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21742</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00618nam a2200229   4500</leader>
+  <controlfield tag='001'>21742</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield tag='035' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-0095</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='090' ind2=' '>
+    <subfield code='a'>21742</subfield>
+  </datafield>
+  <datafield tag='100' ind1=' ' ind2=' '>
+    <subfield code='a'>20261214d1917    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='0' tag='101'>
+    <subfield code='a'>oci</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Cahier manuscrit de Valbrume n° 95</subfield>
+    <subfield code='f'>Morvillat, Gisèle</subfield>
+  </datafield>
+  <datafield tag='210' ind1=' ' ind2=' '>
+    <subfield code='d'>1917</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='330' ind1=' '>
+    <subfield code='a'>Notice synthétique 95 : document ancien conservé à Valbrume.</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='371' ind1='1'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>cartographie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>minéralogie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>navigation</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='608' ind1=' '>
+    <subfield code='a'>MovingImage</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Morvillat, Gisèle</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='942' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='977' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='995' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23250</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0095-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21743</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'>
+
+  <leader>00554nam a2200205   4500</leader>
+  <controlfield tag='001'>21743</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0096</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21743</subfield>
+  </datafield>
+  <datafield tag='100' ind1=' ' ind2=' '>
+    <subfield code='a'>20261214d1906    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>lat</subfield>
+  </datafield>
+  <datafield tag='200' ind1='1' ind2=' '>
+    <subfield code='a'>Registre botanique de Valbrume n° 96</subfield>
+    <subfield code='f'>Pelissou, Aurèle</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1906</subfield>
+  </datafield>
+  <datafield tag='330' ind1=' ' ind2=' '>
+    <subfield code='a'>Notice synthétique 96 : document botanique conservé à Valbrume.</subfield>
+  </datafield>
+  <datafield tag='371' ind1='1' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>musique</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='608' ind2=' '>
+    <subfield code='a'>Sound</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='700' ind2='1'>
+    <subfield code='a'>Pelissou, Aurèle</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield tag='977' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23251</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0096-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+    <subfield code='u'>Vue publique 96</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21744</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00625nam a2200229   4500</leader>
+  <controlfield tag='001'>21744</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0097</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21744</subfield>
+  </datafield>
+  <datafield tag='100' ind1=' ' ind2=' '>
+    <subfield code='a'>20261214d1797    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield tag='101' ind1='0' ind2=' '>
+    <subfield code='a'>eng</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Almanach géologique de Brenneval n° 97</subfield>
+    <subfield code='f'>Pelissou, Delphin</subfield>
+  </datafield>
+  <datafield tag='210' ind1=' ' ind2=' '>
+    <subfield code='d'>1797</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='330' ind1=' '>
+    <subfield code='a'>Notice synthétique 97 : document paroissial conservé à Pierrefonte.</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='371'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>botanique</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>navigation</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='608' ind1=' '>
+    <subfield code='a'>MovingImage</subfield>
+  </datafield>
+  <datafield ind2='1' ind1=' ' tag='700'>
+    <subfield code='a'>Pelissou, Delphin</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='995' ind1=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23252</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0097-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21745</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'>
+
+  <leader>00609nam a2200229   4500</leader>
+  <controlfield tag='001'>21745</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-0098</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='090' ind2=' '>
+    <subfield code='a'>21745</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1716    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='0' tag='101'>
+    <subfield code='a'>lat</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='200' ind1='1'>
+    <subfield code='a'>Portulan botanique de Ostrevant n° 98</subfield>
+    <subfield code='f'>Quérand, Eulalie</subfield>
+  </datafield>
+  <datafield tag='210' ind1=' ' ind2=' '>
+    <subfield code='d'>1716</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='330' ind2=' '>
+    <subfield code='a'>Notice synthétique 98 : document nautique conservé à Ostrevant.</subfield>
+  </datafield>
+  <datafield ind1='1' tag='371' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>agriculture</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>botanique</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>liturgie</subfield>
+  </datafield>
+  <datafield tag='608' ind1=' ' ind2=' '>
+    <subfield code='a'>Text</subfield>
+  </datafield>
+  <datafield tag='700' ind1=' ' ind2='1'>
+    <subfield code='a'>Quérand, Eulalie</subfield>
+  </datafield>
+  <datafield tag='942' ind1=' ' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield tag='995' ind1=' ' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23253</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0098-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21746</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'>
+
+  <leader>00588nam a2200217   4500</leader>
+  <controlfield tag='001'>21746</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield tag='035' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-0099</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21746</subfield>
+  </datafield>
+  <datafield tag='100' ind1=' ' ind2=' '>
+    <subfield code='a'>20261214d1648    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>eng</subfield>
+  </datafield>
+  <datafield ind1='1' tag='200' ind2=' '>
+    <subfield code='a'>Registre manuscrit de Valbrume n° 99</subfield>
+    <subfield code='f'>Sablon, Bertille</subfield>
+  </datafield>
+  <datafield tag='210' ind1=' ' ind2=' '>
+    <subfield code='d'>1648</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='330' ind2=' '>
+    <subfield code='a'>Notice synthétique 99 : document nautique conservé à Hautegrive.</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='371' ind1='1'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>généalogie</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>musique</subfield>
+  </datafield>
+  <datafield tag='608' ind1=' ' ind2=' '>
+    <subfield code='a'>MovingImage</subfield>
+  </datafield>
+  <datafield tag='700' ind1=' ' ind2='1'>
+    <subfield code='a'>Sablon, Bertille</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='942' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield tag='995' ind1=' ' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23254</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0099-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21747</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00586nam a2200217   4500</leader>
+  <controlfield tag='001'>21747</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield tag='035' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-0100</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='090' ind2=' '>
+    <subfield code='a'>21747</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='100' ind2=' '>
+    <subfield code='a'>20261214d1634    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='0' tag='101'>
+    <subfield code='a'>oci</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='200' ind1='1'>
+    <subfield code='a'>Herbier manuscrit de Ostrevant n° 100</subfield>
+    <subfield code='f'>Vaudrel, Gisèle</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1634</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='330'>
+    <subfield code='a'>Notice synthétique 100 : document ancien conservé à Ostrevant.</subfield>
+  </datafield>
+  <datafield ind1='1' tag='371' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='606' ind2=' '>
+    <subfield code='a'>musique</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='608'>
+    <subfield code='a'>StillImage</subfield>
+  </datafield>
+  <datafield tag='700' ind1=' ' ind2='1'>
+    <subfield code='a'>Vaudrel, Gisèle</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='942' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='977' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='995' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23255</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0100-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+    <subfield code='u'>Vue publique 100</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21748</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim'>
+
+  <leader>00593nam a2200217   4500</leader>
+  <controlfield tag='001'>21748</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' ind1=' ' tag='035'>
+    <subfield code='a'>silene-v1-0101</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='090' ind2=' '>
+    <subfield code='a'>21748</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1887    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='101' ind1='0'>
+    <subfield code='a'>lat</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='200'>
+    <subfield code='a'>Album manuscrit de Marzelle n° 101</subfield>
+    <subfield code='f'>Tressan, Aurèle</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='210' ind1=' '>
+    <subfield code='d'>1887</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='330'>
+    <subfield code='a'>Notice synthétique 101 : document paroissial conservé à Brenneval.</subfield>
+  </datafield>
+  <datafield tag='371' ind1='1' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>généalogie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>minéralogie</subfield>
+  </datafield>
+  <datafield tag='608' ind1=' ' ind2=' '>
+    <subfield code='a'>MovingImage</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Tressan, Aurèle</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='942' ind1=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield tag='977' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='995' ind1=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23256</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0101-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21749</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00613nam a2200229   4500</leader>
+  <controlfield tag='001'>21749</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield ind2=' ' ind1=' ' tag='035'>
+    <subfield code='a'>silene-v1-0102</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='090' ind2=' '>
+    <subfield code='a'>21749</subfield>
+  </datafield>
+  <datafield tag='100' ind1=' ' ind2=' '>
+    <subfield code='a'>20261214d1875    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='101' ind1='0'>
+    <subfield code='a'>oci</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='200' ind1='1'>
+    <subfield code='a'>Album géologique de Pierrefonte n° 102</subfield>
+    <subfield code='f'>Vaudrel, Eulalie</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='210' ind1=' '>
+    <subfield code='d'>1875</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='330' ind2=' '>
+    <subfield code='a'>Notice synthétique 102 : document nautique conservé à Brenneval.</subfield>
+  </datafield>
+  <datafield tag='371' ind1='1' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>cartographie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>musique</subfield>
+  </datafield>
+  <datafield tag='608' ind1=' ' ind2=' '>
+    <subfield code='a'>Text</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Vaudrel, Eulalie</subfield>
+  </datafield>
+  <datafield tag='942' ind1=' ' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='977' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23257</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0102-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21750</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00590nam a2200217   4500</leader>
+  <controlfield tag='001'>21750</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield tag='035' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-0103</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='090' ind2=' '>
+    <subfield code='a'>21750</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='100' ind2=' '>
+    <subfield code='a'>20261214d1753    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='0' tag='101'>
+    <subfield code='a'>oci</subfield>
+  </datafield>
+  <datafield tag='200' ind1='1' ind2=' '>
+    <subfield code='a'>Almanach musical de Clairmoutier n° 103</subfield>
+    <subfield code='f'>Quérand, Côme</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='210' ind2=' '>
+    <subfield code='d'>1753</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='330' ind2=' '>
+    <subfield code='a'>Notice synthétique 103 : document botanique conservé à Marzelle.</subfield>
+  </datafield>
+  <datafield tag='371' ind1='1' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>botanique</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='608' ind1=' '>
+    <subfield code='a'>StillImage</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Quérand, Côme</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='942' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield tag='977' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='995' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23258</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0103-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21751</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00613nam a2200229   4500</leader>
+  <controlfield tag='001'>21751</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield tag='035' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-0104</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='090'>
+    <subfield code='a'>21751</subfield>
+  </datafield>
+  <datafield tag='100' ind1=' ' ind2=' '>
+    <subfield code='a'>20261214d1872    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind1='0' tag='101' ind2=' '>
+    <subfield code='a'>lat</subfield>
+  </datafield>
+  <datafield tag='200' ind1='1' ind2=' '>
+    <subfield code='a'>Inventaire botanique de Sorelande n° 104</subfield>
+    <subfield code='f'>Vaudrel, Delphin</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='210'>
+    <subfield code='d'>1872</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='330'>
+    <subfield code='a'>Notice synthétique 104 : document ancien conservé à Pierrefonte.</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='371' ind1='1'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='606' ind1=' ' ind2=' '>
+    <subfield code='a'>astronomie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>minéralogie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>musique</subfield>
+  </datafield>
+  <datafield tag='608' ind1=' ' ind2=' '>
+    <subfield code='a'>Sound</subfield>
+  </datafield>
+  <datafield ind2='1' tag='700' ind1=' '>
+    <subfield code='a'>Vaudrel, Delphin</subfield>
+  </datafield>
+  <datafield tag='942' ind1=' ' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='977' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield tag='995' ind1=' ' ind2=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23259</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0104-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+    <subfield code='u'>Vue publique 104</subfield>
+  </datafield>
+</record></metadata></record><record><header><identifier>KOHA-OAI-TEST:21752</identifier><datestamp>2026-12-15T20:16:29Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00565nam a2200205   4500</leader>
+  <controlfield tag='001'>21752</controlfield>
+  <controlfield tag='005'>20261215201629.0</controlfield>
+  <datafield tag='035' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-0105</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='090' ind2=' '>
+    <subfield code='a'>21752</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='100' ind2=' '>
+    <subfield code='a'>20261214d1895    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='0' tag='101'>
+    <subfield code='a'>eng</subfield>
+  </datafield>
+  <datafield ind1='1' tag='200' ind2=' '>
+    <subfield code='a'>Inventaire illustré de Ostrevant n° 105</subfield>
+    <subfield code='f'>Sablon, Delphin</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='210' ind1=' '>
+    <subfield code='d'>1895</subfield>
+  </datafield>
+  <datafield tag='330' ind1=' ' ind2=' '>
+    <subfield code='a'>Notice synthétique 105 : document nautique conservé à Valbrume.</subfield>
+  </datafield>
+  <datafield ind1='1' tag='371' ind2=' '>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>cartographie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='608'>
+    <subfield code='a'>MovingImage</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='700' ind2='1'>
+    <subfield code='a'>Sablon, Delphin</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='977' ind1=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='995' ind1=' '>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23260</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0105-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record><resumptionToken cursor='100'>marc21/100///silene-v1-col-a/0/0/21753</resumptionToken></ListRecords></OAI-PMH>

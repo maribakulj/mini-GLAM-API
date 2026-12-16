@@ -679,7 +679,7 @@ def test_a_record_outside_the_published_scope_lends_nothing_to_the_proposal(
     assert response.status_code == 200, response.text
     body = response.json()
     assert CANARY not in response.text
-    assert body["profile"] is None  # oai-dc-v1 is not shipped yet: heuristics only
+    assert body["profile"] == "oai-dc-v1"  # shipped by lot L5-c
     assert [p["status"] for p in body["preview"]] == ["ok", "excluded"]
     assert body["preview"][1]["before"] is None
     assert body["validation"]["excluded"] == 1

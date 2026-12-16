@@ -110,14 +110,39 @@ EN: dict[str, str] = {
         "Silene will read its public items and their public values only: never a private "
         "item or value, never a media file, never anything behind a password."
     ),
+    "assistant.found.koha": (
+        "We recognised Koha {version}: Silene reads its OAI-PMH server, in MARCXML."
+    ),
+    "assistant.found.koha.reads": (
+        "This version serves over OAI-PMH only what its OPAC shows: a record hidden from the "
+        "OPAC (942$n, or every item hidden by the OpacHiddenItems rules) is left out. Silene "
+        "never reads items (952, 995) or local fields (9XX), and checks the version again "
+        "before each copy. A change of the OpacHiddenItems rules does not change the records: "
+        "Silene sees it at its next full synchronisation, within 24 hours."
+    ),
+    "assistant.found.koha.flavour": "MARC flavour of this catalogue",
+    "assistant.found.koha.flavour.proposed": (
+        "Its first records are in {flavour}: confirm it, or choose the other one."
+    ),
+    "assistant.found.koha.flavour.unknown": (
+        "Its first records do not say: choose the flavour this catalogue uses."
+    ),
+    "assistant.found.koha.flavour.marc21": "MARC 21",
+    "assistant.found.koha.flavour.unimarc": "UNIMARC",
     "assistant.found.oai": "We recognised an OAI-PMH catalogue: Silene reads it in generic mode.",
     "assistant.found.oai.reads": (
         "In generic mode, Silene reads what the catalogue serves to everyone, without a "
         "password. It cannot tell an internal record from a public one by itself: you say "
-        "that what it serves is public."
+        "that what it serves is public. Some library systems serve over OAI-PMH records "
+        "their OPAC hides, for example Koha before 25.11.05. Others serve more to the "
+        "addresses they trust (CollectiveAccess: privileged_networks): Silene's must not be "
+        "one of them."
     ),
     "assistant.found.oai.acknowledge": (
-        "What this catalogue serves without a password is public and may be published."
+        "What this catalogue serves without a password is public and may be published. "
+        "Some library systems serve over OAI-PMH records their OPAC hides, for example "
+        "Koha before 25.11.05: I checked that this one does not, and that Silene's address "
+        "is not among the addresses it trusts (CollectiveAccess: privileged_networks)."
     ),
     "assistant.found.next": "Continue with this source",
     "assistant.found.expert": (
@@ -126,6 +151,15 @@ EN: dict[str, str] = {
         "for a read-only access."
     ),
     "assistant.found.expert.link": "Open the expert configuration",
+    "assistant.found.expert_sru": (
+        "This address answers the SRU protocol (version {version}). SRU knows neither public "
+        "nor private: Silene publishes every record it answers anonymously, so an SRU source "
+        "is set up on the expert Data imports page, one database at a time, with an explicit "
+        "acknowledgement. Some servers answer what the catalogue hides (Koha's Zebra "
+        "serves suppressed records and internal item notes, bug 42952): if the catalogue "
+        "has an OAI-PMH provider, prefer it (for Koha, 25.11.05 or later)."
+    ),
+    "assistant.found.expert_sru.link": "Open the Data imports page",
     "assistant.found.sheet.unknown": (
         "Silene does not recognise the software at this address. The support sheet says "
         "what to ask the person who runs it."
@@ -142,6 +176,16 @@ EN: dict[str, str] = {
         "Silene recognises this software, but this assistant does not read it yet. The "
         "support sheet says what to ask for."
     ),
+    "assistant.found.sheet.unsafe_version": (
+        "This Koha version serves over OAI-PMH records its OPAC hides (Koha bug 37713): "
+        "Silene does not read it. Koha 25.11.05 or later leaves them out; the support sheet "
+        "says what to ask for."
+    ),
+    "assistant.found.sheet.version_unknown": (
+        "Silene recognises Koha here, but cannot read its version: some versions serve over "
+        "OAI-PMH records the OPAC hides, so Silene does not read it. The support sheet says "
+        "what to ask for."
+    ),
     "assistant.found.sheet.link": "Prepare the support sheet",
     # Support sheet (INS-13)
     "assistant.sheet.title": "Support sheet",
@@ -157,6 +201,17 @@ EN: dict[str, str] = {
     ),
     "assistant.sheet.reason.not_supported": "The simple assistant does not read this software yet.",
     "assistant.sheet.reason.expert": "This search engine is set up in the expert configuration.",
+    "assistant.sheet.reason.expert_sru": (
+        "An SRU source is set up on the expert Data imports page, with an acknowledgement."
+    ),
+    "assistant.sheet.reason.unsafe_version": (
+        "This version serves over OAI-PMH records its OPAC hides: update to a version that "
+        "does not (for Koha, 25.11.05 or later)."
+    ),
+    "assistant.sheet.reason.version_unknown": (
+        "The version cannot be read at this address: Silene does not read a catalogue whose "
+        "version may serve hidden records."
+    ),
     "assistant.sheet.address": "Address tried",
     "assistant.sheet.software": "Software recognised",
     "assistant.sheet.version": "Probable version",
@@ -167,7 +222,19 @@ EN: dict[str, str] = {
         "The OAI-PMH interface of the software (Dublin Core records), open to everyone "
         "for the public records."
     ),
+    "assistant.sheet.interface.koha": (
+        "Koha's OAI-PMH server, Koha 25.11.05 or later (earlier versions serve over OAI-PMH "
+        "the records hidden from the OPAC, bug 37713). In the staff interface: "
+        "Administration, System preferences, Web services: set OAI-PMH to Enable and "
+        "OAI-PMH:DeletedRecord to persistent, then send back the address "
+        "https://<your OPAC>/cgi-bin/koha/oai.pl. Not SRU (Zebra): it serves the records "
+        "hidden from the OPAC and the non-public item notes (bug 42952)."
+    ),
     "assistant.sheet.interface.rest_json": "The public REST API of the software.",
+    "assistant.sheet.interface.graphql": (
+        "The GraphQL services of the software, read with a dedicated account whose role "
+        "only searches."
+    ),
     "assistant.sheet.interface.sru": "The SRU interface of the software, open for reading.",
     "assistant.sheet.interface.es_rest": (
         "The REST API of the search engine, reachable from the computer where Silene runs."
@@ -505,16 +572,43 @@ FR: dict[str, str] = {
         "contenu ou une valeur privés, jamais un fichier média, jamais rien derrière un "
         "mot de passe."
     ),
+    "assistant.found.koha": (
+        "Nous avons reconnu Koha {version} : Silene lit son entrepôt OAI-PMH, en MARCXML."
+    ),
+    "assistant.found.koha.reads": (
+        "Cette version ne sert en OAI-PMH que ce que son OPAC montre : une notice masquée à "
+        "l'OPAC (942$n, ou tous ses exemplaires masqués par les règles OpacHiddenItems) est "
+        "laissée de côté. Silene ne lit jamais les exemplaires (952, 995) ni les champs "
+        "locaux (9XX), et vérifie de nouveau la version avant chaque copie. Un changement des "
+        "règles OpacHiddenItems ne modifie pas les notices : Silene le voit à sa prochaine "
+        "synchronisation complète, dans les 24 heures."
+    ),
+    "assistant.found.koha.flavour": "Variante MARC de ce catalogue",
+    "assistant.found.koha.flavour.proposed": (
+        "Ses premières notices sont en {flavour} : confirmez-le, ou choisissez l'autre."
+    ),
+    "assistant.found.koha.flavour.unknown": (
+        "Ses premières notices ne le disent pas : choisissez la variante de ce catalogue."
+    ),
+    "assistant.found.koha.flavour.marc21": "MARC 21",
+    "assistant.found.koha.flavour.unimarc": "UNIMARC",
     "assistant.found.oai": (
         "Nous avons reconnu un catalogue OAI-PMH : Silene le lit en mode générique."
     ),
     "assistant.found.oai.reads": (
         "En mode générique, Silene lit ce que le catalogue sert à tout le monde, sans mot "
         "de passe. Il ne sait pas distinguer seul une notice interne d'une notice "
-        "publique : c'est vous qui dites que ce qu'il sert est public."
+        "publique : c'est vous qui dites que ce qu'il sert est public. Certains SIGB "
+        "servent en OAI les notices masquées à l'OPAC, par exemple Koha avant 25.11.05. "
+        "D'autres servent davantage aux adresses en qui ils ont confiance (CollectiveAccess : "
+        "privileged_networks) : celle de Silene ne doit pas en faire partie."
     ),
     "assistant.found.oai.acknowledge": (
-        "Ce que ce catalogue sert sans mot de passe est public et peut être publié."
+        "Ce que ce catalogue sert sans mot de passe est public et peut être publié. "
+        "Certains SIGB servent en OAI les notices masquées à l'OPAC, par exemple Koha "
+        "avant 25.11.05 : j'ai vérifié que ce n'est pas le cas de celui-ci, et que l'adresse "
+        "de Silene ne fait pas partie de celles en qui il a confiance (CollectiveAccess : "
+        "privileged_networks)."
     ),
     "assistant.found.next": "Continuer avec cette source",
     "assistant.found.expert": (
@@ -523,6 +617,16 @@ FR: dict[str, str] = {
         "peut vous aider à demander un accès en lecture seule."
     ),
     "assistant.found.expert.link": "Ouvrir la configuration experte",
+    "assistant.found.expert_sru": (
+        "Cette adresse répond au protocole SRU (version {version}). SRU ne connaît ni public "
+        "ni privé : Silene publie chaque notice qu'il répond anonymement, donc une source SRU "
+        "se règle dans la page experte Imports de données, une base à la fois, avec une "
+        "confirmation explicite. Certains serveurs répondent ce que le catalogue masque "
+        "(le Zebra de Koha sert les notices supprimées et les notes internes d'exemplaire, "
+        "bogue 42952) : si le catalogue a un entrepôt OAI-PMH, préférez-le (pour Koha, "
+        "25.11.05 ou plus)."
+    ),
+    "assistant.found.expert_sru.link": "Ouvrir la page Imports de données",
     "assistant.found.sheet.unknown": (
         "Silene ne reconnaît pas le logiciel à cette adresse. La fiche d'assistance dit "
         "quoi demander à la personne qui le gère."
@@ -537,6 +641,16 @@ FR: dict[str, str] = {
     ),
     "assistant.found.sheet.not_supported": (
         "Silene reconnaît ce logiciel, mais cet assistant ne le lit pas encore. La fiche "
+        "d'assistance dit quoi demander."
+    ),
+    "assistant.found.sheet.unsafe_version": (
+        "Cette version de Koha sert en OAI-PMH des notices que son OPAC masque (bogue Koha "
+        "37713) : Silene ne la lit pas. Koha 25.11.05 ou plus les laisse de côté ; la fiche "
+        "d'assistance dit quoi demander."
+    ),
+    "assistant.found.sheet.version_unknown": (
+        "Silene reconnaît Koha ici, mais ne lit pas sa version : certaines versions servent "
+        "en OAI-PMH des notices que l'OPAC masque, donc Silene ne la lit pas. La fiche "
         "d'assistance dit quoi demander."
     ),
     "assistant.found.sheet.link": "Préparer la fiche d'assistance",
@@ -556,6 +670,17 @@ FR: dict[str, str] = {
     "assistant.sheet.reason.expert": (
         "Ce moteur de recherche se règle dans la configuration experte."
     ),
+    "assistant.sheet.reason.expert_sru": (
+        "Une source SRU se règle dans la page experte Imports de données, avec une confirmation."
+    ),
+    "assistant.sheet.reason.unsafe_version": (
+        "Cette version sert en OAI-PMH des notices que son OPAC masque : passez à une version "
+        "qui ne le fait pas (pour Koha, 25.11.05 ou plus)."
+    ),
+    "assistant.sheet.reason.version_unknown": (
+        "La version ne se lit pas à cette adresse : Silene ne lit pas un catalogue dont la "
+        "version peut servir des notices masquées."
+    ),
     "assistant.sheet.address": "Adresse essayée",
     "assistant.sheet.software": "Logiciel reconnu",
     "assistant.sheet.version": "Version probable",
@@ -566,7 +691,19 @@ FR: dict[str, str] = {
         "L'interface OAI-PMH du logiciel (notices Dublin Core), ouverte à tous pour les "
         "notices publiques."
     ),
+    "assistant.sheet.interface.koha": (
+        "Le serveur OAI-PMH de Koha, Koha 25.11.05 ou plus (les versions antérieures "
+        "servent en OAI les notices masquées à l'OPAC, bogue 37713). Dans l'interface "
+        "professionnelle : Administration, Préférences système, Services web : mettre "
+        "OAI-PMH à Activer et OAI-PMH:DeletedRecord à persistent, puis renvoyer "
+        "l'adresse https://<votre OPAC>/cgi-bin/koha/oai.pl. Pas le SRU (Zebra) : il sert "
+        "les notices masquées à l'OPAC et les notes internes d'exemplaire (bogue 42952)."
+    ),
     "assistant.sheet.interface.rest_json": "L'API REST publique du logiciel.",
+    "assistant.sheet.interface.graphql": (
+        "Les services GraphQL du logiciel, lus avec un compte dédié dont le rôle ne fait que "
+        "chercher."
+    ),
     "assistant.sheet.interface.sru": "L'interface SRU du logiciel, ouverte en lecture.",
     "assistant.sheet.interface.es_rest": (
         "L'API REST du moteur de recherche, joignable depuis l'ordinateur où Silene fonctionne."

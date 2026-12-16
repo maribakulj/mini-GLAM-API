@@ -19,7 +19,29 @@ def _versions(entry: RegistryEntry) -> str:
     tested = entry.qualification.tested_versions
     if not tested:
         return "—"
-    return "<br>".join(f"{t.exact} ({t.qualified_on.isoformat()})" for t in tested)
+    return "<br>".join(
+        f"{t.exact}{f' {_VARIANTS[t.variant]}' if t.variant else ''} ({t.qualified_on.isoformat()})"
+        for t in tested
+    )
+
+
+_VARIANTS = {"marc21": "MARC 21", "unimarc": "UNIMARC"}
+
+
+def _refused(entry: RegistryEntry) -> str:
+    """Versions refused whatever the connector (decision I-42)."""
+    ranges = entry.unsafe_ranges
+    if not ranges:
+        return "—"
+    shown = [
+        (
+            f"v < {r.maximum_exclusive}"
+            if r.minimum == "0"
+            else f"{r.minimum} ≤ v < {r.maximum_exclusive}"
+        )
+        for r in ranges
+    ]
+    return "<br>".join(shown) + "<br>unknown version"
 
 
 def _ranges(entry: RegistryEntry) -> str:
@@ -42,15 +64,20 @@ def render() -> str:
         "is *qualified* only when the real software ran in CI against Silene's",
         "synthetic dataset; a *supported range* is closed and justified (CON-01).",
         "",
+        "A *refused* version is never published, whatever the connector chosen:",
+        "the software is known to serve there what its public interface hides,",
+        "and an unreadable version cannot exclude it (decision I-42).",
+        "",
         "| Source | Category | Status | Qualified versions | Supported ranges"
-        " | Interface (modes) | Visibility |",
-        "|---|---|---|---|---|---|---|",
+        " | Refused versions | Interface (modes) | Visibility |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for e in entries:
         interfaces = "; ".join(f"{i.protocol} ({'/'.join(i.modes)})" for i in e.interfaces)
         lines.append(
             f"| {_cell(e.label)} | {e.category} | {_STATUS[e.qualification.status]} | "
-            f"{_versions(e)} | {_ranges(e)} | {_cell(interfaces)} | {e.visibility.strategy} |"
+            f"{_versions(e)} | {_ranges(e)} | {_refused(e)} | {_cell(interfaces)} | "
+            f"{e.visibility.strategy} |"
         )
     lines += ["", "## Details", ""]
     for e in entries:
@@ -67,9 +94,24 @@ def render() -> str:
             " Unknown visibility blocks publication.",
             f"- **Synchronisation and deletions:** {_cell(e.sync_and_deletions)}",
         ]
+        for r in e.unsafe_ranges:
+            lines.append(
+                f"- **Refused:** {r.minimum} ≤ v < {r.maximum_exclusive} — {_cell(r.reason)} "
+                f"({r.reference}). {_cell(r.fix)} No fallback, no acknowledgement."
+            )
+        if e.unsafe_ranges:
+            lines.append(
+                "- **Refused:** a version that cannot be read (no fallback, no acknowledgement)."
+            )
         if e.fallback:
-            lines.append(f"- **When not eligible:** falls back to `{e.fallback}`.")
+            lines.append(
+                f"- **When not eligible:** falls back to `{e.fallback}`"
+                + (", except in a refused version." if e.unsafe_ranges else ".")
+            )
         for t in q.tested_versions:
-            lines.append(f"- **Qualified:** {t.exact} on {t.qualified_on} — {t.ci}; {t.dataset}.")
+            flavour = f" ({_VARIANTS[t.variant]})" if t.variant else ""
+            lines.append(
+                f"- **Qualified:** {t.exact}{flavour} on {t.qualified_on} — {t.ci}; {t.dataset}."
+            )
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"

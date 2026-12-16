@@ -8,6 +8,8 @@ Nothing is published, and no collection is (I-37, INS-05): screen 2
 lists them. One ``import_sources`` row is declared.
 
 * Omeka S: its anonymous API (lot L4-b), detected first;
+* Koha: its OAI-PMH server in MARCXML (lot L5-d), its version proven and
+  its MARC flavour confirmed by the operator (I-42, I-46);
 * OAI-PMH: the anonymous surface of the repository, confirmed by the
   operator in generic mode (I-6);
 * a file (CSV, Dublin Core XML): its content, which the operator says is
@@ -35,8 +37,11 @@ from app.publication.models import SERVING_STATUSES
 
 OMEKA_KIND = "omeka_s"
 OAI_KIND = "oaipmh"
+KOHA_KIND = "koha"
 FILE_KINDS: dict[str, str] = {"csv": "csv_file", "dc_xml": "dc_xml_file"}
-KINDS = frozenset({OMEKA_KIND, OAI_KIND, *FILE_KINDS.values()})
+KINDS = frozenset({OMEKA_KIND, OAI_KIND, KOHA_KIND, *FILE_KINDS.values()})
+# The path screen 1 found, and the kind of source it declares.
+ROUTE_KINDS: dict[str, str] = {"omeka": OMEKA_KIND, "oai": OAI_KIND, "koha": KOHA_KIND}
 
 # How Silene knows what it reads is public (decision I-6).
 EVIDENCE: dict[str, str] = {
@@ -46,7 +51,17 @@ EVIDENCE: dict[str, str] = {
     ),
     OAI_KIND: (
         "OAI-PMH repository read anonymously by Silene in generic mode; the operator "
-        "confirmed in the assistant that what it serves without a password is public (I-6)"
+        "confirmed in the assistant that what it serves without a password is public, "
+        "knowing that some library systems serve hidden records over OAI-PMH, for example "
+        "Koha before 25.11.05, and that Silene's address is not among those the repository "
+        "trusts (CollectiveAccess: privileged_networks) (I-6, I-42, I-45)"
+    ),
+    KOHA_KIND: (
+        "Koha OAI-PMH server read anonymously by Silene in MARCXML, its version proven "
+        "before each synchronisation: since 25.11.05 Koha leaves out of OAI-PMH the records "
+        "its OPAC hides (942$n, OpacHiddenItems; bug 37713); a version that does not is "
+        "never read (I-42). Items and local fields are never read (I-46); a change of the "
+        "OpacHiddenItems rules is seen at the next full synchronisation (I-44)"
     ),
     "file": (
         "File given by an administrator of Silene, who confirmed in the assistant that every "
@@ -143,7 +158,7 @@ def evidence_for(kind: str) -> str:
     return EVIDENCE.get(kind, EVIDENCE["file"])
 
 
-def prepared(live: AppConfig, kind: str) -> AppConfig:
+def prepared(live: AppConfig, kind: str, variant: str | None = None) -> AppConfig:
     """``live`` in mirror mode, unpublished, the source's surface as the public scope.
 
     The registry's mapping profile is the starting mapping; nothing is
@@ -152,7 +167,7 @@ def prepared(live: AppConfig, kind: str) -> AppConfig:
     """
     from app.mapping.service import mapping_profile
 
-    _profile, rules = mapping_profile(kind)
+    _profile, rules = mapping_profile(kind, variant)
     payload = live.model_dump(mode="python")
     payload["backend"] = BackendConfig(type="mirror").model_dump(mode="python")
     payload["query_fields"] = QueryFieldsConfig().model_dump(mode="python")
@@ -187,7 +202,13 @@ def _refuse_acknowledgement(acknowledged: bool) -> None:
 
 
 def _declare(
-    kind: str, *, url: str | None, label: str, existing: Any | None, key_id: str | None
+    kind: str,
+    *,
+    url: str | None,
+    label: str,
+    existing: Any | None,
+    key_id: str | None,
+    flavour: str | None = None,
 ) -> Any:
     """Prepare the configuration (first use) and declare the source; the source."""
     from app.config.revisions import RevisionNote
@@ -204,7 +225,7 @@ def _declare(
             status_code=409,
         )
     apply_config(
-        prepared(live, kind),
+        prepared(live, kind, flavour),
         base=live,
         note=RevisionNote(reason=f"assistant: {kind} source declared", key_id=key_id),
     )
@@ -214,17 +235,50 @@ def _declare(
         label=label[:128],
         kind=kind,
         url=url,
-        metadata_prefix="oai_dc" if kind == OAI_KIND else None,
+        metadata_prefix={OAI_KIND: "oai_dc", KOHA_KIND: flavour}.get(kind),
         set_spec=None,
     )
 
 
-def connect(found: Found, *, acknowledged: bool = False, key_id: str | None = None) -> Any:
-    """Declare the source ``found`` names (Omeka S or OAI-PMH); the source.
+def _confirmed_flavour(flavour: str | None, existing: Any | None) -> str:
+    """The MARC flavour the operator confirmed for a Koha source (I-46).
+
+    A source already declared keeps its flavour: its mapping was prepared
+    for it. Reading the catalogue in the other one starts again from
+    another source (``409 marc_flavour_mismatch``).
+    """
+    from app.sync.koha import FLAVOURS
+
+    if flavour not in FLAVOURS:
+        raise AppError(
+            "invalid_parameter",
+            "Confirm the MARC flavour of this catalogue (MARC 21 or UNIMARC)",
+            {"field": "flavour"},
+            status_code=400,
+        )
+    if existing is not None and existing.metadata_prefix != flavour:
+        raise AppError(
+            "marc_flavour_mismatch",
+            f"This Koha source is read in {existing.metadata_prefix}: start again with "
+            "another source to read it in the other flavour",
+            {"scope": "koha", "declared": existing.metadata_prefix, "records": flavour},
+            status_code=409,
+        )
+    return flavour
+
+
+def connect(
+    found: Found,
+    *,
+    acknowledged: bool = False,
+    key_id: str | None = None,
+    flavour: str | None = None,
+) -> Any:
+    """Declare the source ``found`` names (Omeka S, Koha or OAI-PMH); the source.
 
     Coming back with the same address resumes the source as it stands.
     """
-    kind = {"omeka": OMEKA_KIND, "oai": OAI_KIND}.get(found.route)
+    kind = ROUTE_KINDS.get(found.route)
     if kind is None:
         raise AppError(
             "source_not_recognised",
@@ -246,11 +300,21 @@ def connect(found: Found, *, acknowledged: bool = False, key_id: str | None = No
             None,
         )
         _refuse_others(_others(keep=existing.id if existing is not None else None))
+        confirmed = _confirmed_flavour(flavour, existing) if kind == KOHA_KIND else None
         if kind == OMEKA_KIND:
             label = f"Omeka S {found.version}" if found.version else "Omeka S"
+        elif kind == KOHA_KIND:
+            label = f"Koha {found.version}"
         else:
             label = f"OAI-PMH {found.address}"
-        return _declare(kind, url=found.address, label=label, existing=existing, key_id=key_id)
+        return _declare(
+            kind,
+            url=found.address,
+            label=label,
+            existing=existing,
+            key_id=key_id,
+            flavour=confirmed,
+        )
 
 
 # ---------------------------------------------------------------------------

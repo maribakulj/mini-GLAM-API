@@ -657,7 +657,9 @@ ROUTED = {
     "solr-9.11-system-info.json": ("expert", None),
     "solr-10.1-system-info.json": ("expert", None),
     "solr-8.11-system-info.json": ("expert", None),
-    "sru-1.2-explain.xml": ("sheet", "not_supported"),
+    # Mirror only, with an acknowledgement: the expert imports page (I-40).
+    "sru-1.2-explain.xml": ("expert", None),
+    "sru-zebra-2.2.7-explain.xml": ("expert", None),
 }
 
 
@@ -774,8 +776,10 @@ def test_the_sheet_names_the_registry_interface_and_access() -> None:
     koha = sheet.build(
         Found("https://k.example.org", "sheet", "koha", "probable", None, "not_supported")
     )
-    assert koha.interface_key == "assistant.sheet.interface.oai_pmh"
-    assert koha.access_key == "assistant.sheet.access.anonymous_preferred"
+    # Koha's own text: how to enable OAI-PMH, and why not SRU (L5-e, I-41).
+    assert koha.interface_key == "assistant.sheet.interface.koha"
+    # Koha is read anonymously only, never with an account (L5-d).
+    assert koha.access_key == "assistant.sheet.access.anonymous_only"
     solr = sheet.build(Found("https://s.example.org", "expert", "solr", "confirmed", "9.11.0"))
     assert solr.access_key == "assistant.sheet.access.basic_or_bearer"
     assert solr.reason == "expert"

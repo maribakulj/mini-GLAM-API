@@ -35,24 +35,47 @@ from app.publication.models import FieldUsage
 from app.schemas.record import Record
 
 # The registry entry describing each pulled source kind.
-_REGISTRY_BY_KIND = {"omeka_s": "omeka-s", "oaipmh": "oai-pmh"}
+_REGISTRY_BY_KIND = {
+    "omeka_s": "omeka-s",
+    "oaipmh": "oai-pmh",
+    "sru": "sru",
+    "koha": "koha",
+    "atom": "atom",
+    "collectiveaccess": "collectiveaccess",
+}
 
 
-def mapping_profile(kind: str) -> tuple[str | None, dict[str, FieldMapping]]:
+def mapping_profile(
+    kind: str, variant: str | None = None
+) -> tuple[str | None, dict[str, FieldMapping]]:
     """``(profile id, rules)`` of the registry profile for ``kind``; ``(None, {})``.
 
-    A profile the registry names but Silene does not ship yet (``oai-dc-v1``)
-    gives nothing: heuristics alone then propose.
+    ``variant`` is the source's MARC flavour where the registry names a
+    profile per flavour (Koha, I-46). A profile the registry names but
+    Silene does not ship gives nothing: heuristics alone then propose.
     """
     from app.connectors.registry import load_mapping_profile, load_registry
 
     entry = load_registry().get(_REGISTRY_BY_KIND.get(kind, ""))
-    if entry is None or entry.mapping_profile is None:
+    if entry is None:
+        return None, {}
+    profile_id = entry.mapping_profile
+    for name, flavour_profile in entry.variant_mapping_profiles.items():
+        if name == variant:
+            profile_id = flavour_profile
+    if profile_id is None:
         return None, {}
     try:
-        return entry.mapping_profile, load_mapping_profile(entry.mapping_profile)
+        return profile_id, load_mapping_profile(profile_id)
     except KeyError:
         return None, {}
+
+
+def source_variant(kind: str, params: dict[str, Any]) -> str | None:
+    """The MARC flavour a source is read in, where its profile depends on it."""
+    if kind == "koha":
+        return str(params.get("marc_flavor") or "") or None
+    return None
 
 
 def propose_for_source(
@@ -62,14 +85,14 @@ def propose_for_source(
     sample = sample_source(kind, params, limit)
     docs = in_scope(sample, live)
     profiles = profile_documents(docs)
-    profile_id, rules = mapping_profile(kind)
+    profile_id, rules = mapping_profile(kind, source_variant(kind, params))
     items = propose(profiles, len(docs), profile_id=profile_id, profile_rules=rules)
     for item in items:
         item["displayed"] = live.publication.displays(item["public_field"])
     # The preview shows every proposed field, as if approved (candidate only).
     candidate = candidate_config(live, proposed_mapping(items), display_all=True)
     validation, preview = evaluate(sample, candidate, profiles)
-    return {
+    result: dict[str, Any] = {
         "source_id": source_id,
         "kind": kind,
         "profile": profile_id,
@@ -79,6 +102,15 @@ def propose_for_source(
         "validation": validation,
         "preview": preview,
     }
+    if kind == "koha":
+        from app.sync.koha import propose_flavour
+
+        # The flavour the records show, for the operator to confirm (I-46).
+        result["marc_flavour"] = {
+            "confirmed": source_variant(kind, params),
+            "proposed": propose_flavour([doc for _rid, doc in sample.records]),
+        }
+    return result
 
 
 def _invalid(message: str, problems: list[str]) -> AppError:

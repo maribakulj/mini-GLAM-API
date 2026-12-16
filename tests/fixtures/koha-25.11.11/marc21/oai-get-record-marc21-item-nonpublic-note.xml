@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?xml-stylesheet type='text/xsl' href='/opac-tmpl/xslt/OAI.xslt'?><OAI-PMH xsi:schemaLocation='http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.openarchives.org/OAI/2.0/'><responseDate>2026-12-15T20:16:18Z</responseDate><request metadataPrefix='marc21' identifier='KOHA-OAI-TEST:659' verb='GetRecord'>http://127.0.0.1:8080/opac/oai.pl</request><GetRecord><record><header><identifier>KOHA-OAI-TEST:659</identifier><datestamp>2026-12-15T20:16:00Z</datestamp><setSpec>silene-v1-col-b</setSpec></header><metadata><record xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.loc.gov/MARC21/slim' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00551nam a2200217 a 4500</leader>
+  <controlfield tag='001'>silene-v1-0221</controlfield>
+  <controlfield tag='005'>20261215201600.0</controlfield>
+  <datafield ind2=' ' ind1=' ' tag='035'>
+    <subfield code='a'>silene-v1-0221</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='041'>
+    <subfield code='a'>oci</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='100'>
+    <subfield code='a'>Lamarcq, Firmin</subfield>
+  </datafield>
+  <datafield ind1='1' ind2='0' tag='245'>
+    <subfield code='a'>Carnet ancien de Sorelande n° 221</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='260'>
+    <subfield code='c'>1613</subfield>
+  </datafield>
+  <datafield tag='520' ind1=' ' ind2=' '>
+    <subfield code='a'>Notice synthétique 221 : document géologique conservé à Pierrefonte.</subfield>
+  </datafield>
+  <datafield ind1=' ' ind2=' ' tag='540'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='650' ind1=' ' ind2='4'>
+    <subfield code='a'>agriculture</subfield>
+  </datafield>
+  <datafield ind2='4' ind1=' ' tag='650'>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield tag='650' ind2='4' ind1=' '>
+    <subfield code='a'>musique</subfield>
+  </datafield>
+  <datafield tag='655' ind2='4' ind1=' '>
+    <subfield code='a'>Text</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind1=' ' ind2=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-b</subfield>
+  </datafield>
+  <datafield tag='999' ind1=' ' ind2=' '>
+    <subfield code='c'>659</subfield>
+    <subfield code='d'>659</subfield>
+  </datafield>
+  <datafield tag='952' ind2=' ' ind1=' '>
+    <subfield code='0'>0</subfield>
+    <subfield code='1'>0</subfield>
+    <subfield code='4'>0</subfield>
+    <subfield code='7'>0</subfield>
+    <subfield code='a'>SLN</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='d'>2026-12-15</subfield>
+    <subfield code='l'>0</subfield>
+    <subfield code='p'>SLN-0221-1</subfield>
+    <subfield code='r'>2026-12-15 20:16:00</subfield>
+    <subfield code='w'>2026-12-15</subfield>
+    <subfield code='y'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record></GetRecord></OAI-PMH>

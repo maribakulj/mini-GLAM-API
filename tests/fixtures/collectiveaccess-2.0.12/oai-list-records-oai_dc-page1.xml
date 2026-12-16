@@ -1,0 +1,658 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
+  <responseDate>2026-12-16T12:30:08Z</responseDate>
+  <request verb="ListRecords" metadataPrefix="oai_dc">http://127.0.0.1:63101/service.php/OAI/dc</request>
+  <ListRecords>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:1</identifier>
+        <datestamp>2026-12-16T12:29:44Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Atlas nautique de Sorelande n° 1</dc:title>
+  <dc:identifier>silene-v1-0001</dc:identifier>
+  <dc:description>Notice synthétique 1 : document botanique conservé à Valbrume.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:2</identifier>
+        <datestamp>2026-12-16T12:29:44Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Herbier illustré de Sorelande n° 2</dc:title>
+  <dc:identifier>silene-v1-0002</dc:identifier>
+  <dc:description>Notice synthétique 2 : document colorié conservé à Valbrume.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:3</identifier>
+        <datestamp>2026-12-16T12:29:44Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Inventaire illustré de Clairmoutier n° 3</dc:title>
+  <dc:identifier>silene-v1-0003</dc:identifier>
+  <dc:description>Notice synthétique 3 : document paroissial conservé à Valbrume.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:4</identifier>
+        <datestamp>2026-12-16T12:29:44Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Plan annoté de Sorelande n° 4</dc:title>
+  <dc:identifier>silene-v1-0004</dc:identifier>
+  <dc:description>Notice synthétique 4 : document musical conservé à Hautegrive.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:5</identifier>
+        <datestamp>2026-12-16T12:29:44Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Inventaire nautique de Clairmoutier n° 5</dc:title>
+  <dc:identifier>silene-v1-0005</dc:identifier>
+  <dc:description>Notice synthétique 5 : document manuscrit conservé à Valbrume.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:6</identifier>
+        <datestamp>2026-12-16T12:29:44Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Registre paroissial de Pierrefonte n° 6</dc:title>
+  <dc:identifier>silene-v1-0006</dc:identifier>
+  <dc:description>Notice synthétique 6 : document paroissial conservé à Marzelle.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:7</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Cahier illustré de Ostrevant n° 7</dc:title>
+  <dc:identifier>silene-v1-0007</dc:identifier>
+  <dc:description>Notice synthétique 7 : document paroissial conservé à Marzelle.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:8</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Cahier musical de Ostrevant n° 8</dc:title>
+  <dc:identifier>silene-v1-0008</dc:identifier>
+  <dc:description>Notice synthétique 8 : document géologique conservé à Brenneval.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:9</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Album manuscrit de Sorelande n° 9</dc:title>
+  <dc:identifier>silene-v1-0009</dc:identifier>
+  <dc:description>Notice synthétique 9 : document botanique conservé à Sorelande.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:10</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Cahier nautique de Pierrefonte n° 10</dc:title>
+  <dc:identifier>silene-v1-0010</dc:identifier>
+  <dc:description>Notice synthétique 10 : document ancien conservé à Clairmoutier.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:11</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Cahier colorié de Valbrume n° 11</dc:title>
+  <dc:identifier>silene-v1-0011</dc:identifier>
+  <dc:description>Notice synthétique 11 : document illustré conservé à Hautegrive.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:12</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Inventaire géologique de Clairmoutier n° 12</dc:title>
+  <dc:identifier>silene-v1-0012</dc:identifier>
+  <dc:description>Notice synthétique 12 : document colorié conservé à Ostrevant.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:13</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Herbier annoté de Brenneval n° 13</dc:title>
+  <dc:identifier>silene-v1-0013</dc:identifier>
+  <dc:description>Notice synthétique 13 : document nautique conservé à Hautegrive.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:14</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Recueil annoté de Valbrume n° 14</dc:title>
+  <dc:identifier>silene-v1-0014</dc:identifier>
+  <dc:description>Notice synthétique 14 : document manuscrit conservé à Hautegrive.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:15</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Portulan musical de Clairmoutier n° 15</dc:title>
+  <dc:identifier>silene-v1-0015</dc:identifier>
+  <dc:description>Notice synthétique 15 : document paroissial conservé à Hautegrive.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:16</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Plan ancien de Pierrefonte n° 16</dc:title>
+  <dc:identifier>silene-v1-0016</dc:identifier>
+  <dc:description>Notice synthétique 16 : document paroissial conservé à Pierrefonte.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:17</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Cahier paroissial de Hautegrive n° 17</dc:title>
+  <dc:identifier>silene-v1-0017</dc:identifier>
+  <dc:description>Notice synthétique 17 : document ancien conservé à Sorelande.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:18</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Plan illustré de Pierrefonte n° 18</dc:title>
+  <dc:identifier>silene-v1-0018</dc:identifier>
+  <dc:description>Notice synthétique 18 : document paroissial conservé à Hautegrive.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:19</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Portulan géologique de Marzelle n° 19</dc:title>
+  <dc:identifier>silene-v1-0019</dc:identifier>
+  <dc:description>Notice synthétique 19 : document nautique conservé à Valbrume.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:20</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Livre botanique de Brenneval n° 20</dc:title>
+  <dc:identifier>silene-v1-0020</dc:identifier>
+  <dc:description>Notice synthétique 20 : document manuscrit conservé à Ostrevant.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:21</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Almanach manuscrit de Valbrume n° 21</dc:title>
+  <dc:identifier>silene-v1-0021</dc:identifier>
+  <dc:description>Notice synthétique 21 : document botanique conservé à Marzelle.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:22</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Recueil botanique de Pierrefonte n° 22</dc:title>
+  <dc:identifier>silene-v1-0022</dc:identifier>
+  <dc:description>Notice synthétique 22 : document paroissial conservé à Valbrume.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:23</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Carnet illustré de Hautegrive n° 23</dc:title>
+  <dc:identifier>silene-v1-0023</dc:identifier>
+  <dc:description>Notice synthétique 23 : document nautique conservé à Pierrefonte.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:24</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Cahier manuscrit de Pierrefonte n° 24</dc:title>
+  <dc:identifier>silene-v1-0024</dc:identifier>
+  <dc:description>Notice synthétique 24 : document ancien conservé à Brenneval.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:25</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Cahier paroissial de Ostrevant n° 25</dc:title>
+  <dc:identifier>silene-v1-0025</dc:identifier>
+  <dc:description>Notice synthétique 25 : document botanique conservé à Sorelande.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:26</identifier>
+        <datestamp>2026-12-16T12:29:45Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Atlas annoté de Brenneval n° 26</dc:title>
+  <dc:identifier>silene-v1-0026</dc:identifier>
+  <dc:description>Notice synthétique 26 : document botanique conservé à Ostrevant.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:27</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Carnet paroissial de Marzelle n° 27</dc:title>
+  <dc:identifier>silene-v1-0027</dc:identifier>
+  <dc:description>Notice synthétique 27 : document paroissial conservé à Ostrevant.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:28</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Atlas nautique de Ostrevant n° 28</dc:title>
+  <dc:identifier>silene-v1-0028</dc:identifier>
+  <dc:description>Notice synthétique 28 : document annoté conservé à Ostrevant.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:29</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Livre nautique de Hautegrive n° 29</dc:title>
+  <dc:identifier>silene-v1-0029</dc:identifier>
+  <dc:description>Notice synthétique 29 : document paroissial conservé à Ostrevant.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:30</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Registre géologique de Sorelande n° 30</dc:title>
+  <dc:identifier>silene-v1-0030</dc:identifier>
+  <dc:description>Notice synthétique 30 : document botanique conservé à Marzelle.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:31</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Carnet manuscrit de Hautegrive n° 31</dc:title>
+  <dc:identifier>silene-v1-0031</dc:identifier>
+  <dc:description>Notice synthétique 31 : document géologique conservé à Hautegrive.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:32</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Livre manuscrit de Hautegrive n° 32</dc:title>
+  <dc:identifier>silene-v1-0032</dc:identifier>
+  <dc:description>Notice synthétique 32 : document musical conservé à Valbrume.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:33</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Cahier annoté de Sorelande n° 33</dc:title>
+  <dc:identifier>silene-v1-0033</dc:identifier>
+  <dc:description>Notice synthétique 33 : document illustré conservé à Sorelande.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:34</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Inventaire annoté de Brenneval n° 34</dc:title>
+  <dc:identifier>silene-v1-0034</dc:identifier>
+  <dc:description>Notice synthétique 34 : document annoté conservé à Pierrefonte.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:35</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Plan manuscrit de Pierrefonte n° 35</dc:title>
+  <dc:identifier>silene-v1-0035</dc:identifier>
+  <dc:description>Notice synthétique 35 : document botanique conservé à Marzelle.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:36</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Registre géologique de Clairmoutier n° 36</dc:title>
+  <dc:identifier>silene-v1-0036</dc:identifier>
+  <dc:description>Notice synthétique 36 : document botanique conservé à Brenneval.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:37</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Portulan paroissial de Ostrevant n° 37</dc:title>
+  <dc:identifier>silene-v1-0037</dc:identifier>
+  <dc:description>Notice synthétique 37 : document géologique conservé à Marzelle.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:38</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Inventaire illustré de Brenneval n° 38</dc:title>
+  <dc:identifier>silene-v1-0038</dc:identifier>
+  <dc:description>Notice synthétique 38 : document manuscrit conservé à Marzelle.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:39</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Atlas paroissial de Ostrevant n° 39</dc:title>
+  <dc:identifier>silene-v1-0039</dc:identifier>
+  <dc:description>Notice synthétique 39 : document manuscrit conservé à Clairmoutier.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:40</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Recueil géologique de Valbrume n° 40</dc:title>
+  <dc:identifier>silene-v1-0040</dc:identifier>
+  <dc:description>Notice synthétique 40 : document musical conservé à Sorelande.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:41</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Carnet nautique de Brenneval n° 41</dc:title>
+  <dc:identifier>silene-v1-0041</dc:identifier>
+  <dc:description>Notice synthétique 41 : document botanique conservé à Marzelle.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:42</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Portulan manuscrit de Sorelande n° 42</dc:title>
+  <dc:identifier>silene-v1-0042</dc:identifier>
+  <dc:description>Notice synthétique 42 : document musical conservé à Marzelle.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:43</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Cahier colorié de Marzelle n° 43</dc:title>
+  <dc:identifier>silene-v1-0043</dc:identifier>
+  <dc:description>Notice synthétique 43 : document botanique conservé à Brenneval.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:44</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Cahier musical de Pierrefonte n° 44</dc:title>
+  <dc:identifier>silene-v1-0044</dc:identifier>
+  <dc:description>Notice synthétique 44 : document ancien conservé à Valbrume.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:45</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Almanach illustré de Hautegrive n° 45</dc:title>
+  <dc:identifier>silene-v1-0045</dc:identifier>
+  <dc:description>Notice synthétique 45 : document nautique conservé à Clairmoutier.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:46</identifier>
+        <datestamp>2026-12-16T12:29:46Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Inventaire manuscrit de Clairmoutier n° 46</dc:title>
+  <dc:identifier>silene-v1-0046</dc:identifier>
+  <dc:description>Notice synthétique 46 : document illustré conservé à Valbrume.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:47</identifier>
+        <datestamp>2026-12-16T12:29:47Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Registre nautique de Pierrefonte n° 47</dc:title>
+  <dc:identifier>silene-v1-0047</dc:identifier>
+  <dc:description>Notice synthétique 47 : document illustré conservé à Brenneval.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:48</identifier>
+        <datestamp>2026-12-16T12:29:47Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Carnet illustré de Sorelande n° 48</dc:title>
+  <dc:identifier>silene-v1-0048</dc:identifier>
+  <dc:description>Notice synthétique 48 : document géologique conservé à Clairmoutier.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:49</identifier>
+        <datestamp>2026-12-16T12:29:47Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Herbier paroissial de Sorelande n° 49</dc:title>
+  <dc:identifier>silene-v1-0049</dc:identifier>
+  <dc:description>Notice synthétique 49 : document annoté conservé à Sorelande.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:qualification.silene.example:50</identifier>
+        <datestamp>2026-12-16T12:29:47Z</datestamp>
+      </header>
+      <metadata>
+        <oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+  <dc:title>Album géologique de Valbrume n° 50</dc:title>
+  <dc:identifier>silene-v1-0050</dc:identifier>
+  <dc:description>Notice synthétique 50 : document botanique conservé à Pierrefonte.</dc:description>
+</oai_dc:dc>
+      </metadata>
+    </record>
+    <resumptionToken expirationDate="2026-12-16T12:30:09Z" completeListSize="240" cursor="0">cc1208b376132f921be8f4a3b8991412</resumptionToken>
+  </ListRecords>
+</OAI-PMH>

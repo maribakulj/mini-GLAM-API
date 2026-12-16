@@ -8,9 +8,13 @@ configuration, so every rule is unit-tested on its own.
 Rules, in this order:
 
 1. **D** — no usable interface (no entry, no adapter, or the source is
-   another product than the entry), access refused, or visibility proof
-   absent or failing. Never published; a live publication that falls to D
-   is suspended.
+   another product than the entry, unless the entry is that product's
+   generic fallback), access refused, or visibility proof absent or
+   failing. Never published; a live publication that falls to D is
+   suspended. Then, for a recognised product that declares
+   ``unsafe_ranges`` (decision I-42), whatever the connector chosen: a
+   version in one, or a version that cannot be read, is D too, with no
+   fallback and no acknowledgement.
 2. **C** — experimental entry, a live check fails (a capability the
    registry promises is missing, or the capabilities could not be
    measured), or a version outside every ``supported_range`` (or unknown)
@@ -20,7 +24,8 @@ Rules, in this order:
    ``index.version.created``: C only when that proves no product or a
    floor past every range, else B with the unverified version as a reason.
 3. **A** — certified application profile, confirmed detection, version in
-   a tested line, live checks and visibility passed.
+   a tested line (of the source's MARC flavour, when the line names its
+   flavours: decision I-46), live checks and visibility passed.
 4. **B** — otherwise: a certified engine or protocol, or a profile in its
    supported range but not in a tested line. Search engines (Elasticsearch,
    OpenSearch, Solr) cap here: the software that fills the index is unknown.
@@ -32,7 +37,7 @@ from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from app.connectors.contracts import Capabilities
-from app.connectors.registry import RegistryEntry, parse_version
+from app.connectors.registry import RegistryEntry, load_registry, parse_version
 
 SupportLevel = Literal["A", "B", "C", "D"]
 VisibilityProof = Literal["passed", "absent", "failed"]
@@ -62,6 +67,11 @@ class SourceIdentity:
     restricted: bool = False
     # The newest index creator: the cluster is at least this version.
     version_floor: str | None = None
+    # The MARC flavour of the source's records, once confirmed (I-46).
+    variant: str | None = None
+    # The version of the protocol a generic connector reads (OAI-PMH
+    # ``2.0``), when ``product`` is an application recognised behind it.
+    protocol_version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -141,15 +151,66 @@ def _missing_promises(entry: RegistryEntry, checks: LiveChecks) -> list[str]:
     return [name for name in entry.capabilities if not getattr(caps, name)]
 
 
+def _recognised(detection: SourceIdentity, entry: RegistryEntry | None) -> RegistryEntry | None:
+    """The registry entry of the product the source is, if any.
+
+    The product detection recognised; or the entry itself when the
+    operator chose that product's own connector, recognised or not (its
+    unsafe ranges apply all the same, I-42).
+    """
+    if detection.product is None:
+        return None
+    if entry is not None and detection.product == entry.id:
+        return entry
+    if detection.detection_class not in _RECOGNISED:
+        return None
+    return load_registry().get(detection.product)
+
+
+_RECOGNISED = frozenset({"confirmed", "probable", "unsupported"})
+
+
+def _unsafe(recognised: RegistryEntry, version: str | None) -> tuple[list[str], list[str]]:
+    """``(reasons, notes)`` of level D from ``recognised``'s unsafe ranges (I-42)."""
+    if not recognised.unsafe_ranges:
+        return [], []
+    fixes = sorted({r.fix for r in recognised.unsafe_ranges})
+    if version is None:
+        return (
+            [
+                f"the {recognised.label} version cannot be read: a version that serves "
+                "records the source hides cannot be excluded"
+            ],
+            [
+                *fixes,
+                f"make the {recognised.label} version readable at this address (its public "
+                "pages, not hidden by a proxy or a modified theme), then check again",
+            ],
+        )
+    unsafe = recognised.unsafe_range(version)
+    if unsafe is None:
+        return [], []
+    return (
+        [f"{recognised.label} {version}: {unsafe.reason} ({unsafe.reference})"],
+        [unsafe.fix],
+    )
+
+
 def support_level(
     detection: SourceIdentity,
     entry: RegistryEntry | None,
     capabilities: LiveChecks,
     visibility: VisibilityProof,
 ) -> LevelAssessment:
-    """The level of a source for publication (decision I-2)."""
+    """The level of a source for publication (decision I-2).
+
+    ``entry`` is the connector chosen; ``detection.product`` the product
+    recognised, which may differ when ``entry`` is its generic fallback
+    (an OAI-PMH repository recognised as Koha, read in generic mode).
+    """
     version = _clean_version(detection.version)
     product = entry.id if entry is not None else detection.product
+    recognised = _recognised(detection, entry)
     alerts = list(capabilities.failures)
     if capabilities.capabilities is None:
         alerts.append("the source's capabilities could not be measured")
@@ -161,16 +222,19 @@ def support_level(
     if visibility == "failed":
         alerts.append("the visibility proof fails on the source")
 
-    def _result(level: SupportLevel, reasons: list[str]) -> LevelAssessment:
+    def _result(
+        level: SupportLevel, reasons: list[str], extra: tuple[str, ...] = ()
+    ) -> LevelAssessment:
         fallback = None
         if (
             entry is not None
             and entry.category == "application"
             and level != "A"
             and entry.fallback is not None
+            and not extra
         ):
             fallback = entry.fallback
-        notes: list[str] = []
+        notes: list[str] = list(extra)
         if fallback is not None:
             shown = f" {detection.version}" if detection.version else ""
             notes.append(
@@ -194,7 +258,11 @@ def support_level(
         blocking.append("no connector profile for this source")
     elif not any(i.adapter for i in entry.interfaces):
         blocking.append(f"no connector implements {entry.label} in this version")
-    elif detection.product is not None and detection.product != entry.id:
+    elif (
+        detection.product is not None
+        and detection.product != entry.id
+        and (recognised is None or recognised.fallback != entry.id)
+    ):
         blocking.append(f"the source answers as {detection.product}, not {entry.id}")
     if detection.detection_class == "auth_required":
         blocking.append("access to the source is refused")
@@ -204,6 +272,20 @@ def support_level(
         blocking.append("the visibility proof fails on the source")
     if blocking or entry is None:
         return _result("D", blocking)
+    # D — a recognised product in a version that leaks, or of unknown
+    # version, whatever the connector (I-42): never a fallback, never an
+    # acknowledgement.
+    if recognised is not None:
+        unsafe, fixes = _unsafe(recognised, version)
+        if unsafe:
+            return _result("D", unsafe, tuple(fixes))
+    if recognised is not None and recognised.id != entry.id:
+        # The generic fallback of a recognised product, in a safe version:
+        # judged as the protocol it reads (I-2).
+        version = _clean_version(detection.protocol_version)
+        detection = replace(
+            detection, product=None, version=version, detection_class="protocol_recognized"
+        )
 
     # C — publication refused unless acknowledged.
     risky: list[str] = []
@@ -242,8 +324,9 @@ def support_level(
     if risky:
         return _result("C", risky)
 
-    # A — certified application profile, proven on a tested line.
-    tested = qualification.tested_line(version) if version else None
+    # A — certified application profile, proven on a tested line (and, for
+    # a line qualified per MARC flavour, on a flavour it was tested with).
+    tested = qualification.tested_line(version, detection.variant) if version else None
     if (
         entry.category == "application"
         and qualification.status == "certified"
@@ -273,6 +356,13 @@ def support_level(
                     "to verify the version against the supported range",
                 ),
             )
+    elif tested is None and version and qualification.line_variants(version):
+        tried = ", ".join(qualification.line_variants(version))
+        flavour = detection.variant or "unconfirmed"
+        reasons.append(
+            f"{entry.label} {version}: the {flavour} MARC flavour is not one this line was "
+            f"tested with ({tried})"
+        )
     elif tested is None:
         reasons.append(f"{entry.label} {version} is supported but not in a tested line")
     else:

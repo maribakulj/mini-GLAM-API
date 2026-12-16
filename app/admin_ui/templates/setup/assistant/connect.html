@@ -48,9 +48,16 @@
   {% if found.route == 'omeka' %}
   <p class="success">{{ t('assistant.found.omeka').replace('{version}', found.version or t('assistant.unknown')) }}</p>
   <p class="help">{{ t('assistant.found.omeka.reads') }}</p>
+  {% elif found.route == 'koha' %}
+  <p class="success">{{ t('assistant.found.koha').replace('{version}', found.version or t('assistant.unknown')) }}</p>
+  <p class="help">{{ t('assistant.found.koha.reads') }}</p>
   {% elif found.route == 'oai' %}
   <p class="success">{{ t('assistant.found.oai') }}</p>
   <p class="help">{{ t('assistant.found.oai.reads') }}</p>
+  {% elif found.route == 'expert' and found.product == 'sru' %}
+  <p>{{ t('assistant.found.expert_sru').replace('{version}', found.version or t('assistant.unknown')) }}</p>
+  <p><a href="/admin/ui/imports">{{ t('assistant.found.expert_sru.link') }}</a></p>
+  <p><a href="{{ prefix }}/support-sheet">{{ t('assistant.found.sheet.link') }}</a></p>
   {% elif found.route == 'expert' %}
   <p>{{ t('assistant.found.expert').replace('{product}', found.product or '') }}</p>
   <p><a href="/admin/ui/setup/backend">{{ t('assistant.found.expert.link') }}</a></p>
@@ -61,13 +68,26 @@
   <p><a href="{{ prefix }}/support-sheet">{{ t('assistant.found.sheet.link') }}</a></p>
   {% endif %}
   <p class="help">{{ t('assistant.found.address') }} <code class="muted">{{ found.address }}</code></p>
-  {% if found.route in ['omeka', 'oai'] %}
+  {% if found.route in ['omeka', 'oai', 'koha'] %}
   <form class="stack" method="post" action="{{ prefix }}/connect/source">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
     <input type="hidden" name="address" value="{{ found.address }}" />
     <input type="hidden" name="route" value="{{ found.route }}" />
     {% if found.route == 'oai' %}
     <label><input type="checkbox" name="acknowledge" value="yes" required /> {{ t('assistant.found.oai.acknowledge') }}</label>
+    {% endif %}
+    {% if found.route == 'koha' %}
+    <fieldset id="assistant-flavour">
+      <legend>{{ t('assistant.found.koha.flavour') }}</legend>
+      {% if found.flavour %}
+      <p class="help">{{ t('assistant.found.koha.flavour.proposed').replace('{flavour}', t('assistant.found.koha.flavour.' ~ found.flavour)) }}</p>
+      {% else %}
+      <p class="help">{{ t('assistant.found.koha.flavour.unknown') }}</p>
+      {% endif %}
+      {% for flavour in ['marc21', 'unimarc'] %}
+      <label><input type="radio" name="flavour" value="{{ flavour }}" required{% if found.flavour == flavour %} checked{% endif %} /> {{ t('assistant.found.koha.flavour.' ~ flavour) }}</label>
+      {% endfor %}
+    </fieldset>
     {% endif %}
     <div class="actions">
       <button type="submit">{{ t('assistant.found.next') }}</button>

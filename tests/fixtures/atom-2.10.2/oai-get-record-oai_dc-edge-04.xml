@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
+  <responseDate>2026-12-16T10:13:16Z</responseDate>
+  <request verb="GetRecord" metadataPrefix="oai_dc" identifier="oai:127.0.0.1:63001:silene_239">http://127.0.0.1:63001/;oai</request>
+  <GetRecord>
+    <record>
+      <header>
+        <identifier>oai:127.0.0.1:63001:silene_239</identifier>
+        <datestamp>2026-12-16T10:13:04Z</datestamp>
+        <setSpec>oai:127.0.0.1:63001:silene_3</setSpec>
+      </header>
+      <metadata>
+                  <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Café crème à l&#039;Hôtel-Dieu de Sorelande</dc:title>
+  
+      <dc:creator>Sablon, Gisèle</dc:creator>
+  
+      <dc:subject>agriculture</dc:subject>
+      <dc:subject>architecture</dc:subject>
+      <dc:subject>généalogie</dc:subject>
+  
+      <dc:description>Notice synthétique 234 : document paroissial conservé à Hautegrive.</dc:description>
+  
+  
+  
+      <dc:date>1837</dc:date>
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/cafe-cre-me-a-lho-tel-dieu-de-sorelande</dc:identifier>
+
+            <dc:identifier>silene-v1-e04</dc:identifier>
+      
+  
+      <dc:language xsi:type="dcterms:ISO639-3">eng</dc:language>
+  
+  
+  
+      <dc:rights>CC0 1.0 (synthetic record)</dc:rights>
+  
+</oai_dc:dc>
+              </metadata>
+          </record>
+  </GetRecord>
+</OAI-PMH>

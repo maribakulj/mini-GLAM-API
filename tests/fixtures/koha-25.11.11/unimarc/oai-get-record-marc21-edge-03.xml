@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?xml-stylesheet type='text/xsl' href='/opac-tmpl/xslt/OAI.xslt'?><OAI-PMH xsi:schemaLocation='http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.openarchives.org/OAI/2.0/'><responseDate>2026-12-15T20:17:26Z</responseDate><request identifier='KOHA-OAI-TEST:21880' metadataPrefix='marc21' verb='GetRecord'>http://127.0.0.1:8080/opac/oai.pl</request><GetRecord><record><header><identifier>KOHA-OAI-TEST:21880</identifier><datestamp>2026-12-15T20:16:32Z</datestamp><setSpec>silene-v1-col-a</setSpec></header><metadata><record xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00590nam a2200217   4500</leader>
+  <controlfield tag='001'>21880</controlfield>
+  <controlfield tag='005'>20261215201632.0</controlfield>
+  <datafield ind2=' ' tag='035' ind1=' '>
+    <subfield code='a'>silene-v1-e03</subfield>
+  </datafield>
+  <datafield tag='090' ind1=' ' ind2=' '>
+    <subfield code='a'>21880</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='100'>
+    <subfield code='a'>20261214d1917    u  y0frey50      ba</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='101' ind1='0'>
+    <subfield code='a'>oci</subfield>
+  </datafield>
+  <datafield ind1='1' tag='200' ind2=' '>
+    <subfield code='a'>Café crème à l&apos;Hôtel-Dieu de Sorelande</subfield>
+    <subfield code='f'>Morvillat, Delphin</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='210' ind1=' '>
+    <subfield code='d'>1917</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='330' ind1=' '>
+    <subfield code='a'>Notice synthétique 233 : document nautique conservé à Brenneval.</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1='1' tag='371'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='606' ind1=' '>
+    <subfield code='a'>généalogie</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='606'>
+    <subfield code='a'>musique</subfield>
+  </datafield>
+  <datafield ind2=' ' tag='608' ind1=' '>
+    <subfield code='a'>Sound</subfield>
+  </datafield>
+  <datafield ind1=' ' tag='700' ind2='1'>
+    <subfield code='a'>Morvillat, Delphin</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='942'>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield tag='977' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-col-a</subfield>
+  </datafield>
+  <datafield ind2=' ' ind1=' ' tag='995'>
+    <subfield code='2'>0</subfield>
+    <subfield code='5'>2026-12-15</subfield>
+    <subfield code='9'>23383</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='c'>SLN</subfield>
+    <subfield code='f'>SLN-0233-1</subfield>
+    <subfield code='o'>0</subfield>
+    <subfield code='r'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record></GetRecord></OAI-PMH>

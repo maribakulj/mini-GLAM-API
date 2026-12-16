@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
+  <responseDate>2026-12-16T12:30:08Z</responseDate>
+  <request verb="Identify">http://127.0.0.1:63101/service.php/OAI/dc</request>
+  <Identify>
+    <repositoryName>Silene qualification</repositoryName>
+    <baseURL>http://127.0.0.1:63101/service.php/OAI/dc</baseURL>
+    <protocolVersion>2.0</protocolVersion>
+    <adminEmail>qualification@example.invalid</adminEmail>
+    <earliestDatestamp>2026-12-16T12:29:44Z</earliestDatestamp>
+    <deletedRecord>transient</deletedRecord>
+    <granularity>YYYY-MM-DDThh:mm:ssZ</granularity>
+    <description>
+      <oai-identifier xmlns="http://www.openarchives.org/OAI/2.0/oai-identifier" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai-identifier http://www.openarchives.org/OAI/2.0/oai-identifier.xsd">
+        <scheme>oai</scheme>
+        <repositoryIdentifier>qualification.silene.example</repositoryIdentifier>
+        <delimiter>:</delimiter>
+        <sampleIdentifier>oai:qualification.silene.example:1</sampleIdentifier>
+      </oai-identifier>
+    </description>
+    <description>
+      <toolkit xmlns="http://oai.dlib.vt.edu/OAI/metadata/toolkit" xsi:schemaLocation="http://oai.dlib.vt.edu/OAI/metadata/toolkit http://oai.dlib.vt.edu/OAI/metadata/toolkit.xsd">
+        <title>CollectiveAccess OAI-PMH Service</title>
+        <author>
+          <name>CollectiveAccess</name>
+          <email>info@collectiveaccess.org</email>
+        </author>
+        <version>2.0</version>
+        <URL>http://collectiveaccess.org</URL>
+      </toolkit>
+    </description>
+  </Identify>
+</OAI-PMH>

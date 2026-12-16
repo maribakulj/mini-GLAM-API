@@ -11,6 +11,13 @@ request only: it is never written to the store, logged or persisted.
   not waited: ``503 backend_unavailable``);
 * OAI-PMH: ``ListRecords`` pages until the sample is full, at most
   :data:`MAX_PAGES` pages;
+* Koha (lot L5-d): its version is proven first (nothing is read at
+  level D, I-42), then its MARCXML pages as for OAI-PMH, item and local
+  fields dropped;
+* SRU: the explain, then ``cql.allRecords`` pages until the sample is
+  full, with the record schema checks of a synchronisation;
+* CollectiveAccess (lot L5-i): with the source's dedicated account, the
+  public objects by page, read as a synchronisation reads them;
 * Omeka S: the public items, by page, until the sample is full; then the
   public item sets and the classes these items refer to, asked for by id
   (never the whole list of item sets);
@@ -73,8 +80,10 @@ def _oai(
     clock: Callable[[], float],
 ) -> list[tuple[str, dict[str, Any]]]:
     from app.sync.harvest import harvest_pages
+    from app.sync.koha import check_generic_source
     from app.sync.task import _oai_parser
 
+    check_generic_source(str(params["url"]), client=client)
     out: list[tuple[str, dict[str, Any]]] = []
     pages = harvest_pages(
         client,
@@ -84,6 +93,118 @@ def _oai(
         parser=_oai_parser(
             str(params.get("parser") or "dc"), str(params.get("marc_flavor") or "marc21")
         ),
+        sleep=sleep,
+        max_seconds=MAX_SECONDS,
+        deadline=deadline,
+        clock=clock,
+    )
+    for count, page in enumerate(pages, start=1):
+        out.extend(page.upserts)
+        if len(out) >= limit or count >= MAX_PAGES:
+            break  # nothing more is requested
+    return out[:limit]
+
+
+def _collectiveaccess(
+    client: httpx.Client,
+    params: dict[str, Any],
+    limit: int,
+    sleep: Callable[[float], None],
+    deadline: float,
+    clock: Callable[[], float],
+) -> list[tuple[str, dict[str, Any]]]:
+    """The first public objects of a CollectiveAccess source, as its synchronisation reads them.
+
+    With the dedicated account of this source, ``checkAccess`` sent and
+    every row's access read again; the level is assessed first (at D
+    nothing is read, I-42).
+    """
+    from app.importers.source_credentials import load_credential
+    from app.sync import collectiveaccess as ca
+    from app.sync.koha import refuse_unreadable
+
+    url = str(params["url"])
+    credential = load_credential(int(params["source"]), str(params["source_created_at"]), url)
+    public = ca.public_codes(params.get("public_codes"))
+    session = ca.Session(client, url, credential)
+    refuse_unreadable(ca.assess(session))
+    out: list[tuple[str, dict[str, Any]]] = []
+    pages = ca.object_pages(
+        session, public, page_size=min(limit, ca.PAGE_SIZE), max_seconds=MAX_SECONDS, clock=clock
+    )
+    for count, (_position, objects) in enumerate(pages, start=1):
+        out.extend(objects)
+        if len(out) >= limit or count >= MAX_PAGES or clock() > deadline:
+            break  # nothing more is requested
+    return out[:limit]
+
+
+def _atom(
+    client: httpx.Client,
+    params: dict[str, Any],
+    limit: int,
+    sleep: Callable[[float], None],
+    deadline: float,
+    clock: Callable[[], float],
+) -> list[tuple[str, dict[str, Any]]]:
+    """The first records of an AtoM source, read as its synchronisation reads them.
+
+    The level is assessed first: at D nothing is read (I-42).
+    """
+    from app.sync import atom
+    from app.sync.harvest import harvest_pages
+
+    url = str(params["url"])
+    atom.refuse_unreadable(atom.assess(url, client=client, budget=atom.CHECK_BUDGET))
+    out: list[tuple[str, dict[str, Any]]] = []
+    pages = harvest_pages(
+        client,
+        url,
+        metadata_prefix=atom.PREFIX,
+        set_spec=params.get("set_spec") or None,
+        sleep=sleep,
+        max_seconds=MAX_SECONDS,
+        deadline=deadline,
+        clock=clock,
+    )
+    for count, page in enumerate(pages, start=1):
+        out.extend(page.upserts)
+        if len(out) >= limit or count >= MAX_PAGES:
+            break  # nothing more is requested
+    return out[:limit]
+
+
+def _koha(
+    client: httpx.Client,
+    params: dict[str, Any],
+    limit: int,
+    sleep: Callable[[float], None],
+    deadline: float,
+    clock: Callable[[], float],
+) -> list[tuple[str, dict[str, Any]]]:
+    """The first records of a Koha source, read as its synchronisation reads them.
+
+    The version is proven first: at D nothing is read (I-42). The MARC
+    flavour may still be unconfirmed: each document keeps the evidence
+    the assistant proposes it from (``@marc_flavour``, never published).
+    """
+    from app.sync import koha
+    from app.sync.harvest import harvest_pages
+
+    url = str(params["url"])
+    flavour = str(params.get("marc_flavor") or "") or None
+    koha.refuse_unreadable(
+        koha.assess(koha.KOHA, url, client=client, variant=flavour, budget=koha.CHECK_BUDGET)
+    )
+    set_spec = params.get("set_spec") or None
+    chosen = koha.choose_prefix(client, url, set_spec=set_spec, sleep=sleep)
+    out: list[tuple[str, dict[str, Any]]] = []
+    pages = harvest_pages(
+        client,
+        url,
+        metadata_prefix=chosen.prefix,
+        set_spec=set_spec,
+        parser=koha.record_parser(False),
         sleep=sleep,
         max_seconds=MAX_SECONDS,
         deadline=deadline,
@@ -117,6 +238,36 @@ def _omeka(
             break  # nothing more is requested
     vocabulary = omeka.referenced_vocabulary(client, url, items, **kwargs)
     out = [f for f in (omeka.flatten_item(item, vocabulary) for item in items) if f is not None]
+    return out[:limit]
+
+
+def _sru(
+    client: httpx.Client,
+    params: dict[str, Any],
+    limit: int,
+    sleep: Callable[[float], None],
+    deadline: float,
+    clock: Callable[[], float],
+) -> list[tuple[str, dict[str, Any]]]:
+    """The first records of one SRU database, read as its synchronisation reads them."""
+    from app.sync import sru
+    from app.sync.harvest import NO_SET, SETS_FIELD
+
+    url = str(params["url"])
+    fmt = sru.check_record_format(params.get("record_format"))
+    database = sru.database_name(url)
+    kwargs: dict[str, Any] = {"sleep": sleep, "deadline": deadline, "clock": clock}
+    info = sru.explain(client, url, **kwargs)
+    out: list[tuple[str, dict[str, Any]]] = []
+    pages = sru.record_pages(
+        client, url, info, fmt, page_size=min(limit, sru.PAGE_SIZE), max_pages=MAX_PAGES, **kwargs
+    )
+    for page in pages:
+        for rid, doc in page.documents:
+            doc[SETS_FIELD] = [database or NO_SET]
+            out.append((rid, doc))
+        if len(out) >= limit:
+            break  # nothing more is requested
     return out[:limit]
 
 
@@ -161,6 +312,14 @@ def sample_source(
         reader = _omeka
     elif kind in OAIPMH_KINDS:
         reader = _oai
+    elif kind == "sru":
+        reader = _sru
+    elif kind == "koha":
+        reader = _koha
+    elif kind == "atom":
+        reader = _atom
+    elif kind == "collectiveaccess":
+        reader = _collectiveaccess
     else:
         raise _unavailable(kind)
     if not params.get("url"):

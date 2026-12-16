@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
+  <responseDate>2026-12-16T10:13:16Z</responseDate>
+  <request verb="GetRecord" metadataPrefix="oai_dc" identifier="oai:127.0.0.1:63001:silene_2">http://127.0.0.1:63001/;oai</request>
+  <GetRecord>
+    <record>
+      <header>
+        <identifier>oai:127.0.0.1:63001:silene_2</identifier>
+        <datestamp>2026-12-16T10:13:00Z</datestamp>
+        <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+      </header>
+      <metadata>
+                  <oai_dc:dc
+    xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/
+    http://www.openarchives.org/OAI/2.0/oai_dc.xsd">
+
+      <dc:title>Fonds synthétique Aubépine</dc:title>
+  
+  
+  
+      <dc:description>Collection publique du jeu silene-synthetic-v1.</dc:description>
+  
+  
+  
+  
+  
+  
+  <dc:identifier>http://127.0.0.1:63001/fonds-synth-etique-aub-epine</dc:identifier>
+
+            <dc:identifier>silene-v1-col-a</dc:identifier>
+      
+  
+  
+      <dc:relation>http://127.0.0.1:63001/d-ep-ot-synth-etique-silene</dc:relation>
+    <dc:relation>Dépôt synthétique Silene</dc:relation>
+  
+  
+  
+</oai_dc:dc>
+              </metadata>
+          </record>
+  </GetRecord>
+</OAI-PMH>

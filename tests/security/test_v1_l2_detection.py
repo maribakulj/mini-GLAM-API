@@ -44,6 +44,8 @@ POSITIVES = {
     # Recognised, then classified unsupported by its range (lot L2-S-b).
     "solr-8.11-system-info.json": ("solr_system_info", "solr", "confirmed", "8.11.4"),
     "sru-1.2-explain.xml": ("sru_explain", "sru", "protocol_recognized", "1.2"),
+    # Recorded from a real SRU server (lot L5-a); the software is never named.
+    "sru-zebra-2.2.7-explain.xml": ("sru_explain", "sru", "protocol_recognized", "1.2"),
 }
 
 
@@ -81,7 +83,13 @@ def test_silene_oai_identify_is_a_recognised_protocol(client: TestClient) -> Non
     finding = classify("oai_identify", resp)
     assert finding is not None and finding.product == "oai-pmh"
     assert finding.detection_class == "protocol_recognized"
-    assert all(classify(s, resp) is None for s in DETECTORS if s != "oai_identify")
+    # ``koha_oai_identify`` reads any valid Identify: its proof is the path
+    # it is probed on, Koha's own ``/cgi-bin/koha/oai.pl`` (CON-04, lot
+    # L5-d), never Silene's ``/oai``. Its own corpus is in test_v1_l5d_koha.
+    # ``atom_oai_identify`` likewise (lot L5-g): AtoM's ``/;oai``, and it is
+    # never enough alone (the EAD export proves AtoM, test_v1_l5g_atom).
+    path_scoped = {"oai_identify", "koha_oai_identify", "atom_oai_identify"}
+    assert all(classify(s, resp) is None for s in DETECTORS if s not in path_scoped)
 
 
 def test_zero_false_positives_on_the_negative_corpus() -> None:

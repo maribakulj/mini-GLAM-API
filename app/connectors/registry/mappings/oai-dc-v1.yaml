@@ -1,0 +1,21 @@
+# Mapping profile oai-dc-v1 (lots L4-c and L5-c, MAP-01): from the flat
+# document app.importers.oaipmh.dc_record_to_doc makes of an oai_dc record
+# (one Dublin Core element per field; the first dc:identifier, else the
+# OAI header's, as the id) to the public record. A profile proposes; the
+# operator approves each field for display (MAP-02): nothing here
+# publishes a field by itself. Qualified on Koha 25.11.11's repository
+# (tests/qualification/oai_generic).
+mapping_profile_version: 1
+id: oai-dc-v1
+label: OAI-PMH, Dublin Core (oai_dc)
+mapping:
+  id: {source: id, mode: direct, criticality: required}
+  type: {source: type, mode: direct, criticality: required}
+  title: {source: title, mode: direct, criticality: recommended}
+  description: {source: description, mode: direct}
+  creators: {source: creators, mode: direct}
+  subjects: {source: subject, mode: direct}
+  languages: {source: language, mode: direct}
+  date.display: {source: date, mode: direct}
+  rights.label: {source: rights, mode: direct}
+  links.iiif_manifest: {source: iiif_manifest, mode: url_passthrough}

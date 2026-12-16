@@ -1,0 +1,13 @@
+Rule type,ID,Parent ID,Element,Source,Options,Notes
+Setting,code,oai_dc,,,,
+Setting,name,Silene qualification oai_dc,,,,
+Setting,table,ca_objects,,,,
+Setting,exporter_format,XML,,,,
+Mapping,1,,oai_dc:dc,,,
+Constant,2,1,@xmlns:oai_dc,http://www.openarchives.org/OAI/2.0/oai_dc/,,
+Constant,3,1,@xmlns:dc,http://purl.org/dc/elements/1.1/,,
+Constant,4,1,@xmlns:xsi,http://www.w3.org/2001/XMLSchema-instance,,
+Constant,5,1,@xsi:schemaLocation,http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd,,
+Mapping,6,1,dc:title,ca_objects.preferred_labels.name,,
+Mapping,7,1,dc:identifier,ca_objects.idno,,
+Mapping,8,1,dc:description,ca_objects.description,"{""omitIfEmpty"": ""ca_objects.description""}",

@@ -5,7 +5,11 @@ software: versions, the dataset fingerprint, each test's outcome, a few
 counts and the CI run. When ``SILENE_QUAL_REPORT`` names a file, the
 session writes it there at its end, whatever the outcome.
 
-Tests add counts through the :func:`qual_facts` fixture.
+Tests add counts through the :func:`qual_facts` fixture. A module that
+only checks a harness says so with ``QUALIFIES = False`` (the Koha
+preflight and SRU sentinel): its tests are reported, must pass, and
+never make a run qualified by themselves, so one session may run them
+next to a profile's suite (``pytest -m qualification tests/qualification/koha``).
 """
 
 from __future__ import annotations
@@ -23,6 +27,8 @@ from app.env import env_str
 
 _RESULTS: dict[str, str] = {}
 _FACTS: dict[str, Any] = {}
+# Tests of modules that check a harness only (``QUALIFIES = False``).
+_HARNESS: set[str] = set()
 
 
 @pytest.fixture
@@ -39,6 +45,9 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
         if _qualification_item(item):
             _RESULTS.setdefault(item.nodeid, "not run")
+            module = getattr(item, "module", None)
+            if getattr(module, "QUALIFIES", True) is False:
+                _HARNESS.add(item.nodeid)
 
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
@@ -53,9 +62,35 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
             _RESULTS[report.nodeid] = outcome
 
 
+def _oai_repository() -> str | None:
+    path = env_str("QUAL_OAI_REPOSITORY")
+    try:
+        name = json.loads(Path(path).read_text(encoding="utf-8")).get("name") if path else None
+    except (OSError, ValueError):
+        return None
+    return name if isinstance(name, str) else None
+
+
 def _profile() -> tuple[str | None, str | None]:
+    if _RESULTS and all("/oai_generic/" in nodeid for nodeid in _RESULTS):
+        # The generic OAI-PMH suite qualifies the protocol (I-48); the
+        # repository it ran against is a fact, as Zebra is for SRU.
+        _FACTS.setdefault("server", _oai_repository())
+        return "oai-pmh", "2.0"
     if env_str("QUAL_OMEKA_URL"):
         return "omeka-s", env_str("QUAL_OMEKA_VERSION") or None
+    if env_str("QUAL_ATOM_OAI_URL"):
+        return "atom", env_str("QUAL_ATOM_VERSION") or None
+    if env_str("QUAL_CA_URL"):
+        return "collectiveaccess", env_str("QUAL_CA_VERSION") or None
+    if env_str("QUAL_KOHA_OAI_URL"):
+        # One instance per MARC flavour (I-46): the variant is part of the line.
+        _FACTS.setdefault("variant", env_str("QUAL_KOHA_FLAVOUR") or None)
+        return "koha", env_str("QUAL_KOHA_VERSION") or None
+    if env_str("QUAL_SRU_URL"):
+        # The protocol is qualified; the server it ran against is a fact.
+        _FACTS.setdefault("server", f"Zebra {env_str('QUAL_SRU_VERSION') or '?'}")
+        return "sru", "1.1, 1.2"
     return None, None
 
 
@@ -91,6 +126,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     counts: dict[str, int] = {}
     for outcome in _RESULTS.values():
         counts[outcome] = counts.get(outcome, 0) + 1
+    qualifying = [o for n, o in _RESULTS.items() if n not in _HARNESS]
     report = {
         "profile": profile,
         "version": version,
@@ -98,9 +134,14 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         "results": dict(sorted(_RESULTS.items())),
         "counts": counts,
         "facts": _FACTS,
+        "harness_checks": sorted(_HARNESS),
+        # Harness checks (``QUALIFIES = False``, e.g. the Koha preflight of
+        # lot L5-b) must pass but qualify nothing; nor does a run whose
+        # facts say ``qualifies`` false (changes skipped).
         "qualified": bool(_RESULTS)
         and all(outcome in {"passed", "skipped"} for outcome in _RESULTS.values())
-        and counts.get("passed", 0) > 0,
+        and qualifying.count("passed") > 0
+        and _FACTS.get("qualifies") is not False,
         "exit_status": int(exitstatus),
         "run_url": _run_url(),
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

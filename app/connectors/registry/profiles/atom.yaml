@@ -2,22 +2,93 @@ registry_version: 1
 id: atom
 label: AtoM
 category: application
+# Two proofs at one origin make a confirmed detection (decision I-43):
+# Identify on AtoM's own OAI-PMH path (/;oai, arOaiPlugin), and the version
+# the EAD 2002 export of a published description names in its
+# <profiledesc><creation> ("Access to Memory (AtoM) 2.10.2"). AtoM writes
+# its version in no OAI-PMH answer and no public page: the EAD export is
+# located from the first page of ListRecords (a description that is not a
+# collection root, its slug only, asked at the probed installation).
+# Identify alone is probable, with an unknown version: level C, generic B.
+signatures:
+  - probe_path: "/;oai?verb=Identify"
+    detector: atom_oai_identify
+    proves: structure
+  - probe_path: "/;oai?verb=ListRecords&metadataPrefix=oai_dc"
+    locate: atom_oai_description
+    detector: atom_ead_version
+    proves: version
+evidence_required: [atom_oai_identify, atom_ead_version]
+interface_path: /;oai
 interfaces:
   - protocol: oai_pmh
     modes: [mirror]
     mode_preferred: mirror
-    credentials: anonymous_preferred
-    adapter: null
+    credentials: anonymous_only
+    adapter: atom_oai_v1
 visibility:
   strategy: harvest_scope
-  notes: "Published descriptions and selected sets; non-communicable archives excluded."
-mapping_profile: null
-source_configuration: "The AtoM OAI-PMH plugin enabled."
-authentication: Anonymous preferred; never the source's administrator password.
-formats: ["OAI-PMH Dublin Core; EAD 2002 optionally"]
-limits: Bounded harvest; Retry-After honoured.
-sync_and_deletions: Incremental where the interface allows it; otherwise full re-extraction.
+  notes: >-
+    What AtoM's OAI-PMH provider serves anonymously in Dublin Core: published
+    descriptions the anonymous group may read, in every set or the one
+    chosen. Drafts and descriptions whose read permission is denied to the
+    anonymous group (non-communicable archives) are not served, by GetRecord
+    either. AtoM keeps no deleted record (deletedRecord=no): a description
+    deleted or put back in draft is absent, and withdrawn at the next full
+    synchronisation, after AtoM is asked again for it by GetRecord; at most
+    visibility_max_age_hours (24 hours) later (decision I-44). The sets are
+    AtoM's collection roots; the hierarchy below them is not in its Dublin
+    Core and is not kept. Archivist's notes and other elements hidden from
+    the public by AtoM's element visibility are outside its Dublin Core.
+mapping_profile: oai-dc-v1
+source_configuration: >-
+  The address of an AtoM site, 2.10.2, with arOaiPlugin enabled (Admin,
+  Plugins) and OAI-PMH open without authentication (Admin, Settings, OAI
+  repository: "Require API key authentication" off), read anonymously at
+  /;oai; the EAD export of one public description at the same address proves
+  the version (one request, whose answer holds that description's
+  descendants). The collections are AtoM's OAI sets (its fonds and other
+  collection roots).
+authentication: Anonymous only; never an AtoM account or API key.
+formats: ["OAI-PMH Dublin Core (oai_dc); EAD 2002 out of the V1 qualification"]
+limits: >-
+  Bounded harvest (pages, duration); Retry-After honoured; resumption tokens
+  followed with cycle detection; one GetRecord per absent description before
+  any withdrawal, 100,000 at most within an hour (the run fails past either,
+  nothing withdrawn).
+sync_and_deletions: >-
+  Incremental from the last harvest (OAI-PMH from/until) reads what changed
+  and withdraws nothing: AtoM lists no deletion (deletedRecord=no). A full
+  synchronisation, at least every 24 hours (decisions I-6, I-44), asks AtoM
+  again by GetRecord for each description it did not read: one still served
+  is kept, one AtoM no longer serves (idDoesNotExist), or serves under
+  another collection root than the set the source reads, is withdrawn, with
+  a tombstone only if Silene served it (I-7); any other answer stops the run
+  before anything is withdrawn. A description put back in draft is therefore
+  withdrawn within 24 hours.
 qualification:
-  status: none
-  note: "Target AtoM 2.10.2 (decision D-5); profile written and qualified in lot L5."
+  status: certified
+  tested_versions:
+    - line: "2.10"
+      exact: "2.10.2"
+      qualified_on: 2026-12-16
+      ci: >-
+        .github/workflows/qualification.yml (AtoM 2.10.2,
+        tests/qualification/atom, run 49778413458)
+      dataset: silene-synthetic-v1 (seed 20261214, CC0, AtoM projection)
+  supported_ranges:
+    - minimum: "2.10.2"
+      maximum_exclusive: "2.10.3"
+      justification: >-
+        Only 2.10.2 is qualified in CI (drafts, read permissions denied to the
+        anonymous group, a private fonds, withdrawal by absence). What another
+        release serves anonymously over OAI-PMH, and its EAD export's version
+        statement, are not checked: it is C, with the generic OAI-PMH connector
+        at B.
+  note: >-
+    Lots L5-f and L5-g: certified against AtoM 2.10.2 by the AtoM job of the
+    qualification workflow (tests/qualification/atom, run 49778413458, every job
+    green: the profile's 7 tests and the 5 preflight checks, 12 of 12), read
+    over OAI-PMH in Dublin Core; version proven by
+    Identify on /;oai and the EAD export's creation statement (I-43).
 fallback: oai-pmh

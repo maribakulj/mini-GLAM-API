@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
+  <responseDate>2026-12-16T10:13:15Z</responseDate>
+  <request verb="Identify">http://127.0.0.1:63001/;oai</request>
+  <Identify>
+    <repositoryName>Silene qualification (AtoM)</repositoryName>
+    <baseURL>http://127.0.0.1:63001</baseURL>
+    <protocolVersion>2.0</protocolVersion>
+          <adminEmail>atom@qualification.silene.invalid</adminEmail>
+        <earliestDatestamp>2026-12-16T02:12:47Z</earliestDatestamp>
+    <deletedRecord>no</deletedRecord>
+    <granularity>YYYY-MM-DDThh:mm:ssZ</granularity>
+    <compression>gzip</compression>
+    <description>
+      <oai-identifier xmlns="http://www.openarchives.org/OAI/2.0/oai-identifier" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai-identifier http://www.openarchives.org/OAI/2.0/oai-identifier.xsd">
+        <scheme>oai</scheme>
+        <repositoryIdentifier>127.0.0.1</repositoryIdentifier>
+        <delimiter>:</delimiter>
+        <sampleIdentifier>oai:127.0.0.1:silene_100002</sampleIdentifier>
+      </oai-identifier>
+    </description>
+  </Identify>
+</OAI-PMH>

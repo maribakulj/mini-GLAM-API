@@ -6,6 +6,33 @@ name: Qualification
 # Omeka S runs from its official archive (SHA-256 pinned in
 # scripts/qualification/omeka_s/install.sh) on PHP 8.3 and the
 # mariadb:11.4 service, behind `php -S` with a router: no Docker image.
+# The generic SRU client (lot L5-a, decision I-40) is qualified in SRU 1.1
+# and 1.2 against Zebra 2.2.7 from Ubuntu 24.04's packages, pinned to the
+# exact versions, built by scripts/qualification/sru_zebra/install.sh.
+# Koha 25.11.11 (lot L5-b, decisions I-46, I-48, I-49) runs with
+# koha-testing-docker, one instance per MARC flavour: images by digest,
+# KTD, koha-misc4dev and Koha pinned in scripts/qualification/koha/koha.sh.
+# Each Koha job runs the Koha profile's suite and the simple assistant in a
+# browser (lot L5-d), the SRU sentinel (lot L5-e, I-41) and the generic
+# OAI-PMH suite on Koha's repository (lot L5-c, I-48).
+# AtoM 2.10.2 (lots L5-f, L5-g) runs with its repository's development
+# compose file at the tag: images by digest, the tag's commit pinned in
+# scripts/qualification/atom/atom.sh. Its job runs the harness's preflight,
+# the AtoM profile's suite and the generic OAI-PMH suite on its repository.
+# CollectiveAccess 2.0.12 (lots L5-h, L5-i) runs from its tag archive on
+# PHP 8.3 and mysql:8.0 by digest, pinned in
+# scripts/qualification/collectiveaccess/ca.sh. Its job runs the harness's
+# preflight (canaries, write points, version), the CollectiveAccess profile's
+# suite (GraphQL) and the generic OAI-PMH suite on its provider.
+# PMB 8.1.1.8 (lot L5-j0, decision I-47) runs from the publisher's archive
+# on forge.sigb.net (SHA-256 pinned in scripts/qualification/pmb/pmb.sh) on
+# PHP 8.3 and the mariadb:11.4 service, behind `php -S`: no Docker image.
+# Its job runs the generic OAI-PMH suite on PMB's outgoing OAI connector.
+# Every `pytest -m qualification` step is followed by
+# scripts/qualification/check_report.py on the report it wrote: pytest exits
+# 0 when every test skips (an instance's URL missing), so a step is green
+# only when its report qualifies and nothing was skipped (--harness for the
+# preflights and the SRU sentinel, which qualify nothing by design).
 
 on:
   pull_request:
@@ -18,10 +45,13 @@ on:
       - "app/store/**"
       - "app/mapping/**"
       - "app/mappers/**"
+      - "app/importers/**"
+      - "app/admin_api/imports.py"
       - "app/admin_ui/assistant/**"
       - "app/admin_ui/assistant_routes.py"
       - "app/admin_ui/templates/setup/assistant/**"
       - "tests/browser/test_l6f_qualification_omeka.py"
+      - "tests/browser/test_l5d_qualification_koha.py"
       - "app/public_api/**"
       - "app/adapters/mirror/**"
       - "scripts/qualification/**"
@@ -120,15 +150,24 @@ jobs:
         env:
           SILENE_TEST_BROWSER: required
           SILENE_AXE_REPORT_DIR: ${{ runner.temp }}/axe-report-omeka_s-${{ matrix.version }}
+        # The qualification conftest, loaded as a plugin, writes this
+        # step's own report (tests/browser has another conftest).
         run: >-
-          pytest -m "browser and qualification" --no-cov -p no:randomly
-          tests/browser/test_l6f_qualification_omeka.py
+          SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-browser-omeka_s-${{ matrix.version }}.json"
+          pytest -p tests.qualification.conftest -m "browser and qualification"
+          --no-cov -p no:randomly tests/browser/test_l6f_qualification_omeka.py
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$RUNNER_TEMP/qualification-report-browser-omeka_s-${{ matrix.version }}.json"
 
       - name: Qualification tests
         env:
           # The instance is thrown away: TST-16 may delete items at the source.
           SILENE_QUAL_DESTRUCTIVE: "1"
         run: pytest -m qualification --no-cov -p no:randomly tests/qualification/omeka_s
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$SILENE_QUAL_REPORT"
 
       - name: Upload the report
         if: always()
@@ -137,7 +176,616 @@ jobs:
           name: qualification-omeka_s-${{ matrix.version }}
           path: |
             ${{ runner.temp }}/qualification-report-omeka_s-${{ matrix.version }}.json
+            ${{ runner.temp }}/qualification-report-browser-omeka_s-${{ matrix.version }}.json
             ${{ runner.temp }}/silene-qualification/omeka-${{ matrix.version }}/omeka-ids.json
             ${{ runner.temp }}/silene-qualification/omeka-${{ matrix.version }}/php-server.log
             ${{ runner.temp }}/axe-report-omeka_s-${{ matrix.version }}
           if-no-files-found: ignore
+
+  sru-zebra:
+    name: SRU (Zebra 2.2.7)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Paths
+        run: |
+          {
+            echo "SILENE_QUAL_WORKDIR=$RUNNER_TEMP/silene-qualification"
+            echo "SILENE_QUAL_DATASET=$RUNNER_TEMP/silene-synthetic-v1.json"
+            echo "SILENE_QUAL_REPORT=$RUNNER_TEMP/qualification-report-sru-zebra-2.2.7.json"
+          } >> "$GITHUB_ENV"
+
+      # Exact package versions: the qualification names the server it ran on.
+      - name: Install Zebra 2.2.7 and YAZ 5.34
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            idzebra-2.0-utils=2.2.7-1.1build1 \
+            idzebra-2.0-common=2.2.7-1.1build1 \
+            libidzebra-2.0-mod-dom=2.2.7-1.1build1 \
+            yaz=5.34.0-1build4
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install project (dev extras)
+        run: |
+          python -m pip install --upgrade pip
+          ./scripts/lock-constraints.sh > constraints.txt
+          python -m pip install -c constraints.txt -e ".[dev]"
+
+      - name: Generate silene-synthetic-v1
+        run: python scripts/qualification/make_dataset.py --seed 20261214 --out "$SILENE_QUAL_DATASET"
+
+      - name: Build and start the SRU server
+        run: |
+          scripts/qualification/sru_zebra/install.sh
+          cat "$SILENE_QUAL_WORKDIR/sru-zebra/instance.env" >> "$GITHUB_ENV"
+
+      - name: Qualification tests
+        run: pytest -m qualification --no-cov -p no:randomly tests/qualification/sru_zebra
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$SILENE_QUAL_REPORT"
+
+      - name: Stop the SRU server
+        if: always()
+        run: scripts/qualification/sru_zebra/stop.sh
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: qualification-sru-zebra-2.2.7
+          path: |
+            ${{ runner.temp }}/qualification-report-sru-zebra-2.2.7.json
+            ${{ runner.temp }}/silene-qualification/sru-zebra/records/projection.json
+            ${{ runner.temp }}/silene-qualification/sru-zebra/zebrasrv.log
+            ${{ runner.temp }}/silene-qualification/sru-zebra/zebraidx.log
+          if-no-files-found: ignore
+
+  koha:
+    name: Koha 25.11.11 (${{ matrix.flavour }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        flavour: [marc21, unimarc]
+    env:
+      # Whether the secret exists, never its value (I-49: a login only then).
+      HAS_DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Paths
+        run: |
+          {
+            echo "SILENE_QUAL_WORKDIR=$RUNNER_TEMP/silene-qualification"
+            echo "SILENE_QUAL_DATASET=$RUNNER_TEMP/silene-synthetic-v1.json"
+            echo "SILENE_QUAL_REPORT=$RUNNER_TEMP/qualification-report-koha-25.11.11-${{ matrix.flavour }}.json"
+            echo "SILENE_QUAL_KOHA_FIXTURES=$RUNNER_TEMP/koha-fixtures/${{ matrix.flavour }}"
+          } >> "$GITHUB_ENV"
+
+      # Read-only Docker Hub token, only if a maintainer created one after a
+      # pull rate limit was seen (I-49); skipped otherwise.
+      - name: Docker Hub login
+        if: env.HAS_DOCKERHUB_TOKEN == 'true'
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install project (dev extras)
+        run: |
+          python -m pip install --upgrade pip
+          ./scripts/lock-constraints.sh > constraints.txt
+          python -m pip install -c constraints.txt -e ".[dev]"
+
+      - name: Generate silene-synthetic-v1
+        run: python scripts/qualification/make_dataset.py --seed 20261214 --out "$SILENE_QUAL_DATASET"
+
+      # Exit 75 or 76: not run (pull rate limit, purged digest); the report
+      # says so and no version is recorded (I-48, I-49).
+      - name: Start and populate Koha 25.11.11 (${{ matrix.flavour }})
+        run: |
+          scripts/qualification/koha/install.sh "${{ matrix.flavour }}"
+          cat "$SILENE_QUAL_WORKDIR/koha-${{ matrix.flavour }}/instance.env" >> "$GITHUB_ENV"
+
+      # Lot L5-e: the SRU sentinel (bug 42952, I-41) runs with the preflight,
+      # on the instance as installed. Harness checks: they qualify nothing.
+      - name: Preflight (every canary in Koha's database) and SRU sentinel
+        run: >-
+          SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-koha-preflight-${{ matrix.flavour }}.json"
+          pytest -m qualification --no-cov -p no:randomly
+          tests/qualification/koha/test_preflight_koha.py
+          tests/qualification/koha/test_sru_sentinel_koha.py
+
+      - name: Check the report (harness checks all passed)
+        run: python scripts/qualification/check_report.py --harness "$RUNNER_TEMP/qualification-report-koha-preflight-${{ matrix.flavour }}.json"
+
+      - name: Record fixtures (dataset records only)
+        run: |
+          python scripts/qualification/koha/record_fixtures.py \
+            --instance-env "$SILENE_QUAL_KOHA_DIR/instance.env" --out "$SILENE_QUAL_KOHA_FIXTURES"
+
+      - name: Install Chromium (the build the locked playwright expects)
+        run: python -m playwright install --with-deps chromium
+
+      # Lot L5-d: an operator's browser takes the simple assistant from
+      # screen 0 to the go-live with the OPAC's address, before any change.
+      - name: The simple assistant in a browser
+        env:
+          SILENE_TEST_BROWSER: required
+          SILENE_AXE_REPORT_DIR: ${{ runner.temp }}/axe-report-koha-${{ matrix.flavour }}
+        # The qualification conftest, loaded as a plugin, writes this
+        # step's own report (tests/browser has another conftest).
+        run: >-
+          SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-browser-koha-${{ matrix.flavour }}.json"
+          pytest -p tests.qualification.conftest -m "browser and qualification"
+          --no-cov -p no:randomly tests/browser/test_l5d_qualification_koha.py
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$RUNNER_TEMP/qualification-report-browser-koha-${{ matrix.flavour }}.json"
+
+      # Lot L5-d: the Koha profile's suite (the job's report), in one session
+      # with the preflight, before its changes, and the sentinel, which reads
+      # records it does not change. Its changes go through koha.sh mutate,
+      # which keeps the descriptor current for the generic suite after it.
+      - name: Koha profile (tests/qualification/koha)
+        env:
+          SILENE_QUAL_DESTRUCTIVE: "1"
+        run: pytest -m qualification --no-cov -p no:randomly tests/qualification/koha
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$SILENE_QUAL_REPORT"
+
+      # Lot L5-c (I-48): the generic OAI-PMH suite on Koha's repository, its
+      # own report. Last: its incremental tests change records at the source
+      # (koha.sh mutate) from the state the Koha suite left (the descriptor
+      # says it); the fixtures above are recorded before any change.
+      # Detection runs with the per-request limit extended to 10 s, as an
+      # operator may (CON-03: 2 s by default, "extensible on user action").
+      # Run 49670219556 (UNIMARC, about 5,000 records) answered Identify in
+      # about 2 s, behind three other probes on two Plack workers: the 2 s
+      # default cut it off and nothing was recognised.
+      - name: Generic OAI-PMH suite (tests/qualification/oai_generic)
+        env:
+          SILENE_QUAL_DESTRUCTIVE: "1"
+          SILENE_DISCOVERY_TIMEOUT: "10"
+        run: >-
+          SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-oai-generic-koha-25.11.11-${{ matrix.flavour }}.json"
+          pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$RUNNER_TEMP/qualification-report-oai-generic-koha-25.11.11-${{ matrix.flavour }}.json"
+
+      - name: Collect logs
+        if: always()
+        run: scripts/qualification/koha/koha.sh logs "${{ matrix.flavour }}"
+
+      - name: Upload the report, logs and fixtures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: qualification-koha-25.11.11-${{ matrix.flavour }}
+          path: |
+            ${{ runner.temp }}/qualification-report-koha-25.11.11-${{ matrix.flavour }}.json
+            ${{ runner.temp }}/qualification-report-koha-preflight-${{ matrix.flavour }}.json
+            ${{ runner.temp }}/qualification-report-browser-koha-${{ matrix.flavour }}.json
+            ${{ runner.temp }}/qualification-report-oai-generic-koha-25.11.11-${{ matrix.flavour }}.json
+            ${{ runner.temp }}/axe-report-koha-${{ matrix.flavour }}
+            ${{ runner.temp }}/silene-qualification/koha-${{ matrix.flavour }}/oai-repository.json
+            ${{ runner.temp }}/koha-fixtures/${{ matrix.flavour }}
+            ${{ runner.temp }}/silene-qualification/koha-${{ matrix.flavour }}/logs
+            ${{ runner.temp }}/silene-qualification/koha-${{ matrix.flavour }}/koha-ids.json
+            ${{ runner.temp }}/silene-qualification/koha-${{ matrix.flavour }}/share/projection.json
+            ${{ runner.temp }}/silene-qualification/koha-${{ matrix.flavour }}/images.env
+          if-no-files-found: ignore
+
+      - name: Stop Koha
+        if: always()
+        run: scripts/qualification/koha/stop.sh "${{ matrix.flavour }}"
+
+  # Lots L5-f and L5-g (D-5; I-43, I-44, I-48, I-49): AtoM 2.10.2 from its
+  # repository's development compose file at the tag, images by digest,
+  # populated with the AtoM projection of silene-synthetic-v1 by CSV. Two
+  # attempts at most count (pull limits and purged digests excluded, I-48).
+  atom:
+    name: AtoM 2.10.2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Whether the secret exists, never its value (I-49: a login only then).
+      HAS_DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Paths
+        run: |
+          {
+            echo "SILENE_QUAL_WORKDIR=$RUNNER_TEMP/silene-qualification"
+            echo "SILENE_QUAL_DATASET=$RUNNER_TEMP/silene-synthetic-v1.json"
+            echo "SILENE_QUAL_REPORT=$RUNNER_TEMP/qualification-report-atom-2.10.2.json"
+            echo "SILENE_QUAL_ATOM_FIXTURES=$RUNNER_TEMP/atom-fixtures"
+          } >> "$GITHUB_ENV"
+
+      # Read-only Docker Hub token, only if a maintainer created one after a
+      # pull rate limit was seen (I-49); skipped otherwise.
+      - name: Docker Hub login
+        if: env.HAS_DOCKERHUB_TOKEN == 'true'
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install project (dev extras)
+        run: |
+          python -m pip install --upgrade pip
+          ./scripts/lock-constraints.sh > constraints.txt
+          python -m pip install -c constraints.txt -e ".[dev]"
+
+      - name: Generate silene-synthetic-v1
+        run: python scripts/qualification/make_dataset.py --seed 20261214 --out "$SILENE_QUAL_DATASET"
+
+      # Elasticsearch 7 needs vm.max_map_count of 262144 at least; the
+      # runner's sudo has no password (atom.sh checks it as well).
+      - name: Raise vm.max_map_count
+        run: sudo sysctl -w vm.max_map_count=262144
+
+      # Exit 75 or 76: not run (pull rate limit, purged digest); the report
+      # says so and no version is recorded (I-48, I-49).
+      - name: Start and populate AtoM 2.10.2
+        run: |
+          scripts/qualification/atom/install.sh
+          cat "$SILENE_QUAL_WORKDIR/atom/instance.env" >> "$GITHUB_ENV"
+
+      # The harness's checks, on the instance as installed: every canary in
+      # AtoM's database, the settings, the permissions, the hierarchy, and
+      # the public proof of version (I-43). They qualify nothing.
+      - name: Preflight (every canary in AtoM's database)
+        run: >-
+          SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-atom-preflight.json"
+          pytest -m qualification --no-cov -p no:randomly
+          tests/qualification/atom/test_preflight_atom.py
+
+      - name: Check the report (harness checks all passed)
+        run: python scripts/qualification/check_report.py --harness "$RUNNER_TEMP/qualification-report-atom-preflight.json"
+
+      - name: Record fixtures (dataset records only)
+        run: |
+          python scripts/qualification/atom/record_fixtures.py \
+            --instance-env "$SILENE_QUAL_ATOM_DIR/instance.env" --out "$SILENE_QUAL_ATOM_FIXTURES"
+
+      # Lot L5-g: the AtoM profile's suite (the job's report). Its changes go
+      # through atom.sh mutate, which keeps the descriptor current for the
+      # generic suite after it.
+      - name: AtoM profile (tests/qualification/atom)
+        env:
+          SILENE_QUAL_DESTRUCTIVE: "1"
+        run: pytest -m qualification --no-cov -p no:randomly tests/qualification/atom
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$SILENE_QUAL_REPORT"
+
+      # Lot L5-c (I-48): the generic OAI-PMH suite on AtoM's repository, its
+      # own report, last, from the state the AtoM suite left (the descriptor
+      # says it). Detection with the per-request limit extended to 10 s, as
+      # for Koha (CON-03: extensible on user action).
+      - name: Generic OAI-PMH suite (tests/qualification/oai_generic)
+        env:
+          SILENE_QUAL_DESTRUCTIVE: "1"
+          SILENE_DISCOVERY_TIMEOUT: "10"
+        run: >-
+          SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-oai-generic-atom-2.10.2.json"
+          pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$RUNNER_TEMP/qualification-report-oai-generic-atom-2.10.2.json"
+
+      - name: Collect logs
+        if: always()
+        run: scripts/qualification/atom/atom.sh logs
+
+      - name: Upload the report, logs and fixtures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: qualification-atom-2.10.2
+          path: |
+            ${{ runner.temp }}/qualification-report-atom-2.10.2.json
+            ${{ runner.temp }}/qualification-report-atom-preflight.json
+            ${{ runner.temp }}/qualification-report-oai-generic-atom-2.10.2.json
+            ${{ runner.temp }}/atom-fixtures
+            ${{ runner.temp }}/silene-qualification/atom/oai-repository.json
+            ${{ runner.temp }}/silene-qualification/atom/logs
+            ${{ runner.temp }}/silene-qualification/atom/atom-ids.json
+            ${{ runner.temp }}/silene-qualification/atom/share/projection.json
+            ${{ runner.temp }}/silene-qualification/atom/images.env
+          if-no-files-found: ignore
+
+      - name: Stop AtoM
+        if: always()
+        run: scripts/qualification/atom/stop.sh
+
+  # Lots L5-h and L5-i (D-5; I-43, I-45, I-48, I-49): Providence 2.0.12
+  # from its tag archive (SHA-256 and commit pinned, composer.lock of the
+  # harness), PHP's built-in server on the host and mysql:8.0 by digest,
+  # populated with the CollectiveAccess projection of silene-synthetic-v1.
+  # The harness, never Silene, probes the dedicated account's write points
+  # and the version it can read. Two attempts at most count (pull limits
+  # and purged digests excluded, I-48).
+  collectiveaccess:
+    name: CollectiveAccess 2.0.12
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Whether the secret exists, never its value (I-49: a login only then).
+      HAS_DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Paths
+        run: |
+          {
+            echo "SILENE_QUAL_WORKDIR=$RUNNER_TEMP/silene-qualification"
+            echo "SILENE_QUAL_DATASET=$RUNNER_TEMP/silene-synthetic-v1.json"
+            echo "SILENE_QUAL_REPORT=$RUNNER_TEMP/qualification-report-collectiveaccess-2.0.12.json"
+            echo "SILENE_QUAL_CA_FIXTURES=$RUNNER_TEMP/collectiveaccess-fixtures"
+          } >> "$GITHUB_ENV"
+
+      # Read-only Docker Hub token, only if a maintainer created one after a
+      # pull rate limit was seen (I-49); skipped otherwise.
+      - name: Docker Hub login
+        if: env.HAS_DOCKERHUB_TOKEN == 'true'
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+
+      # Composer reads GitHub's dist archives with the job's token (rate
+      # limit); the token is the workflow's own, read-only.
+      - name: Set up PHP 8.3 and composer 2
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          php-version: "8.3"
+          extensions: curl, gd, intl, mbstring, mysqli, pdo_mysql, xml, zip, bcmath, iconv, simplexml, dom, fileinfo
+          tools: composer:v2
+          coverage: none
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install project (dev extras)
+        run: |
+          python -m pip install --upgrade pip
+          ./scripts/lock-constraints.sh > constraints.txt
+          python -m pip install -c constraints.txt -e ".[dev]"
+
+      - name: Generate silene-synthetic-v1
+        run: python scripts/qualification/make_dataset.py --seed 20261214 --out "$SILENE_QUAL_DATASET"
+
+      # Exit 75 or 76: not run (pull rate limit, purged digest); the report
+      # says so and no version is recorded (I-48, I-49).
+      - name: Start and populate CollectiveAccess 2.0.12
+        run: |
+          scripts/qualification/collectiveaccess/install.sh
+          cat "$SILENE_QUAL_WORKDIR/collectiveaccess/instance.env" >> "$GITHUB_ENV"
+
+      # The harness's checks, on the instance as installed: every canary in
+      # CollectiveAccess's database, the access codes, the dedicated
+      # account's write points (Edit, MetadataImport, Config) and the
+      # version it can read (I-43, I-45). They qualify nothing.
+      - name: Preflight (every canary in CollectiveAccess)
+        run: >-
+          SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-collectiveaccess-preflight.json"
+          pytest -m qualification --no-cov -p no:randomly
+          tests/qualification/collectiveaccess/test_preflight_collectiveaccess.py
+
+      - name: Check the report (harness checks all passed)
+        run: python scripts/qualification/check_report.py --harness "$RUNNER_TEMP/qualification-report-collectiveaccess-preflight.json"
+
+      - name: Record fixtures (dataset records only)
+        run: |
+          python scripts/qualification/collectiveaccess/record_fixtures.py \
+            --instance-env "$SILENE_QUAL_CA_DIR/instance.env" --out "$SILENE_QUAL_CA_FIXTURES"
+
+      # Lot L5-i: the CollectiveAccess profile's suite (the job's report).
+      # Its changes go through ca.sh mutate, which keeps the descriptor
+      # current for the generic suite after it.
+      - name: CollectiveAccess profile (tests/qualification/collectiveaccess)
+        env:
+          SILENE_QUAL_DESTRUCTIVE: "1"
+        run: pytest -m qualification --no-cov -p no:randomly tests/qualification/collectiveaccess
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$SILENE_QUAL_REPORT"
+
+      # Lot L5-c (I-48): the generic OAI-PMH suite on CollectiveAccess's
+      # provider, its own report, last, from the state the profile's suite
+      # left (the descriptor says it, and declares the provider's two
+      # protocol departures, each proven before it is accepted).
+      - name: Generic OAI-PMH suite (tests/qualification/oai_generic)
+        env:
+          SILENE_QUAL_DESTRUCTIVE: "1"
+          SILENE_DISCOVERY_TIMEOUT: "10"
+        run: >-
+          SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-oai-generic-collectiveaccess-2.0.12.json"
+          pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$RUNNER_TEMP/qualification-report-oai-generic-collectiveaccess-2.0.12.json"
+
+      - name: Collect logs
+        if: always()
+        run: scripts/qualification/collectiveaccess/ca.sh logs
+
+      - name: Upload the report, logs and fixtures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: qualification-collectiveaccess-2.0.12
+          path: |
+            ${{ runner.temp }}/qualification-report-collectiveaccess-2.0.12.json
+            ${{ runner.temp }}/qualification-report-collectiveaccess-preflight.json
+            ${{ runner.temp }}/qualification-report-oai-generic-collectiveaccess-2.0.12.json
+            ${{ runner.temp }}/collectiveaccess-fixtures
+            ${{ runner.temp }}/silene-qualification/collectiveaccess/oai-repository.json
+            ${{ runner.temp }}/silene-qualification/collectiveaccess/logs
+            ${{ runner.temp }}/silene-qualification/collectiveaccess/ca-ids.json
+            ${{ runner.temp }}/silene-qualification/collectiveaccess/projection.json
+            ${{ runner.temp }}/silene-qualification/collectiveaccess/write-points.json
+            ${{ runner.temp }}/silene-qualification/collectiveaccess/version-search.json
+            ${{ runner.temp }}/silene-qualification/collectiveaccess/images.env
+          if-no-files-found: ignore
+
+      - name: Stop CollectiveAccess
+        if: always()
+        run: scripts/qualification/collectiveaccess/stop.sh
+
+  pmb:
+    name: PMB 8.1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: silene-qual-root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      SILENE_QUAL_DB_HOST: 127.0.0.1
+      SILENE_QUAL_DB_PORT: "3306"
+      # Throwaway password of a CI-only database service, not a secret.
+      SILENE_QUAL_DB_ROOT_PASSWORD: silene-qual-root
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Paths
+        run: |
+          {
+            echo "SILENE_QUAL_WORKDIR=$RUNNER_TEMP/silene-qualification"
+            echo "SILENE_QUAL_DATASET=$RUNNER_TEMP/silene-synthetic-v1.json"
+            echo "SILENE_QUAL_REPORT=$RUNNER_TEMP/qualification-report-oai-generic-pmb-8.1.1.8.json"
+          } >> "$GITHUB_ENV"
+
+      - name: Set up PHP 8.3
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
+        with:
+          php-version: "8.3"
+          extensions: curl, dom, gd, iconv, intl, mbstring, mysqli, xml, xsl, zip, simplexml, xmlreader, xmlwriter, fileinfo, gettext, calendar
+          coverage: none
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install project (dev extras)
+        run: |
+          python -m pip install --upgrade pip
+          ./scripts/lock-constraints.sh > constraints.txt
+          python -m pip install -c constraints.txt -e ".[dev]"
+
+      - name: Generate silene-synthetic-v1
+        run: python scripts/qualification/make_dataset.py --seed 20261214 --out "$SILENE_QUAL_DATASET"
+
+      # The forge is not always reachable from GitHub's runners (I-50): the
+      # pinned archive is cached, keyed on its SHA-256, which pmb.sh checks
+      # again on every copy. No restore-keys: only these exact bytes.
+      - name: PMB archive pin
+        id: pmb-pin
+        run: |
+          version="$(sed -n 's/^PMB_VERSION="\([0-9.]*\)"$/\1/p' scripts/qualification/pmb/pmb.sh)"
+          sha256="$(sed -n 's/^PMB_ARCHIVE_SHA256="\([0-9a-f]\{64\}\)"$/\1/p' scripts/qualification/pmb/pmb.sh)"
+          if [ -z "$version" ] || [ -z "$sha256" ]; then echo "::error::no PMB pin in pmb.sh"; exit 1; fi
+          { echo "version=$version"; echo "sha256=$sha256"; } >> "$GITHUB_OUTPUT"
+
+      - name: Restore the PMB archive
+        id: pmb-archive
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/silene-qualification/pmb/pmb${{ steps.pmb-pin.outputs.version }}.zip
+          key: pmb-archive-sha256-${{ steps.pmb-pin.outputs.sha256 }}
+
+      # Lot L5-j0 (I-47): PMB 8.1.1.8 from the publisher's forge (SHA-256
+      # pinned in scripts/qualification/pmb/pmb.sh), installed and set up
+      # through its own forms, populated in UNIMARC, its outgoing OAI
+      # connector configured. Exit 75: the forge could not be reached and
+      # the cache was empty, not run (I-48, I-50), the report says so.
+      - name: Install and populate PMB 8.1.1.8
+        run: |
+          scripts/qualification/pmb/install.sh
+          cat "$SILENE_QUAL_WORKDIR/pmb/instance.env" >> "$GITHUB_ENV"
+
+      # Saved only once the install verified it: a cache key is never
+      # overwritten, so it must only ever hold the pinned bytes.
+      - name: Save the PMB archive
+        if: steps.pmb-archive.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/silene-qualification/pmb/pmb${{ steps.pmb-pin.outputs.version }}.zip
+          key: pmb-archive-sha256-${{ steps.pmb-pin.outputs.sha256 }}
+
+      # The generic OAI-PMH suite on PMB's repository: the descriptor
+      # declares its schema departures and one protocol departure (a
+      # window read to the minute), each proven before it is accepted.
+      - name: Generic OAI-PMH suite (tests/qualification/oai_generic)
+        env:
+          SILENE_QUAL_DESTRUCTIVE: "1"
+          SILENE_DISCOVERY_TIMEOUT: "10"
+        run: pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$SILENE_QUAL_REPORT"
+
+      - name: Collect logs
+        if: always()
+        run: scripts/qualification/pmb/pmb.sh logs
+
+      - name: Upload the report and logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: qualification-pmb-8.1.1.8
+          path: |
+            ${{ runner.temp }}/qualification-report-oai-generic-pmb-8.1.1.8.json
+            ${{ runner.temp }}/silene-qualification/pmb/oai-repository.json
+            ${{ runner.temp }}/silene-qualification/pmb/pmb-setup.json
+            ${{ runner.temp }}/silene-qualification/pmb/projection.json
+            ${{ runner.temp }}/silene-qualification/pmb/logs
+            ${{ runner.temp }}/silene-qualification/pmb/download-failed.txt
+          if-no-files-found: ignore
+
+      - name: Stop PMB
+        if: always()
+        run: scripts/qualification/pmb/stop.sh

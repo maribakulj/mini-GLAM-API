@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?xml-stylesheet type='text/xsl' href='/opac-tmpl/xslt/OAI.xslt'?><OAI-PMH xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xmlns='http://www.openarchives.org/OAI/2.0/' xsi:schemaLocation='http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd'><responseDate>2026-12-15T20:16:18Z</responseDate><request metadataPrefix='marc21' identifier='KOHA-OAI-TEST:639' verb='GetRecord'>http://127.0.0.1:8080/opac/oai.pl</request><GetRecord><record><header status='deleted'><identifier>KOHA-OAI-TEST:639</identifier><datestamp>2026-12-15T20:16:00Z</datestamp></header></record></GetRecord></OAI-PMH>

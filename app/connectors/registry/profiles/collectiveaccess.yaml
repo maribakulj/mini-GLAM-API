@@ -2,22 +2,68 @@ registry_version: 1
 id: collectiveaccess
 label: CollectiveAccess
 category: application
+# No anonymous signature (decision I-45, lot L5-h): CollectiveAccess's
+# GraphQL services answer an anonymous request with an error that names no
+# product, and every probe costs the other products' detection. The profile
+# identifies the installation once authenticated, through the Status service
+# of its own interface (structure); no answer the dedicated account can read
+# names the installed version (the static README.md is a page string, never
+# a proof alone, I-43): probable at best.
 interfaces:
-  - protocol: rest_json
+  - protocol: graphql
     modes: [mirror]
     mode_preferred: mirror
-    credentials: anonymous_preferred
-    adapter: null
+    credentials: basic_or_bearer
+    adapter: collectiveaccess_graphql_v1
 visibility:
-  strategy: public_api_scope
-  notes: "Real publication policy of the local profile; no implicit private access."
-mapping_profile: null
-source_configuration: "A Providence installation with the API enabled."
-authentication: Anonymous preferred; never the source's administrator password.
-formats: ["Providence API, or an authorised export"]
-limits: Bounded harvest; Retry-After honoured.
-sync_and_deletions: Incremental where the interface allows it; otherwise full re-extraction.
+  strategy: field_predicate
+  notes: >-
+    CollectiveAccess's access codes, applied by Silene (decision I-45): the
+    dedicated account can read private records and checkAccess is a filter the
+    client supplies. Every request sends checkAccess with the public codes
+    (1, public_access, by default; another code is a widening the operator
+    acknowledges, I-32); every object, relation, collection and representation
+    of the answer is read again for its access code, an absent code being
+    private. An object outside the public codes fails the synchronisation
+    before anything is activated; a relation, collection or representation
+    outside them is removed whole (no identifier, no label). No implicit
+    private access.
+mapping_profile: collectiveaccess-v1
+source_configuration: >-
+  The address of a Providence installation, 2.0.12, with its GraphQL services
+  enabled (app.conf: graphql_services_enabled = 1), over HTTPS (or on this
+  machine), and a dedicated account whose role holds the GraphQL services and
+  the search of objects, collections and representations only. In 2.0.12 such
+  a role is not read-only: the GraphQL Edit service accepts its writes
+  (qualification harness, lot L5-h). Silene sends no mutation, but the account
+  can write: keep its credentials as secret as an editor's.
+authentication: >-
+  The dedicated account (user name and password, exchanged for a token by the
+  Auth service) or its token, kept in Silene's secrets and bound to the source's
+  address; sent over HTTPS or to this machine only (CON-05). Never an
+  administrator's account.
+formats: ["CollectiveAccess GraphQL services (Auth, Status, Search)"]
+limits: >-
+  Bounded read (pages, duration, answer size); every page counted against the
+  total the search announces; one find by id per batch of absent objects
+  before any withdrawal.
+sync_and_deletions: >-
+  Full synchronisation only: the GraphQL search lists no deletion. Each run
+  reads every public object; one the active generation serves and the run did
+  not read is asked again by id (find, with checkAccess): still public, it is
+  kept; no longer served (made private, deleted), it is withdrawn, with a
+  tombstone only if Silene served it (I-7). An access change is therefore
+  withdrawn at the next full synchronisation, at least every 24 hours (I-6).
 qualification:
-  status: none
-  note: "Target CollectiveAccess 2.0.12 (decision D-5); profile written and qualified in lot L5."
+  status: experimental
+  note: >-
+    Lots L5-h and L5-i: the profile is written and runs against Providence
+    2.0.12 in the qualification workflow (job CollectiveAccess 2.0.12,
+    tests/qualification/collectiveaccess). It stays C (decision I-45): the
+    harness shows that the dedicated account's role is not read-only (GraphQL
+    Edit accepts its writes in 2.0.12, so the read-only role cannot be proven),
+    and no answer the account can read names the installed version (I-43).
+    Revising I-45 is the maintainer's decision. The generic OAI-PMH connector on
+    CollectiveAccess's provider is the fallback, with an acknowledgement that
+    Silene's address is not in its privileged_networks.
 fallback: oai-pmh

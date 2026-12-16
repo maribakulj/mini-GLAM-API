@@ -1,0 +1,22 @@
+# Mapping profile koha-unimarc-v1 (lot L5-d, MAP-01, I-46): from the flat
+# document app.sync.koha.record_document makes of a Koha UNIMARC record
+# read in MARCXML (``marc_<tag><code>``, item and local fields already
+# dropped) to the public record. A profile proposes; the operator
+# approves each field for display (MAP-02): nothing here publishes a
+# field by itself. Qualified on Koha 25.11.11 (tests/qualification/koha).
+# ``type`` is the leader's type of record (position 06), a closed list
+# that filters and facets well; genre terms stay in the source.
+mapping_profile_version: 1
+id: koha-unimarc-v1
+label: Koha, UNIMARC (MARCXML)
+mapping:
+  id: {source: id, mode: direct, criticality: required}
+  type: {source: type, mode: direct, criticality: required}
+  title: {source: marc_200a, mode: direct, criticality: recommended}
+  description: {source: marc_330a, mode: direct}
+  creators: {source: marc_700a, mode: direct}
+  contributors: {source: marc_701a, mode: direct}
+  subjects: {source: marc_606a, mode: direct}
+  languages: {source: marc_101a, mode: direct}
+  date.display: {mode: first_non_empty, sources: [marc_210d, marc_214d]}
+  rights.label: {source: marc_371a, mode: direct}

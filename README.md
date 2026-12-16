@@ -1023,7 +1023,11 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
      generic mode once the operator confirms that what the repository
      shows without a password is meant for publication; an
      **Elasticsearch, OpenSearch or Solr** cluster is explained and sent
-     to the expert configuration (never a failure, I-36); anything else
+     to the expert configuration (never a failure, I-36); an **SRU**
+     server (1.1 or 1.2, recognised by its explain) is explained and sent
+     to the expert Data imports page, where an SRU source is created with
+     an acknowledgement (decision I-40; SRU 2.0 gets the support sheet);
+     anything else
      (software not recognised, a password asked, a version not tested,
      software without a simple path) gets the §5.3 message and the
      **support sheet**.
@@ -1104,7 +1108,8 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
   Orphée, Aleph, Symphony, Mnesys, Ligeo, ArchivesSpace, PLEADE, …).
   Silene does **not** ship native connectors for those products — it
   reads the OAI-PMH / MARC / LIDO / EAD / CSV exports they already
-  expose, and reads Omeka S directly. Ten importer kinds are available:
+  expose, and reads Omeka S and SRU servers directly. Eleven importer
+  kinds are available:
   - **Omeka S — REST API** (lot L4-b): the installation's address
     (a trailing `/api` or `/api/items` is cut back; an address with
     credentials, a query string or a fragment is refused: `422` from
@@ -1131,7 +1136,133 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     classes move while read, answers `409 source_changed`: run it
     again. Silene never forwards a search to Omeka S, whose full-text
     search reveals private values exist.
+  - **SRU 1.1 / 1.2 — one database** (lot L5-a, decision I-40; expert
+    only, mirror only, level B at most). The address of one database
+    (`http://server:port/database`: one source per database, the
+    database being the collection; credentials, a query string or a
+    fragment are refused), its record format (`metadata_prefix`: `dc`,
+    `marc21` or `unimarc`, required) and, optionally, an exact
+    identifier index the explain announces (`set_spec`, e.g. `rec.id`).
+    SRU knows neither public nor private: Silene publishes every record
+    the database answers anonymously, so the source is created only with
+    `"acknowledge": true` (the imports page: a checkbox), whose text
+    names the index servers that serve records their catalogue hides
+    (Koha with Zebra, bug 42952: suppressed records and non-public item
+    notes, shown by the qualification workflow) and sends Koha to its
+    OAI-PMH provider, 25.11.05 or later (`400 acknowledgement_required`
+    otherwise); the Koha profile never reads SRU (decision I-41). A run reads the explain
+    (SRU 1.2 asked, 1.1 accepted; 2.0 is outside the range), asks for
+    the record schema the explain announces for the format under its
+    standard identifier (never a guessed name) and lists the database
+    with `cql.allRecords = 1` by `startRecord` pages within the explain's
+    `maximumRecords` (at most 100), bounded in pages, time and
+    `Retry-After`, without following a redirect. Every record's schema
+    and namespace are checked (`502 record_schema_mismatch`: some servers
+    answer MARCXML to a Dublin Core request), every SRU diagnostic,
+    per-record ones included, is a typed error, and the CQL is always
+    built and escaped by Silene. SRU lists no changes, so a source runs
+    `full` or `rebuild` only (`400 full_only`). The count read must equal
+    `numberOfRecords`, which must not move, and no record may come
+    twice (`409 source_changed`; two different records under one
+    identifier, the first `dc:identifier` or 001, or one identifier twice
+    in one answer: `409 duplicate_identifier`, an identifier that is not
+    unique, which no new run fixes); a server refusing `cql.allRecords` is
+    level D (`409 enumeration_refused`). Either way nothing is withdrawn.
+    Otherwise a record no longer listed is withdrawn by difference (a
+    tombstone if it was served); with an identifier index chosen, it is
+    first asked for again (`index == "id"`, `exact` in SRU 1.1, 20 per
+    request), the index having found a record the run read, and only it
+    (`409 id_index_unusable` otherwise). Direct mode (searching the SRU
+    server live) is deferred after V1.
+  - **Koha** (lot L5-d): kind `koha`, the OPAC's address (stored as
+    `…/cgi-bin/koha/oai.pl`), the MARC flavour (`metadata_prefix`:
+    `marc21` or `unimarc`, proposed by the mapping proposal from the
+    records) and optionally one OAI-PMH set (`set_spec`), read by the
+    format samples, the harvest and the sample alike. Read through Koha's OAI-PMH server only (never SRU, I-41),
+    in MARCXML chosen by namespace, items (952, 995), local fields (9XX)
+    and `$9` dropped; mapping profiles `koha-marc21-v1` and
+    `koha-unimarc-v1`. Detection confirms Koha with two proofs, its
+    `Identify` on Koha's path and the version in the OPAC's asset names
+    (I-43). Koha before 25.11.05, or 25.12 to 26.04, serves over OAI-PMH
+    records its OPAC hides (bug 37713): level D, refused before anything
+    is read, as is a Koha whose version cannot be read, whatever the
+    connector, the generic OAI-PMH one included (I-42, registry
+    `unsafe_ranges`, « Refused versions » in
+    [docs/compatibility.md](./docs/compatibility.md)). Supported range
+    25.11.05 ≤ v < 25.12. A change of the `OpacHiddenItems` rules is seen
+    by the full reconciliation, at most `visibility_max_age_hours` later
+    (I-44). A full run never withdraws on absence alone: each record it
+    did not read is asked again by `GetRecord` first, kept if Koha still
+    serves it live and in the chosen set, withdrawn if Koha answers
+    `idDoesNotExist` or a deleted header; any other answer stops the run
+    with nothing withdrawn (100,000 records within an hour at most). The simple assistant takes it from the OPAC's address.
+  - **AtoM** (lot L5-g): kind `atom`, the site's address (stored as
+    `…/;oai`), optionally one set (`set_spec`, a collection root); API
+    and imports page only, Dublin Core only (`metadata_prefix` `oai_dc`;
+    EAD is outside the V1 qualification). Read anonymously through
+    AtoM's OAI-PMH provider (arOaiPlugin, OAI open without an API key):
+    published descriptions the anonymous group may read; drafts and
+    descriptions denied to it are not served, by `GetRecord` either.
+    AtoM's sets, its collection roots, are the collections (`@sets`);
+    its Dublin Core carries no hierarchy, so none is kept. Mapping
+    profile `oai-dc-v1`. Detection confirms AtoM with two proofs at one
+    origin: its `Identify` on `/;oai`, and the version its EAD 2002
+    export names (`Generated by Access to Memory (AtoM) 2.10.2`), the
+    export of one public description the first `ListRecords` page names
+    (a located probe, within the probe budget; I-43). AtoM keeps no
+    deleted record (`deletedRecord=no`): an incremental run withdraws
+    nothing; a full run asks AtoM again by `GetRecord` for each
+    description it did not read, keeps those still served (under the
+    chosen set's root, when the source reads one set), withdraws those
+    AtoM answers `idDoesNotExist` for or puts under another root, and
+    stops with nothing withdrawn on any other answer. The check is
+    bounded: 100,000 descriptions (`409 source_changed` past it) within
+    an hour (`502 backend_unavailable`), nothing withdrawn past either. A description put back in draft is
+    thus withdrawn at the next full synchronisation, at most
+    `visibility_max_age_hours` (24 h) later (I-44). Certified, level A
+    for AtoM 2.10.2 only (run 49778413458); another version is C, with
+    the generic OAI-PMH connector at B. The simple assistant reads AtoM
+    as a generic OAI-PMH repository at `…/;oai` (level B).
+  - **CollectiveAccess** (lot L5-i, experimental, level C): kind
+    `collectiveaccess`, the address of the Providence installation
+    (HTTPS, or this machine: CON-05) and a dedicated account (`username`
+    and `password`, or `token`), kept in Silene's secrets
+    (`secrets/sources/source-<id>.json`, mode 0600, bound to the source
+    and its origin, deleted with it, never returned). API and imports page
+    only (expert path). Read through CollectiveAccess's GraphQL services
+    (`Auth`, `Status`, `Search`) with constant query documents, none a
+    mutation. `checkAccess` goes with every request, and Silene reads
+    `access` again on every object, related object, collection and
+    representation: an absent or unreadable code is private, a related
+    row outside the public codes is removed whole, and an object outside
+    them fails the run with nothing activated (`source_access_breach`).
+    Public codes: `1` (`public_access`) by default, stored in
+    `metadata_prefix`; another code is a widening that needs
+    `acknowledge: true` (I-32). Full synchronisation only (`full_only`):
+    every page is counted against the total the search announces, and
+    each published object the run did not read is asked again by id
+    before any withdrawal. Mapping profile `collectiveaccess-v1`. Level C
+    (decision I-45): in 2.0.12 the dedicated role is not read-only
+    (GraphQL `Edit` accepts its writes) and no answer the account reads
+    names the version (lot L5-h); the fallback is the generic OAI-PMH
+    connector on CollectiveAccess's provider (level B), whose
+    acknowledgement says Silene's address is not in the provider's
+    `privileged_networks`. The simple assistant has no CollectiveAccess
+    path yet (deferred, `app/TODO.md`).
   - **OAI-PMH — Dublin Core** (S22): universal SIGB/OAI protocol.
+    Generic mode (decision I-6): Silene publishes what the repository
+    serves anonymously, on the operator's acknowledgement, which names
+    library systems that serve over OAI-PMH records their OPAC hides
+    (for example Koha before 25.11.05, decision I-42). Its mapping
+    proposal starts from the `oai-dc-v1` profile (lot L5-c). The
+    connector is certified (level B, with the acknowledgement) by
+    `tests/qualification/oai_generic` against Koha 25.11.11's repository,
+    MARC 21 and UNIMARC, with Dublin Core (lot L5-c), AtoM 2.10.2's
+    (lot L5-f), CollectiveAccess 2.0.12's (lot L5-h, run 49800893608) and
+    PMB 8.1.1.8's outgoing OAI connector (lot L5-j0, run 49831788948). Repositories
+    that serve more to trusted addresses are named too
+    (CollectiveAccess's `privileged_networks`: Silene's address must not
+    be one of them).
   - **OAI-PMH — LIDO** (S24): same protocol with the LIDO museum
     metadata prefix. Maps into the museum schema profile.
   - **OAI-PMH — MARCXML** (S25): for catalogues that expose
@@ -1160,7 +1291,7 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
 
   **Mapping proposal** (lot L4-c, spec V1 §7.1-7.2):
   `POST /admin/v1/imports/{id}/proposal` reads a bounded sample of an
-  OAI-PMH or Omeka S source (100 records, up to 500, within 120 seconds
+  OAI-PMH, Omeka S or SRU source (100 records, up to 500, within 120 seconds
   for the whole sample, `Retry-After` waits included; of Omeka S, only
   the item sets and classes the sampled items refer to, by id; nothing
   is stored, logged or kept), describes every field path (types, presence, absent /
@@ -1290,6 +1421,102 @@ language and the simple-mode vocabulary tests, until the public API
 answers. `tests/browser/test_l6f_qualification_omeka.py` (marker
 `qualification`) drives the same path against a real Omeka S named by
 `SILENE_QUAL_OMEKA_URL`, in the qualification workflow.
+The generic SRU client (lot L5-a) has recorded answers of a real Zebra
+2.2.7 server (`tests/fixtures/sru/`) for its unit tests
+(`tests/security/test_v1_l5a_sru.py`), and a qualification suite
+(`tests/qualification/sru_zebra`, skipped without `SILENE_QUAL_SRU_URL`)
+that the `SRU (Zebra 2.2.7)` job of the qualification workflow runs
+against a live server, in SRU 1.1 and 1.2
+([scripts/qualification/README.md](./scripts/qualification/README.md)).
+For Koha (lot L5-b), the `Koha 25.11.11 (marc21)` and `(unimarc)` jobs
+start Koha 25.11.11 with koha-testing-docker, load the synthetic dataset
+(suppressed, deleted and hidden records, hidden items, non-public notes)
+and check that every canary is in Koha's database
+(`tests/qualification/koha`, skipped without
+`SILENE_QUAL_KOHA_OAI_URL`); their recorded answers are in
+`tests/fixtures/koha-25.11.11/`. The same jobs run the SRU sentinel
+(lot L5-e, `tests/qualification/koha/test_sru_sentinel_koha.py`): Koha's
+Zebra serves every record suppressed from the OPAC and every non-public
+item note (bug 42952), which is why Koha is read through OAI-PMH only.
+They then run the generic OAI-PMH suite on Koha's repository (lot L5-c,
+`tests/qualification/oai_generic`, skipped without
+`SILENE_QUAL_OAI_REPOSITORY`; destructive tests need
+`SILENE_QUAL_DESTRUCTIVE=1`): every answer validated by the OAI-PMH and
+Dublin Core XSDs, resumption tokens followed to the end, full and
+incremental harvests (`from`/`until`) on real changes the harness makes
+at the source, hidden records received as deleted, no tombstone for a
+record never served, no canary on any public surface or in the store.
+The Koha profile (lot L5-d) is certified, level A for Koha 25.11.05 to
+25.11.x in MARC 21 and UNIMARC (run 49842995597), by the same jobs
+(`tests/qualification/koha/test_qualification_koha.py`, its report the
+job's): detection confirmed at the installed version, a `koha` source
+synchronised in MARCXML storing exactly what Koha serves, no canary,
+no item, the other flavour refused, a resumed run, and the withdrawals
+of a record suppressed (942$n, next incremental), hidden by an
+`OpacHiddenItems` rule (full reconciliation) and deleted; the simple
+assistant runs in a browser from the OPAC's address
+(`tests/browser/test_l5d_qualification_koha.py`). Its offline tests are
+`tests/security/test_v1_l5d_koha.py`.
+For AtoM (lots L5-f and L5-g), the `AtoM 2.10.2` job starts AtoM 2.10.2
+with its repository's development compose file at the tag (images by
+digest), imports the synthetic dataset by CSV (drafts, non-communicable
+descriptions, a private fonds, a fonds › series › item hierarchy) and
+checks that every canary is in AtoM's database and that the version is
+public (`tests/qualification/atom/test_preflight_atom.py`, skipped
+without `SILENE_QUAL_ATOM_OAI_URL`); its recorded answers are in
+`tests/fixtures/atom-2.10.2/`. The AtoM profile's suite
+(`tests/qualification/atom/test_qualification_atom.py`) checks
+detection, a full synchronisation storing exactly what AtoM serves, no
+draft served even by direct `GetRecord`, no canary, nothing withdrawn on
+absence alone, and a description published then put back in draft
+withdrawn at the next full synchronisation; the job then runs the
+generic OAI-PMH suite on AtoM's repository. The AtoM profile is
+certified, level A for AtoM 2.10.2 (run 49778413458). Its offline tests are
+`tests/security/test_v1_l5g_atom.py`.
+For CollectiveAccess (lots L5-h and L5-i), the `CollectiveAccess 2.0.12`
+job installs Providence 2.0.12 from its tag archive (SHA-256 and commit
+pinned, the harness's `composer.lock`) on PHP's built-in server and
+`mysql:8.0` by digest, loads the CollectiveAccess projection of the
+synthetic dataset (private and restricted objects, a private collection,
+relations to private objects, restricted representations) with a
+dedicated account, and checks that every canary is in CollectiveAccess
+(`tests/qualification/collectiveaccess/test_preflight_collectiveaccess.py`,
+skipped without `SILENE_QUAL_CA_URL`). The harness, never Silene, probes
+the account's write points (`Edit`, `MetadataImport`, `Config`) and the
+version it can read: in 2.0.12 `Edit` accepts its writes, and no answer
+it reads names the version, so the profile stays C (I-45). Its recorded
+answers are in `tests/fixtures/collectiveaccess-2.0.12/`. The profile's
+suite (`tests/qualification/collectiveaccess/test_qualification_collectiveaccess.py`)
+checks that every request filters and none writes, a full
+synchronisation storing exactly the public objects, no canary (relations
+included), a server ignoring `checkAccess` failing the job with nothing
+published, a widening, and the withdrawals of an object made private
+(TST-08) and deleted (TST-16); the job then runs the generic OAI-PMH
+suite on CollectiveAccess's provider (green, run 49800893608: the profile
+at C, the provider's line added to the generic connector). Its offline
+tests are
+`tests/security/test_v1_l5i_collectiveaccess.py`.
+For PMB (lot L5-j0, decision I-47: one scripted attempt), the `PMB 8.1`
+job downloads PMB 8.1.1.8 from its publisher's forge (SHA-256 pinned,
+licence CeCILL 2.1), installs it on PHP's built-in server and the
+`mariadb:11.4` service through PMB's own forms, imports the UNIMARC
+projection of the synthetic dataset (a reserved status hidden at the
+OPAC for the private records), sets up the outgoing OAI connector on a
+set of the public records, and runs the generic OAI-PMH suite on it. The
+repository's departures are declared and proven (`from` and `until` read
+to the minute among them); PMB's default base URL carries a query string,
+so the harness serves it at `ws/oai/N` (see
+`scripts/qualification/README.md`). Green at run 49831788948: the
+generic connector gains the line of PMB's repository; PMB has no profile
+of its own yet. Its offline tests are
+`tests/security/test_v1_l5j0_pmb.py`.
+In every job of the qualification workflow, each `pytest -m
+qualification` step is followed by `scripts/qualification/check_report.py`
+on the report it wrote: a step is green only when its report says
+`"qualified": true` and every test passed (`--harness` for the
+preflights and Koha's SRU sentinel, which qualify nothing by design),
+never when its tests were all skipped (the browser steps write their
+own report, the qualification conftest loaded as a plugin).
 Without Playwright or a Chromium it can launch, the suite is skipped;
 `SILENE_TEST_BROWSER=required` (the CI `browser` job, a release gate)
 turns that into a failure.

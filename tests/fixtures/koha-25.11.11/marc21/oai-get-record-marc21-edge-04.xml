@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?xml-stylesheet type='text/xsl' href='/opac-tmpl/xslt/OAI.xslt'?><OAI-PMH xsi:schemaLocation='http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd' xmlns='http://www.openarchives.org/OAI/2.0/' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'><responseDate>2026-12-15T20:16:18Z</responseDate><request identifier='KOHA-OAI-TEST:672' metadataPrefix='marc21' verb='GetRecord'>http://127.0.0.1:8080/opac/oai.pl</request><GetRecord><record><header><identifier>KOHA-OAI-TEST:672</identifier><datestamp>2026-12-15T20:16:00Z</datestamp><setSpec>silene-v1-col-b</setSpec></header><metadata><record xmlns='http://www.loc.gov/MARC21/slim' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:schemaLocation='http://www.loc.gov/MARC21/slim http://www.loc.gov/standards/marcxml/schema/MARC21slim.xsd'>
+
+  <leader>00570nam a2200217 a 4500</leader>
+  <controlfield tag='001'>silene-v1-e04</controlfield>
+  <controlfield tag='005'>20261215201600.0</controlfield>
+  <datafield tag='035' ind1=' ' ind2=' '>
+    <subfield code='a'>silene-v1-e04</subfield>
+  </datafield>
+  <datafield ind1=' ' ind2=' ' tag='041'>
+    <subfield code='a'>eng</subfield>
+  </datafield>
+  <datafield ind1='1' ind2=' ' tag='100'>
+    <subfield code='a'>Sablon, Gisèle</subfield>
+  </datafield>
+  <datafield tag='245' ind2='0' ind1='1'>
+    <subfield code='a'>Café crème à l&apos;Hôtel-Dieu de Sorelande</subfield>
+  </datafield>
+  <datafield ind1=' ' ind2=' ' tag='260'>
+    <subfield code='c'>1837</subfield>
+  </datafield>
+  <datafield ind1=' ' ind2=' ' tag='520'>
+    <subfield code='a'>Notice synthétique 234 : document paroissial conservé à Hautegrive.</subfield>
+  </datafield>
+  <datafield ind1=' ' ind2=' ' tag='540'>
+    <subfield code='a'>CC0 1.0 (synthetic record)</subfield>
+  </datafield>
+  <datafield tag='650' ind1=' ' ind2='4'>
+    <subfield code='a'>agriculture</subfield>
+  </datafield>
+  <datafield ind1=' ' ind2='4' tag='650'>
+    <subfield code='a'>architecture</subfield>
+  </datafield>
+  <datafield tag='650' ind2='4' ind1=' '>
+    <subfield code='a'>généalogie</subfield>
+  </datafield>
+  <datafield ind1=' ' ind2='4' tag='655'>
+    <subfield code='a'>PhysicalObject</subfield>
+  </datafield>
+  <datafield tag='942' ind1=' ' ind2=' '>
+    <subfield code='c'>SLNDOC</subfield>
+  </datafield>
+  <datafield ind1=' ' ind2=' ' tag='977'>
+    <subfield code='a'>silene-v1-col-b</subfield>
+  </datafield>
+  <datafield ind1=' ' ind2=' ' tag='999'>
+    <subfield code='c'>672</subfield>
+    <subfield code='d'>672</subfield>
+  </datafield>
+  <datafield ind1=' ' ind2=' ' tag='952'>
+    <subfield code='0'>0</subfield>
+    <subfield code='1'>0</subfield>
+    <subfield code='4'>0</subfield>
+    <subfield code='7'>0</subfield>
+    <subfield code='a'>SLN</subfield>
+    <subfield code='b'>SLN</subfield>
+    <subfield code='d'>2026-12-15</subfield>
+    <subfield code='l'>0</subfield>
+    <subfield code='p'>SLN-0234-1</subfield>
+    <subfield code='r'>2026-12-15 20:16:00</subfield>
+    <subfield code='w'>2026-12-15</subfield>
+    <subfield code='y'>SLNDOC</subfield>
+  </datafield>
+</record></metadata></record></GetRecord></OAI-PMH>

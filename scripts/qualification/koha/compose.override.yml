@@ -1,0 +1,22 @@
+# Lot L5-b: KTD's docker-compose-light.yml, overridden by the Koha harness
+# (install.sh). Images by digest, pulled beforehand by `koha.sh pull` (I-49);
+# run.sh and the templates from the pinned KTD commit, koha-misc4dev at its
+# pinned commit, and the projection of the dataset under /silene.
+services:
+  koha:
+    image: ${SILENE_KTD_IMAGE:?pulled by koha.sh pull}
+    pull_policy: never
+    volumes:
+      - ${SILENE_KTD_DIR:?}/files/run.sh:/kohadevbox/run.sh:ro
+      - ${SILENE_KOHA_TEMPLATES:?}:/kohadevbox/templates:ro
+      - ${SILENE_MISC4DEV_DIR:?}:/kohadevbox/misc4dev
+      - ${SILENE_KOHA_SHARE:?}:/silene:ro
+    ports:
+      # Zebra's public Z39.50/SRU server (lot L5-e's sentinel).
+      - "9998:9998"
+  db:
+    image: ${SILENE_DB_IMAGE:?pulled by koha.sh pull}
+    pull_policy: never
+  memcached:
+    image: ${SILENE_MEMCACHED_IMAGE:?pulled by koha.sh pull}
+    pull_policy: never

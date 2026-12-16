@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<zs:explainResponse xmlns:zs="http://www.loc.gov/zing/srw/"><zs:version>1.2</zs:version><zs:record><zs:recordSchema/><zs:recordPacking>string</zs:recordPacking><zs:recordData/></zs:record><zs:echoedExplainRequest><zs:version>1.2</zs:version><zs:recordPacking>xml</zs:recordPacking></zs:echoedExplainRequest></zs:explainResponse>
