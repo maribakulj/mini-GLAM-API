@@ -627,7 +627,11 @@ The attempt succeeded. Needs PHP 8.3 (curl, dom, gd, iconv, intl,
 mbstring, mysqli, xml, xsl, zip), the mysql client, curl, unzip,
 sha256sum and python3; a MariaDB the caller provides (the `mariadb:11.4`
 service in CI). No container, no third-party image (I-47). A failed
-download is « not run » (exit 75, I-48).
+download is « not run » (exit 75, I-48): its report keeps each attempt's
+error and whether the runner reaches the forge (HTTPS, HTTP) and GitHub.
+The forge is not always reachable from GitHub's runners (runs
+49824578313 and 49837594292: connections timed out on ports 443 and 80
+while GitHub answered; run 49831788948 downloaded it in 4 s).
 
 PHP's built-in server serves PMB on 127.0.0.1:63201 (`date.timezone`
 UTC). `pmb.sh install` creates the database, posts PMB's installer form

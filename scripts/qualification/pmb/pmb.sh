@@ -140,14 +140,16 @@ PY
 # Whether this machine reaches the forge at all, and the network beyond it:
 # what tells an unreachable forge from a broken runner.
 reachability() {
-    local host url code
+    local host url code error
     host="${PMB_ARCHIVE_URL#https://}"
     host="${host%%/*}"
     printf 'address of %s: %s\n' "$host" "$(getent ahostsv4 "$host" | awk 'NR == 1 {print $1}')"
     for url in "https://$host/" "http://$host/" "https://github.com/"; do
-        code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 20 --max-time 60 "$url" 2>&1)" || true
-        printf '%s: %s\n' "$url" "$code"
+        code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 20 --max-time 60 "$url" 2>"$DIR/curl.err")" || true
+        error="$(head -n 1 "$DIR/curl.err")"
+        printf '%s: HTTP %s%s\n' "$url" "$code" "${error:+ ($error)}"
     done
+    rm -f "$DIR/curl.err"
 }
 
 # ---------------------------------------------------------------------------
