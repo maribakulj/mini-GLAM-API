@@ -93,6 +93,14 @@ marked BLOQUÉ (humain) in the plan.
     that every state is one of a closed set of honest words, that every
     file cited exists and that every run cited is in the table of
     checked runs.
+  - Known dependency vulnerabilities: `pip-audit` reports nine published
+    advisories against the locked starlette 1.0.0, anyio 4.13.0,
+    idna 3.13 and certifi 2026.4.22. The dossier lists them under C7,
+    which stays unproven; the upgrade is left to the maintainer
+    (Dependabot PR #34 covers only part of it).
+- **Closure (L8-j).** SPECS §36.4 points to the load tests; the plan
+  carries the L8 review ("Bilan L8") with the proposed decisions P-1 to
+  P-3, kept out of `docs/decisions-v1.md` until the maintainer decides.
 
 ### V1 conformity, lot L5: remaining profiles
 

@@ -2029,6 +2029,8 @@ La spécification OpenAPI doit inclure :
 - facettes sur gros index
 - résilience backend lent
 
+Couverts par le banc `python -m app.perf` (objectifs appliqués par `--enforce`, surcharge par `--overload-seconds`), par `tests/security/test_v1_l8b_load.py` (source lente sous charge, refus 429 et 503 avec `Retry-After`) et par le workflow `.github/workflows/perf.yml` (nuit à 250 000 notices, porte de PR filtrée par chemins), lots L8-a et L8-b.
+
 ---
 
 ## 37. Arborescence logicielle recommandée
