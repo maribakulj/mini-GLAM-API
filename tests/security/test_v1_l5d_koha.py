@@ -734,6 +734,125 @@ def test_the_sample_reads_the_set() -> None:
     assert started and all(p.get("set") == SET_A for p in started), started
 
 
+def _page2_ids() -> list[str]:
+    return HEADER_ID.findall(_fixture("marc21", PAGES[1]))
+
+
+def test_a_record_koha_still_serves_is_kept(state: SQLiteStore, mirror: MirrorStore) -> None:
+    # Review of L5 (finding 9): a full run withdrew on absence alone. A
+    # page shifted while it was read: Koha still serves each record of the
+    # page the run did not list, asked again by GetRecord in the run's format.
+    assert Harness(state, mirror, Koha()).run().state == "activated"
+    source = Koha()
+    source.pages = 1
+    job = Harness(state, mirror, source).run()
+    assert job.state == "activated", job.errors
+    assert len(Harness(state, mirror, source).stored()) == 100
+    asked = source.asked("GetRecord")
+    assert sorted(p["identifier"] for p in asked) == sorted(_page2_ids())
+    harvested = {p["metadataPrefix"] for p in _listed_without_token(source)}
+    assert {p["metadataPrefix"] for p in asked} <= harvested
+
+
+def test_a_record_koha_no_longer_serves_is_withdrawn(
+    state: SQLiteStore, mirror: MirrorStore
+) -> None:
+    assert Harness(state, mirror, Koha()).run().state == "activated"
+    gone = _page2_ids()[:3]
+    source = Koha()
+    source.pages = 1
+    source.served -= set(gone)
+    job = Harness(state, mirror, source).run()
+    assert job.state == "activated", job.errors
+    stored = Harness(state, mirror, source).stored()
+    assert len(stored) == 97 and not set(gone) & set(stored)
+
+
+def test_a_record_moved_out_of_the_set_is_withdrawn(
+    state: SQLiteStore, mirror: MirrorStore
+) -> None:
+    assert Harness(state, mirror, Koha()).run(set_spec=SET_A).state == "activated"
+    moved = _page2_ids()[0]
+    source = Koha()
+    source.pages = 1
+    source.records[moved] = source.records[moved].replace(
+        f"<setSpec>{SET_A}</setSpec>", f"<setSpec>{SET_B}</setSpec>"
+    )
+    assert SET_B in source.records[moved]
+    job = Harness(state, mirror, source).run(set_spec=SET_A)
+    assert job.state == "activated", job.errors
+    stored = Harness(state, mirror, source).stored()
+    assert moved not in stored and len(stored) == 99
+
+
+@pytest.mark.parametrize("code", ["badArgument", "cannotDisseminateFormat"])
+def test_any_other_answer_withdraws_nothing(
+    state: SQLiteStore, mirror: MirrorStore, code: str
+) -> None:
+    assert Harness(state, mirror, Koha()).run().state == "activated"
+    before = Harness(state, mirror, Koha()).stored()
+    source = Koha()
+    source.pages = 1
+    source.get_error = code
+    job = Harness(state, mirror, source).run()
+    assert job.state == "failed"
+    assert "nothing was withdrawn" in json.dumps(job.errors), job.errors
+    assert Harness(state, mirror, Koha()).stored() == before
+
+
+def test_an_incremental_run_asks_nothing_again(state: SQLiteStore, mirror: MirrorStore) -> None:
+    assert Harness(state, mirror, Koha()).run().state == "activated"
+    source = Koha()
+    source.pages = 1
+    assert Harness(state, mirror, source).run("incremental").state == "activated"
+    assert source.asked("GetRecord") == []
+
+
+def test_the_absence_check_is_bounded() -> None:
+    source = Koha()
+    with source.client() as client, pytest.raises(AppError) as many:
+        list(
+            koha.still_served(
+                client, OAI_URL, "marcxml", _page2_ids()[:3], max_checked=2, sleep=lambda _s: None
+            )
+        )
+    assert many.value.code == "source_changed" and many.value.status_code == 409
+    assert source.asked("GetRecord") == []
+    ticks = iter(range(0, 10_000, 7))
+    with source.client() as client, pytest.raises(AppError) as slow:
+        list(
+            koha.still_served(
+                client,
+                OAI_URL,
+                "marcxml",
+                _page2_ids(),
+                max_seconds=20.0,
+                sleep=lambda _s: None,
+                clock=lambda: float(next(ticks)),
+            )
+        )
+    assert slow.value.code == "backend_unavailable"
+    assert "nothing was withdrawn" in slow.value.message
+
+
+def test_silene_never_writes_to_koha(state: SQLiteStore, mirror: MirrorStore) -> None:
+    # Detection, the version check, a full run with its absence check and
+    # the sample: every request sent is a GET.
+    source = Koha()
+    _detect(source)
+    assert Harness(state, mirror, source).run().state == "activated"
+    again = Koha()
+    again.pages = 1
+    again.served -= set(_page2_ids()[:2])
+    assert Harness(state, mirror, again).run().state == "activated"
+    assert again.asked("GetRecord")
+    sample_source(
+        "koha", {"url": OAI_URL, "marc_flavor": "marc21"}, 5, client_factory=source.client
+    )
+    sent = source.requests + again.requests
+    assert sent and {r.method for r in sent} == {"GET"}
+
+
 # ---------------------------------------------------------------------------
 # Sample, API, imports page and assistant
 # ---------------------------------------------------------------------------

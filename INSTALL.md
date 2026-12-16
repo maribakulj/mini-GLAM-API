@@ -467,7 +467,13 @@ Withdrawals:
   (their date stays): only the full reconciliation sees it, at most
   `mirror.visibility_max_age_hours` (24 h) later (decision I-44). Lower
   that setting for a shorter window, or run a full synchronisation after
-  changing the rules.
+  changing the rules;
+- a full synchronisation asks Koha again (`GetRecord`) for each record
+  it did not read before withdrawing it: kept if Koha still serves it
+  (live, in the chosen set), withdrawn if Koha answers that it does not
+  exist or is deleted; any other answer stops it with nothing withdrawn.
+  At most 100,000 records within an hour (past either, the run fails and
+  withdraws nothing).
 
 Items are never read; publishing them is not available in this version.
 

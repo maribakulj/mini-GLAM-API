@@ -54,14 +54,20 @@ authentication: Anonymous only; never a Koha account.
 formats: ["OAI-PMH, MARCXML (prefix chosen by its namespace)"]
 limits: >-
   Bounded harvest (pages, duration); Retry-After honoured; resumption tokens
-  followed with cycle detection.
+  followed with cycle detection; one GetRecord per absent record before any
+  withdrawal by absence, 100,000 at most within an hour (the run fails past
+  either, nothing withdrawn).
 sync_and_deletions: >-
   Incremental from the last harvest (OAI-PMH from/until), and a full
   reconciliation at least every 24 hours (decision I-6): a record Koha serves
   as deleted (deleted, suppressed, or all its items hidden) is withdrawn, with
-  a tombstone only if Silene served it (I-7). Changes of the OpacHiddenItems
-  rules do not move a record's datestamp: they are taken up at the full
-  reconciliation (I-44).
+  a tombstone only if Silene served it (I-7). A full reconciliation asks Koha
+  again by GetRecord, in the run's format, for each record it did not read:
+  one Koha still serves live, in the chosen set, is kept; one answered
+  idDoesNotExist, deleted (Koha applies its OPAC rules to GetRecord too), or
+  in another set is withdrawn; any other answer stops the run before anything
+  is withdrawn. Changes of the OpacHiddenItems rules do not move a record's
+  datestamp: they are taken up at the full reconciliation (I-44).
 qualification:
   status: certified
   tested_versions:

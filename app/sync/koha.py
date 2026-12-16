@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import time
 import xml.etree.ElementTree as ET
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -48,7 +48,9 @@ from app.connectors.levels import LevelAssessment, LiveChecks, SourceIdentity, s
 from app.connectors.registry import load_registry
 from app.errors import AppError
 from app.importers.oaipmh import _NS, _detect_oaipmh_error, _parse_response, _text
+from app.sync import recheck
 from app.sync.harvest import fetch, parse_page
+from app.sync.recheck import Repository
 
 KOHA = "koha"
 INTERFACE_PATH = "/cgi-bin/koha/oai.pl"
@@ -312,6 +314,61 @@ def choose_prefix(
             status_code=409,
         )
     return samples[0]
+
+
+# ---------------------------------------------------------------------------
+# Withdrawal
+# ---------------------------------------------------------------------------
+
+
+def repository(
+    url: str, prefix: str, *, include_items: bool = False, set_spec: str | None = None
+) -> Repository:
+    """Koha's OAI-PMH server as a full run asks it again, in the run's format."""
+    return Repository(
+        url=url,
+        prefix=prefix,
+        parser=record_parser(include_items),
+        name="Koha",
+        scope=KOHA,
+        set_spec=set_spec,
+    )
+
+
+def still_served(
+    client: httpx.Client,
+    url: str,
+    prefix: str,
+    absent: list[str],
+    *,
+    include_items: bool = False,
+    set_spec: str | None = None,
+    max_checked: int | None = None,
+    max_seconds: float | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> Iterator[list[tuple[str, dict[str, Any]]]]:
+    """The absent records Koha still serves, asked one by one (``GetRecord``).
+
+    A full run lists every record Koha serves, but a list may skip one (a
+    page that shifted while it was read): each record the active
+    generation serves and the run did not read is asked again before it
+    is withdrawn. One Koha serves live, in the chosen set when the source
+    reads one, joins the new generation; ``idDoesNotExist`` or a deleted
+    header (deleted, suppressed, every item hidden: bug 37713 applies to
+    ``GetRecord`` as to the lists) confirms the withdrawal; any other
+    answer stops the run with nothing withdrawn. Bounded in count and
+    time (:func:`app.sync.recheck.still_served`).
+    """
+    return recheck.still_served(
+        client,
+        repository(url, prefix, include_items=include_items, set_spec=set_spec),
+        absent,
+        max_checked=max_checked,
+        max_seconds=max_seconds,
+        sleep=sleep,
+        clock=clock,
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -1188,7 +1188,11 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     [docs/compatibility.md](./docs/compatibility.md)). Supported range
     25.11.05 ≤ v < 25.12. A change of the `OpacHiddenItems` rules is seen
     by the full reconciliation, at most `visibility_max_age_hours` later
-    (I-44). The simple assistant takes it from the OPAC's address.
+    (I-44). A full run never withdraws on absence alone: each record it
+    did not read is asked again by `GetRecord` first, kept if Koha still
+    serves it live and in the chosen set, withdrawn if Koha answers
+    `idDoesNotExist` or a deleted header; any other answer stops the run
+    with nothing withdrawn (100,000 records within an hour at most). The simple assistant takes it from the OPAC's address.
   - **AtoM** (lot L5-g): kind `atom`, the site's address (stored as
     `…/;oai`), optionally one set (`set_spec`, a collection root); API
     and imports page only, Dublin Core only (`metadata_prefix` `oai_dc`;

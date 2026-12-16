@@ -574,6 +574,15 @@ I-40 to I-42, I-48, I-49.
     it, and the format samples (`choose_prefix`), the harvest and the
     mapping sample all send it (Koha serves OAI-PMH sets; its resumption
     tokens carry the set).
+  - *Koha asks again before withdrawing.* A full Koha run withdrew on
+    absence alone; it now asks Koha by `GetRecord`, in the run's format,
+    for each record it did not read (`koha.still_served`, the bounded
+    check of `app/sync/recheck.py`): a record served live and in the
+    chosen set joins the new generation (its flavour checked);
+    `idDoesNotExist` or a deleted header confirms the withdrawal; any
+    other answer fails the run with nothing withdrawn. A resumed run
+    goes back to the check without listing again. Consistent with I-44
+    (the full run still withdraws within 24 hours).
 
 ### V1 conformity, lot L6: assistant and operations
 

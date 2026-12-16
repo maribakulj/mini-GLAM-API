@@ -1590,8 +1590,13 @@ réviser.
 - Visibilité `harvest_scope` (décision I-44) : 942$n et suppressions
   vus à la synchronisation suivante ; une règle `OpacHiddenItems`
   changée sans toucher la notice, à la réconciliation complète, au plus
-  `visibility_max_age_hours` plus tard. La publication des exemplaires
-  n'est pas offerte en V1.
+  `visibility_max_age_hours` plus tard. La réconciliation complète ne
+  retire jamais sur la seule absence : chaque notice non lue est
+  redemandée par `GetRecord` dans le format du run ; servie vivante et
+  dans l'ensemble choisi, elle est gardée ; `idDoesNotExist` ou en-tête
+  supprimé confirment le retrait ; toute autre réponse arrête le run
+  sans rien retirer (100 000 notices au plus, en une heure au plus). La
+  publication des exemplaires n'est pas offerte en V1.
 - Assistant : détection → variante confirmée → collections = sets →
   aperçu → publication ; version refusée ou illisible : fiche
   d'assistance.

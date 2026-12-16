@@ -327,7 +327,12 @@ class MirrorSyncTask:
         the one the operator chose (the format samples included). Every
         page is checked against the flavour as well; a resumed run keeps
         the format it started with (the resumption token names it, and
-        the set).
+        the set). A full run then asks again, by ``GetRecord``, for each
+        record the active generation serves and the run did not read
+        (:func:`app.sync.koha.still_served`, bounded in count and time):
+        one still served, live and in the set, joins the new generation;
+        the others are confirmed withdrawals. An incremental run reads
+        Koha's deleted headers and asks nothing again.
         """
         from app.sync import koha
 
@@ -360,32 +365,50 @@ class MirrorSyncTask:
                 )
                 koha.check_flavour(flavour, list(chosen.documents))
                 prefix = chosen.prefix
-            from_ = resume.get("from")
-            if self.mode == "incremental" and not resume:
-                previous = self._last_harvest(gen)
-                if previous:
-                    from app.importers.oaipmh import identify
-
-                    granularity = identify(url, client=client).get("granularity", "")
-                    from_ = incremental_from(previous, granularity, config.mirror.overlap_seconds)
             started = resume.get("started")
-            for page in harvest_pages(
+            if not resume.get("check"):
+                from_ = resume.get("from")
+                if self.mode == "incremental" and not resume:
+                    previous = self._last_harvest(gen)
+                    if previous:
+                        from app.importers.oaipmh import identify
+
+                        granularity = identify(url, client=client).get("granularity", "")
+                        from_ = incremental_from(
+                            previous, granularity, config.mirror.overlap_seconds
+                        )
+                for page in harvest_pages(
+                    client,
+                    url,
+                    metadata_prefix=prefix,
+                    set_spec=set_spec,
+                    from_=from_,
+                    token=resume.get("token"),
+                    parser=koha.record_parser(include_items),
+                    **kwargs,
+                ):
+                    koha.check_flavour(flavour, [doc for _rid, doc in page.upserts])
+                    started = started or page.response_date
+                    yield _Page(
+                        page.upserts,
+                        page.deletions,
+                        {"token": page.token, "from": from_, "started": started, "prefix": prefix},
+                    )
+            if self.mode != "full":
+                return
+            # Every page is written: what the run did not read is known.
+            absent = self._absent_from(gen)
+            for found in koha.still_served(
                 client,
                 url,
-                metadata_prefix=prefix,
+                prefix,
+                absent,
+                include_items=include_items,
                 set_spec=set_spec,
-                from_=from_,
-                token=resume.get("token"),
-                parser=koha.record_parser(include_items),
                 **kwargs,
             ):
-                koha.check_flavour(flavour, [doc for _rid, doc in page.upserts])
-                started = started or page.response_date
-                yield _Page(
-                    page.upserts,
-                    page.deletions,
-                    {"token": page.token, "from": from_, "started": started, "prefix": prefix},
-                )
+                koha.check_flavour(flavour, [doc for _rid, doc in found])
+                yield _Page(found, [], {"check": True, "started": started, "prefix": prefix})
 
     def _atom_pages(self, gen: Generation, resume: dict[str, Any]) -> Iterator[_Page]:
         """AtoM's published descriptions through its OAI-PMH provider (lot L5-g).
