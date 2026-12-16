@@ -47,7 +47,7 @@ qualification:
       qualified_on: 2026-12-16
       ci: >-
         .github/workflows/qualification.yml (AtoM 2.10.2,
-        tests/qualification/oai_generic, run 49771057405): dépôt AtoM 2.10.2,
+        tests/qualification/oai_generic, run 49778413458): dépôt AtoM 2.10.2,
         oai_dc, deletedRecord=no
       dataset: silene-synthetic-v1 (seed 20261214, CC0, AtoM projection)
     - line: "2.0"

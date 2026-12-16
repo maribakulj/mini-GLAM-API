@@ -210,8 +210,12 @@ I-40 to I-42, I-48, I-49.
   profile » of both Koha jobs, the job's report),
   `tests/browser/test_l5d_qualification_koha.py` (step « The simple
   assistant in a browser »), `tests/security/test_v1_l5d_koha.py`.
-  - *Certified.* Run 49674543097 passed the Koha suite (20 of 20) and
-    the generic OAI-PMH suite (7 of 7) in both flavours: `koha` is
+  - *Certified.* Run 49674543097 (at 9dce1b3) passed the Koha profile's
+    8 tests, with the 9 preflight and 3 SRU sentinel checks (20 in the
+    report, the 12 checks marked `QUALIFIES = False`), and the generic
+    OAI-PMH suite (7 of 7) in both flavours. `choose_prefix` changed
+    after it (7948f6e): the registry cites run 49842995597 (at 5757870),
+    every job green, the same counts in both Koha jobs. `koha` is
     `certified`, level A for 25.11.05 ≤ v < 25.12, MARC 21 and UNIMARC
     lines in `tested_versions`; `docs/compatibility.md` regenerated.
   - *Format order.* Koha announces its formats in an order that changes
@@ -397,8 +401,11 @@ I-40 to I-42, I-48, I-49.
     back in draft kept by the incremental, withdrawn by the next full
     synchronisation and served again once published; a deletion
     withdrawn (TST-16).
-  - *Certification.* The AtoM job was green at the first attempt (run
-    49771057405): the AtoM profile is certified, level A for AtoM 2.10.2
+  - *Certification.* The AtoM job was green at the first attempt (the
+    job of run 49771057405, a run cancelled as a whole), and every job
+    of run 49778413458 (the AtoM profile's 7 tests and its 5 preflight
+    checks, 12 of 12; the generic suite 7 of 7), which the registry
+    cites: the AtoM profile is certified, level A for AtoM 2.10.2
     only (supported range 2.10.2 ≤ v < 2.10.3; another version is C with
     the generic B), and the generic OAI-PMH entry gains the line of
     AtoM 2.10.2's repository (I-48). The fixtures are the job's. The
@@ -496,7 +503,8 @@ I-40 to I-42, I-48, I-49.
   - *Assistant.* No CollectiveAccess path yet (deferred, `app/TODO.md`);
     the expert path is the imports page or the API.
   - *Qualification.* The CollectiveAccess job was green at the first
-    real attempt (run 49796496632; the run before only printed the
+    real attempt (its job in run 49796496632, a run that failed on
+    Omeka S 4.2.1; the run before only printed the
     archive's SHA-256, which the harness could not read outside the CI),
     and the whole workflow at run 49800893608: the profile at C (not
     certified: no read-only role, no version, L5-h), the generic OAI-PMH
@@ -615,6 +623,18 @@ I-40 to I-42, I-48, I-49.
     other reason; failing on a missing URL whenever `CI` is set would
     have broken the unit CI's browser job, which collects those tests
     without an instance.
+  - *Citations the runs support.* AtoM's certification and the generic
+    OAI-PMH line of AtoM's repository cite run 49778413458, every job
+    green, instead of 49771057405, cancelled as a whole (its AtoM job was
+    green; the fixtures still come from that job's artifact). Koha cites
+    run 49842995597 (at 5757870, after `choose_prefix` changed in
+    7948f6e), both Koha jobs green, instead of 49674543097 (at 9dce1b3);
+    « both flavours 20 of 20 » now reads as what it was: the profile's 8
+    tests, with 9 preflight and 3 SRU sentinel checks that qualify
+    nothing. Run 49796496632 is the CollectiveAccess *job*'s first green
+    (the run failed on Omeka S 4.2.1). The SRU `tested_versions` cite
+    run 49636705672 (at 4be9e55, every job green), the run that proved
+    Zebra 2.2.7 in SRU 1.1 and 1.2.
 
 ### V1 conformity, lot L6: assistant and operations
 

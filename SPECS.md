@@ -1554,7 +1554,7 @@ réviser.
 - Statut : certifié, donc niveau B avec l'acquittement, pour OAI-PMH
   2.0 (2.0 ≤ v < 2.1) en Dublin Core avec `oai-dc-v1`, sur le dépôt de
   Koha 25.11.11 en MARC 21 et en UNIMARC, sur celui d'AtoM 2.10.2
-  (`deletedRecord=no`, run 49771057405) et sur celui de CollectiveAccess
+  (`deletedRecord=no`, run 49778413458) et sur celui de CollectiveAccess
   2.0.12 (`deletedRecord=transient`, deux écarts au protocole déclarés et
   prouvés, run 49800893608) et sur le connecteur sortant OAI de PMB
   8.1.1.8 (`deletedRecord=persistent`, un écart au protocole déclaré et
@@ -1604,7 +1604,9 @@ réviser.
 - Qualification : `tests/qualification/koha` dans les jobs Koha 25.11.11
   (MARC 21, UNIMARC) ; `variant` dans `tested_versions`. Statut : certifié,
   donc niveau A pour 25.11.05 ≤ v < 25.12, en MARC 21 et en UNIMARC
-  (run 49674543097, 20 tests sur 20 dans chaque saveur).
+  (run 49842995597, tous ses jobs verts : dans chaque saveur, les 8 tests
+  du profil Koha, avec les 9 contrôles préalables et les 3 de la
+  sentinelle SRU, qui ne qualifient rien seuls).
 
 ### 25.4 quater AtoM *(miroir, OAI-PMH Dublin Core, lots L5-f et L5-g)*
 
@@ -1645,7 +1647,8 @@ réviser.
 - Qualification : `tests/qualification/atom` dans le job AtoM 2.10.2,
   avec la suite `oai_generic` sur son dépôt. Statut : certifié, donc
   niveau A pour AtoM 2.10.2 seulement (2.10.2 ≤ v < 2.10.3 ; run
-  49771057405, 12 tests sur 12 avec le contrôle préalable) ; une autre
+  49778413458, tous ses jobs verts : les 7 tests du profil et les 5
+  contrôles préalables, 12 sur 12) ; une autre
   version est C, avec le générique B. Le dépôt OAI-PMH d'AtoM 2.10.2
   ajoute sa ligne au générique (I-48).
 

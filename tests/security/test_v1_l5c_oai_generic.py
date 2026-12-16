@@ -220,7 +220,7 @@ def test_oai_pmh_is_certified_on_koha_and_level_b() -> None:
     q = load_registry()["oai-pmh"].qualification
     assert q.status == "certified"
     # One line per real repository of the CI (I-48): Koha's (L5-c), then
-    # AtoM 2.10.2's (lot L5-f, run 49771057405), then CollectiveAccess
+    # AtoM 2.10.2's (lot L5-f, run 49778413458), then CollectiveAccess
     # 2.0.12's provider (lot L5-h, run 49800893608), then PMB 8.1.1.8's
     # outgoing OAI connector (lot L5-j0, run 49831788948): one line per
     # repository, as I-48 asks.

@@ -16,7 +16,7 @@ and an unreadable version cannot exclude it (decision I-42).
 |---|---|---|---|---|---|---|---|
 | AtoM | application | Qualified in CI | 2.10.2 (2026-12-16) | 2.10.2 ≤ v < 2.10.3 | — | oai_pmh (mirror) | harvest_scope |
 | CollectiveAccess | application | Experimental | — | — | — | graphql (mirror) | field_predicate |
-| Koha | application | Qualified in CI | 25.11.11 MARC 21 (2026-12-15)<br>25.11.11 UNIMARC (2026-12-15) | 25.11.05 ≤ v < 25.12 | v < 25.11.05<br>25.12 ≤ v < 26.05<br>unknown version | oai_pmh (mirror) | harvest_scope |
+| Koha | application | Qualified in CI | 25.11.11 MARC 21 (2026-12-16)<br>25.11.11 UNIMARC (2026-12-16) | 25.11.05 ≤ v < 25.12 | v < 25.11.05<br>25.12 ≤ v < 26.05<br>unknown version | oai_pmh (mirror) | harvest_scope |
 | Omeka S | application | Qualified in CI | 4.2.1 (2026-12-15)<br>4.1.1 (2026-12-15) | 4.1 ≤ v < 4.3 | — | rest_json (mirror) | public_api_scope |
 | PMB | application | Not available yet | — | — | — | oai_pmh (mirror) | harvest_scope |
 | CSV, Dublin Core XML, MARC, LIDO and EAD files | file | Experimental | — | — | — | file (mirror) | file_scope |
@@ -31,7 +31,7 @@ and an unreadable version cannot exclude it (decision I-42).
 
 ### AtoM
 
-- **Status:** Qualified in CI. Lots L5-f and L5-g: certified against AtoM 2.10.2 by the AtoM job of the qualification workflow (tests/qualification/atom, run 49771057405, 12 of 12 with the preflight), read over OAI-PMH in Dublin Core; version proven by Identify on /;oai and the EAD export's creation statement (I-43).
+- **Status:** Qualified in CI. Lots L5-f and L5-g: certified against AtoM 2.10.2 by the AtoM job of the qualification workflow (tests/qualification/atom, run 49778413458, every job green: the profile's 7 tests and the 5 preflight checks, 12 of 12), read over OAI-PMH in Dublin Core; version proven by Identify on /;oai and the EAD export's creation statement (I-43).
 - **Source configuration:** The address of an AtoM site, 2.10.2, with arOaiPlugin enabled (Admin, Plugins) and OAI-PMH open without authentication (Admin, Settings, OAI repository: "Require API key authentication" off), read anonymously at /;oai; the EAD export of one public description at the same address proves the version (one request, whose answer holds that description's descendants). The collections are AtoM's OAI sets (its fonds and other collection roots).
 - **Authentication:** Anonymous only; never an AtoM account or API key.
 - **Formats:** OAI-PMH Dublin Core (oai_dc); EAD 2002 out of the V1 qualification
@@ -39,7 +39,7 @@ and an unreadable version cannot exclude it (decision I-42).
 - **Visibility:** harvest_scope — What AtoM's OAI-PMH provider serves anonymously in Dublin Core: published descriptions the anonymous group may read, in every set or the one chosen. Drafts and descriptions whose read permission is denied to the anonymous group (non-communicable archives) are not served, by GetRecord either. AtoM keeps no deleted record (deletedRecord=no): a description deleted or put back in draft is absent, and withdrawn at the next full synchronisation, after AtoM is asked again for it by GetRecord; at most visibility_max_age_hours (24 hours) later (decision I-44). The sets are AtoM's collection roots; the hierarchy below them is not in its Dublin Core and is not kept. Archivist's notes and other elements hidden from the public by AtoM's element visibility are outside its Dublin Core. Unknown visibility blocks publication.
 - **Synchronisation and deletions:** Incremental from the last harvest (OAI-PMH from/until) reads what changed and withdraws nothing: AtoM lists no deletion (deletedRecord=no). A full synchronisation, at least every 24 hours (decisions I-6, I-44), asks AtoM again by GetRecord for each description it did not read: one still served is kept, one AtoM no longer serves (idDoesNotExist), or serves under another collection root than the set the source reads, is withdrawn, with a tombstone only if Silene served it (I-7); any other answer stops the run before anything is withdrawn. A description put back in draft is therefore withdrawn within 24 hours.
 - **When not eligible:** falls back to `oai-pmh`.
-- **Qualified:** 2.10.2 on 2026-12-16 — .github/workflows/qualification.yml (AtoM 2.10.2, tests/qualification/atom, run 49771057405); silene-synthetic-v1 (seed 20261214, CC0, AtoM projection).
+- **Qualified:** 2.10.2 on 2026-12-16 — .github/workflows/qualification.yml (AtoM 2.10.2, tests/qualification/atom, run 49778413458); silene-synthetic-v1 (seed 20261214, CC0, AtoM projection).
 
 ### CollectiveAccess
 
@@ -54,7 +54,7 @@ and an unreadable version cannot exclude it (decision I-42).
 
 ### Koha
 
-- **Status:** Qualified in CI. Lot L5-d: certified against Koha 25.11.11 in MARC 21 and UNIMARC by the Koha jobs of the qualification workflow (tests/qualification/koha, run 49674543097, both flavours 20 of 20), read over OAI-PMH in MARCXML without items.
+- **Status:** Qualified in CI. Lot L5-d: certified against Koha 25.11.11 in MARC 21 and UNIMARC by the Koha jobs of the qualification workflow (tests/qualification/koha, run 49842995597, every job green; in each flavour the Koha profile's 8 tests passed, with the 9 preflight and 3 SRU sentinel checks, which qualify nothing by themselves), read over OAI-PMH in MARCXML without items.
 - **Source configuration:** The address of a Koha OPAC, 25.11.05 or later (before 25.12), with its OAI-PMH server enabled (Administration, System preferences, Web services: OAI-PMH set to Enable, OAI-PMH:DeletedRecord set to persistent), read anonymously at /cgi-bin/koha/oai.pl; the OPAC's home page at the same address proves the version. The MARC flavour (MARC 21 or UNIMARC) is proposed from the records and confirmed by the operator; the OAI sets are the collections, all read, or the one the operator chooses (set_spec). Never through SRU: Koha's Zebra server answers records suppressed from the OPAC and non-public item notes (bug 42952), so Silene reads Koha through OAI-PMH only (decision I-41).
 - **Authentication:** Anonymous only; never a Koha account.
 - **Formats:** OAI-PMH, MARCXML (prefix chosen by its namespace)
@@ -65,8 +65,8 @@ and an unreadable version cannot exclude it (decision I-42).
 - **Refused:** 25.12 ≤ v < 26.05 — Koha's development series before 26.05.00, which may predate the fix of bug 37713: records hidden from the OPAC may be served over OAI-PMH (https://bugs.koha-community.org/bugzilla3/show_bug.cgi?id=37713). Use a stable Koha release, 25.11.05 or later. No fallback, no acknowledgement.
 - **Refused:** a version that cannot be read (no fallback, no acknowledgement).
 - **When not eligible:** falls back to `oai-pmh`, except in a refused version.
-- **Qualified:** 25.11.11 (MARC 21) on 2026-12-15 — .github/workflows/qualification.yml (Koha 25.11.11 (marc21), tests/qualification/koha, run 49674543097); silene-synthetic-v1 (seed 20261214, CC0, Koha projection).
-- **Qualified:** 25.11.11 (UNIMARC) on 2026-12-15 — .github/workflows/qualification.yml (Koha 25.11.11 (unimarc), tests/qualification/koha, run 49674543097); silene-synthetic-v1 (seed 20261214, CC0, Koha projection).
+- **Qualified:** 25.11.11 (MARC 21) on 2026-12-16 — .github/workflows/qualification.yml (Koha 25.11.11 (marc21), tests/qualification/koha, run 49842995597); silene-synthetic-v1 (seed 20261214, CC0, Koha projection).
+- **Qualified:** 25.11.11 (UNIMARC) on 2026-12-16 — .github/workflows/qualification.yml (Koha 25.11.11 (unimarc), tests/qualification/koha, run 49842995597); silene-synthetic-v1 (seed 20261214, CC0, Koha projection).
 
 ### Omeka S
 
@@ -121,7 +121,7 @@ and an unreadable version cannot exclude it (decision I-42).
 - **Visibility:** verified_public_surface — What the repository serves anonymously, restricted to the selected sets, once the operator acknowledges it is public (decision I-6); a record it stops serving, or serves as deleted, is withdrawn, with a tombstone only if Silene served it (I-7). Some library systems serve over OAI-PMH records their OPAC hides, for example Koha before 25.11.05 (bug 37713): the acknowledgement names that case (I-42). Others serve more to the addresses they trust (CollectiveAccess: privileged_networks of its OAI provider): the acknowledgement says Silene's address is not one of them (I-45). Rechecked in full every 24 hours or the publication suspends. Unknown visibility blocks publication.
 - **Synchronisation and deletions:** Incremental harvest from the last datestamp; deletions only when the repository declares deletedRecord.
 - **Qualified:** 2.0 on 2026-12-15 — .github/workflows/qualification.yml (Koha 25.11.11 (marc21) and Koha 25.11.11 (unimarc), tests/qualification/oai_generic, run 49652898497): dépôt Koha 25.11.11, MARC 21 and UNIMARC, oai_dc; silene-synthetic-v1 (seed 20261214, CC0, Koha projection, both MARC flavours).
-- **Qualified:** 2.0 on 2026-12-16 — .github/workflows/qualification.yml (AtoM 2.10.2, tests/qualification/oai_generic, run 49771057405): dépôt AtoM 2.10.2, oai_dc, deletedRecord=no; silene-synthetic-v1 (seed 20261214, CC0, AtoM projection).
+- **Qualified:** 2.0 on 2026-12-16 — .github/workflows/qualification.yml (AtoM 2.10.2, tests/qualification/oai_generic, run 49778413458): dépôt AtoM 2.10.2, oai_dc, deletedRecord=no; silene-synthetic-v1 (seed 20261214, CC0, AtoM projection).
 - **Qualified:** 2.0 on 2026-12-16 — .github/workflows/qualification.yml (CollectiveAccess 2.0.12, tests/qualification/oai_generic, run 49800893608): dépôt CollectiveAccess 2.0.12, oai_dc, deletedRecord=transient, two protocol departures declared and proven (until alone ignored, windows on any change); silene-synthetic-v1 (seed 20261214, CC0, CollectiveAccess projection).
 - **Qualified:** 2.0 on 2026-12-16 — .github/workflows/qualification.yml (PMB 8.1, tests/qualification/oai_generic, run 49831788948): dépôt PMB 8.1.1.8 (connecteur sortant OAI), oai_dc, deletedRecord=persistent, one protocol departure declared and proven (from and until read to the minute); silene-synthetic-v1 (seed 20261214, CC0, PMB projection in UNIMARC).
 
@@ -134,8 +134,8 @@ and an unreadable version cannot exclude it (decision I-42).
 - **Limits:** Mirror only (direct mode is deferred after V1). Paged with startRecord and maximumRecords within the explain's maximumRecords; bounded pages, time and Retry-After; no redirect followed. A server that refuses cql.allRecords, or whose count does not match what was read, is level D for that run: the job fails and nothing is withdrawn.
 - **Visibility:** verified_public_surface — SRU knows neither public nor private: Silene publishes what one database answers anonymously, once the operator acknowledges it when creating the source. Some index servers answer records their catalogue hides (Koha with Zebra, bug 42952: suppressed records served by SRU); a catalogue with an OAI-PMH provider that leaves them out should be read with it. CQL is always built by Silene. Unknown visibility blocks publication.
 - **Synchronisation and deletions:** Full re-extraction only (SRU lists no changes): withdrawal by difference once the count read equals numberOfRecords, with a tombstone if the record was served. With an exact identifier index chosen, each absent record is first asked for again by identifier, the index being checked on a record the run read.
-- **Qualified:** 1.2 on 2026-12-15 — .github/workflows/qualification.yml (SRU (Zebra 2.2.7), tests/qualification/sru_zebra); silene-synthetic-v1 (seed 20261214, CC0, SRU projection, 2 databases).
-- **Qualified:** 1.1 on 2026-12-15 — .github/workflows/qualification.yml (SRU (Zebra 2.2.7), tests/qualification/sru_zebra); silene-synthetic-v1 (seed 20261214, CC0, SRU projection, 2 databases).
+- **Qualified:** 1.2 on 2026-12-15 — .github/workflows/qualification.yml (SRU (Zebra 2.2.7), tests/qualification/sru_zebra, run 49636705672); silene-synthetic-v1 (seed 20261214, CC0, SRU projection, 2 databases).
+- **Qualified:** 1.1 on 2026-12-15 — .github/workflows/qualification.yml (SRU (Zebra 2.2.7), tests/qualification/sru_zebra, run 49636705672); silene-synthetic-v1 (seed 20261214, CC0, SRU projection, 2 databases).
 
 ### Elasticsearch
 

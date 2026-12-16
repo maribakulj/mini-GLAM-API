@@ -47,12 +47,16 @@ qualification:
     - line: "1.2"
       exact: "1.2"
       qualified_on: 2026-12-15
-      ci: .github/workflows/qualification.yml (SRU (Zebra 2.2.7), tests/qualification/sru_zebra)
+      ci: >-
+        .github/workflows/qualification.yml (SRU (Zebra 2.2.7),
+        tests/qualification/sru_zebra, run 49636705672)
       dataset: silene-synthetic-v1 (seed 20261214, CC0, SRU projection, 2 databases)
     - line: "1.1"
       exact: "1.1"
       qualified_on: 2026-12-15
-      ci: .github/workflows/qualification.yml (SRU (Zebra 2.2.7), tests/qualification/sru_zebra)
+      ci: >-
+        .github/workflows/qualification.yml (SRU (Zebra 2.2.7),
+        tests/qualification/sru_zebra, run 49636705672)
       dataset: silene-synthetic-v1 (seed 20261214, CC0, SRU projection, 2 databases)
   supported_ranges:
     - minimum: "1.1"

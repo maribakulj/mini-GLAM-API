@@ -4,7 +4,10 @@
   page included: no DTD entity is expanded, no external entity resolved,
   whatever the body (finding 7);
 * the qualification workflow reads each report it writes: a step that
-  qualified nothing (every test skipped) is red (finding 4).
+  qualified nothing (every test skipped) is red (finding 4);
+* every line lot L5 qualified names the run that proved it, never a run
+  cancelled as a whole or one older than the code it certifies
+  (finding 5).
 
 The fixes of one profile are tested with it (``test_v1_l5a_sru.py``,
 ``test_v1_l5d_koha.py``, ``test_v1_l5g_atom.py``,
@@ -228,3 +231,26 @@ def test_every_qualification_step_is_followed_by_its_report_check() -> None:
     # Omeka S (browser, suite), SRU, Koha (preflight, browser, profile,
     # generic), AtoM and CollectiveAccess (preflight, profile, generic), PMB.
     assert checked == 2 + 1 + 4 + 3 + 3 + 1
+
+
+# ---------------------------------------------------------------------------
+# Every line the qualification workflow proved names its run (finding 5)
+# ---------------------------------------------------------------------------
+
+
+def test_every_tested_version_names_its_ci_run() -> None:
+    from app.connectors.registry import load_registry
+
+    registry = load_registry()
+    # The lines lot L5 qualified (Omeka S's, lot L4, predate run citations).
+    for entry_id in ("sru", "koha", "atom", "oai-pmh", "collectiveaccess"):
+        for tested in registry[entry_id].qualification.tested_versions:
+            assert "qualification.yml" in tested.ci, (entry_id, tested.ci)
+            assert re.search(r"\brun \d{11}\b", tested.ci), (entry_id, tested.line, tested.ci)
+    # Runs the review found unsupported: cancelled as a whole (AtoM), or
+    # before the code it certifies changed (Koha, choose_prefix in 7948f6e).
+    text = "".join(
+        p.read_text(encoding="utf-8")
+        for p in (ROOT / "app" / "connectors" / "registry" / "profiles").glob("*.yaml")
+    )
+    assert "49771057405" not in text and "49674543097" not in text

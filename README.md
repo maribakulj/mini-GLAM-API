@@ -1220,7 +1220,7 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     an hour (`502 backend_unavailable`), nothing withdrawn past either. A description put back in draft is
     thus withdrawn at the next full synchronisation, at most
     `visibility_max_age_hours` (24 h) later (I-44). Certified, level A
-    for AtoM 2.10.2 only (run 49771057405); another version is C, with
+    for AtoM 2.10.2 only (run 49778413458); another version is C, with
     the generic OAI-PMH connector at B. The simple assistant reads AtoM
     as a generic OAI-PMH repository at `…/;oai` (level B).
   - **CollectiveAccess** (lot L5-i, experimental, level C): kind
@@ -1447,7 +1447,7 @@ incremental harvests (`from`/`until`) on real changes the harness makes
 at the source, hidden records received as deleted, no tombstone for a
 record never served, no canary on any public surface or in the store.
 The Koha profile (lot L5-d) is certified, level A for Koha 25.11.05 to
-25.11.x in MARC 21 and UNIMARC (run 49674543097), by the same jobs
+25.11.x in MARC 21 and UNIMARC (run 49842995597), by the same jobs
 (`tests/qualification/koha/test_qualification_koha.py`, its report the
 job's): detection confirmed at the installed version, a `koha` source
 synchronised in MARCXML storing exactly what Koha serves, no canary,
@@ -1471,7 +1471,7 @@ draft served even by direct `GetRecord`, no canary, nothing withdrawn on
 absence alone, and a description published then put back in draft
 withdrawn at the next full synchronisation; the job then runs the
 generic OAI-PMH suite on AtoM's repository. The AtoM profile is
-certified, level A for AtoM 2.10.2 (run 49771057405). Its offline tests are
+certified, level A for AtoM 2.10.2 (run 49778413458). Its offline tests are
 `tests/security/test_v1_l5g_atom.py`.
 For CollectiveAccess (lots L5-h and L5-i), the `CollectiveAccess 2.0.12`
 job installs Providence 2.0.12 from its tag archive (SHA-256 and commit
