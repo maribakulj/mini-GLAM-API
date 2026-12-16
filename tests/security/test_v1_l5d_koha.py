@@ -447,6 +447,50 @@ def test_the_format_is_chosen_by_namespace() -> None:
     assert none.value.code == "koha_format_unavailable"
 
 
+def test_the_item_free_format_is_sampled_first_whatever_koha_s_order() -> None:
+    """Koha lists its formats in an order that changes between requests.
+
+    Run 49810549559 (UNIMARC) sampled ``marc21``, the format with items,
+    first: a slow page that also carries what Silene drops. ``marcxml``,
+    Koha's item-free format, is tried first whatever the order, and a
+    widening (with items) tries it last.
+    """
+    original = _fixture("marc21", "oai-list-metadata-formats.xml")
+    marcxml = re.search(
+        r"<metadataFormat><metadataPrefix>marcxml</metadataPrefix>.*?</metadataFormat>",
+        original,
+        re.S,
+    )
+    assert marcxml is not None
+    swapped = original.replace(marcxml.group(0), "").replace(
+        "</ListMetadataFormats>", marcxml.group(0) + "</ListMetadataFormats>"
+    )
+    fake = Koha(formats=swapped)
+    with fake.client() as client:
+        assert [f.prefix for f in koha.marc_formats(client, OAI_URL)] == ["marc21", "marcxml"]
+        fake.requests.clear()
+        chosen = koha.choose_prefix(client, OAI_URL)
+    # This fake serves the same page, with items, for every format, so
+    # both are sampled; what matters is the order.
+    assert chosen.prefix == "marcxml"
+    sampled = [
+        dict(r.url.params).get("metadataPrefix")
+        for r in fake.requests
+        if dict(r.url.params).get("verb") == "ListRecords"
+    ]
+    assert sampled == ["marcxml", "marc21"]
+    widening = Koha(formats=original)
+    with widening.client() as client:
+        widening.requests.clear()
+        assert koha.choose_prefix(client, OAI_URL, include_items=True).prefix == "marc21"
+    sampled = [
+        dict(r.url.params).get("metadataPrefix")
+        for r in widening.requests
+        if dict(r.url.params).get("verb") == "ListRecords"
+    ]
+    assert sampled == ["marc21"]
+
+
 def test_the_profiles_map_each_flavour() -> None:
     assert mapping_profile("koha", "marc21")[0] == "koha-marc21-v1"
     assert mapping_profile("koha", "unimarc")[0] == "koha-unimarc-v1"

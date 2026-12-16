@@ -262,6 +262,11 @@ def sample(
     return Sample(prefix, tuple(doc for _rid, doc in page.upserts), with_items)
 
 
+#: Koha's MARCXML format without items (``marcxml`` in its default
+#: OAI-PMH configuration); ``marc21`` carries them with ``include_items``.
+ITEM_FREE_PREFIX = "marcxml"
+
+
 def choose_prefix(
     client: httpx.Client,
     url: str,
@@ -271,11 +276,13 @@ def choose_prefix(
 ) -> Sample:
     """The MARCXML format to read, by namespace; the one without items by default.
 
-    The formats of the namespace are sampled (one page each) in Koha's
-    order until one fits. Without items: the first whose records carry no
-    item field, else the first (items are dropped anyway). With items (a
-    widening, I-44): the first whose records carry them, else ``409
-    koha_items_unavailable``.
+    The formats of the namespace are sampled (one page each) until one
+    fits. Koha announces them in an order that changes from one request to
+    the next, so ``marcxml``, Koha's item-free format, comes first without
+    items and last with them; the others keep Koha's order. Without items:
+    the first whose records carry no item field, else the first (items are
+    dropped anyway). With items (a widening, I-44): the first whose records
+    carry them, else ``409 koha_items_unavailable``.
     """
     formats = marc_formats(client, url, sleep=sleep)
     if not formats:
@@ -285,10 +292,11 @@ def choose_prefix(
             {"scope": "koha"},
             status_code=409,
         )
-    # Sampled in Koha's order, one at a time: a format with items is read
-    # only when every one before it carries items too.
+    # Sampled one at a time: a format with items is read only when every
+    # one before it carries items too.
+    ordered = sorted(formats, key=lambda f: (f.prefix == ITEM_FREE_PREFIX) == include_items)
     samples: list[Sample] = []
-    for fmt in formats:
+    for fmt in ordered:
         found = sample(client, url, fmt.prefix, sleep=sleep)
         if bool(found.with_items) == include_items:
             return found

@@ -214,6 +214,11 @@ I-40 to I-42, I-48, I-49.
     the generic OAI-PMH suite (7 of 7) in both flavours: `koha` is
     `certified`, level A for 25.11.05 ≤ v < 25.12, MARC 21 and UNIMARC
     lines in `tested_versions`; `docs/compatibility.md` regenerated.
+  - *Format order.* Koha announces its formats in an order that changes
+    between requests; `choose_prefix` now samples `marcxml`, the
+    item-free format, first (last for a widening with items). Runs
+    49806456000 to 49810549559 had sampled the slower `marc21` page
+    first in the UNIMARC browser step and timed out.
   - *Detection budget in CI.* The generic OAI-PMH step of the Koha jobs
     runs detection with `SILENE_DISCOVERY_TIMEOUT=10`, the extension
     CON-03 allows: Koha's UNIMARC repository answered `Identify` in
