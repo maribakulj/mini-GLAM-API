@@ -615,7 +615,7 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
   - Preuve CI : pytest.
   - **BLOQUÉ (humain)** : une instance PMB 8.1 de référence, ou l'export d'un entrepôt OAI produit par PMB sur le jeu synthétique. Effet : PMB en générique B, profil C.
   - Sans objet : L5-j0 a abouti (instance PMB 8.1.1.8 en CI, run 49831788948).
-- [ ] **L5-k** Clôture.
+- [x] **L5-k** (a4a4627, acdacf4 ; revue : cb668b9, a03a4c1, 52cd770, 2d7fe15, 81a39d6, 7397d58, d2180e5, 37d2203, cb25e94, fc7878f) Clôture.
   - Matrice de compatibilité régénérée.
   - TST-02 : détection des applications réelles en CI, avec abstention justifiée pour PMB.
   - Corpus négatif enrichi des réponses Koha, AtoM, CA et Zebra.
@@ -624,6 +624,15 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
   - README, INSTALL, CHANGELOG et SPECS à jour.
   - Revue indépendante, corrections, PR.
   - Acceptation : D-5, « Étiquetage honnête », est appliquée. Tant qu'un des cinq profils n'est pas en A, les livraisons restent des `1.0.0-rc.N`.
+
+  - Fait : matrice régénérée (`--check`) ; TST-02 par la suite générique sur les dépôts réels (Koha et AtoM nommés à leur version, CA et PMB sans logiciel nommé) ; corpus négatif enrichi de toutes les réponses enregistrées de Koha, AtoM, CA et Zebra (`test_v1_l5k_detection_corpus.py`) ; I-5 renvoie déjà à I-40 ; table « Ce qui reste bloqué » à jour ; I-50 (cache de l'archive PMB) arbitrée et appliquée.
+  - Écarts revue L5 (revue indépendante de 50c4e6d..a4a4627, 10 constats, tous traités, aucun bloquant) :
+    - important : une source Koha ignorait son set OAI (moissonnage du catalogue entier) ; le set suit désormais le choix du format, la collecte, l'échantillon et les paramètres de synchronisation ;
+    - important : la vérification d'absence d'AtoM n'avait ni plafond ni délai ; module commun `app/sync/recheck.py` (100 000 notices au plus, `409 source_changed` avant toute requête ; une heure au plus, `502 backend_unavailable`, Retry-After compris) ;
+    - important : avec un set choisi, une description AtoM passée dans un autre set n'était jamais retirée ; `GetRecord` vérifie l'appartenance au set ;
+    - important : un job de qualification pouvait être vert sans rien qualifier (modules sautés faute d'URL) ; `scripts/qualification/check_report.py` après chaque suite, 14 étapes, rapport vide ou incomplet rouge ;
+    - mineurs : citations de runs corrigées et vérifiées (AtoM 49778413458, Koha 49842995597, SRU 49636705672 ; test qui exige un run) ; code d'accès 0 de CA refusé ; XML de la détection lu par defusedxml ; identifiant SRU non unique, `409 duplicate_identifier` ; un run complet Koha redemande chaque notice absente avant retrait (I-44) ; tests « n'écrit jamais » sur transport simulé, GET seul admis (AtoM, Koha).
+- **Bilan L5.** Profils livrés : SRU générique (Zebra 2.2.7, B, miroir seulement), Koha 25.11 en MARC 21 et UNIMARC (A, de 25.11.05 à 25.11.x ; versions dangereuses ou inconnues D), AtoM 2.10.2 (A), CollectiveAccess 2.0.12 (C, BLOQUÉ humain : révision d'I-45), OAI-PMH générique certifié B par quatre dépôts réels (Koha, AtoM, CA, PMB 8.1.1.8) ; PMB qualifié en CI par la tentative unique (L5-j0), sans profil propre (TODO). Décisions I-40 à I-50. Vérifications sur fc7878f : `check.sh` sortie 0, pytest 3510 réussis et 180 sautés, couverture 90,39 % ; Qualification 49867947997 verte (8 jobs : Omeka S 4.1.1 et 4.2.1, Koha marc21 et unimarc, AtoM, CA, SRU, PMB), CI 49867948071 et archive serveur 49867947800 vertes. CA reste en C : selon l'acceptation de L5-k (D-5), les livraisons restent des `1.0.0-rc.N`.
 
 Arbitrages pris le 15 décembre 2026 (agent d'analyse mandaté, [decisions-v1.md](./decisions-v1.md)) :
 - **AO-1 et AO-2 — SRU générique → I-40.** Miroir seulement en V1, synchronisation complète, retrait par différence ; B avec `verified_public_surface`, l'acquittement nommant le Zebra de Koha ; aucune attribution de logiciel ; configuration experte seulement. Direct : TODO après V1.
