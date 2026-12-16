@@ -1543,10 +1543,17 @@ report (`perf-report/perf-report.md` and `.json`) gives the
 configuration, the load time and store size, cold and warm p50/p95/p99,
 the server's peak memory, and compares the warm phase with the targets
 proposed in spec V1 §15.1 (p95 ≤ 500 ms simple, ≤ 1 s with facets,
-< 1 % errors); `--enforce` exits 1 when one is missed. The
-`Performance (nightly)` workflow runs it every night and keeps the report
-as an artifact, labelled as a GitHub runner measurement: the reference
-workstation stays a human step. See `docs/perf/` for a recorded run.
+< 1 % errors), the load actually held (at most 1 % of requests started
+late) and two budgets derived from the reference machine (lot L8-a):
+peak memory at most a quarter of its 8 GiB, a store that fits three
+times in its 10 GiB of free disk. `--enforce` exits 1 when any of them
+is missed or unknown. The `Performance` workflow (`perf.yml`) runs it
+with `--enforce` every night at the reference scale (250 000 records,
+10 minutes at 5 requests/s, OS cache dropped) and, at a reduced scale
+(50 000 records, 2 minutes), on every pull request that touches the read
+path of the store; it keeps the report as an artifact, labelled as a
+GitHub runner measurement: the reference workstation stays a human step
+(L8-i). See `docs/perf/` for a recorded run.
 
 `scripts/docker-e2e.sh` runs the whole Docker journey: build the image
 (or take `IMAGE`, already built), start it with its own `silene run`,

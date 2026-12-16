@@ -1,0 +1,202 @@
+"""Lot L8-a: the performance targets of spec V1 §15.1 are enforced (I-14).
+
+The bench of L3-f measured and reported; a missed target left the
+nightly job green. Here:
+
+* the verdict covers every proposed target (p95 simple and with facets,
+  unexpected errors), the load actually held, and two budgets derived
+  from the reference machine of §15.1: the server's peak memory and the
+  store's size;
+* ``--enforce`` turns any miss into exit code 1;
+* the workflow ``perf.yml`` runs the bench with ``--enforce`` every night
+  at the reference scale and on the pull requests that touch the read
+  path of the store, with actions pinned by commit.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from app.perf import bench
+from app.perf.__main__ import main
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / ".github" / "workflows"
+SHA_PIN = re.compile(r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$")
+
+
+def _phase(requests: int, errors: int, p95: float | None) -> dict[str, Any]:
+    return {"requests": requests, "errors": errors, "p95_ms": p95}
+
+
+def _report(**over: Any) -> dict[str, Any]:
+    report: dict[str, Any] = {
+        "warm": {
+            "simple": _phase(1500, 0, 90.0),
+            "faceted": _phase(1500, 0, 200.0),
+            "late_starts": 0,
+        },
+        "server_peak_memory_kib": 120_000,
+        "load": {"store_bytes": 800_000_000, "records": 250_000},
+    }
+    report.update(over)
+    return report
+
+
+def test_a_report_within_every_target_is_met() -> None:
+    found = bench.assess(_report())
+    assert found["met"] is True
+    assert found["simple_p95"]["ok"] and found["faceted_p95"]["ok"]
+    assert found["memory"]["ok"] and found["store"]["ok"] and found["load_held"]["ok"]
+
+
+@pytest.mark.parametrize(
+    ("change", "failing"),
+    [
+        ({"warm": {"simple": _phase(1500, 0, 501.0), "faceted": _phase(1500, 0, 1.0)}}, "simple_p95"),
+        ({"warm": {"simple": _phase(1500, 0, 1.0), "faceted": _phase(1500, 0, 1001.0)}}, "faceted_p95"),
+        ({"warm": {"simple": _phase(100, 1, 1.0), "faceted": _phase(100, 1, 1.0)}}, "error_rate_ok"),
+        # A phase that sent nothing proves nothing.
+        ({"warm": {"simple": _phase(0, 0, None), "faceted": _phase(1500, 0, 1.0)}}, "simple_p95"),
+        ({"server_peak_memory_kib": bench.MEMORY_BUDGET_KIB + 1}, "memory"),
+        # An unknown peak (no /proc) is not a pass.
+        ({"server_peak_memory_kib": None}, "memory"),
+        ({"load": {"store_bytes": bench.STORE_BUDGET_BYTES + 1, "records": 1}}, "store"),
+    ],
+)  # fmt: skip
+def test_each_missed_target_fails_the_verdict(change: dict[str, Any], failing: str) -> None:
+    report = _report(**change)
+    report["warm"].setdefault("late_starts", 0)
+    found = bench.assess(report)
+    assert found["met"] is False
+    entry = found[failing]
+    assert (entry is False) if isinstance(entry, bool) else (entry["ok"] is False)
+
+
+def test_a_load_generator_that_fell_behind_fails_the_verdict() -> None:
+    report = _report()
+    # More than 1 % of the requests left late: the rate was not held.
+    report["warm"]["late_starts"] = 31
+    found = bench.assess(report)
+    assert found["load_held"]["ok"] is False
+    assert found["met"] is False
+
+
+def test_the_budgets_come_from_the_reference_machine() -> None:
+    # Spec V1 §15.1: 8 GiB of memory, 10 GiB of free SSD. The server may
+    # use a quarter of the memory; the store must fit three times in the
+    # free space (active generation, a rebuilt one, a backup).
+    assert bench.REFERENCE_MEMORY_KIB == 8 * 1024 * 1024
+    assert bench.MEMORY_BUDGET_KIB == bench.REFERENCE_MEMORY_KIB // 4
+    assert bench.REFERENCE_FREE_DISK_BYTES == 10 * 1024**3
+    assert bench.STORE_BUDGET_BYTES == bench.REFERENCE_FREE_DISK_BYTES // 3
+    # The latency targets are the spec's, not relaxed for the runner.
+    assert bench.SIMPLE_P95_TARGET_MS == 500.0
+    assert bench.FACETED_P95_TARGET_MS == 1000.0
+    assert bench.ERROR_RATE_TARGET == 0.01
+
+
+def _small_run(tmp_path: Path, *extra: str) -> tuple[int, dict[str, Any]]:
+    out = tmp_path / "report"
+    code = main(
+        [
+            "--records", "200", "--rate", "20", "--duration", "1",
+            "--cold-requests", "2",
+            "--home", str(tmp_path / "home"), "--out", str(out), "--label", "unit test",
+            *extra,
+        ]
+    )  # fmt: skip
+    return code, json.loads((out / "perf-report.json").read_text(encoding="utf-8"))
+
+
+def test_enforce_turns_a_missed_target_into_exit_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A target no run can meet: the bench must say so by its exit code.
+    monkeypatch.setattr(bench, "SIMPLE_P95_TARGET_MS", 0.0)
+    code, report = _small_run(tmp_path, "--enforce")
+    assert code == 1
+    assert report["verdict"]["met"] is False
+    assert report["verdict"]["simple_p95"]["target_ms"] == 0.0
+
+
+def test_a_run_within_the_targets_exits_0_and_records_the_verdict(tmp_path: Path) -> None:
+    code, report = _small_run(tmp_path, "--enforce")
+    assert code == 0, report["verdict"]
+    verdict = report["verdict"]
+    assert verdict["met"] is True
+    assert verdict["memory"]["budget_kib"] == bench.MEMORY_BUDGET_KIB
+    assert verdict["store"]["budget_bytes"] == bench.STORE_BUDGET_BYTES
+    markdown = (tmp_path / "report" / "perf-report.md").read_text(encoding="utf-8")
+    assert "Peak memory" in markdown and "Store size" in markdown
+
+
+# ---------------------------------------------------------------------------
+# The workflow
+# ---------------------------------------------------------------------------
+
+
+def _perf_workflow() -> dict[Any, Any]:
+    data = yaml.safe_load((WORKFLOWS / "perf.yml").read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
+
+
+def test_the_nightly_workflow_is_replaced_by_perf_yml() -> None:
+    assert not (WORKFLOWS / "perf-nightly.yml").exists()
+    assert (WORKFLOWS / "perf.yml").exists()
+
+
+def test_every_action_of_the_perf_workflow_is_pinned_by_commit() -> None:
+    for name, job in _perf_workflow()["jobs"].items():
+        uses = [s["uses"] for s in job["steps"] if "uses" in s]
+        assert uses, name
+        for use in uses:
+            assert SHA_PIN.match(use), use
+
+
+def _bench_step(job: dict[str, Any]) -> str:
+    runs = [s["run"] for s in job["steps"] if "app.perf" in s.get("run", "")]
+    assert len(runs) == 1
+    return str(runs[0])
+
+
+def test_the_nightly_job_enforces_the_targets_at_the_reference_scale() -> None:
+    workflow = _perf_workflow()
+    triggers = workflow[True]  # YAML reads the key ``on`` as True
+    assert "schedule" in triggers
+    job = workflow["jobs"]["nightly"]
+    assert "github.event_name != 'pull_request'" in job["if"]
+    env = {k: v for s in job["steps"] for k, v in (s.get("env") or {}).items()}
+    assert "250000" in env["RECORDS"] and "600" in env["DURATION"]
+    run = _bench_step(job)
+    for flag in ("--enforce", "--rate 5", "--drop-caches"):
+        assert flag in run, flag
+
+
+def test_the_pull_request_gate_runs_only_for_the_read_path_of_the_store() -> None:
+    workflow = _perf_workflow()
+    paths = workflow[True]["pull_request"]["paths"]
+    for path in (
+        "app/store/**",
+        "app/adapters/mirror/**",
+        "app/public_api/**",
+        "app/perf/**",
+        "app/rate_limit/**",
+        ".github/workflows/perf.yml",
+    ):
+        assert path in paths, path
+    job = workflow["jobs"]["gate"]
+    assert job["if"] == "github.event_name == 'pull_request'"
+    run = _bench_step(job)
+    assert "--enforce" in run
+    # Every job keeps its report, even when the verdict fails.
+    for name, any_job in workflow["jobs"].items():
+        uploads = [s for s in any_job["steps"] if "upload-artifact" in s.get("uses", "")]
+        assert uploads and uploads[0].get("if") == "always()", name

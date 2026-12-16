@@ -54,6 +54,17 @@ from app.sync.task import index_spec
 SIMPLE_P95_TARGET_MS = 500.0
 FACETED_P95_TARGET_MS = 1000.0
 ERROR_RATE_TARGET = 0.01
+# Budgets derived from the reference machine of spec V1 §15.1 (lot L8-a):
+# 8 GiB of memory and 10 GiB of free SSD. The server may take a quarter of
+# the memory (the rest is the system's, the browser's and the source's);
+# the store must fit three times in the free space: the active generation,
+# the one a full resynchronisation builds beside it, and a backup.
+REFERENCE_MEMORY_KIB = 8 * 1024 * 1024
+MEMORY_BUDGET_KIB = REFERENCE_MEMORY_KIB // 4
+REFERENCE_FREE_DISK_BYTES = 10 * 1024**3
+STORE_BUDGET_BYTES = REFERENCE_FREE_DISK_BYTES // 3
+# Requests the load generator may start late before the rate counts as not held.
+LATE_START_TOLERANCE = 0.01
 LOAD_BATCH = 1000
 READY_TIMEOUT_SECONDS = 120.0
 CI_LABEL = "GitHub-hosted runner, not the reference workstation (decision I-14)"
@@ -397,6 +408,46 @@ def _meets(value: float | None, target: float) -> dict[str, Any]:
     return {"value_ms": value, "target_ms": target, "ok": value is not None and value <= target}
 
 
+def assess(report: dict[str, Any]) -> dict[str, Any]:
+    """Every proposed target of §15.1 and the derived budgets (lot L8-a).
+
+    ``met`` is true only when each check passed: an unknown value (no
+    request in a phase, no peak memory read) is a miss, never a pass.
+    """
+    warm = report["warm"]
+    found = verdict(warm)
+    sent = warm["simple"]["requests"] + warm["faceted"]["requests"]
+    late = int(warm.get("late_starts", 0))
+    found["load_held"] = {
+        "late_starts": late,
+        "requests": sent,
+        "ok": sent > 0 and late <= LATE_START_TOLERANCE * sent,
+    }
+    peak = report.get("server_peak_memory_kib")
+    found["memory"] = {
+        "peak_kib": peak,
+        "budget_kib": MEMORY_BUDGET_KIB,
+        "ok": peak is not None and peak <= MEMORY_BUDGET_KIB,
+    }
+    size = report["load"].get("store_bytes")
+    found["store"] = {
+        "bytes": size,
+        "budget_bytes": STORE_BUDGET_BYTES,
+        "ok": size is not None and size <= STORE_BUDGET_BYTES,
+    }
+    found["met"] = all(
+        (
+            found["simple_p95"]["ok"],
+            found["faceted_p95"]["ok"],
+            found["error_rate_ok"],
+            found["load_held"]["ok"],
+            found["memory"]["ok"],
+            found["store"]["ok"],
+        )
+    )
+    return found
+
+
 def run(settings: BenchSettings) -> dict[str, Any]:
     report: dict[str, Any] = {"environment": environment(settings)}
     report["load"] = load(settings)
@@ -426,7 +477,7 @@ def run(settings: BenchSettings) -> dict[str, Any]:
             server.wait(timeout=15)
         except subprocess.TimeoutExpired:
             server.kill()
-    report["verdict"] = verdict(report["warm"])
+    report["verdict"] = assess(report)
     return report
 
 
@@ -469,17 +520,29 @@ def markdown(report: dict[str, Any]) -> str:
                 f" {s['p95_ms']} | {s['p99_ms']} | {s['max_ms']} |"
             )
     v = report["verdict"]
+
+    def said(ok: bool) -> str:
+        return "met" if ok else "NOT met"
+
     lines += [
         "",
         "## Against the proposed V1 targets (warm)",
         "",
-        f"- Simple search p95 ≤ {SIMPLE_P95_TARGET_MS:.0f} ms:"
-        f" {v['simple_p95']['value_ms']} ms — {'met' if v['simple_p95']['ok'] else 'NOT met'}",
-        f"- Search with facets p95 ≤ {FACETED_P95_TARGET_MS:.0f} ms:"
-        f" {v['faceted_p95']['value_ms']} ms — {'met' if v['faceted_p95']['ok'] else 'NOT met'}",
+        f"- Simple search p95 ≤ {v['simple_p95']['target_ms']:.0f} ms:"
+        f" {v['simple_p95']['value_ms']} ms — {said(v['simple_p95']['ok'])}",
+        f"- Search with facets p95 ≤ {v['faceted_p95']['target_ms']:.0f} ms:"
+        f" {v['faceted_p95']['value_ms']} ms — {said(v['faceted_p95']['ok'])}",
         f"- Unexpected errors < {ERROR_RATE_TARGET:.0%}: {v['error_rate']:.2%} —"
-        f" {'met' if v['error_rate_ok'] else 'NOT met'}",
-        f"- Requests started late (load generator behind): {report['warm']['late_starts']}",
+        f" {said(v['error_rate_ok'])}",
+        f"- Load held (requests started late: {v['load_held']['late_starts']} of"
+        f" {v['load_held']['requests']}, at most {LATE_START_TOLERANCE:.0%}) —"
+        f" {said(v['load_held']['ok'])}",
+        f"- Peak memory ≤ {v['memory']['budget_kib']} KiB (a quarter of the reference"
+        f" machine's 8 GiB): {v['memory']['peak_kib']} KiB — {said(v['memory']['ok'])}",
+        f"- Store size ≤ {v['store']['budget_bytes']} bytes (three times in the reference"
+        f" machine's 10 GiB free): {v['store']['bytes']} bytes — {said(v['store']['ok'])}",
+        "",
+        f"**Verdict: {'all targets met' if v['met'] else 'a target is NOT met'}.**",
         "",
     ]
     return "\n".join(lines)

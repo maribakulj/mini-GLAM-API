@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from app.perf.bench import CI_LABEL, BenchSettings, run, verdict, write_report
+from app.perf.bench import CI_LABEL, BenchSettings, run, write_report
 
 
 def main(argv: list[str]) -> int:
@@ -22,7 +22,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--label", default=CI_LABEL, help="what machine this is")
     parser.add_argument("--drop-caches", action="store_true", help="empty the OS cache (root)")
     parser.add_argument(
-        "--enforce", action="store_true", help="exit 1 when a proposed target is missed"
+        "--enforce", action="store_true", help="exit 1 when a target or budget is missed"
     )
     args = parser.parse_args(argv)
 
@@ -43,9 +43,8 @@ def main(argv: list[str]) -> int:
     as_json, as_md = write_report(report, args.out)
     print(as_md.read_text(encoding="utf-8"))
     print(f"wrote {as_json} and {as_md}")
-    checks = verdict(report["warm"])
-    met = checks["simple_p95"]["ok"] and checks["faceted_p95"]["ok"] and checks["error_rate_ok"]
-    return 0 if met or not args.enforce else 1
+    # Every target of §15.1 and the derived budgets (lot L8-a).
+    return 0 if report["verdict"]["met"] or not args.enforce else 1
 
 
 if __name__ == "__main__":

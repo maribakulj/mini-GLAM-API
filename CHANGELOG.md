@@ -21,6 +21,29 @@ the old names are simply gone.
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
 
+### V1 conformity, lot L8: acceptance (the automatable part)
+
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L8; spec V1 §14, §15, §18;
+decisions I-9, I-14. The human parts (user panel, real corpora,
+independent security audit, screen readers, reference workstation) are
+marked BLOQUÉ (humain) in the plan.
+
+- **Performance targets enforced (L8-a).** Spec V1 §15.1. Tests:
+  `tests/security/test_v1_l8a_perf.py`.
+  - The bench's verdict (`app.perf.bench.assess`) covers every target:
+    p95 simple ≤ 500 ms and with facets ≤ 1 s, unexpected errors < 1 %,
+    the load actually held (at most 1 % of requests started late), and
+    two budgets derived from the reference machine of §15.1: the
+    server's peak memory at most a quarter of 8 GiB, a store that fits
+    three times in 10 GiB of free disk. An unknown value is a miss.
+  - `python -m app.perf --enforce` exits 1 on any miss; the JSON report
+    carries the whole verdict under `verdict` (`met`).
+  - `perf-nightly.yml` becomes `perf.yml` ("Performance"), actions pinned
+    by commit: the nightly job (250 000 records, 10 minutes at 5
+    requests/s, OS cache dropped) and a pull-request gate at a reduced
+    scale (50 000 records, 2 minutes), only for the pull requests that
+    touch the read path of the store, both with `--enforce`.
+
 ### V1 conformity, lot L5: remaining profiles
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L5; decisions I-1 to I-8, I-36,
