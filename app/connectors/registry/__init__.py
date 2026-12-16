@@ -38,7 +38,9 @@ VisibilityStrategy = Literal[
     "file_scope",
     "none",
 ]
-Protocol = Literal["es_rest", "solr_rest", "oai_pmh", "sru", "rest_json", "file", "sqlite_fts5"]
+Protocol = Literal[
+    "es_rest", "solr_rest", "oai_pmh", "sru", "rest_json", "graphql", "file", "sqlite_fts5"
+]
 Credentials = Literal["anonymous_preferred", "anonymous_only", "basic_or_bearer", "none"]
 # The boolean fields of :class:`app.connectors.contracts.Capabilities` an
 # entry may promise; a promised one missing on the source is level C (I-2).

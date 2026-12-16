@@ -53,7 +53,8 @@ EVIDENCE: dict[str, str] = {
         "OAI-PMH repository read anonymously by Silene in generic mode; the operator "
         "confirmed in the assistant that what it serves without a password is public, "
         "knowing that some library systems serve hidden records over OAI-PMH, for example "
-        "Koha before 25.11.05 (I-6, I-42)"
+        "Koha before 25.11.05, and that Silene's address is not among those the repository "
+        "trusts (CollectiveAccess: privileged_networks) (I-6, I-42, I-45)"
     ),
     KOHA_KIND: (
         "Koha OAI-PMH server read anonymously by Silene in MARCXML, its version proven "

@@ -41,6 +41,7 @@ _REGISTRY_BY_KIND = {
     "sru": "sru",
     "koha": "koha",
     "atom": "atom",
+    "collectiveaccess": "collectiveaccess",
 }
 
 

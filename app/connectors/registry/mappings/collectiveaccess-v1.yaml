@@ -1,0 +1,17 @@
+# Mapping profile collectiveaccess-v1 (lot L5-i, MAP-01): from the flat
+# document app.sync.collectiveaccess.flatten_object makes of a public
+# CollectiveAccess object to the public record. A profile proposes; the
+# operator approves each field for display (MAP-02): nothing here publishes
+# a field by itself. The titles of related objects and representations stay
+# in the flat document for the mapping proposal, unmapped.
+mapping_profile_version: 1
+id: collectiveaccess-v1
+label: CollectiveAccess, objects
+mapping:
+  id: {source: id, mode: direct, criticality: required}
+  type: {source: type, mode: direct, criticality: required}
+  title: {source: title, mode: direct, criticality: recommended}
+  description: {source: description, mode: direct}
+  date.display: {source: date, mode: direct}
+  collection.label: {source: collection, mode: direct}
+  identifiers.call_number: {source: identifiers, mode: direct}

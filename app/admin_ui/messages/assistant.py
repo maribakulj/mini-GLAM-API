@@ -134,12 +134,15 @@ EN: dict[str, str] = {
         "In generic mode, Silene reads what the catalogue serves to everyone, without a "
         "password. It cannot tell an internal record from a public one by itself: you say "
         "that what it serves is public. Some library systems serve over OAI-PMH records "
-        "their OPAC hides, for example Koha before 25.11.05."
+        "their OPAC hides, for example Koha before 25.11.05. Others serve more to the "
+        "addresses they trust (CollectiveAccess: privileged_networks): Silene's must not be "
+        "one of them."
     ),
     "assistant.found.oai.acknowledge": (
         "What this catalogue serves without a password is public and may be published. "
         "Some library systems serve over OAI-PMH records their OPAC hides, for example "
-        "Koha before 25.11.05: I checked that this one does not."
+        "Koha before 25.11.05: I checked that this one does not, and that Silene's address "
+        "is not among the addresses it trusts (CollectiveAccess: privileged_networks)."
     ),
     "assistant.found.next": "Continue with this source",
     "assistant.found.expert": (
@@ -228,6 +231,10 @@ EN: dict[str, str] = {
         "hidden from the OPAC and the non-public item notes (bug 42952)."
     ),
     "assistant.sheet.interface.rest_json": "The public REST API of the software.",
+    "assistant.sheet.interface.graphql": (
+        "The GraphQL services of the software, read with a dedicated account whose role "
+        "only searches."
+    ),
     "assistant.sheet.interface.sru": "The SRU interface of the software, open for reading.",
     "assistant.sheet.interface.es_rest": (
         "The REST API of the search engine, reachable from the computer where Silene runs."
@@ -592,12 +599,16 @@ FR: dict[str, str] = {
         "En mode générique, Silene lit ce que le catalogue sert à tout le monde, sans mot "
         "de passe. Il ne sait pas distinguer seul une notice interne d'une notice "
         "publique : c'est vous qui dites que ce qu'il sert est public. Certains SIGB "
-        "servent en OAI les notices masquées à l'OPAC, par exemple Koha avant 25.11.05."
+        "servent en OAI les notices masquées à l'OPAC, par exemple Koha avant 25.11.05. "
+        "D'autres servent davantage aux adresses en qui ils ont confiance (CollectiveAccess : "
+        "privileged_networks) : celle de Silene ne doit pas en faire partie."
     ),
     "assistant.found.oai.acknowledge": (
         "Ce que ce catalogue sert sans mot de passe est public et peut être publié. "
         "Certains SIGB servent en OAI les notices masquées à l'OPAC, par exemple Koha "
-        "avant 25.11.05 : j'ai vérifié que ce n'est pas le cas de celui-ci."
+        "avant 25.11.05 : j'ai vérifié que ce n'est pas le cas de celui-ci, et que l'adresse "
+        "de Silene ne fait pas partie de celles en qui il a confiance (CollectiveAccess : "
+        "privileged_networks)."
     ),
     "assistant.found.next": "Continuer avec cette source",
     "assistant.found.expert": (
@@ -689,6 +700,10 @@ FR: dict[str, str] = {
         "les notices masquées à l'OPAC et les notes internes d'exemplaire (bogue 42952)."
     ),
     "assistant.sheet.interface.rest_json": "L'API REST publique du logiciel.",
+    "assistant.sheet.interface.graphql": (
+        "Les services GraphQL du logiciel, lus avec un compte dédié dont le rôle ne fait que "
+        "chercher."
+    ),
     "assistant.sheet.interface.sru": "L'interface SRU du logiciel, ouverte en lecture.",
     "assistant.sheet.interface.es_rest": (
         "L'API REST du moteur de recherche, joignable depuis l'ordinateur où Silene fonctionne."

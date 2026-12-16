@@ -329,6 +329,16 @@ def detect_oai(resp: Response) -> Finding | None:
     return Finding("oai-pmh", "protocol_recognized", protocol)
 
 
+def _request_path(resp: Response) -> str:
+    """The path of the address an OAI-PMH answer names in ``<request>`` ('' if none)."""
+    root = _xml(resp)
+    text = root.findtext(f"{_OAI_NS}request") if root is not None else None
+    try:
+        return urlsplit((text or "").strip()).path
+    except ValueError:
+        return ""
+
+
 _SRU_NAMESPACES = (
     "{http://www.loc.gov/zing/srw/}",
     "{http://docs.oasis-open.org/ns/search-ws/sruResponse}",
@@ -429,9 +439,13 @@ def detect_koha_oai(resp: Response) -> Finding | None:
     """A valid OAI-PMH 2.0 ``Identify`` on Koha's own path (``/cgi-bin/koha/oai.pl``).
 
     The structure proof of Koha (I-43): the protocol answers on a path
-    that belongs to Koha (CON-04). It names no version: alone, probable.
+    that belongs to Koha (CON-04), and names its own script as the
+    address of the request (Koha writes ``.../oai.pl``). A server that
+    answers ``Identify`` under any path but names another address (the
+    OAI-PMH provider of CollectiveAccess routes every path below its own
+    to it, lot L5-h) is not Koha. It names no version: alone, probable.
     """
-    if detect_oai(resp) is None:
+    if detect_oai(resp) is None or not _request_path(resp).endswith("/oai.pl"):
         return None
     return Finding(KOHA, "probable")
 
@@ -491,9 +505,12 @@ def detect_atom_oai(resp: Response) -> Finding | None:
 
     The structure proof of AtoM (I-43): the protocol answers on the path
     arOaiPlugin routes, which belongs to AtoM (CON-04). It names no
-    version (AtoM's ``Identify`` carries none): alone, probable.
+    version (AtoM's ``Identify`` carries none): alone, probable. AtoM
+    names that path as the address of the request (``.../;oai``); a
+    server that answers under any path but names another address
+    (CollectiveAccess's provider, lot L5-h) is not AtoM.
     """
-    if detect_oai(resp) is None:
+    if detect_oai(resp) is None or not _request_path(resp).endswith("/;oai"):
         return None
     return Finding(ATOM, "probable")
 

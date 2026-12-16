@@ -70,6 +70,7 @@ SUPPORTED_KINDS: tuple[str, ...] = (
     "sru",
     "koha",
     "atom",
+    "collectiveaccess",
 )
 
 # Sub-set that supports the OAI-PMH ``Identify`` verb. The admin API
@@ -78,9 +79,15 @@ OAIPMH_KINDS: frozenset[str] = frozenset({"oaipmh", "oaipmh_lido", "oaipmh_marcx
 
 # Sources Silene reads at their address (a job pulls them), as opposed to
 # files uploaded to a source (I-15): OAI-PMH, the Omeka S REST API, one
-# SRU database (lot L5-a), Koha's OAI-PMH server (lot L5-d) and AtoM's
-# (lot L5-g).
-PULLED_KINDS: frozenset[str] = OAIPMH_KINDS | {"omeka_s", "sru", "koha", "atom"}
+# SRU database (lot L5-a), Koha's OAI-PMH server (lot L5-d), AtoM's
+# (lot L5-g) and CollectiveAccess's GraphQL services (lot L5-i).
+PULLED_KINDS: frozenset[str] = OAIPMH_KINDS | {
+    "omeka_s",
+    "sru",
+    "koha",
+    "atom",
+    "collectiveaccess",
+}
 
 # MARC flavors supported by :mod:`app.importers.marc`. Stored on the
 # ``metadata_prefix`` column for MARC kinds.
@@ -138,11 +145,30 @@ def normalize_metadata_prefix(kind: str, raw: str | None) -> str | None:
         if value and value != "oai_dc":
             raise ValueError("atom sources are read in oai_dc only")
         return "oai_dc"
+    if kind == "collectiveaccess":
+        # The public access codes, ``1`` by default; another code is a
+        # widening the operator acknowledges (I-32, I-45).
+        return format_access_codes(parse_access_codes(value or "1"))
     if kind in {"lido_file", "ead_file", "dc_xml_file", "omeka_s"}:
         if value:
             raise ValueError(f"{kind} sources take no metadata_prefix")
         return None
     raise ValueError(f"unknown import kind {kind!r}")
+
+
+def parse_access_codes(raw: str) -> tuple[int, ...]:
+    """``"1, 2"`` → ``(1, 2)``: the public access codes of a CollectiveAccess source."""
+    codes: set[int] = set()
+    for part in raw.split(","):
+        text = part.strip()
+        if not (text.isascii() and text.isdigit()) or len(text) > 4:
+            raise ValueError("access codes are integers separated by commas (1 by default)")
+        codes.add(int(text))
+    return tuple(sorted(codes))
+
+
+def format_access_codes(codes: tuple[int, ...]) -> str:
+    return ",".join(str(c) for c in codes)
 
 
 def _marc_flavor(source: Any) -> str:

@@ -15,7 +15,7 @@ and an unreadable version cannot exclude it (decision I-42).
 | Source | Category | Status | Qualified versions | Supported ranges | Refused versions | Interface (modes) | Visibility |
 |---|---|---|---|---|---|---|---|
 | AtoM | application | Qualified in CI | 2.10.2 (2026-12-16) | 2.10.2 ≤ v < 2.10.3 | — | oai_pmh (mirror) | harvest_scope |
-| CollectiveAccess | application | Not available yet | — | — | — | rest_json (mirror) | public_api_scope |
+| CollectiveAccess | application | Experimental | — | — | — | graphql (mirror) | field_predicate |
 | Koha | application | Qualified in CI | 25.11.11 MARC 21 (2026-12-15)<br>25.11.11 UNIMARC (2026-12-15) | 25.11.05 ≤ v < 25.12 | v < 25.11.05<br>25.12 ≤ v < 26.05<br>unknown version | oai_pmh (mirror) | harvest_scope |
 | Omeka S | application | Qualified in CI | 4.2.1 (2026-12-15)<br>4.1.1 (2026-12-15) | 4.1 ≤ v < 4.3 | — | rest_json (mirror) | public_api_scope |
 | PMB | application | Not available yet | — | — | — | oai_pmh (mirror) | harvest_scope |
@@ -43,13 +43,13 @@ and an unreadable version cannot exclude it (decision I-42).
 
 ### CollectiveAccess
 
-- **Status:** Not available yet. Target CollectiveAccess 2.0.12 (decision D-5); profile written and qualified in lot L5.
-- **Source configuration:** A Providence installation with the API enabled.
-- **Authentication:** Anonymous preferred; never the source's administrator password.
-- **Formats:** Providence API, or an authorised export
-- **Limits:** Bounded harvest; Retry-After honoured.
-- **Visibility:** public_api_scope — Real publication policy of the local profile; no implicit private access. Unknown visibility blocks publication.
-- **Synchronisation and deletions:** Incremental where the interface allows it; otherwise full re-extraction.
+- **Status:** Experimental. Lots L5-h and L5-i: the profile is written and runs against Providence 2.0.12 in the qualification workflow (job CollectiveAccess 2.0.12, tests/qualification/collectiveaccess). It stays C (decision I-45): the harness shows that the dedicated account's role is not read-only (GraphQL Edit accepts its writes in 2.0.12, so the read-only role cannot be proven), and no answer the account can read names the installed version (I-43). Revising I-45 is the maintainer's decision. The generic OAI-PMH connector on CollectiveAccess's provider is the fallback, with an acknowledgement that Silene's address is not in its privileged_networks.
+- **Source configuration:** The address of a Providence installation, 2.0.12, with its GraphQL services enabled (app.conf: graphql_services_enabled = 1), over HTTPS (or on this machine), and a dedicated account whose role holds the GraphQL services and the search of objects, collections and representations only. In 2.0.12 such a role is not read-only: the GraphQL Edit service accepts its writes (qualification harness, lot L5-h). Silene sends no mutation, but the account can write: keep its credentials as secret as an editor's.
+- **Authentication:** The dedicated account (user name and password, exchanged for a token by the Auth service) or its token, kept in Silene's secrets and bound to the source's address; sent over HTTPS or to this machine only (CON-05). Never an administrator's account.
+- **Formats:** CollectiveAccess GraphQL services (Auth, Status, Search)
+- **Limits:** Bounded read (pages, duration, answer size); every page counted against the total the search announces; one find by id per batch of absent objects before any withdrawal.
+- **Visibility:** field_predicate — CollectiveAccess's access codes, applied by Silene (decision I-45): the dedicated account can read private records and checkAccess is a filter the client supplies. Every request sends checkAccess with the public codes (1, public_access, by default; another code is a widening the operator acknowledges, I-32); every object, relation, collection and representation of the answer is read again for its access code, an absent code being private. An object outside the public codes fails the synchronisation before anything is activated; a relation, collection or representation outside them is removed whole (no identifier, no label). No implicit private access. Unknown visibility blocks publication.
+- **Synchronisation and deletions:** Full synchronisation only: the GraphQL search lists no deletion. Each run reads every public object; one the active generation serves and the run did not read is asked again by id (find, with checkAccess): still public, it is kept; no longer served (made private, deleted), it is withdrawn, with a tombstone only if Silene served it (I-7). An access change is therefore withdrawn at the next full synchronisation, at least every 24 hours (I-6).
 - **When not eligible:** falls back to `oai-pmh`.
 
 ### Koha
@@ -118,7 +118,7 @@ and an unreadable version cannot exclude it (decision I-42).
 - **Authentication:** Anonymous preferred.
 - **Formats:** oai_dc, MARCXML, LIDO, EAD
 - **Limits:** Resumption tokens with cycle detection; Retry-After honoured.
-- **Visibility:** verified_public_surface — What the repository serves anonymously, restricted to the selected sets, once the operator acknowledges it is public (decision I-6); a record it stops serving, or serves as deleted, is withdrawn, with a tombstone only if Silene served it (I-7). Some library systems serve over OAI-PMH records their OPAC hides, for example Koha before 25.11.05 (bug 37713): the acknowledgement names that case (I-42). Rechecked in full every 24 hours or the publication suspends. Unknown visibility blocks publication.
+- **Visibility:** verified_public_surface — What the repository serves anonymously, restricted to the selected sets, once the operator acknowledges it is public (decision I-6); a record it stops serving, or serves as deleted, is withdrawn, with a tombstone only if Silene served it (I-7). Some library systems serve over OAI-PMH records their OPAC hides, for example Koha before 25.11.05 (bug 37713): the acknowledgement names that case (I-42). Others serve more to the addresses they trust (CollectiveAccess: privileged_networks of its OAI provider): the acknowledgement says Silene's address is not one of them (I-45). Rechecked in full every 24 hours or the publication suspends. Unknown visibility blocks publication.
 - **Synchronisation and deletions:** Incremental harvest from the last datestamp; deletions only when the repository declares deletedRecord.
 - **Qualified:** 2.0 on 2026-12-15 — .github/workflows/qualification.yml (Koha 25.11.11 (marc21) and Koha 25.11.11 (unimarc), tests/qualification/oai_generic, run 49652898497): dépôt Koha 25.11.11, MARC 21 and UNIMARC, oai_dc; silene-synthetic-v1 (seed 20261214, CC0, Koha projection, both MARC flavours).
 - **Qualified:** 2.0 on 2026-12-16 — .github/workflows/qualification.yml (AtoM 2.10.2, tests/qualification/oai_generic, run 49771057405): dépôt AtoM 2.10.2, oai_dc, deletedRecord=no; silene-synthetic-v1 (seed 20261214, CC0, AtoM projection).

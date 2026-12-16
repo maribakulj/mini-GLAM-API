@@ -81,6 +81,8 @@ def _profile() -> tuple[str | None, str | None]:
         return "omeka-s", env_str("QUAL_OMEKA_VERSION") or None
     if env_str("QUAL_ATOM_OAI_URL"):
         return "atom", env_str("QUAL_ATOM_VERSION") or None
+    if env_str("QUAL_CA_URL"):
+        return "collectiveaccess", env_str("QUAL_CA_VERSION") or None
     if env_str("QUAL_KOHA_OAI_URL"):
         # One instance per MARC flavour (I-46): the variant is part of the line.
         _FACTS.setdefault("variant", env_str("QUAL_KOHA_FLAVOUR") or None)

@@ -216,6 +216,15 @@ EN: dict[str, str] = {
         "again."
     ),
     "errors.full_only": "This source is synchronised in full only.",
+    "errors.source_access_breach": (
+        "The source sent records it marks as not public, although Silene asked for public "
+        "ones only: its access filter does not work. Nothing from this run is published; "
+        "have the source's administrator check its access settings."
+    ),
+    "errors.source_credentials_missing": (
+        "Silene holds no account for this source at its address. Delete the source and add it "
+        "again with its dedicated account."
+    ),
     "errors.enumeration_refused": (
         "The SRU server refuses to list all its records (cql.allRecords): Silene cannot read "
         "this database reliably. Nothing was withdrawn; use the catalogue's OAI-PMH provider."
@@ -595,6 +604,16 @@ FR: dict[str, str] = {
         "La source a changé pendant sa lecture. Rien n'a été retiré : relancez la synchronisation."
     ),
     "errors.full_only": "Cette source se synchronise seulement en entier.",
+    "errors.source_access_breach": (
+        "La source a envoyé des notices qu'elle marque non publiques, alors que Silene ne "
+        "demandait que les publiques : son filtre d'accès ne fonctionne pas. Rien de cette "
+        "synchronisation n'est publié ; faites vérifier ses réglages d'accès par son "
+        "administrateur."
+    ),
+    "errors.source_credentials_missing": (
+        "Silene n'a pas de compte pour cette source à son adresse. Supprimez la source et "
+        "ajoutez-la de nouveau avec son compte dédié."
+    ),
     "errors.enumeration_refused": (
         "Le serveur SRU refuse de lister toutes ses notices (cql.allRecords) : Silene ne peut "
         "pas lire cette base de façon sûre. Rien n'a été retiré ; utilisez l'entrepôt OAI-PMH "

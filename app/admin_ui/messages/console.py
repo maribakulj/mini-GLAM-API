@@ -133,11 +133,16 @@ EN: dict[str, str] = {
         "aids (AtoM, Mnesys, Ligeo, ArchivesSpace, PLEADE). CSV fits software that only "
         "exports spreadsheets: save as UTF-8 CSV with an id column."
     ),
-    "imports.add.url": "OAI-PMH endpoint URL, Omeka S address or SRU database address",
+    "imports.add.url": (
+        "OAI-PMH endpoint URL, Omeka S or CollectiveAccess address, or SRU database address"
+    ),
     "imports.add.url_help": (
         "For OAI-PMH, the base URL that answers ?verb=Identify: Silene publishes what it "
         "serves anonymously (some library systems serve records their OPAC hides, for "
-        "example Koha before 25.11.05). A file source needs none: its file is uploaded to "
+        "example Koha before 25.11.05; others serve more to the addresses they trust, such "
+        "as CollectiveAccess's privileged_networks: Silene's must not be one of them). A "
+        "CollectiveAccess source is the address of its installation. A file source needs "
+        "none: its file is uploaded to "
         "POST /admin/v1/imports/upload?source_id=…"
     ),
     "imports.add.prefix": "Metadata prefix",
@@ -173,6 +178,35 @@ EN: dict[str, str] = {
     "imports.kind.sru": "SRU 1.1 / 1.2 — one database (expert, mirror)",
     "imports.kind.koha": "Koha 25.11 — OAI-PMH, MARCXML (address of the OPAC; MARC flavour)",
     "imports.kind.atom": "AtoM 2.10 — OAI-PMH, Dublin Core (address of the site)",
+    "imports.kind.collectiveaccess": (
+        "CollectiveAccess 2.0 — GraphQL, dedicated account (expert, experimental)"
+    ),
+    "imports.add.ca": "CollectiveAccess source (CollectiveAccess kind only)",
+    "imports.add.ca_help": (
+        "The address is that of the Providence installation, over HTTPS (or on this "
+        "machine), with its GraphQL services enabled. Silene reads it with a dedicated "
+        "account, sends the public access codes with every request and reads every "
+        "object, relation, collection and representation again: what is not public is "
+        "removed, and an object that is not public stops the synchronisation with nothing "
+        "published. In CollectiveAccess 2.0.12 such an account can still write: guard its "
+        "password as you would an editor's. Synchronised in full only."
+    ),
+    "imports.add.ca_username": "Dedicated account: user name",
+    "imports.add.ca_password": "Dedicated account: password",
+    "imports.add.ca_token": "Or its token",
+    "imports.add.ca_credentials_help": (
+        "A user name and its password, or a token; never an administrator's account. "
+        "Kept by Silene in a file only it reads, never shown again; deleted with the source."
+    ),
+    "imports.add.ca_access_codes": "Public access codes",
+    "imports.add.ca_access_codes_help": (
+        "1 (public_access) by default. Another code, separated by commas, publishes every "
+        "object carrying it: a widening you acknowledge below."
+    ),
+    "imports.add.ca_acknowledge": (
+        "I understand: every object with one of these access codes is published, and "
+        "CollectiveAccess does not treat these codes as public."
+    ),
     "imports.add.sru": "SRU source (SRU kind only)",
     "imports.add.sru_help": (
         "The address is that of one database: http://server:port/database. Silene reads "
@@ -243,6 +277,14 @@ EN: dict[str, str] = {
     "imports.error.not_found": "This import source does not exist (any more).",
     "imports.error.sru_format": "Choose the record format of the SRU source.",
     "imports.error.sru_index": "The identifier index is a CQL index name, such as rec.id.",
+    "imports.error.ca_transport": (
+        "A CollectiveAccess account is only sent over HTTPS (or to this machine): use an "
+        "https:// address."
+    ),
+    "imports.error.ca_codes": "Access codes are whole numbers separated by commas (1 by default).",
+    "imports.error.ca_credentials": (
+        "Give the dedicated account's user name and password, or its token (not both)."
+    ),
     # Help: the simple glossary
     "help.title": "Help and glossary",
     "help.lead": "The words of this console, in plain language.",
@@ -515,11 +557,17 @@ FR: dict[str, str] = {
         "(AtoM, Mnesys, Ligeo, ArchivesSpace, PLEADE). CSV convient aux logiciels qui "
         "n'exportent que des tableurs : enregistrez en CSV UTF-8 avec une colonne id."
     ),
-    "imports.add.url": "URL du point d'accès OAI-PMH, adresse Omeka S ou adresse d'une base SRU",
+    "imports.add.url": (
+        "URL du point d'accès OAI-PMH, adresse Omeka S ou CollectiveAccess, ou adresse "
+        "d'une base SRU"
+    ),
     "imports.add.url_help": (
         "Pour l'OAI-PMH, l'URL de base qui répond à ?verb=Identify : Silene publie ce qu'elle "
         "sert anonymement (certains SIGB servent en OAI les notices masquées à l'OPAC, par "
-        "exemple Koha avant 25.11.05). Une source fichier n'en a pas besoin : son fichier "
+        "exemple Koha avant 25.11.05 ; d'autres servent davantage aux adresses en qui ils ont "
+        "confiance, comme les privileged_networks de CollectiveAccess : celle de Silene ne "
+        "doit pas en faire partie). Une source CollectiveAccess est l'adresse de son "
+        "installation. Une source fichier n'en a pas besoin : son fichier "
         "est envoyé à POST /admin/v1/imports/upload?source_id=…"
     ),
     "imports.add.prefix": "Préfixe de métadonnées",
@@ -557,6 +605,36 @@ FR: dict[str, str] = {
     "imports.kind.sru": "SRU 1.1 / 1.2 — une base (expert, miroir)",
     "imports.kind.koha": "Koha 25.11 — OAI-PMH, MARCXML (adresse de l'OPAC ; variante MARC)",
     "imports.kind.atom": "AtoM 2.10 — OAI-PMH, Dublin Core (adresse du site)",
+    "imports.kind.collectiveaccess": (
+        "CollectiveAccess 2.0 — GraphQL, compte dédié (expert, expérimental)"
+    ),
+    "imports.add.ca": "Source CollectiveAccess (type CollectiveAccess seulement)",
+    "imports.add.ca_help": (
+        "L'adresse est celle de l'installation Providence, en HTTPS (ou sur cette machine), "
+        "avec ses services GraphQL activés. Silene la lit avec un compte dédié, envoie les "
+        "codes d'accès publics à chaque requête et relit chaque objet, relation, collection "
+        "et représentation : ce qui n'est pas public est retiré, et un objet non public "
+        "arrête la synchronisation sans rien publier. Dans CollectiveAccess 2.0.12, un tel "
+        "compte peut encore écrire : protégez son mot de passe comme celui d'un "
+        "éditeur. Synchronisation en entier seulement."
+    ),
+    "imports.add.ca_username": "Compte dédié : identifiant",
+    "imports.add.ca_password": "Compte dédié : mot de passe",
+    "imports.add.ca_token": "Ou son jeton",
+    "imports.add.ca_credentials_help": (
+        "Un identifiant et son mot de passe, ou un jeton ; jamais le compte d'un "
+        "administrateur. Gardé par Silene dans un fichier qu'elle seule lit, jamais "
+        "réaffiché ; supprimé avec la source."
+    ),
+    "imports.add.ca_access_codes": "Codes d'accès publics",
+    "imports.add.ca_access_codes_help": (
+        "1 (public_access) par défaut. Un autre code, séparé par des virgules, publie chaque "
+        "objet qui le porte : un élargissement que vous reconnaissez ci-dessous."
+    ),
+    "imports.add.ca_acknowledge": (
+        "J'ai compris : chaque objet portant l'un de ces codes d'accès est publié, et "
+        "CollectiveAccess ne traite pas ces codes comme publics."
+    ),
     "imports.add.sru": "Source SRU (type SRU seulement)",
     "imports.add.sru_help": (
         "L'adresse est celle d'une base : http://serveur:port/base. Silene lit l'explain du "
@@ -627,6 +705,16 @@ FR: dict[str, str] = {
     "imports.error.not_found": "Cette source d'import n'existe pas (ou plus).",
     "imports.error.sru_format": "Choisissez le format des notices de la source SRU.",
     "imports.error.sru_index": "L'index d'identifiant est un nom d'index CQL, comme rec.id.",
+    "imports.error.ca_transport": (
+        "Un compte CollectiveAccess n'est envoyé qu'en HTTPS (ou à cette machine) : "
+        "utilisez une adresse https://."
+    ),
+    "imports.error.ca_codes": (
+        "Les codes d'accès sont des nombres entiers séparés par des virgules (1 par défaut)."
+    ),
+    "imports.error.ca_credentials": (
+        "Donnez l'identifiant et le mot de passe du compte dédié, ou son jeton (pas les deux)."
+    ),
     # Aide : le glossaire simple
     "help.title": "Aide et glossaire",
     "help.lead": "Les mots de cette console, en langage courant.",

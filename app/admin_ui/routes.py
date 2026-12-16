@@ -829,6 +829,7 @@ _ALLOWED_KINDS = {
     "sru",
     "koha",
     "atom",
+    "collectiveaccess",
 }
 _MARC_FLAVORS = {"marc21", "unimarc"}
 _ALLOWED_SCHEDULES = {"hourly", "6h", "daily", "weekly"}
@@ -861,6 +862,53 @@ def _sru_fields(
         return _render_imports(request, error=_error(request, exc), status_code=400)
 
 
+def _collectiveaccess_fields(
+    request: Request, data: dict[str, str], url: str
+) -> tuple[str, str, Any] | Response:
+    """A CollectiveAccess source's address, public access codes and account (lot L5-i).
+
+    The address goes to HTTPS or this machine only (CON-05); the dedicated
+    account (user name and password) or its token is required; access
+    codes beyond ``1`` are a widening the operator ticks (I-32, I-45).
+    """
+    from app.admin_api.imports import access_widening_required
+    from app.connectors.detection import credential_transport_problem
+    from app.importers import format_access_codes, parse_access_codes
+    from app.importers.source_credentials import SourceCredential
+    from app.sync.collectiveaccess import installation_url
+
+    try:
+        url = installation_url(url)
+    except AppError as exc:
+        return _render_imports(request, error=_error(request, exc), status_code=400)
+    if credential_transport_problem(url) is not None:
+        return _render_imports(
+            request, error=_text_error(request, "imports.error.ca_transport"), status_code=400
+        )
+    try:
+        codes = format_access_codes(
+            parse_access_codes((data.get("ca_access_codes") or "1").strip() or "1")
+        )
+    except ValueError:
+        return _render_imports(
+            request, error=_text_error(request, "imports.error.ca_codes"), status_code=400
+        )
+    if codes != "1" and (data.get("ca_acknowledge") or "") != "1":
+        return _render_imports(
+            request, error=_error(request, access_widening_required(codes)), status_code=400
+        )
+    username = (data.get("ca_username") or "").strip() or None
+    password = data.get("ca_password") or None
+    token = (data.get("ca_token") or "").strip() or None
+    try:
+        credential = SourceCredential(username=username, password=password, token=token)
+    except ValueError:
+        return _render_imports(
+            request, error=_text_error(request, "imports.error.ca_credentials"), status_code=400
+        )
+    return url, codes, credential
+
+
 @router.post("/ui/imports/add", response_class=HTMLResponse)
 async def imports_add(request: Request) -> Response:
     guard = _require_login(request)
@@ -879,7 +927,11 @@ async def imports_add(request: Request) -> Response:
     schema_profile = (data.get("schema_profile") or "library").strip()
 
     if not label or (
-        (kind.startswith("oaipmh") or kind in {"omeka_s", "sru", "koha", "atom"}) and not url
+        (
+            kind.startswith("oaipmh")
+            or kind in {"omeka_s", "sru", "koha", "atom", "collectiveaccess"}
+        )
+        and not url
     ):
         # A file source needs no path: its file is uploaded (I-15).
         return _render_imports(
@@ -915,6 +967,13 @@ async def imports_add(request: Request) -> Response:
         if isinstance(sru_fields, Response):
             return sru_fields
         url, set_spec = sru_fields
+    ca_credential: Any = None
+    if kind == "collectiveaccess":
+        ca_fields = _collectiveaccess_fields(request, data, url)
+        if isinstance(ca_fields, Response):
+            return ca_fields
+        url, ca_codes, ca_credential = ca_fields
+        set_spec = None
     if schema_profile not in _ALLOWED_PROFILES:
         return _render_imports(
             request, error=_text_error(request, "imports.error.profile"), status_code=400
@@ -947,6 +1006,9 @@ async def imports_add(request: Request) -> Response:
     elif kind == "atom":
         # AtoM is read in Dublin Core only (lot L5-g; EAD outside V1).
         metadata_prefix = "oai_dc"
+    elif kind == "collectiveaccess":
+        # Its public access codes (``1`` unless widened, I-32, I-45).
+        metadata_prefix = ca_codes
     elif kind == "sru":
         metadata_prefix = (data.get("sru_format") or "").strip()
         if metadata_prefix not in {"dc", "marc21", "unimarc"}:
@@ -971,7 +1033,7 @@ async def imports_add(request: Request) -> Response:
 
         next_run_at = compute_next_run_at(schedule)
 
-    container.store.add_import_source(
+    src = container.store.add_import_source(
         label=label,
         kind=kind,
         url=url or None,
@@ -981,6 +1043,13 @@ async def imports_add(request: Request) -> Response:
         schedule=schedule,
         next_run_at=next_run_at,
     )
+    if kind == "collectiveaccess":
+        from app.admin_api.imports import store_source_credential
+
+        try:
+            store_source_credential(src, ca_credential)
+        except AppError as exc:
+            return _render_imports(request, error=_error(request, exc), status_code=400)
     return _render_imports(request, message=_t(request)("imports.added").format(label=label))
 
 

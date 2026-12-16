@@ -16,6 +16,8 @@ request only: it is never written to the store, logged or persisted.
   fields dropped;
 * SRU: the explain, then ``cql.allRecords`` pages until the sample is
   full, with the record schema checks of a synchronisation;
+* CollectiveAccess (lot L5-i): with the source's dedicated account, the
+  public objects by page, read as a synchronisation reads them;
 * Omeka S: the public items, by page, until the sample is full; then the
   public item sets and the classes these items refer to, asked for by id
   (never the whole list of item sets);
@@ -99,6 +101,40 @@ def _oai(
     for count, page in enumerate(pages, start=1):
         out.extend(page.upserts)
         if len(out) >= limit or count >= MAX_PAGES:
+            break  # nothing more is requested
+    return out[:limit]
+
+
+def _collectiveaccess(
+    client: httpx.Client,
+    params: dict[str, Any],
+    limit: int,
+    sleep: Callable[[float], None],
+    deadline: float,
+    clock: Callable[[], float],
+) -> list[tuple[str, dict[str, Any]]]:
+    """The first public objects of a CollectiveAccess source, as its synchronisation reads them.
+
+    With the dedicated account of this source, ``checkAccess`` sent and
+    every row's access read again; the level is assessed first (at D
+    nothing is read, I-42).
+    """
+    from app.importers.source_credentials import load_credential
+    from app.sync import collectiveaccess as ca
+    from app.sync.koha import refuse_unreadable
+
+    url = str(params["url"])
+    credential = load_credential(int(params["source"]), str(params["source_created_at"]), url)
+    public = ca.public_codes(params.get("public_codes"))
+    session = ca.Session(client, url, credential)
+    refuse_unreadable(ca.assess(session))
+    out: list[tuple[str, dict[str, Any]]] = []
+    pages = ca.object_pages(
+        session, public, page_size=min(limit, ca.PAGE_SIZE), max_seconds=MAX_SECONDS, clock=clock
+    )
+    for count, (_position, objects) in enumerate(pages, start=1):
+        out.extend(objects)
+        if len(out) >= limit or count >= MAX_PAGES or clock() > deadline:
             break  # nothing more is requested
     return out[:limit]
 
@@ -280,6 +316,8 @@ def sample_source(
         reader = _koha
     elif kind == "atom":
         reader = _atom
+    elif kind == "collectiveaccess":
+        reader = _collectiveaccess
     else:
         raise _unavailable(kind)
     if not params.get("url"):

@@ -17,7 +17,7 @@
     <label>
       {{ t('imports.add.kind') }}
       <select name="kind">
-        {% for kind in ['oaipmh', 'oaipmh_lido', 'oaipmh_marcxml', 'oaipmh_ead', 'lido_file', 'marc_file', 'marcxml_file', 'csv_file', 'ead_file', 'dc_xml_file', 'omeka_s', 'sru', 'koha', 'atom'] %}
+        {% for kind in ['oaipmh', 'oaipmh_lido', 'oaipmh_marcxml', 'oaipmh_ead', 'lido_file', 'marc_file', 'marcxml_file', 'csv_file', 'ead_file', 'dc_xml_file', 'omeka_s', 'sru', 'koha', 'atom', 'collectiveaccess'] %}
         <option value="{{ kind }}"{% if loop.first %} selected{% endif %}>{{ t('imports.kind.' ~ kind) }}</option>
         {% endfor %}
       </select>
@@ -70,6 +70,32 @@
       <label>
         <input type="checkbox" name="sru_acknowledge" value="1" />
         {{ t('imports.add.sru_acknowledge') }}
+      </label>
+    </fieldset>
+    <fieldset>
+      <legend>{{ t('imports.add.ca') }}</legend>
+      <p class="help">{{ t('imports.add.ca_help') }}</p>
+      <label>
+        {{ t('imports.add.ca_username') }}
+        <input name="ca_username" maxlength="256" autocomplete="off" />
+      </label>
+      <label>
+        {{ t('imports.add.ca_password') }}
+        <input type="password" name="ca_password" maxlength="4096" autocomplete="new-password" />
+      </label>
+      <label>
+        {{ t('imports.add.ca_token') }}
+        <input type="password" name="ca_token" maxlength="4096" autocomplete="off" />
+        <p class="help">{{ t('imports.add.ca_credentials_help') }}</p>
+      </label>
+      <label>
+        {{ t('imports.add.ca_access_codes') }}
+        <input name="ca_access_codes" maxlength="64" value="1" />
+        <p class="help">{{ t('imports.add.ca_access_codes_help') }}</p>
+      </label>
+      <label>
+        <input type="checkbox" name="ca_acknowledge" value="1" />
+        {{ t('imports.add.ca_acknowledge') }}
       </label>
     </fieldset>
     <label>

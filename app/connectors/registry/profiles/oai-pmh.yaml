@@ -19,7 +19,9 @@ visibility:
     stops serving, or serves as deleted, is withdrawn, with a tombstone only if
     Silene served it (I-7). Some library systems serve over OAI-PMH records
     their OPAC hides, for example Koha before 25.11.05 (bug 37713): the
-    acknowledgement names that case (I-42). Rechecked in full every 24 hours or
+    acknowledgement names that case (I-42). Others serve more to the addresses
+    they trust (CollectiveAccess: privileged_networks of its OAI provider): the
+    acknowledgement says Silene's address is not one of them (I-45). Rechecked in full every 24 hours or
     the publication suspends.
 mapping_profile: oai-dc-v1
 source_configuration: A base URL that answers Identify; oai_dc at least.

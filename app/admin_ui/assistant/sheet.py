@@ -22,7 +22,16 @@ from urllib.parse import urlsplit, urlunsplit
 
 from app.admin_ui.assistant.state import Found
 
-PROTOCOLS = ("es_rest", "solr_rest", "oai_pmh", "sru", "rest_json", "file", "sqlite_fts5")
+PROTOCOLS = (
+    "es_rest",
+    "solr_rest",
+    "oai_pmh",
+    "sru",
+    "rest_json",
+    "graphql",
+    "file",
+    "sqlite_fts5",
+)
 CREDENTIALS = ("anonymous_preferred", "anonymous_only", "basic_or_bearer", "none")
 # Profiles whose interface needs more than the protocol's text: how to
 # turn it on in that software, and what not to use instead.

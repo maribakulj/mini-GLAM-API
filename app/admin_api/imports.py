@@ -22,7 +22,7 @@ from dataclasses import asdict
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from app.auth.dependencies import require_admin_key
@@ -52,7 +52,8 @@ class CreateImportSourceRequest(_StrictModel):
     # installation URL of an Omeka S (its REST API is read anonymously),
     # the address of one SRU database (its path names the database), a
     # Koha OPAC or its OAI-PMH server (``/cgi-bin/koha/oai.pl``), an AtoM
-    # site or its OAI-PMH provider (``/;oai``); a
+    # site or its OAI-PMH provider (``/;oai``), a CollectiveAccess
+    # installation (its GraphQL services, with the dedicated account); a
     # ``*_file`` source needs none: its file is uploaded (decision I-15).
     kind: Literal[
         "oaipmh",
@@ -69,6 +70,7 @@ class CreateImportSourceRequest(_StrictModel):
         "sru",
         "koha",
         "atom",
+        "collectiveaccess",
     ] = "oaipmh"
     url: str | None = Field(default=None, min_length=1, max_length=2048)
     # For OAI-PMH kinds this is the metadataPrefix; for MARC kinds the
@@ -76,6 +78,8 @@ class CreateImportSourceRequest(_StrictModel):
     # Omitted / empty means "use the kind's default" (``oai_dc``,
     # ``lido``, ``ead``, ``marc21``, UTF-8) — see normalize_metadata_prefix.
     # An SRU source names its record format: ``dc``, ``marc21``, ``unimarc``.
+    # A CollectiveAccess source: its public access codes (``1`` by default;
+    # another code is a widening, acknowledged: I-32, I-45).
     # A Koha source: the MARC flavour the operator confirmed (``marc21``,
     # ``unimarc``); empty until confirmed, and nothing is synchronised.
     metadata_prefix: str | None = Field(default=None, max_length=64)
@@ -84,7 +88,14 @@ class CreateImportSourceRequest(_StrictModel):
     set_spec: str | None = Field(default=None, max_length=256)
     # SRU only: the operator acknowledges that Silene publishes what the
     # server answers anonymously (``verified_public_surface``, I-40).
+    # CollectiveAccess: the operator acknowledges a widening of the public
+    # access codes beyond ``1`` (I-32, I-45).
     acknowledge: bool = False
+    # CollectiveAccess only: the dedicated account (user name and password)
+    # or its token. Kept in Silene's secrets, never returned (I-45, CON-05).
+    username: str | None = Field(default=None, min_length=1, max_length=256)
+    password: SecretStr | None = Field(default=None, min_length=1, max_length=4096)
+    token: SecretStr | None = Field(default=None, min_length=1, max_length=4096)
     schema_profile: Literal["library", "museum", "archive", "custom"] = "library"
     # Sprint 27: optional cadence for the background scheduler. ``None``
     # means manual-only (the default and only behaviour pre-Sprint-27).
@@ -115,6 +126,23 @@ class CreateImportSourceRequest(_StrictModel):
                 self.url = atom_oai_url(self.url)
             except AppError as exc:
                 raise ValueError(exc.message) from None
+        has_credentials = (
+            self.username is not None or self.password is not None or self.token is not None
+        )
+        if self.kind != "collectiveaccess" and has_credentials:
+            raise ValueError("only a CollectiveAccess source takes credentials")
+        if self.kind == "collectiveaccess" and self.url:
+            from app.connectors.detection import credential_transport_problem
+            from app.sync.collectiveaccess import installation_url as ca_installation_url
+
+            try:
+                self.url = ca_installation_url(self.url)
+            except AppError as exc:
+                raise ValueError(exc.message) from None
+            problem = credential_transport_problem(self.url)
+            if problem is not None:
+                raise ValueError(problem)
+            self.source_credential()  # complete, or refused here
         if self.kind == "sru" and self.url:
             from app.sync.sru import check_index, database_url
 
@@ -124,6 +152,21 @@ class CreateImportSourceRequest(_StrictModel):
                 raise ValueError(exc.message) from None
             self.set_spec = check_index(self.set_spec)
         return self
+
+    def source_credential(self) -> Any:
+        """The dedicated account or token of a CollectiveAccess source."""
+        from app.importers.source_credentials import SourceCredential
+
+        try:
+            return SourceCredential(
+                username=self.username,
+                password=self.password.get_secret_value() if self.password else None,
+                token=self.token.get_secret_value() if self.token else None,
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"a CollectiveAccess source needs its dedicated account: {exc}"
+            ) from None
 
 
 class ImportSourceResponse(_StrictModel):
@@ -184,6 +227,10 @@ def delete_import_source(source_id: int) -> None:
         if container.config.mirror_mode:
             container.mirror_store.retire_source(f"source-{src.id}")
         container.store.delete_import_source(src.id)
+        if src.kind == "collectiveaccess":
+            from app.importers.source_credentials import delete_credential
+
+            delete_credential(src.id)
 
 
 @router.get("", response_model=list[ImportSourceResponse])
@@ -204,6 +251,8 @@ def create_source(payload: CreateImportSourceRequest) -> ImportSourceResponse:
         ) from exc
     if payload.kind == "sru" and not payload.acknowledge:
         raise sru_acknowledgement_required()
+    if payload.kind == "collectiveaccess" and metadata_prefix != "1" and not payload.acknowledge:
+        raise access_widening_required(metadata_prefix or "")
     next_run_at = compute_next_run_at(payload.schedule) if payload.schedule else None
     src = container.store.add_import_source(
         label=payload.label,
@@ -215,7 +264,32 @@ def create_source(payload: CreateImportSourceRequest) -> ImportSourceResponse:
         schedule=payload.schedule,
         next_run_at=next_run_at,
     )
+    if payload.kind == "collectiveaccess":
+        store_source_credential(src, payload.source_credential())
     return _serialize_source(src)
+
+
+def store_source_credential(src: Any, credential: Any) -> None:
+    """Keep a new source's credential in Silene's secrets; on failure, no source."""
+    from app.importers.source_credentials import save_credential
+
+    try:
+        save_credential(src.id, src.created_at, src.url, credential)
+    except BaseException:
+        container.store.delete_import_source(src.id)
+        raise
+
+
+def access_widening_required(codes: str) -> AppError:
+    """``400 acknowledgement_required``: public codes beyond ``1`` are a widening (I-32)."""
+    return AppError(
+        "acknowledgement_required",
+        f"Access codes {codes} widen what CollectiveAccess publishes beyond public_access (1): "
+        "every object with one of these codes is published. Create the source with "
+        "acknowledge: true.",
+        {"field": "acknowledge", "kind": "collectiveaccess"},
+        status_code=400,
+    )
 
 
 SRU_ACKNOWLEDGEMENT = (
@@ -321,6 +395,18 @@ def pull_params(src: Any) -> dict[str, Any]:
     if src.kind == "atom":
         # Dublin Core, every set or the one chosen (lot L5-g).
         return {"url": src.url, "connector": "atom", "set_spec": src.set_spec or None}
+    if src.kind == "collectiveaccess":
+        # Read with the dedicated account kept in Silene's secrets, bound to
+        # this source (never in the parameters, which are stored).
+        from app.importers import parse_access_codes
+
+        return {
+            "url": src.url,
+            "connector": "collectiveaccess",
+            "source": src.id,
+            "source_created_at": src.created_at,
+            "public_codes": list(parse_access_codes(src.metadata_prefix or "1")),
+        }
     if src.kind == "sru":
         return {
             "url": src.url,
@@ -347,11 +433,15 @@ class RunRequest(_StrictModel):
     mode: Literal["full", "incremental"] = "full"
 
 
+# Sources whose reading tells nothing of deletions: synchronised in full only.
+FULL_ONLY_KINDS = frozenset({"omeka_s", "sru", "collectiveaccess"})
+
+
 def submit_source(src: Any, mode: str | None = None) -> Any:
     """Queue the synchronisation of pulled source ``src`` (API, UI, scheduler).
 
     OAI-PMH: ``mode`` ``None`` is incremental once something is published
-    from the source, else full. Omeka S and SRU: always full, neither
+    from the source, else full. Omeka S, SRU and CollectiveAccess: always full, none
     telling anything of deletions (``400 full_only`` for an incremental). ``404``
     when the source was deleted meanwhile, ``409 source_busy`` while it has
     a job (see :func:`ensure_source_idle`).
@@ -371,6 +461,14 @@ def submit_source(src: Any, mode: str | None = None) -> Any:
             {"source_id": src.id},
             status_code=400,
         )
+    if src.kind == "collectiveaccess" and mode == "incremental":
+        raise AppError(
+            "full_only",
+            "A CollectiveAccess source is synchronised in full: its GraphQL search lists "
+            "no deletions",
+            {"source_id": src.id},
+            status_code=400,
+        )
     if src.kind not in PULLED_KINDS or not src.url:
         raise AppError(
             "upload_required",
@@ -383,7 +481,7 @@ def submit_source(src: Any, mode: str | None = None) -> Any:
         src = _current_source(src.id)
         ensure_source_idle(src.id)
         source_id = f"source-{src.id}"
-        if src.kind in {"omeka_s", "sru"}:
+        if src.kind in FULL_ONLY_KINDS:
             job = jobs.submit(
                 "mirror_sync",
                 source_id,

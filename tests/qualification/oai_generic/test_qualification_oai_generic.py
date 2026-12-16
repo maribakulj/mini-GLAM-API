@@ -836,9 +836,45 @@ def test_incremental_harvests_follow_real_changes(
         **{repo.identifier(i): None for i in modified},
         **(gone_status if repo.keeps_deletions else {}),
     }
-    earlier = source.list("ListIdentifiers", until=(t0 - timedelta(seconds=1)).strftime(SECOND))
+    until = (t0 - timedelta(seconds=1)).strftime(SECOND)
     everything = source.list("ListIdentifiers")
-    assert not set(earlier.by_status()) & set(changed.by_status())
+    declared = {d["code"] for d in repo.data.get("protocol_deviations", [])}
+    if "until_alone_ignored" in declared:
+        # Changed route, written reason: the descriptor declares that this
+        # repository drops an ``until`` given alone (CollectiveAccess 2.0.12,
+        # OAIPMHService::listResponse). The declaration must still be true,
+        # so the suite proves it (the changed records are listed although
+        # newer than ``until``), then reads the same window bounded on both
+        # sides from Identify's earliestDatestamp. Silene never sends
+        # ``until``, so its harvests do not meet the departure.
+        alone = source.list("ListIdentifiers", until=until)
+        assert set(changed.by_status()) <= set(alone.by_status()), "until is no longer ignored"
+        earliest = (
+            source.get({"verb": "Identify"}).findtext(f"{OAI}Identify/{OAI}earliestDatestamp") or ""
+        )
+        qual_facts["protocol_deviations_met"] = ["until_alone_ignored"]
+        earlier = source.list("ListIdentifiers", **{"from": earliest, "until": until})
+    else:
+        earlier = source.list("ListIdentifiers", until=until)
+    overlap = set(earlier.by_status()) & set(changed.by_status())
+    if "window_on_any_change" in declared:
+        # Changed assertion, written reason: the descriptor declares that
+        # this repository selects a window on any change of a record inside
+        # it, and stamps a header with one of its changes, not the last one
+        # (CollectiveAccess 2.0.12: ``modified:"<range>"`` over the change
+        # log, ApplicationChangeLog::getLastChangeTimestampsForIDs grouped
+        # by log entry). The declaration must still be true: a record listed
+        # in the window of the changes carries a datestamp before it. The
+        # earlier window may then hold the changed records too, never
+        # another one; Silene's harvest is checked below as for any
+        # repository (only the changes, from its last harvest).
+        stale = {h.identifier for h in changed.headers if h.datestamp < t0.strftime(SECOND)}
+        assert stale, "the datestamps now follow the last change"
+        assert overlap <= set(changed.by_status())
+        qual_facts.setdefault("protocol_deviations_met", []).append("window_on_any_change")
+        qual_facts["stale_datestamps"] = len(stale)
+    else:
+        assert not overlap
     assert set(earlier.by_status()) | set(changed.by_status()) == set(everything.by_status())
     qual_facts["windows"] = {
         "changed": len(changed.headers),

@@ -12,7 +12,7 @@ A source record goes through, before anything is stored (SEC-04, I-6):
 
 Modes (SYN-04, SYN-06, I-8):
 
-* ``full`` (OAI, Koha, AtoM, Omeka S, SRU) and ``replace`` (file) build a new
+* ``full`` (OAI, Koha, AtoM, Omeka S, SRU, CollectiveAccess) and ``replace`` (file) build a new
   generation, activated when complete: what it no longer holds is deleted
   (tombstoned if served). An Omeka S run first asks again, by id, for each
   published record it did not read: one still public joins the generation
@@ -21,7 +21,8 @@ Modes (SYN-04, SYN-06, I-8):
   equals the server's, after the same by-id check when the operator chose
   an exact identifier index (I-40). An AtoM run likewise asks again, by
   ``GetRecord``, for each description it did not read (AtoM lists no
-  deletion, I-44);
+  deletion, I-44); a CollectiveAccess run, by id, for each object it did
+  not read;
 * ``incremental`` (OAI, Koha, AtoM) and ``upsert`` (file) write in place on the active
   generation: what the source does not list is kept; a ``status="deleted"``
   record, or one now out of the published scope, is deleted (I-7).
@@ -482,6 +483,41 @@ class MirrorSyncTask:
             for found in omeka.still_public(client, url, vocabulary, absent, **kwargs):
                 yield _Page(found, [], {"check": True})
 
+    def _collectiveaccess_pages(self, gen: Generation, resume: dict[str, Any]) -> Iterator[_Page]:
+        """The public objects of a CollectiveAccess installation (lot L5-i, I-45).
+
+        Read with the dedicated account kept in Silene's secrets for this
+        source (never in the job's parameters), ``checkAccess`` always
+        sent and every row's ``access`` read again
+        (:mod:`app.sync.collectiveaccess`): an object outside the public
+        codes fails the run before anything is activated. A run that
+        starts assesses the level first (D stops it, I-42). Then, before
+        anything is withdrawn, each record the active generation serves
+        and this run did not read is asked for again by id
+        (:func:`app.sync.collectiveaccess.still_public`).
+        """
+        from app.importers.source_credentials import load_credential
+        from app.sync import collectiveaccess as ca
+        from app.sync.koha import refuse_unreadable
+
+        params = self.params
+        url = str(params["url"])
+        credential = load_credential(int(params["source"]), str(params["source_created_at"]), url)
+        public = ca.public_codes(params.get("public_codes"))
+        with self.client_factory() as client:
+            session = ca.Session(client, url, credential)
+            if not resume:
+                refuse_unreadable(ca.assess(session))
+            if not resume.get("check"):
+                start = ca.Position.from_dict(resume) if "start" in resume else None
+                seen = self._held_by(gen)
+                for position, objects in ca.object_pages(session, public, start=start, seen=seen):
+                    yield _Page(objects, [], position.as_dict())
+            # Every page is written: what the run did not read is known.
+            absent = self._absent_from(gen)
+            for found in ca.still_public(session, public, absent):
+                yield _Page(found, [], {"check": True})
+
     def _sru_pages(self, gen: Generation, resume: dict[str, Any]) -> Iterator[_Page]:
         """Every record of one SRU database (lot L5-a, decision I-40).
 
@@ -643,6 +679,16 @@ class MirrorSyncTask:
                 "An SRU source is synchronised in full: SRU lists no changes or deletions",
                 status_code=400,
             )
+        if self.params.get("connector") == "collectiveaccess" and self.mode not in {
+            "full",
+            "rebuild",
+        }:
+            raise AppError(
+                "full_only",
+                "A CollectiveAccess source is synchronised in full: its GraphQL search lists "
+                "no deletions",
+                status_code=400,
+            )
         config = self.config()
         built_with = fingerprint(config)
         self.store.sync_serving(
@@ -669,6 +715,8 @@ class MirrorSyncTask:
             pages = self._koha_pages(gen, resume)
         elif self.params.get("connector") == "atom":
             pages = self._atom_pages(gen, resume)
+        elif self.params.get("connector") == "collectiveaccess":
+            pages = self._collectiveaccess_pages(gen, resume)
         else:
             self._check_oai_source(resume)
             pages = self._oai_pages(gen, resume)
