@@ -892,6 +892,46 @@ Contenu :
 
 **Bloqué** sans ressources externes (panel, instances, auditeur).
 
+État au départ (audit du code sur `dbb64b7`, L0-bis à L7 fusionnés) :
+- **Performance (§15.1).** Le banc `python -m app.perf` (L3-f, I-14) charge 250 000 notices synthétiques dans le magasin, sert par `uvicorn` et mesure à froid et à chaud, mémoire comprise. Le job de nuit `perf-nightly.yml` ne l'appelle pas avec `--enforce` : un objectif manqué reste vert. Ses actions ne sont pas épinglées par empreinte. Le rapport enregistré vient d'un conteneur, 2 min de charge au lieu de 10.
+- **Charge (§15.1 « Charge source », TST-18, SPECS §36.4).** Les quotas sont testés par `TestClient`, une requête à la fois. Aucun test de clients concurrents sur un vrai serveur, aucune source lente sous charge, aucun surcoût de Silene mesuré à part de la source en mode direct.
+- **Documentation (§14, §18).** README, INSTALL, SECURITY, `docs/first-launch.md` et `docs/compatibility.md` sont en anglais seulement. Le catalogue d'erreurs FR/EN existe dans la console (L6-e), pas dans la documentation. Il manque un guide en dix minutes, un guide de l'API, un dépannage, un glossaire et une politique de confidentialité dans chaque langue.
+- **Dossier de livraison (§18).** Aucun : les preuves sont dispersées dans le plan, les décisions et les runs CI.
+
+Sous-lots (I-9, I-14 ; chacun avec sa preuve CI, les parties humaines à part) :
+- [ ] **L8-a** Performance du magasin, objectifs appliqués (§15.1, I-14).
+  - Contenu :
+    - verdict étendu : p95 simple et à facettes, erreurs, plus mémoire de pointe du serveur et taille du magasin rapportées au poste de référence ;
+    - `--enforce` dans la CI : un objectif manqué rend le job rouge ;
+    - rapport JSON et Markdown en artefact, étiqueté « runner GitHub » ;
+    - workflow `perf.yml` (remplace `perf-nightly.yml`) : nuit à 250 000 notices, 10 min à 5 req/s, cache système vidé ; porte de PR limitée aux chemins de lecture du magasin, à échelle réduite ; actions épinglées par empreinte.
+  - Acceptation : seuils de la spec sans relâchement (p95 ≤ 500 ms simple, ≤ 1 s avec facettes, erreurs < 1 %) ; un rapport qui manque un objectif, une mémoire ou un magasin hors budget, ou une phase sans requête, fait sortir le banc en 1.
+  - Preuve CI : pytest (`tests/unit/test_perf.py`) ; job `gate` de `perf.yml` sur la PR, job `nightly` après fusion.
+- [ ] **L8-b** Charge et dégradation contrôlée (§15.1 « Charge source », TST-18, SPECS §36.4).
+  - Contenu :
+    - phase de surcharge du banc : clients concurrents en boucle fermée sur le vrai serveur, au-delà du quota public ;
+    - mode direct contre un moteur de substitution sur socket réel, lent à volonté : ce que la source reçoit, comparé aux plafonds configurés ; surcoût de Silene mesuré à part du temps de la source.
+  - Acceptation :
+    - sous surcharge, seulement 200, 429 ou 503, chaque refus avec `Retry-After` ; jamais plus de réponses servies que le quota sur la fenêtre ; serveur vivant après ;
+    - la source ne reçoit aucune requête pour un appel refusé (quota, profondeur), jamais `from + size` au-delà de `max_depth`, jamais plus de `max_retries + 1` tentatives ;
+    - source plus lente que `timeout_seconds` : 503 avec `Retry-After`, dans le délai borné ;
+    - surcoût p95 de Silene sous le budget de la recherche simple.
+  - Preuve CI : pytest (`tests/perf/test_l8b_load.py`, jobs `test` 3.10 à 3.13) ; phase de surcharge dans les deux jobs de `perf.yml`.
+- [ ] **L8-c** Documentation FR/EN (§14 « Documentation », §18 « guides FR/EN »).
+  - Contenu : `docs/guide/en/` et `docs/guide/fr/`, mêmes fichiers : guide en dix minutes, guide d'exploitation, guide de l'API publique, dépannage, glossaire, confidentialité, catalogue d'erreurs généré depuis le catalogue de la console (`python -m app.admin_ui.messages.catalogue_doc`) ; index bilingue ; liens depuis README et INSTALL.
+  - Acceptation : chaque page existe dans les deux langues avec la même structure de titres ; chaque lien relatif se résout ; chaque code d'erreur de `app/` figure dans les deux catalogues, identiques au catalogue de la console.
+  - Preuve CI : pytest (`tests/security/test_v1_l8c_docs.py`).
+- [ ] **L8-d** Dossier de livraison (§18).
+  - Contenu : `docs/livraison-v1.md` : chaque condition de terminé et chaque livrable de §18 avec sa preuve (fichiers, tests, runs CI vérifiés, décisions) ou son blocage, dit tel quel.
+  - Acceptation : chaque condition et chaque livrable de §18 a sa ligne ; chaque fichier cité existe ; chaque run cité a un identifiant numérique.
+  - Preuve CI : pytest (`tests/security/test_v1_l8d_livraison.py`).
+- [ ] **L8-e** Panel d'utilisateurs (§15.1 « UX », TST-06). **BLOQUÉ (humain)** : un panel d'au moins dix personnes non développeuses, diverses en métiers, langues et systèmes, observées sur les parcours FR et EN ; chronométrage de l'installation (≤ 5 min) et de la première API (≤ 15 min) ; « 0 commande ni YAML » observé. Effet : critère UX et TST-06 non prouvés ; l'assistant n'est vérifié que par les tests navigateur (L6-f).
+- [ ] **L8-f** Corpus réel par profil (§15.2). **BLOQUÉ (humain)** : des jeux d'institutions réelles, légalement réutilisables, par profil. Effet : la qualification repose sur le jeu synthétique `silene-synthetic-v1` (D-5) ; détection et mapping ne sont mesurés que sur lui.
+- [ ] **L8-g** Audit de sécurité indépendant (§18). **BLOQUÉ (humain)** : un auditeur externe. Effet : seules des revues internes par agent existent ; la condition « audités indépendamment » de §18 n'est pas remplie.
+- [ ] **L8-h** Lecteurs d'écran (§14, I-9). **BLOQUÉ (humain)** : NVDA et VoiceOver sur le parcours critique, par une personne. Effet : accessibilité prouvée par axe et par les tests clavier seulement (L6-a).
+- [ ] **L8-i** Poste de référence (§15.1, I-14). **BLOQUÉ (humain)** : le poste de référence (4 cœurs, 8 Gio, SSD) sous Windows, macOS et Linux, et la validation des cibles par le mainteneur (« proposition à confirmer avant campagne »). Effet : performance prouvée sur runner GitHub seulement (L8-a).
+- [ ] **L8-j** Clôture : README, INSTALL, CHANGELOG, SPECS à jour ; bilan.
+
 ## Ordre proposé
 
 1. **L0-bis** : immédiat.
