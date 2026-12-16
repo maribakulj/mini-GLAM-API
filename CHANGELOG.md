@@ -390,6 +390,11 @@ I-40 to I-42, I-48, I-49.
     back in draft kept by the incremental, withdrawn by the next full
     synchronisation and served again once published; a deletion
     withdrawn (TST-16).
+  - *Certification.* The AtoM job was green at the first attempt (run
+    49771057405): the AtoM profile is certified, level A for AtoM 2.10.2
+    only (supported range 2.10.2 ≤ v < 2.10.3; another version is C with
+    the generic B), and the generic OAI-PMH entry gains the line of
+    AtoM 2.10.2's repository (I-48). The fixtures are the job's.
 
 ### V1 conformity, lot L6: assistant and operations
 

@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
-  <responseDate>2026-12-16T09:59:27Z</responseDate>
+  <responseDate>2026-12-16T10:13:16Z</responseDate>
   <request verb="GetRecord" metadataPrefix="oai_dc" identifier="oai:127.0.0.1:63001:silene_239">http://127.0.0.1:63001/;oai</request>
   <GetRecord>
     <record>
       <header>
         <identifier>oai:127.0.0.1:63001:silene_239</identifier>
-        <datestamp>2026-12-16T09:58:58Z</datestamp>
+        <datestamp>2026-12-16T10:13:04Z</datestamp>
         <setSpec>oai:127.0.0.1:63001:silene_3</setSpec>
       </header>
       <metadata>

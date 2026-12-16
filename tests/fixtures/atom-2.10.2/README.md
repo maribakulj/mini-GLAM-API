@@ -5,10 +5,12 @@ started by `scripts/qualification/atom/install.sh` with AtoM's
 development compose file and the pinned images, loaded with the AtoM
 projection of the synthetic dataset `silene-synthetic-v1` (CC0), and
 recorded by `scripts/qualification/atom/record_fixtures.py` on the
-instance as installed, before any change; see
+instance as installed, before any change, in the `AtoM 2.10.2` job of
+`qualification.yml`; see
 [scripts/qualification/README.md](../../../scripts/qualification/README.md).
-The `AtoM 2.10.2` job of `qualification.yml` records the same files as an
-artifact.
+They were taken from the job's artifact (run
+[49771057405](https://github.com/maribakulj/mini-GLAM-API/actions/runs/49771057405),
+commit `5a42091`), not from a developer's machine.
 
 **They qualify nothing** (decision D-5). They are for the AtoM profile's
 unit tests (`tests/security/test_v1_l5g_atom.py`, lot L5-g); AtoM is

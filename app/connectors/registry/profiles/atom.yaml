@@ -65,9 +65,27 @@ sync_and_deletions: >-
   before anything is withdrawn. A description put back in draft is therefore
   withdrawn within 24 hours.
 qualification:
-  status: experimental
+  status: certified
+  tested_versions:
+    - line: "2.10"
+      exact: "2.10.2"
+      qualified_on: 2026-12-16
+      ci: >-
+        .github/workflows/qualification.yml (AtoM 2.10.2,
+        tests/qualification/atom, run 49771057405)
+      dataset: silene-synthetic-v1 (seed 20261214, CC0, AtoM projection)
+  supported_ranges:
+    - minimum: "2.10.2"
+      maximum_exclusive: "2.10.3"
+      justification: >-
+        Only 2.10.2 is qualified in CI (drafts, read permissions denied to the
+        anonymous group, a private fonds, withdrawal by absence). What another
+        release serves anonymously over OAI-PMH, and its EAD export's version
+        statement, are not checked: it is C, with the generic OAI-PMH connector
+        at B.
   note: >-
-    Lot L5-g: profile written against AtoM 2.10.2 (decision D-5), qualified by
-    tests/qualification/atom in the AtoM job of the qualification workflow;
-    not certified until that job is green.
+    Lots L5-f and L5-g: certified against AtoM 2.10.2 by the AtoM job of the
+    qualification workflow (tests/qualification/atom, run 49771057405, 12 of 12
+    with the preflight), read over OAI-PMH in Dublin Core; version proven by
+    Identify on /;oai and the EAD export's creation statement (I-43).
 fallback: oai-pmh

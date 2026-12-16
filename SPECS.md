@@ -1549,7 +1549,8 @@ réviser.
   publique ni dans le magasin.
 - Statut : certifié, donc niveau B avec l'acquittement, pour OAI-PMH
   2.0 (2.0 ≤ v < 2.1) en Dublin Core avec `oai-dc-v1`, sur le dépôt de
-  Koha 25.11.11 en MARC 21 et en UNIMARC. Chaque autre dépôt réel de
+  Koha 25.11.11 en MARC 21 et en UNIMARC et sur celui d'AtoM 2.10.2
+  (`deletedRecord=no`, run 49771057405). Chaque autre dépôt réel de
   la CI ajoute sa ligne (I-48). MARCXML, LIDO et EAD en OAI-PMH ne
   sont pas qualifiés par cette ligne.
 
@@ -1621,8 +1622,11 @@ réviser.
   `…/;oai` ; le profil AtoM se déclare sur la page des imports (genre
   `atom`) ou par l'API.
 - Qualification : `tests/qualification/atom` dans le job AtoM 2.10.2,
-  avec la suite `oai_generic` sur son dépôt. Statut : expérimental tant
-  que ce job n'a pas été vert.
+  avec la suite `oai_generic` sur son dépôt. Statut : certifié, donc
+  niveau A pour AtoM 2.10.2 seulement (2.10.2 ≤ v < 2.10.3 ; run
+  49771057405, 12 tests sur 12 avec le contrôle préalable) ; une autre
+  version est C, avec le générique B. Le dépôt OAI-PMH d'AtoM 2.10.2
+  ajoute sa ligne au générique (I-48).
 
 ### 25.5 Règles
 

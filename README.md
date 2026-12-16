@@ -1208,8 +1208,10 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     those AtoM answers `idDoesNotExist` for, and stops with nothing
     withdrawn on any other answer. A description put back in draft is
     thus withdrawn at the next full synchronisation, at most
-    `visibility_max_age_hours` (24 h) later (I-44). The simple assistant
-    reads AtoM as a generic OAI-PMH repository at `…/;oai` (level B).
+    `visibility_max_age_hours` (24 h) later (I-44). Certified, level A
+    for AtoM 2.10.2 only (run 49771057405); another version is C, with
+    the generic OAI-PMH connector at B. The simple assistant reads AtoM
+    as a generic OAI-PMH repository at `…/;oai` (level B).
   - **OAI-PMH — Dublin Core** (S22): universal SIGB/OAI protocol.
     Generic mode (decision I-6): Silene publishes what the repository
     serves anonymously, on the operator's acknowledgement, which names
@@ -1218,7 +1220,8 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     proposal starts from the `oai-dc-v1` profile (lot L5-c). The
     connector is certified (level B, with the acknowledgement) by
     `tests/qualification/oai_generic` against Koha 25.11.11's repository,
-    MARC 21 and UNIMARC, with Dublin Core (lot L5-c).
+    MARC 21 and UNIMARC, with Dublin Core (lot L5-c), and AtoM 2.10.2's
+    (lot L5-f).
   - **OAI-PMH — LIDO** (S24): same protocol with the LIDO museum
     metadata prefix. Maps into the museum schema profile.
   - **OAI-PMH — MARCXML** (S25): for catalogues that expose
@@ -1426,7 +1429,8 @@ detection, a full synchronisation storing exactly what AtoM serves, no
 draft served even by direct `GetRecord`, no canary, nothing withdrawn on
 absence alone, and a description published then put back in draft
 withdrawn at the next full synchronisation; the job then runs the
-generic OAI-PMH suite on AtoM's repository. Its offline tests are
+generic OAI-PMH suite on AtoM's repository. The AtoM profile is
+certified, level A for AtoM 2.10.2 (run 49771057405). Its offline tests are
 `tests/security/test_v1_l5g_atom.py`.
 Without Playwright or a Chromium it can launch, the suite is skipped;
 `SILENE_TEST_BROWSER=required` (the CI `browser` job, a release gate)

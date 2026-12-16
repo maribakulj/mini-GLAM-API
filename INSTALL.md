@@ -474,7 +474,9 @@ AtoM is read through its OAI-PMH provider, anonymously, in Dublin Core
 (lot L5-g; EAD is outside the V1 qualification). On AtoM's side (*Admin ›
 Plugins*): `arOaiPlugin` enabled; *Admin › Settings › OAI repository*:
 *Require API key authentication* off. The provider answers at
-`https://<site>/;oai`. AtoM 2.10.2 is the qualified version.
+`https://<site>/;oai`. AtoM 2.10.2 is the qualified version (level A);
+another version is level C, with the generic OAI-PMH connector (B) as
+the fallback.
 
 - **Expert path**: on the *Data imports* page, kind *AtoM 2.10 —
   OAI-PMH, Dublin Core*, the site's address (Silene stores `…/;oai`);

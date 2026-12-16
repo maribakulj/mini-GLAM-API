@@ -219,9 +219,12 @@ OAI_2 = SourceIdentity("oai-pmh", "protocol_recognized", "2.0")
 def test_oai_pmh_is_certified_on_koha_and_level_b() -> None:
     q = load_registry()["oai-pmh"].qualification
     assert q.status == "certified"
-    assert [(t.line, t.exact) for t in q.tested_versions] == [("2.0", "2.0")]
+    # One line per real repository of the CI (I-48): Koha's (L5-c), then
+    # AtoM 2.10.2's (lot L5-f, run 49771057405).
+    assert [(t.line, t.exact) for t in q.tested_versions] == [("2.0", "2.0"), ("2.0", "2.0")]
     assert "dépôt Koha 25.11.11" in q.tested_versions[0].ci
-    assert "oai_generic" in q.tested_versions[0].ci
+    assert "dépôt AtoM 2.10.2" in q.tested_versions[1].ci
+    assert all("oai_generic" in t.ci for t in q.tested_versions)
     level = support_level(OAI_2, load_registry()["oai-pmh"], LIVE, "passed")
     assert level.level == "B", level.reasons
     # Without the acknowledgement of what the repository serves: D.
