@@ -82,6 +82,17 @@ marked BLOQUÉ (humain) in the plan.
     of headings in both languages, each page in its language, every
     relative link and guide anchor resolving, the generated pages
     current, and every error code of `app/` in both catalogues.
+- **Delivery dossier (L8-d).** Spec V1 §18. Tests:
+  `tests/security/test_v1_l8d_livraison.py`.
+  - `docs/livraison-v1.md` maps each condition of done and each
+    deliverable of §18, each blocking scenario of §15.3 and each
+    acceptance indicator of §15.1 to its evidence (files, tests, CI runs
+    checked against the GitHub API, decisions) or to what is missing,
+    and states the verdict: V1 is not done; releases stay `1.0.0-rc.N`.
+  - The test checks that nothing of §18, §15.3 or §15.1 is left out,
+    that every state is one of a closed set of honest words, that every
+    file cited exists and that every run cited is in the table of
+    checked runs.
 
 ### V1 conformity, lot L5: remaining profiles
 

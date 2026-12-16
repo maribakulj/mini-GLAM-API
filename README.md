@@ -133,7 +133,12 @@ solid, the OAI-PMH provider, OpenAPI public schema, bounded pagination,
 sort / date / include_fields query parameters, and secret redaction
 in admin endpoints all have regression tests. Tracking the real
 feature-by-feature state lives in [CHANGELOG.md](./CHANGELOG.md); read
-that before making purchasing or deployment decisions.
+that before making purchasing or deployment decisions. The delivery
+dossier of spec V1 §18, [docs/livraison-v1.md](./docs/livraison-v1.md)
+(in French), says condition by condition what is proven, what is partial
+and what waits for people (user panel, real corpora, independent
+security audit, signing): V1 is not done, and releases stay
+`1.0.0-rc.N`.
 
 ### Scope boundary: publication, not transformation
 
