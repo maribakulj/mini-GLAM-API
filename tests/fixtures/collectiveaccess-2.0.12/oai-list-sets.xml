@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
-  <responseDate>2026-12-16T12:15:11Z</responseDate>
+  <responseDate>2026-12-16T12:30:08Z</responseDate>
   <request verb="ListSets">http://127.0.0.1:63101/service.php/OAI/dc</request>
   <error code="noSetHierarchy">Sets are not supported</error>
 </OAI-PMH>

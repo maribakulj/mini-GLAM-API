@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
-  <responseDate>2026-12-16T12:15:15Z</responseDate>
+  <responseDate>2026-12-16T12:30:10Z</responseDate>
   <request verb="GetRecord" metadataPrefix="oai_dc" identifier="oai:qualification.silene.example:201">http://127.0.0.1:63101/service.php/OAI/dc</request>
   <GetRecord/>
   <error code="idDoesNotExist">Identifier is invalid</error>

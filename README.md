@@ -1247,7 +1247,7 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     connector is certified (level B, with the acknowledgement) by
     `tests/qualification/oai_generic` against Koha 25.11.11's repository,
     MARC 21 and UNIMARC, with Dublin Core (lot L5-c), AtoM 2.10.2's
-    (lot L5-f) and CollectiveAccess 2.0.12's (lot L5-h). Repositories
+    (lot L5-f) and CollectiveAccess 2.0.12's (lot L5-h, run 49800893608). Repositories
     that serve more to trusted addresses are named too
     (CollectiveAccess's `privileged_networks`: Silene's address must not
     be one of them).
@@ -1480,7 +1480,9 @@ synchronisation storing exactly the public objects, no canary (relations
 included), a server ignoring `checkAccess` failing the job with nothing
 published, a widening, and the withdrawals of an object made private
 (TST-08) and deleted (TST-16); the job then runs the generic OAI-PMH
-suite on CollectiveAccess's provider. Its offline tests are
+suite on CollectiveAccess's provider (green, run 49800893608: the profile
+at C, the provider's line added to the generic connector). Its offline
+tests are
 `tests/security/test_v1_l5i_collectiveaccess.py`.
 Without Playwright or a Chromium it can launch, the suite is skipped;
 `SILENE_TEST_BROWSER=required` (the CI `browser` job, a release gate)

@@ -490,6 +490,13 @@ I-40 to I-42, I-48, I-49.
     `privileged_networks`.
   - *Assistant.* No CollectiveAccess path yet (deferred, `app/TODO.md`);
     the expert path is the imports page or the API.
+  - *Qualification.* The CollectiveAccess job was green at the first
+    real attempt (run 49796496632; the run before only printed the
+    archive's SHA-256, which the harness could not read outside the CI),
+    and the whole workflow at run 49800893608: the profile at C (not
+    certified: no read-only role, no version, L5-h), the generic OAI-PMH
+    entry gains the line of CollectiveAccess 2.0.12's provider (I-48).
+    The fixtures are the job's.
 
 ### V1 conformity, lot L6: assistant and operations
 

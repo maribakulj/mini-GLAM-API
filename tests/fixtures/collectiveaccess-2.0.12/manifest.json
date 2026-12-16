@@ -1145,7 +1145,7 @@
     "oai-list-records-oai_dc-page2.xml": {
       "request": {
         "verb": "ListRecords",
-        "resumptionToken": "aaeb644815669527619157f77bbfc090"
+        "resumptionToken": "cc1208b376132f921be8f4a3b8991412"
       },
       "records": [
         "silene-v1-0051",

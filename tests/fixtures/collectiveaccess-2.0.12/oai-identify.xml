@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
-  <responseDate>2026-12-16T12:15:11Z</responseDate>
+  <responseDate>2026-12-16T12:30:08Z</responseDate>
   <request verb="Identify">http://127.0.0.1:63101/service.php/OAI/dc</request>
   <Identify>
     <repositoryName>Silene qualification</repositoryName>
     <baseURL>http://127.0.0.1:63101/service.php/OAI/dc</baseURL>
     <protocolVersion>2.0</protocolVersion>
     <adminEmail>qualification@example.invalid</adminEmail>
-    <earliestDatestamp>2026-12-16T12:14:10Z</earliestDatestamp>
+    <earliestDatestamp>2026-12-16T12:29:44Z</earliestDatestamp>
     <deletedRecord>transient</deletedRecord>
     <granularity>YYYY-MM-DDThh:mm:ssZ</granularity>
     <description>

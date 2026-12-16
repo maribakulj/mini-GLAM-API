@@ -50,6 +50,15 @@ qualification:
         tests/qualification/oai_generic, run 49771057405): dépôt AtoM 2.10.2,
         oai_dc, deletedRecord=no
       dataset: silene-synthetic-v1 (seed 20261214, CC0, AtoM projection)
+    - line: "2.0"
+      exact: "2.0"
+      qualified_on: 2026-12-16
+      ci: >-
+        .github/workflows/qualification.yml (CollectiveAccess 2.0.12,
+        tests/qualification/oai_generic, run 49800893608): dépôt
+        CollectiveAccess 2.0.12, oai_dc, deletedRecord=transient, two protocol
+        departures declared and proven (until alone ignored, windows on any change)
+      dataset: silene-synthetic-v1 (seed 20261214, CC0, CollectiveAccess projection)
   supported_ranges:
     - minimum: "2.0"
       maximum_exclusive: "2.1"
@@ -59,6 +68,6 @@ qualification:
   note: >-
     Harvested into Silene's own store, full or incremental (decisions D-2, I-5,
     I-15). Qualified with Dublin Core (oai_dc) and the oai-dc-v1 profile on
-    Koha 25.11.11's and AtoM 2.10.2's repositories; each further repository of
-    the CI (CollectiveAccess) adds its line (I-48). The MARCXML, LIDO and EAD kinds
-    over OAI-PMH are not qualified by it.
+    Koha 25.11.11's, AtoM 2.10.2's and CollectiveAccess 2.0.12's repositories;
+    each further repository of the CI adds its line (I-48). The MARCXML, LIDO and
+    EAD kinds over OAI-PMH are not qualified by it.

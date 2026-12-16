@@ -572,7 +572,7 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
     - 0 canari ;
     - niveau A si la version est prouvée, sinon profil C et générique B, avec un écart consigné et soumis au mainteneur, **BLOQUÉ (humain)** (I-43).
   - Preuve CI : `pytest -m qualification tests/qualification/atom` dans le job AtoM.
-- [ ] **L5-h** Harnais CollectiveAccess Providence 2.0.12, en deux tentatives au plus (D-5). Décisions : I-45, I-43, I-48, I-49.
+- [x] **L5-h** (0b4dd25, 656641a, 0357a55) Harnais CollectiveAccess Providence 2.0.12, en deux tentatives au plus (D-5). Décisions : I-45, I-43, I-48, I-49.
   - Archive du tag (SHA-256) et verrou composer du harnais.
   - `caUtils install` sur `mysql:8.0` ; utilisateur dédié au rôle en lecture seule.
   - Projection CA du jeu : objet `access=0`, représentation restreinte, relation vers un objet privé, collection privée.
@@ -582,6 +582,7 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
   - Acceptation : instance peuplée en CI ; le harnais (jamais Silene) vérifie que le compte dédié est refusé sur les points d'écriture (`Edit`, `MetadataImport`, `Config`) ; sans rôle en lecture seule, le profil reste C, sans bascule vers l'OAI de CA (I-45).
   - Preuve CI : job `CollectiveAccess 2.0.12`.
   - **BLOQUÉ (humain)** après deux échecs : une instance CA. Effet : générique B, profil C.
+  - Résultat : vert à la première tentative réelle (run 49796496632, puis 49800893608, entièrement vert ; le run 49796145754 n'a fait qu'afficher le SHA-256 de l'archive, que le harnais ne pouvait lire hors de la CI). Instance peuplée, 88 canaris présents. Points d'écriture du compte dédié : `Edit` **accepte** ses écritures (le rôle n'est pas en lecture seule en 2.0.12), `MetadataImport` n'a pas de mutation, `Config` le refuse. Version (I-43) : aucune réponse lisible par le compte ne la nomme (`Status` donne l'API 1.0, `Identify` la boîte à outils 2.0, le contrôle de santé rien sans sa clé ; seul le `README.md` statique nomme 2.0.12, une chaîne de page). Effet prévu par I-45 : profil C, sans bascule vers l'OAI de CA ; le fournisseur OAI de CA passe la suite `oai_generic` (deux écarts au protocole déclarés et prouvés) et ajoute sa ligne au générique (run 49800893608).
 - [ ] **L5-i** Profil CollectiveAccess au niveau A (GraphQL, D-5). Décisions : I-45, I-43.
   - Identifiants du compte dédié en HTTPS ou en boucle locale (CON-05).
   - `checkAccess` toujours envoyé par Silene, puis `access` relu sur chaque objet, relation et représentation : une absence vaut privé (défense en profondeur, comme `o:is_public` pour Omeka S).
@@ -595,6 +596,8 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
     - une réponse qui ignore `checkAccess` (simulée) fait échouer le job sans rien publier ;
     - niveau A si la version est prouvée.
   - Preuve CI : `pytest -m qualification tests/qualification/collectiveaccess`.
+  - Livré au niveau C, expérimental (0b4dd25, 656641a, 0357a55 ; run 49800893608, entièrement vert). Prouvé en CI : 0 canari, y compris par les relations (3 relations, 8 représentations et 10 rattachements à la collection privée retirés par Silene) ; TST-08 par changement d'`access` et TST-16 ; une réponse qui ignore `checkAccess` (simulée) fait échouer le job (`source_access_breach`) sans rien publier, au premier run comme après une publication ; documents constants sans `mutation` (test) ; énumération vérifiée et redemande des absents ; identifiants en HTTPS ou en boucle locale ; élargissement acquitté. Chemin expert (page des imports, API) ; chemin de l'assistant différé (`app/TODO.md`).
+  - **Non prouvé : niveau A.** Aucune version lisible par le compte dédié (I-43, L5-h) et rôle qui n'est pas en lecture seule. **BLOQUÉ (humain)** : révision de I-45 par le mainteneur, clause prévue quand la CI montre qu'un rôle en lecture seule est impossible. D'ici là, profil C et générique B sur le fournisseur OAI de CA.
 - [ ] **L5-j0** PMB : une tentative scriptée, une seule (I-47).
   - Conditions vérifiées d'abord : archive officielle de PMB 8.1 à une adresse publique de l'éditeur, sans compte ; licence qui permet le téléchargement en CI ; SHA-256 épinglé par le harnais. Une condition manque : pas de tentative, L5-j directement.
   - Harnais `scripts/qualification/pmb/` : PHP 8.3, `mariadb:11.4`, installation et connecteur sortant OAI par formulaires scriptés, projection PMB du jeu en UNIMARC. Jamais d'image tierce.

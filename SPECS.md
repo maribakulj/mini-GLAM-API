@@ -1552,8 +1552,10 @@ réviser.
   publique ni dans le magasin.
 - Statut : certifié, donc niveau B avec l'acquittement, pour OAI-PMH
   2.0 (2.0 ≤ v < 2.1) en Dublin Core avec `oai-dc-v1`, sur le dépôt de
-  Koha 25.11.11 en MARC 21 et en UNIMARC et sur celui d'AtoM 2.10.2
-  (`deletedRecord=no`, run 49771057405). Chaque autre dépôt réel de
+  Koha 25.11.11 en MARC 21 et en UNIMARC, sur celui d'AtoM 2.10.2
+  (`deletedRecord=no`, run 49771057405) et sur celui de CollectiveAccess
+  2.0.12 (`deletedRecord=transient`, deux écarts au protocole déclarés et
+  prouvés, run 49800893608). Chaque autre dépôt réel de
   la CI ajoute sa ligne (I-48). MARCXML, LIDO et EAD en OAI-PMH ne
   sont pas qualifiés par cette ligne.
 
@@ -1672,7 +1674,8 @@ réviser.
   sur n'importe quel changement d'une notice, en datant son en-tête d'un
   de ses changements : écarts déclarés par le descripteur et prouvés par
   la suite avant qu'elle prenne une autre voie ; la moisson de Silene
-  n'envoie que `from` et ne lit pas ces dates.
+  n'envoie que `from` et ne lit pas ces dates. Vert au run 49800893608 :
+  profil C, ligne du fournisseur ajoutée au générique (I-48).
 
 ### 25.5 Règles
 
