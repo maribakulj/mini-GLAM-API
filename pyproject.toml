@@ -34,7 +34,6 @@ dev = [
   "pytest-xdist>=3.6.0",
   "ruff>=0.6.0",
   "mypy>=1.11.0",
-  "pre-commit>=3.8.0",
   "types-PyYAML>=6.0.0",
   # Validates OAI-PMH responses against the official XSDs (phase 2, R2.9).
   "xmlschema>=3.0.0",
@@ -44,7 +43,19 @@ dev = [
   # Browser and accessibility tests (lot L6-a, decision I-9): Chromium
   # driven against a real uvicorn. Pinned exactly: each release expects
   # its own browser build (1.63 is Chromium 1243, the sandbox's).
-  "playwright==1.63.0"
+  "playwright==1.63.0",
+  # Advisories on the locked dependencies, blocking in CI (decision I-55).
+  # Python 3.11 and later only: the fixed filelock it brings needs 3.11,
+  # and the test matrix starts at 3.10 (I-54).
+  "pip-audit>=2.10.1; python_version >= '3.11'",
+  # Validates the OpenAPI document and real responses against it
+  # (decision I-57); several of its dependencies need 3.11 too.
+  "openapi-spec-validator>=0.9.0; python_version >= '3.11'"
+]
+# Git hooks for the developer's workstation (CONTRIBUTING.md); not locked,
+# like otel, redis and desktop: no CI job runs them (decision I-54).
+hooks = [
+  "pre-commit>=3.8.0"
 ]
 otel = [
   "opentelemetry-api>=1.27.0",

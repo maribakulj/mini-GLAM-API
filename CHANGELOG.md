@@ -101,6 +101,27 @@ marked BLOQUÉ (humain) in the plan.
 - **Closure (L8-j).** SPECS §36.4 points to the load tests; the plan
   carries the L8 review ("Bilan L8") with the proposed decisions P-1 to
   P-3, kept out of `docs/decisions-v1.md` until the maintainer decides.
+- **Dependencies without published advisories (L8-k).** Decisions
+  I-54, I-55; spec V1 §18 (C7). Tests:
+  `tests/security/test_v1_l8k_audit.py`.
+  - Locked at the smallest fixed versions: starlette 1.0.0 → 1.3.1,
+    anyio 4.13.0 → 4.14.2, idna 3.13 → 3.15, certifi 2026.4.22 →
+    2026.10.18 (both locks). starlette 1.3.1 warns that its `TestClient`
+    on `httpx` is deprecated: a test-only warning.
+  - `pre-commit` moves from `dev` to a new, unlocked `hooks` extra
+    (`./scripts/setup.sh` installs `.[dev,hooks]`): cfgv, distlib,
+    identify, nodeenv, pre-commit, python-discovery and virtualenv leave
+    the development lock, with their 55 advisories.
+  - `dev` gains `pip-audit` (2.10.1) and `openapi-spec-validator` (0.9.0,
+    decision I-57), both behind `python_version >= '3.11'`: the fixed
+    `filelock` 4.3.0 they bring needs 3.11, and the test matrix starts
+    at 3.10.
+  - New `.github/workflows/audit.yml` ("Dependency advisories"):
+    `pip-audit --strict` on `requirements.txt` and
+    `requirements-dev.txt`, blocking, no severity filter; called by
+    `ci.yml` (job `audit`), so by every pull request, `main` and every
+    release, and scheduled nightly. An advisory is ignored only by
+    `--ignore-vuln`, cited by a decision.
 
 ### V1 conformity, lot L5: remaining profiles
 

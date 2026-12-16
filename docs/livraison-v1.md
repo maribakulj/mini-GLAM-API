@@ -25,7 +25,7 @@ seule ne vaut pas recette (§18) : ce dossier ne la remplace pas.
 | C4 | les risques documentaires critiques sont traités sur toutes surfaces et audités indépendamment | partiel | Politique de publication et canaris sur toutes les surfaces (`tests/security/test_v1_l1_publication.py`, `tests/real_backend/test_publication_canary.py`, `tests/qualification/_surfaces.py`) ; revues internes indépendantes de chaque lot (bilans du plan) | Audit de sécurité externe (L8-g) |
 | C5 | les distributions installables et le parcours serveur ont été réellement exécutés, y compris migration et restauration | partiel | Archive serveur installée hors ligne sur quatre systèmes, mise à jour, migration, restauration et retour arrière sous systemd réel (run 49875516918) ; MSI et `.pkg` installés sur runner vierge (run 49588879242) ; chaîne de release complète à blanc (run 49515413745) ; sauvegarde et restauration sur installation vierge (`tests/security/test_v1_l6c_backup.py`, `scripts/docker-e2e.sh`) | Aucune version publiée : premier tag, environnement `release`, signature Windows et macOS (BLOQUÉ humain, L7) |
 | C6 | la documentation décrit limites, prérequis, droits de diffusion, fraîcheur et comportements d'échec | fait | Guides FR et EN [docs/guide/README.md](./guide/README.md) (L8-c) : limites et fraîcheur (`operations.md`), prérequis (`quickstart.md`), droits de diffusion (`privacy.md`), comportements d'échec (`troubleshooting.md`, `errors.md`) ; [INSTALL.md](../INSTALL.md), [README.md](../README.md) | Captures d'écran à jour (§14) : aucune dans les guides |
-| C7 | il n'existe pas de vulnérabilité critique/élevée non traitée affectant la promesse de sécurité | non prouvé | Aucun constat critique ou élevé ouvert dans les revues des lots ; dépendances suivies par Dependabot (`.github/dependabot.yml`) et verrouillées par empreinte (`requirements.txt`) ; [SECURITY.md](../SECURITY.md) | Audit externe (L8-g) ; neuf vulnérabilités publiées touchent les versions verrouillées (section « Vulnérabilités connues des dépendances ») ; aucune analyse de vulnérabilités des dépendances en CI |
+| C7 | il n'existe pas de vulnérabilité critique/élevée non traitée affectant la promesse de sécurité | non prouvé | Aucun constat critique ou élevé ouvert dans les revues des lots ; dépendances suivies par Dependabot (`.github/dependabot.yml`), verrouillées par empreinte (`requirements.txt`) et analysées à chaque PR, sur `main`, à chaque release et chaque nuit (`pip-audit --strict`, I-55) ; [SECURITY.md](../SECURITY.md) | Audit externe (L8-g). Les avis publiés sur les verrous sont corrigés et une analyse bloquante tourne en CI (`.github/workflows/audit.yml`, L8-k ; section « Vulnérabilités connues des dépendances ») |
 | C8 | le mainteneur valide les arbitrages, rapports de recette et changements de contrat | BLOQUÉ (humain) | Décisions D-1 à D-9 et I-1 à I-50 consignées ([decisions-v1.md](./decisions-v1.md)) ; ce dossier | Validation de la spec V1, des décisions et des rapports par le mainteneur |
 
 ## Livrables
@@ -97,22 +97,30 @@ seule ne vaut pas recette (§18) : ce dossier ne la remplace pas.
 ## Vulnérabilités connues des dépendances
 
 `pip-audit 2.9.0 -r requirements.txt`, lancé le 16 décembre 2026 sur le
-verrou de `main`, signale neuf avis publiés sur quatre paquets. Leur
-gravité n'a pas été évaluée ici ; tant qu'ils restent ouverts, C7 ne
-peut pas être déclarée remplie.
+verrou de `main`, signalait neuf avis publiés sur quatre paquets, et le
+verrou de développement 55 de plus sur `virtualenv` et `filelock`, que
+seul `pre-commit` amenait. L8-k (décision I-54) monte les quatre paquets
+aux plus petites versions corrigées et sort `pre-commit` du verrou de
+développement (extra `hooks`, non verrouillé) ; `pip-audit 2.10.1
+--strict` ne signale plus aucun avis sur `requirements.txt` ni sur
+`requirements-dev.txt`.
 
-| Paquet | Version verrouillée | Avis | Corrigé en |
+| Paquet | Version verrouillée avant | Avis | Version verrouillée (L8-k) |
 |---|---|---|---|
 | starlette | 1.0.0 | CVE-2026-48710 (en-tête Host), CVE-2026-54282 (chemin de `request.url`), CVE-2026-54283 (limites de `request.form()`), CVE-2026-48817, CVE-2026-48818 | 1.3.1 |
 | anyio | 4.13.0 | CVE-2026-63374, CVE-2026-64847 | 4.14.2 |
 | idna | 3.13 | CVE-2026-45409 | 3.15 |
 | certifi | 2026.4.22 | GHSA-6q48-6c7w-9gw2 (racine emSign ECC G3) | 2026.10.18 |
+| filelock (développement) | 3.29.0 | 36 avis | 4.3.0, Python 3.11 et plus, amené par `pip-audit` |
+| virtualenv (développement) | 21.2.4 | 19 avis | retiré du verrou avec `pre-commit` |
 
-La pull request Dependabot n° 34, ouverte depuis juillet 2026, monte
-starlette en 1.3.1 et idna en 3.18, mais laisse anyio (4.14.1) et
-certifi (2026.6.17) sous les versions corrigées. Le choix de la montée
-de version revient au mainteneur ; elle touche le chemin HTTP des
-adaptateurs et demande la suite contre les moteurs réels.
+Depuis L8-k (décision I-55), `.github/workflows/audit.yml` lance
+`pip-audit --strict` sur les deux verrous, bloquant, sans filtre de
+gravité : appelé par `ci.yml`, il garde chaque pull request, `main` et,
+par `release.yml`, chaque release ; il tourne aussi chaque nuit. Une
+exception ne passe que par `--ignore-vuln` cité par une décision
+(`tests/security/test_v1_l8k_audit.py`). C7 reste « non prouvé » tant
+que l'audit externe (L8-g) manque.
 
 ## Ce qui reste bloqué sur un humain
 

@@ -865,6 +865,11 @@ Then continue with `silene init` and `silene run`.
 
 The `dev` extra includes `playwright` (with `greenlet` and `pyee`) for
 the browser tests: the wheelhouse needs their wheels, not a browser.
+On Python 3.11 and later it also brings `pip-audit` and
+`openapi-spec-validator` (decisions I-55, I-57). `./scripts/setup.sh`
+installs `.[dev,hooks]`: the `hooks` extra is `pre-commit`, for a
+developer's workstation, outside the lock (decision I-54); a wheelhouse
+for `-e .[dev]` does not need it.
 Without a Chromium for Playwright (`python -m playwright install
 chromium`, from a machine that can reach its download host) the
 `tests/browser` suite is skipped; nothing else depends on it.

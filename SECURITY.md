@@ -67,6 +67,19 @@ Out of scope:
 - Give us a reasonable window to fix before public disclosure; we are
   happy to coordinate a CVE and a public advisory.
 
+## Dependencies
+
+Every dependency is locked by hash (`requirements.txt` for what Silene
+ships, `requirements-dev.txt` for what CI runs). `pip-audit --strict`
+scans both locks on every pull request, on `main`, before every release
+and once a night (`.github/workflows/audit.yml`, decision I-55): any
+published advisory turns CI red, whatever its severity, and the locked
+package is raised to a fixed version (as decision I-54 did for
+starlette, anyio, idna and certifi). An advisory with no installable fix
+is ignored only by `--ignore-vuln <ID>` in that workflow, cited by a
+decision of `docs/decisions-v1.md` with its reason and a review date at
+most 30 days away. Dependabot proposes the upgrades.
+
 ## Hardening baseline
 
 The current security posture is summarised in the `Security model` section

@@ -73,6 +73,15 @@ jobs:
       - name: Check requirements*.txt against pyproject.toml
         run: ./scripts/check-lockfiles.sh
 
+  audit:
+    # Decision I-55 (lot L8-k): every published advisory on requirements.txt
+    # or requirements-dev.txt is a failure. Called here so that every pull
+    # request, `main` and, through release.yml, every release is gated.
+    name: Dependency advisories
+    uses: ./.github/workflows/audit.yml
+    permissions:
+      contents: read
+
   test:
     name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-24.04

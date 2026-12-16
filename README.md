@@ -696,6 +696,7 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 - **Published links are checked.** Every link slot of a record — each `links.*` value (whether mapped field by field or as a whole `links` object), `rights.uri` and the URL keys of `media` items — keeps only an absolute `http(s)` URL with a host, no credentials (`user@host`), no whitespace or control characters; anything else becomes `null`. `/v1/manifest/{id}` redirects only to such a URL.
 - **CSV export cannot carry formulas.** A cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`.
 - **The backend type is checked.** `detect()` refuses a URL whose root has no version number, and an OpenSearch behind `type: elasticsearch` (or the reverse).
+- **No locked dependency with a published advisory.** `requirements.txt` and `requirements-dev.txt` are scanned by `pip-audit --strict` on every pull request, on `main`, before every release and every night (`.github/workflows/audit.yml`, decision I-55): any advisory fails, whatever its severity; an exception needs a decision naming it (see `SECURITY.md`).
 - **Every `503` carries `Retry-After`.**
 - **One request id per request.** It is generated (or validated from `X-Request-ID`) once, returned in the `X-Request-ID` header, and is the same in error bodies, logs and the usage log. Unhandled errors return a JSON `500 internal_error` with that id and no stack trace.
 
@@ -1396,7 +1397,7 @@ silene run
 ## Development
 
 ```bash
-./scripts/setup.sh         # create virtualenv + editable install
+./scripts/setup.sh         # editable install, .[dev,hooks] (pre-commit is in hooks, unlocked)
 make test                  # run the full test suite (pytest)
 pytest tests/security/     # run just the security regression suites
 SILENE_IT_BACKEND_URL=http://localhost:9200 SILENE_IT_BACKEND_TYPE=elasticsearch \

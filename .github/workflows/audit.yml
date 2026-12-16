@@ -1,0 +1,51 @@
+name: Dependency advisories
+
+# Decision I-55 (lot L8-k; spec V1 §18, C7): every published advisory on a
+# locked dependency turns this workflow red. No severity filter (a
+# severity is often missing or late), no continue-on-error. Both locks are
+# scanned: requirements.txt (what the image, the archive and the
+# installers ship) and requirements-dev.txt (what CI runs).
+#
+# Called by ci.yml (job `audit`): so on every pull request, on `main`, and,
+# through release.yml, before every release. Scheduled once a night as
+# well, so an advisory published on an unchanged tree is seen.
+#
+# An advisory is ignored only with `--ignore-vuln <ID>` on the command
+# below, only when no fixed version can be installed, and only when a
+# decision of docs/decisions-v1.md names the identifier, its reason and a
+# review date at most 30 days away (tests/security/test_v1_l8k_audit.py).
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  advisories:
+    name: Dependency advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install project (dev extras)
+        run: |
+          python -m pip install --upgrade pip
+          ./scripts/lock-constraints.sh > constraints.txt
+          python -m pip install -c constraints.txt -e ".[dev]"
+
+      - name: Scan the runtime lock
+        run: pip-audit --strict --disable-pip --no-deps --progress-spinner off -r requirements.txt
+
+      - name: Scan the development lock
+        run: pip-audit --strict --disable-pip --no-deps --progress-spinner off -r requirements-dev.txt
