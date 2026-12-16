@@ -453,11 +453,16 @@ def silene(instance: Instance, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         metadata_prefix=FLAVOUR,
     )
     params = pull_params(src)
+    # ``set_spec`` added by the review of L5: a Koha source's set is now
+    # passed to the synchronisation (it used to be dropped, so a source
+    # declared on one set harvested the whole repository). None here: the
+    # source is declared on the whole repository.
     assert params == {
         "url": OAI_URL,
         "connector": "koha",
         "marc_flavor": FLAVOUR,
         "include_items": False,
+        "set_spec": None,
     }
     recorder = Recorder()
 
