@@ -150,12 +150,15 @@ jobs:
         env:
           SILENE_TEST_BROWSER: required
           SILENE_AXE_REPORT_DIR: ${{ runner.temp }}/axe-report-omeka_s-${{ matrix.version }}
+        # The qualification conftest, loaded as a plugin, writes this
+        # step's own report (tests/browser has another conftest).
         run: >-
-          pytest -m "browser and qualification" --no-cov -p no:randomly
-          tests/browser/test_l6f_qualification_omeka.py
+          SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-browser-omeka_s-${{ matrix.version }}.json"
+          pytest -p tests.qualification.conftest -m "browser and qualification"
+          --no-cov -p no:randomly tests/browser/test_l6f_qualification_omeka.py
 
       - name: Check the report (it qualifies)
-        run: python scripts/qualification/check_report.py "$SILENE_QUAL_REPORT"
+        run: python scripts/qualification/check_report.py "$RUNNER_TEMP/qualification-report-browser-omeka_s-${{ matrix.version }}.json"
 
       - name: Qualification tests
         env:
@@ -173,6 +176,7 @@ jobs:
           name: qualification-omeka_s-${{ matrix.version }}
           path: |
             ${{ runner.temp }}/qualification-report-omeka_s-${{ matrix.version }}.json
+            ${{ runner.temp }}/qualification-report-browser-omeka_s-${{ matrix.version }}.json
             ${{ runner.temp }}/silene-qualification/omeka-${{ matrix.version }}/omeka-ids.json
             ${{ runner.temp }}/silene-qualification/omeka-${{ matrix.version }}/php-server.log
             ${{ runner.temp }}/axe-report-omeka_s-${{ matrix.version }}
@@ -325,12 +329,15 @@ jobs:
         env:
           SILENE_TEST_BROWSER: required
           SILENE_AXE_REPORT_DIR: ${{ runner.temp }}/axe-report-koha-${{ matrix.flavour }}
+        # The qualification conftest, loaded as a plugin, writes this
+        # step's own report (tests/browser has another conftest).
         run: >-
-          pytest -m "browser and qualification" --no-cov -p no:randomly
-          tests/browser/test_l5d_qualification_koha.py
+          SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-browser-koha-${{ matrix.flavour }}.json"
+          pytest -p tests.qualification.conftest -m "browser and qualification"
+          --no-cov -p no:randomly tests/browser/test_l5d_qualification_koha.py
 
       - name: Check the report (it qualifies)
-        run: python scripts/qualification/check_report.py "$SILENE_QUAL_REPORT"
+        run: python scripts/qualification/check_report.py "$RUNNER_TEMP/qualification-report-browser-koha-${{ matrix.flavour }}.json"
 
       # Lot L5-d: the Koha profile's suite (the job's report), in one session
       # with the preflight, before its changes, and the sentinel, which reads
@@ -376,6 +383,7 @@ jobs:
           path: |
             ${{ runner.temp }}/qualification-report-koha-25.11.11-${{ matrix.flavour }}.json
             ${{ runner.temp }}/qualification-report-koha-preflight-${{ matrix.flavour }}.json
+            ${{ runner.temp }}/qualification-report-browser-koha-${{ matrix.flavour }}.json
             ${{ runner.temp }}/qualification-report-oai-generic-koha-25.11.11-${{ matrix.flavour }}.json
             ${{ runner.temp }}/axe-report-koha-${{ matrix.flavour }}
             ${{ runner.temp }}/silene-qualification/koha-${{ matrix.flavour }}/oai-repository.json

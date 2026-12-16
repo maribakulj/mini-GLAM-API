@@ -195,6 +195,38 @@ def test_a_harness_report_passes_without_qualifying(tmp_path: Path) -> None:
     assert _check("--harness", str(mixed)) == 1
 
 
+def test_a_browser_step_without_its_instance_writes_a_report_that_fails(tmp_path: Path) -> None:
+    import os
+    import subprocess
+    import sys
+
+    report = tmp_path / "browser.json"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SILENE_QUAL_")}
+    env["SILENE_QUAL_REPORT"] = str(report)
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-p",
+            "tests.qualification.conftest",
+            "-m",
+            "browser and qualification",
+            "--no-cov",
+            "-p",
+            "no:cacheprovider",
+            "-q",
+            "tests/browser/test_l5d_qualification_koha.py",
+        ],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+    assert report.is_file()
+    assert _check(str(report)) == 1  # every test skipped: no instance
+
+
 def _report_path(step: dict[str, object]) -> str:
     """The report a pytest step writes: its own SILENE_QUAL_REPORT, or the job's."""
     import re
@@ -217,10 +249,16 @@ def test_every_qualification_step_is_followed_by_its_report_check() -> None:
         steps = job["steps"]
         for index, step in enumerate(steps):
             run = " ".join(str(step.get("run", "")).split())
-            if not ("pytest -m" in run and "qualification" in run):
+            if not (re.search(r"\bpytest\b.* -m ", run) and "qualification" in run):
                 continue
             harness = all(m in HARNESS_MODULES for m in re.findall(r"(test_\w+\.py)", run))
             harness = harness and bool(re.findall(r"(test_\w+\.py)", run))
+            if "tests/browser/" in run:
+                # The qualification conftest is not the browser tests' own:
+                # loaded as a plugin, it writes this step's report (run
+                # 49860993158 found none, the check failing on it).
+                assert "-p tests.qualification.conftest" in run, (name, step.get("name"))
+                assert "SILENE_QUAL_REPORT=" in run, (name, step.get("name"))
             following = steps[index + 1]
             check = " ".join(str(following.get("run", "")).split())
             assert "scripts/qualification/check_report.py" in check, (name, step.get("name"))

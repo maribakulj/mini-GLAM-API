@@ -106,7 +106,11 @@ qualification` step of the workflow is followed by
 destructive test skipped is a TST-16 not proven). A harness step
 (preflight, Koha's SRU sentinel: `QUALIFIES = False`, `qualified: false`
 by design) is checked with `--harness`: every test passed, every one a
-harness check. Checking the report rather than failing on a missing URL
+harness check. The browser steps (the simple assistant, Omeka S and
+Koha) load the qualification conftest as a plugin
+(`-p tests.qualification.conftest`; `tests/browser` has its own) to
+write their own report, `qualification-report-browser-*.json`, checked
+the same way. Checking the report rather than failing on a missing URL
 when `CI` is set keeps the unit CI's browser job, which collects the
 qualification browser tests without an instance, as it is, and catches
 any other cause of an all-skipped step.

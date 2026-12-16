@@ -617,6 +617,9 @@ I-40 to I-42, I-48, I-49.
     nothing. Every `pytest -m qualification` step of `qualification.yml`
     (14) is now followed by `scripts/qualification/check_report.py` on
     the report it wrote: `"qualified": true` and every test passed;
+    the browser steps load the qualification conftest as a plugin
+    (`-p tests.qualification.conftest`) to write their own report
+    (the first run with the check, 49860993158, found none there);
     `--harness` for the preflights and Koha's SRU sentinel
     (`QUALIFIES = False`), whose reports never qualify by design. The
     check reads the outcome, so it also catches a step skipped for any

@@ -1515,7 +1515,8 @@ qualification` step is followed by `scripts/qualification/check_report.py`
 on the report it wrote: a step is green only when its report says
 `"qualified": true` and every test passed (`--harness` for the
 preflights and Koha's SRU sentinel, which qualify nothing by design),
-never when its tests were all skipped.
+never when its tests were all skipped (the browser steps write their
+own report, the qualification conftest loaded as a plugin).
 Without Playwright or a Chromium it can launch, the suite is skipped;
 `SILENE_TEST_BROWSER=required` (the CI `browser` job, a release gate)
 turns that into a failure.
