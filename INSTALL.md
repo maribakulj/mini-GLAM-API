@@ -341,6 +341,11 @@ answers from that copy: the Omeka S site is only read, never changed.
         refuses it, and the support sheet says what to ask for; so it does
         when the version cannot be read. A later Koha goes on as an
         OAI-PMH repository (below).
+      - AtoM, at the site's address or its OAI-PMH provider's (`…/;oai`):
+        the assistant goes on as an OAI-PMH repository (below) at
+        `…/;oai`; the AtoM profile, which withdraws drafts within 24 h,
+        is declared on the *Data imports* page (see « Silene in front of
+        an AtoM site »).
       - An OAI-PMH repository: you confirm that what it shows without a
         password is meant for publication, then the assistant goes on.
         Some library systems serve over OAI-PMH records their OPAC
@@ -462,6 +467,48 @@ Withdrawals:
   changing the rules.
 
 Items are never read; publishing them is not available in this version.
+
+## Silene in front of an AtoM site
+
+AtoM is read through its OAI-PMH provider, anonymously, in Dublin Core
+(lot L5-g; EAD is outside the V1 qualification). On AtoM's side (*Admin ›
+Plugins*): `arOaiPlugin` enabled; *Admin › Settings › OAI repository*:
+*Require API key authentication* off. The provider answers at
+`https://<site>/;oai`. AtoM 2.10.2 is the qualified version.
+
+- **Expert path**: on the *Data imports* page, kind *AtoM 2.10 —
+  OAI-PMH, Dublin Core*, the site's address (Silene stores `…/;oai`);
+  with the admin API, `{"kind": "atom", "url": "https://atom.example.org"}`,
+  and optionally `"set_spec"` to read one collection root (an OAI set,
+  `oai:<host>:<code>_<id>`). Every set is a collection.
+- **Simple path**: the assistant reads an AtoM site as a generic
+  OAI-PMH repository (level B), which you confirm.
+
+Silene proves AtoM's version before each synchronisation: `Identify` on
+`/;oai`, and the version the EAD export of one public description names
+(`/<slug>;ead?sf_format=xml`, one request). If that export is not
+reachable anonymously, AtoM is recognised without a version: the AtoM
+profile is at level C, and the generic OAI-PMH connector (B) is the
+fallback.
+
+What is published: the descriptions AtoM's OAI-PMH provider serves
+anonymously, that is published descriptions the anonymous group may
+read. Drafts and descriptions whose *read* permission is denied to the
+anonymous group are not served. Withdrawals:
+
+- AtoM keeps no deleted record (`deletedRecord=no`): a description
+  deleted or put back in draft is simply absent. An incremental
+  synchronisation withdraws nothing;
+- a full synchronisation asks AtoM again (`GetRecord`) for each
+  description it did not read, and withdraws only those AtoM no longer
+  serves; any other answer stops it with nothing withdrawn. A description
+  put back in draft is therefore withdrawn at the next full
+  synchronisation, at most `mirror.visibility_max_age_hours` (24 h)
+  later (decision I-44). Lower that setting for a shorter window, or run
+  a full synchronisation after unpublishing.
+
+AtoM's Dublin Core names no parent: the hierarchy below a collection
+root is not kept. Digital objects are not read.
 
 ## Silene in front of an SRU server (expert)
 

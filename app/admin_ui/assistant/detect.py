@@ -12,6 +12,9 @@ budget. The best verdict routes it:
   version that serves hidden records, or of unknown version → ``sheet``
   (level D, I-42); in a later version → ``oai``, its generic fallback
   (I-2), at its OAI-PMH address;
+* AtoM (lot L5-g) → ``oai``, the generic mode at its OAI-PMH address
+  (``/;oai``): the simple assistant has no AtoM path; the AtoM profile is
+  declared on the imports page (kind ``atom``);
 * an OAI-PMH repository → ``oai``, the generic mode, which the operator
   confirms (``verified_public_surface``, I-6);
 * Elasticsearch, OpenSearch, Solr → ``expert``: explained, with a link to
@@ -35,6 +38,7 @@ from app.errors import AppError
 
 OMEKA = "omeka-s"
 KOHA = "koha"
+ATOM = "atom"
 OAI = "oai-pmh"
 EXPERT_PRODUCTS = frozenset({"elasticsearch", "opensearch", "solr"})
 SRU = "sru"
@@ -109,7 +113,7 @@ def _route(
         if detection_class in {"confirmed", "probable"}:
             return "omeka", None
         return "sheet", "unsupported_version"
-    if product == OAI:
+    if product in {OAI, ATOM}:
         return "oai", None
     if product in EXPERT_PRODUCTS:
         return "expert", None
@@ -170,6 +174,10 @@ def find_source(
         from app.sync.koha import oai_url
 
         url = oai_url(url)  # what Silene reads: Koha's OAI-PMH server
+    elif product == ATOM:
+        from app.sync.atom import oai_url as atom_oai_url
+
+        url = atom_oai_url(url)  # AtoM's OAI-PMH provider, read generically
     return Found(
         address=url,
         route=route,

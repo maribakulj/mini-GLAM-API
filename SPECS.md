@@ -1590,6 +1590,40 @@ réviser.
   donc niveau A pour 25.11.05 ≤ v < 25.12, en MARC 21 et en UNIMARC
   (run 49674543097, 20 tests sur 20 dans chaque saveur).
 
+### 25.4 quater AtoM *(miroir, OAI-PMH Dublin Core, lots L5-f et L5-g)*
+
+- Détection (décision I-43) : `Identify` valide sur `/;oai` (preuve de
+  structure) et version nommée par l'export EAD 2002 d'une description
+  publique à la même origine (`<profiledesc><creation>` : « Access to
+  Memory (AtoM) 2.10.2 »), lue strictement. AtoM n'écrit sa version dans
+  aucune réponse OAI-PMH ni aucune page publique : l'export est une
+  *sonde située* (`locate`), dont le chemin est lu dans la première page
+  de `ListRecords` (la dernière description qui n'est pas une racine de
+  collection, son slug seul), demandée à l'installation sondée dans une
+  seconde vague, dans le budget de sondes. `confirmé` exige les deux
+  preuves ; sinon `probable`, version inconnue : profil C, repli
+  générique B.
+- Lecture : `oai_dc` seulement (EAD hors qualification V1, D-5), tous
+  les sets ou un seul ; les sets d'AtoM (ses racines de collection) sont
+  les collections ; son Dublin Core ne porte pas la hiérarchie, qui
+  n'est pas gardée. Profil `oai-dc-v1`. Le niveau est évalué avant
+  chaque synchronisation.
+- Visibilité `harvest_scope` (décision I-44) : AtoM sert les
+  descriptions publiées que le groupe anonyme peut lire ; brouillons et
+  descriptions dont la lecture est refusée à ce groupe ne sont pas
+  servis, par `GetRecord` direct non plus. `deletedRecord=no` : retrait
+  par absence, à la synchronisation complète seulement, après redemande
+  `GetRecord` de chaque absent (`idDoesNotExist` confirme le retrait ;
+  toute autre réponse arrête le run sans rien retirer). Une description
+  repassée en brouillon est retirée au plus `visibility_max_age_hours`
+  (24 h) plus tard ; une synchronisation incrémentale ne retire rien.
+- Assistant : une adresse AtoM suit le chemin OAI-PMH générique à
+  `…/;oai` ; le profil AtoM se déclare sur la page des imports (genre
+  `atom`) ou par l'API.
+- Qualification : `tests/qualification/atom` dans le job AtoM 2.10.2,
+  avec la suite `oai_generic` sur son dépôt. Statut : expérimental tant
+  que ce job n'a pas été vert.
+
 ### 25.5 Règles
 
 - si plusieurs détections réussissent, proposer un classement de confiance ;

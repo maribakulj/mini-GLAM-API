@@ -1,0 +1,2359 @@
+{
+  "atom_version": "2.10.2",
+  "site_url": "http://127.0.0.1:63001",
+  "oai_url": "http://127.0.0.1:63001/;oai",
+  "dataset": "silene-synthetic-v1",
+  "fingerprint_sha256": "900ca45fc6c6faeadbc903e6a4e88049a6c1a677a65a298488a4f36a69691c2c",
+  "identifier_prefix": "oai:127.0.0.1:63001:silene_",
+  "records": {
+    "public": [
+      "silene-v1-0001",
+      "silene-v1-0002",
+      "silene-v1-0003",
+      "silene-v1-0004",
+      "silene-v1-0005",
+      "silene-v1-0006",
+      "silene-v1-0007",
+      "silene-v1-0008",
+      "silene-v1-0009",
+      "silene-v1-0010",
+      "silene-v1-0011",
+      "silene-v1-0012",
+      "silene-v1-0013",
+      "silene-v1-0014",
+      "silene-v1-0015",
+      "silene-v1-0016",
+      "silene-v1-0017",
+      "silene-v1-0018",
+      "silene-v1-0019",
+      "silene-v1-0025",
+      "silene-v1-0026",
+      "silene-v1-0027",
+      "silene-v1-0028",
+      "silene-v1-0029",
+      "silene-v1-0030",
+      "silene-v1-0031",
+      "silene-v1-0032",
+      "silene-v1-0033",
+      "silene-v1-0034",
+      "silene-v1-0035",
+      "silene-v1-0036",
+      "silene-v1-0037",
+      "silene-v1-0038",
+      "silene-v1-0039",
+      "silene-v1-0040",
+      "silene-v1-0041",
+      "silene-v1-0042",
+      "silene-v1-0043",
+      "silene-v1-0044",
+      "silene-v1-0045",
+      "silene-v1-0046",
+      "silene-v1-0047",
+      "silene-v1-0048",
+      "silene-v1-0049",
+      "silene-v1-0050",
+      "silene-v1-0051",
+      "silene-v1-0052",
+      "silene-v1-0053",
+      "silene-v1-0054",
+      "silene-v1-0055",
+      "silene-v1-0056",
+      "silene-v1-0057",
+      "silene-v1-0058",
+      "silene-v1-0059",
+      "silene-v1-0060",
+      "silene-v1-0061",
+      "silene-v1-0062",
+      "silene-v1-0063",
+      "silene-v1-0064",
+      "silene-v1-0065",
+      "silene-v1-0066",
+      "silene-v1-0067",
+      "silene-v1-0068",
+      "silene-v1-0069",
+      "silene-v1-0070",
+      "silene-v1-0071",
+      "silene-v1-0072",
+      "silene-v1-0073",
+      "silene-v1-0074",
+      "silene-v1-0075",
+      "silene-v1-0076",
+      "silene-v1-0077",
+      "silene-v1-0078",
+      "silene-v1-0079",
+      "silene-v1-0080",
+      "silene-v1-0081",
+      "silene-v1-0082",
+      "silene-v1-0083",
+      "silene-v1-0084",
+      "silene-v1-0085",
+      "silene-v1-0086",
+      "silene-v1-0087",
+      "silene-v1-0088",
+      "silene-v1-0089",
+      "silene-v1-0090",
+      "silene-v1-0091",
+      "silene-v1-0092",
+      "silene-v1-0093",
+      "silene-v1-0094",
+      "silene-v1-0095",
+      "silene-v1-0096",
+      "silene-v1-0097",
+      "silene-v1-0098",
+      "silene-v1-0099",
+      "silene-v1-0100",
+      "silene-v1-0101",
+      "silene-v1-0102",
+      "silene-v1-0103",
+      "silene-v1-0104",
+      "silene-v1-0105",
+      "silene-v1-0106",
+      "silene-v1-0107",
+      "silene-v1-0108",
+      "silene-v1-0109",
+      "silene-v1-0110",
+      "silene-v1-0111",
+      "silene-v1-0112",
+      "silene-v1-0113",
+      "silene-v1-0114",
+      "silene-v1-0115",
+      "silene-v1-0116",
+      "silene-v1-0117",
+      "silene-v1-0118",
+      "silene-v1-0119",
+      "silene-v1-0120",
+      "silene-v1-0121",
+      "silene-v1-0122",
+      "silene-v1-0123",
+      "silene-v1-0124",
+      "silene-v1-0125",
+      "silene-v1-0126",
+      "silene-v1-0127",
+      "silene-v1-0128",
+      "silene-v1-0129",
+      "silene-v1-0130",
+      "silene-v1-0131",
+      "silene-v1-0132",
+      "silene-v1-0133",
+      "silene-v1-0134",
+      "silene-v1-0135",
+      "silene-v1-0136",
+      "silene-v1-0137",
+      "silene-v1-0138",
+      "silene-v1-0139",
+      "silene-v1-0140",
+      "silene-v1-0141",
+      "silene-v1-0142",
+      "silene-v1-0143",
+      "silene-v1-0144",
+      "silene-v1-0145",
+      "silene-v1-0146",
+      "silene-v1-0147",
+      "silene-v1-0148",
+      "silene-v1-0149",
+      "silene-v1-0150",
+      "silene-v1-0151",
+      "silene-v1-0152",
+      "silene-v1-0153",
+      "silene-v1-0154",
+      "silene-v1-0155",
+      "silene-v1-0156",
+      "silene-v1-0157",
+      "silene-v1-0158",
+      "silene-v1-0159",
+      "silene-v1-0160",
+      "silene-v1-0161",
+      "silene-v1-0162",
+      "silene-v1-0163",
+      "silene-v1-0164",
+      "silene-v1-0165",
+      "silene-v1-0166",
+      "silene-v1-0167",
+      "silene-v1-0168",
+      "silene-v1-0169",
+      "silene-v1-0170",
+      "silene-v1-0171",
+      "silene-v1-0172",
+      "silene-v1-0173",
+      "silene-v1-0174",
+      "silene-v1-0175",
+      "silene-v1-0176",
+      "silene-v1-0177",
+      "silene-v1-0178",
+      "silene-v1-0179",
+      "silene-v1-0180",
+      "silene-v1-0181",
+      "silene-v1-0182",
+      "silene-v1-0183",
+      "silene-v1-0184",
+      "silene-v1-0185",
+      "silene-v1-0186",
+      "silene-v1-0187",
+      "silene-v1-0188",
+      "silene-v1-0189",
+      "silene-v1-0190",
+      "silene-v1-0191",
+      "silene-v1-0192",
+      "silene-v1-0193",
+      "silene-v1-0194",
+      "silene-v1-0195",
+      "silene-v1-0196",
+      "silene-v1-0197",
+      "silene-v1-0198",
+      "silene-v1-0199",
+      "silene-v1-0200",
+      "silene-v1-0221",
+      "silene-v1-0222",
+      "silene-v1-0223",
+      "silene-v1-0224",
+      "silene-v1-0225",
+      "silene-v1-0226",
+      "silene-v1-0227",
+      "silene-v1-0228",
+      "silene-v1-0229",
+      "silene-v1-0230",
+      "ark:/99999/sln1e01/vol/2",
+      "ark:/99999/sln1e02%2F100%25",
+      "silene-v1-e03",
+      "silene-v1-e04",
+      "silene-v1-e05",
+      "silene-v1-e06",
+      "silene-v1-e07",
+      "silene-v1-e08",
+      "silene-v1-e09",
+      "silene-v1-e10"
+    ],
+    "draft": [
+      "silene-v1-0201",
+      "silene-v1-0202",
+      "silene-v1-0203",
+      "silene-v1-0204",
+      "silene-v1-0205",
+      "silene-v1-0206",
+      "silene-v1-0207",
+      "silene-v1-0208",
+      "silene-v1-0209",
+      "silene-v1-0210",
+      "silene-v1-0211",
+      "silene-v1-0212",
+      "silene-v1-0213",
+      "silene-v1-0214",
+      "silene-v1-0215"
+    ],
+    "non_communicable": [
+      "silene-v1-0216",
+      "silene-v1-0217",
+      "silene-v1-0218",
+      "silene-v1-0219",
+      "silene-v1-0220"
+    ],
+    "in_private_fonds": [
+      "silene-v1-0020",
+      "silene-v1-0021",
+      "silene-v1-0022",
+      "silene-v1-0023",
+      "silene-v1-0024"
+    ]
+  },
+  "descriptions": {
+    "ark:/99999/sln1e01/vol/2": {
+      "object_id": 1505,
+      "oai_local_identifier": 236,
+      "slug": "inventaire-musical-de-marzelle-n-0-231",
+      "published": true
+    },
+    "ark:/99999/sln1e02%2F100%25": {
+      "object_id": 1508,
+      "oai_local_identifier": 237,
+      "slug": "herbier-colori-e-de-ostrevant-n-0-232",
+      "published": true
+    },
+    "silene-v1-0001": {
+      "object_id": 454,
+      "oai_local_identifier": 6,
+      "slug": "atlas-nautique-de-sorelande-n-0-1",
+      "published": true
+    },
+    "silene-v1-0002": {
+      "object_id": 461,
+      "oai_local_identifier": 7,
+      "slug": "herbier-illustr-e-de-sorelande-n-0-2",
+      "published": true
+    },
+    "silene-v1-0003": {
+      "object_id": 470,
+      "oai_local_identifier": 8,
+      "slug": "inventaire-illustr-e-de-clairmoutier-n-0-3",
+      "published": true
+    },
+    "silene-v1-0004": {
+      "object_id": 474,
+      "oai_local_identifier": 9,
+      "slug": "plan-annot-e-de-sorelande-n-0-4",
+      "published": true
+    },
+    "silene-v1-0005": {
+      "object_id": 478,
+      "oai_local_identifier": 10,
+      "slug": "inventaire-nautique-de-clairmoutier-n-0-5",
+      "published": true
+    },
+    "silene-v1-0006": {
+      "object_id": 483,
+      "oai_local_identifier": 11,
+      "slug": "registre-paroissial-de-pierrefonte-n-0-6",
+      "published": true
+    },
+    "silene-v1-0007": {
+      "object_id": 490,
+      "oai_local_identifier": 12,
+      "slug": "cahier-illustr-e-de-ostrevant-n-0-7",
+      "published": true
+    },
+    "silene-v1-0008": {
+      "object_id": 497,
+      "oai_local_identifier": 13,
+      "slug": "cahier-musical-de-ostrevant-n-0-8",
+      "published": true
+    },
+    "silene-v1-0009": {
+      "object_id": 501,
+      "oai_local_identifier": 14,
+      "slug": "album-manuscrit-de-sorelande-n-0-9",
+      "published": true
+    },
+    "silene-v1-0010": {
+      "object_id": 506,
+      "oai_local_identifier": 15,
+      "slug": "cahier-nautique-de-pierrefonte-n-0-10",
+      "published": true
+    },
+    "silene-v1-0011": {
+      "object_id": 514,
+      "oai_local_identifier": 16,
+      "slug": "cahier-colori-e-de-valbrume-n-0-11",
+      "published": true
+    },
+    "silene-v1-0012": {
+      "object_id": 520,
+      "oai_local_identifier": 17,
+      "slug": "inventaire-g-eologique-de-clairmoutier-n-0-12",
+      "published": true
+    },
+    "silene-v1-0013": {
+      "object_id": 526,
+      "oai_local_identifier": 18,
+      "slug": "herbier-annot-e-de-brenneval-n-0-13",
+      "published": true
+    },
+    "silene-v1-0014": {
+      "object_id": 533,
+      "oai_local_identifier": 19,
+      "slug": "recueil-annot-e-de-valbrume-n-0-14",
+      "published": true
+    },
+    "silene-v1-0015": {
+      "object_id": 538,
+      "oai_local_identifier": 20,
+      "slug": "portulan-musical-de-clairmoutier-n-0-15",
+      "published": true
+    },
+    "silene-v1-0016": {
+      "object_id": 542,
+      "oai_local_identifier": 21,
+      "slug": "plan-ancien-de-pierrefonte-n-0-16",
+      "published": true
+    },
+    "silene-v1-0017": {
+      "object_id": 548,
+      "oai_local_identifier": 22,
+      "slug": "cahier-paroissial-de-hautegrive-n-0-17",
+      "published": true
+    },
+    "silene-v1-0018": {
+      "object_id": 553,
+      "oai_local_identifier": 23,
+      "slug": "plan-illustr-e-de-pierrefonte-n-0-18",
+      "published": true
+    },
+    "silene-v1-0019": {
+      "object_id": 557,
+      "oai_local_identifier": 24,
+      "slug": "portulan-g-eologique-de-marzelle-n-0-19",
+      "published": true
+    },
+    "silene-v1-0020": {
+      "object_id": 561,
+      "oai_local_identifier": 25,
+      "slug": "livre-botanique-de-brenneval-n-0-20",
+      "published": false
+    },
+    "silene-v1-0021": {
+      "object_id": 566,
+      "oai_local_identifier": 26,
+      "slug": "almanach-manuscrit-de-valbrume-n-0-21",
+      "published": false
+    },
+    "silene-v1-0022": {
+      "object_id": 570,
+      "oai_local_identifier": 27,
+      "slug": "recueil-botanique-de-pierrefonte-n-0-22",
+      "published": false
+    },
+    "silene-v1-0023": {
+      "object_id": 575,
+      "oai_local_identifier": 28,
+      "slug": "carnet-illustr-e-de-hautegrive-n-0-23",
+      "published": false
+    },
+    "silene-v1-0024": {
+      "object_id": 580,
+      "oai_local_identifier": 29,
+      "slug": "cahier-manuscrit-de-pierrefonte-n-0-24",
+      "published": false
+    },
+    "silene-v1-0025": {
+      "object_id": 584,
+      "oai_local_identifier": 30,
+      "slug": "cahier-paroissial-de-ostrevant-n-0-25",
+      "published": true
+    },
+    "silene-v1-0026": {
+      "object_id": 589,
+      "oai_local_identifier": 31,
+      "slug": "atlas-annot-e-de-brenneval-n-0-26",
+      "published": true
+    },
+    "silene-v1-0027": {
+      "object_id": 592,
+      "oai_local_identifier": 32,
+      "slug": "carnet-paroissial-de-marzelle-n-0-27",
+      "published": true
+    },
+    "silene-v1-0028": {
+      "object_id": 597,
+      "oai_local_identifier": 33,
+      "slug": "atlas-nautique-de-ostrevant-n-0-28",
+      "published": true
+    },
+    "silene-v1-0029": {
+      "object_id": 602,
+      "oai_local_identifier": 34,
+      "slug": "livre-nautique-de-hautegrive-n-0-29",
+      "published": true
+    },
+    "silene-v1-0030": {
+      "object_id": 607,
+      "oai_local_identifier": 35,
+      "slug": "registre-g-eologique-de-sorelande-n-0-30",
+      "published": true
+    },
+    "silene-v1-0031": {
+      "object_id": 611,
+      "oai_local_identifier": 36,
+      "slug": "carnet-manuscrit-de-hautegrive-n-0-31",
+      "published": true
+    },
+    "silene-v1-0032": {
+      "object_id": 615,
+      "oai_local_identifier": 37,
+      "slug": "livre-manuscrit-de-hautegrive-n-0-32",
+      "published": true
+    },
+    "silene-v1-0033": {
+      "object_id": 620,
+      "oai_local_identifier": 38,
+      "slug": "cahier-annot-e-de-sorelande-n-0-33",
+      "published": true
+    },
+    "silene-v1-0034": {
+      "object_id": 625,
+      "oai_local_identifier": 39,
+      "slug": "inventaire-annot-e-de-brenneval-n-0-34",
+      "published": true
+    },
+    "silene-v1-0035": {
+      "object_id": 630,
+      "oai_local_identifier": 40,
+      "slug": "plan-manuscrit-de-pierrefonte-n-0-35",
+      "published": true
+    },
+    "silene-v1-0036": {
+      "object_id": 635,
+      "oai_local_identifier": 41,
+      "slug": "registre-g-eologique-de-clairmoutier-n-0-36",
+      "published": true
+    },
+    "silene-v1-0037": {
+      "object_id": 639,
+      "oai_local_identifier": 42,
+      "slug": "portulan-paroissial-de-ostrevant-n-0-37",
+      "published": true
+    },
+    "silene-v1-0038": {
+      "object_id": 643,
+      "oai_local_identifier": 43,
+      "slug": "inventaire-illustr-e-de-brenneval-n-0-38",
+      "published": true
+    },
+    "silene-v1-0039": {
+      "object_id": 646,
+      "oai_local_identifier": 44,
+      "slug": "atlas-paroissial-de-ostrevant-n-0-39",
+      "published": true
+    },
+    "silene-v1-0040": {
+      "object_id": 651,
+      "oai_local_identifier": 45,
+      "slug": "recueil-g-eologique-de-valbrume-n-0-40",
+      "published": true
+    },
+    "silene-v1-0041": {
+      "object_id": 656,
+      "oai_local_identifier": 46,
+      "slug": "carnet-nautique-de-brenneval-n-0-41",
+      "published": true
+    },
+    "silene-v1-0042": {
+      "object_id": 660,
+      "oai_local_identifier": 47,
+      "slug": "portulan-manuscrit-de-sorelande-n-0-42",
+      "published": true
+    },
+    "silene-v1-0043": {
+      "object_id": 666,
+      "oai_local_identifier": 48,
+      "slug": "cahier-colori-e-de-marzelle-n-0-43",
+      "published": true
+    },
+    "silene-v1-0044": {
+      "object_id": 670,
+      "oai_local_identifier": 49,
+      "slug": "cahier-musical-de-pierrefonte-n-0-44",
+      "published": true
+    },
+    "silene-v1-0045": {
+      "object_id": 674,
+      "oai_local_identifier": 50,
+      "slug": "almanach-illustr-e-de-hautegrive-n-0-45",
+      "published": true
+    },
+    "silene-v1-0046": {
+      "object_id": 678,
+      "oai_local_identifier": 51,
+      "slug": "inventaire-manuscrit-de-clairmoutier-n-0-46",
+      "published": true
+    },
+    "silene-v1-0047": {
+      "object_id": 683,
+      "oai_local_identifier": 52,
+      "slug": "registre-nautique-de-pierrefonte-n-0-47",
+      "published": true
+    },
+    "silene-v1-0048": {
+      "object_id": 687,
+      "oai_local_identifier": 53,
+      "slug": "carnet-illustr-e-de-sorelande-n-0-48",
+      "published": true
+    },
+    "silene-v1-0049": {
+      "object_id": 693,
+      "oai_local_identifier": 54,
+      "slug": "herbier-paroissial-de-sorelande-n-0-49",
+      "published": true
+    },
+    "silene-v1-0050": {
+      "object_id": 697,
+      "oai_local_identifier": 55,
+      "slug": "album-g-eologique-de-valbrume-n-0-50",
+      "published": true
+    },
+    "silene-v1-0051": {
+      "object_id": 702,
+      "oai_local_identifier": 56,
+      "slug": "album-paroissial-de-ostrevant-n-0-51",
+      "published": true
+    },
+    "silene-v1-0052": {
+      "object_id": 707,
+      "oai_local_identifier": 57,
+      "slug": "registre-musical-de-hautegrive-n-0-52",
+      "published": true
+    },
+    "silene-v1-0053": {
+      "object_id": 713,
+      "oai_local_identifier": 58,
+      "slug": "cahier-annot-e-de-hautegrive-n-0-53",
+      "published": true
+    },
+    "silene-v1-0054": {
+      "object_id": 717,
+      "oai_local_identifier": 59,
+      "slug": "registre-ancien-de-marzelle-n-0-54",
+      "published": true
+    },
+    "silene-v1-0055": {
+      "object_id": 722,
+      "oai_local_identifier": 60,
+      "slug": "herbier-nautique-de-pierrefonte-n-0-55",
+      "published": true
+    },
+    "silene-v1-0056": {
+      "object_id": 727,
+      "oai_local_identifier": 61,
+      "slug": "atlas-nautique-de-hautegrive-n-0-56",
+      "published": true
+    },
+    "silene-v1-0057": {
+      "object_id": 732,
+      "oai_local_identifier": 62,
+      "slug": "livre-nautique-de-marzelle-n-0-57",
+      "published": true
+    },
+    "silene-v1-0058": {
+      "object_id": 736,
+      "oai_local_identifier": 63,
+      "slug": "recueil-manuscrit-de-pierrefonte-n-0-58",
+      "published": true
+    },
+    "silene-v1-0059": {
+      "object_id": 742,
+      "oai_local_identifier": 64,
+      "slug": "recueil-paroissial-de-marzelle-n-0-59",
+      "published": true
+    },
+    "silene-v1-0060": {
+      "object_id": 746,
+      "oai_local_identifier": 65,
+      "slug": "album-paroissial-de-sorelande-n-0-60",
+      "published": true
+    },
+    "silene-v1-0061": {
+      "object_id": 750,
+      "oai_local_identifier": 66,
+      "slug": "album-botanique-de-valbrume-n-0-61",
+      "published": true
+    },
+    "silene-v1-0062": {
+      "object_id": 754,
+      "oai_local_identifier": 67,
+      "slug": "carnet-paroissial-de-marzelle-n-0-62",
+      "published": true
+    },
+    "silene-v1-0063": {
+      "object_id": 759,
+      "oai_local_identifier": 68,
+      "slug": "atlas-musical-de-sorelande-n-0-63",
+      "published": true
+    },
+    "silene-v1-0064": {
+      "object_id": 764,
+      "oai_local_identifier": 69,
+      "slug": "album-paroissial-de-sorelande-n-0-64",
+      "published": true
+    },
+    "silene-v1-0065": {
+      "object_id": 767,
+      "oai_local_identifier": 70,
+      "slug": "carnet-paroissial-de-pierrefonte-n-0-65",
+      "published": true
+    },
+    "silene-v1-0066": {
+      "object_id": 772,
+      "oai_local_identifier": 71,
+      "slug": "almanach-paroissial-de-sorelande-n-0-66",
+      "published": true
+    },
+    "silene-v1-0067": {
+      "object_id": 778,
+      "oai_local_identifier": 72,
+      "slug": "portulan-ancien-de-pierrefonte-n-0-67",
+      "published": true
+    },
+    "silene-v1-0068": {
+      "object_id": 781,
+      "oai_local_identifier": 73,
+      "slug": "inventaire-colori-e-de-sorelande-n-0-68",
+      "published": true
+    },
+    "silene-v1-0069": {
+      "object_id": 784,
+      "oai_local_identifier": 74,
+      "slug": "carnet-paroissial-de-ostrevant-n-0-69",
+      "published": true
+    },
+    "silene-v1-0070": {
+      "object_id": 787,
+      "oai_local_identifier": 75,
+      "slug": "registre-nautique-de-sorelande-n-0-70",
+      "published": true
+    },
+    "silene-v1-0071": {
+      "object_id": 792,
+      "oai_local_identifier": 76,
+      "slug": "cahier-colori-e-de-hautegrive-n-0-71",
+      "published": true
+    },
+    "silene-v1-0072": {
+      "object_id": 798,
+      "oai_local_identifier": 77,
+      "slug": "recueil-ancien-de-sorelande-n-0-72",
+      "published": true
+    },
+    "silene-v1-0073": {
+      "object_id": 802,
+      "oai_local_identifier": 78,
+      "slug": "cahier-g-eologique-de-sorelande-n-0-73",
+      "published": true
+    },
+    "silene-v1-0074": {
+      "object_id": 806,
+      "oai_local_identifier": 79,
+      "slug": "atlas-musical-de-ostrevant-n-0-74",
+      "published": true
+    },
+    "silene-v1-0075": {
+      "object_id": 811,
+      "oai_local_identifier": 80,
+      "slug": "atlas-illustr-e-de-brenneval-n-0-75",
+      "published": true
+    },
+    "silene-v1-0076": {
+      "object_id": 816,
+      "oai_local_identifier": 81,
+      "slug": "album-g-eologique-de-valbrume-n-0-76",
+      "published": true
+    },
+    "silene-v1-0077": {
+      "object_id": 820,
+      "oai_local_identifier": 82,
+      "slug": "portulan-paroissial-de-brenneval-n-0-77",
+      "published": true
+    },
+    "silene-v1-0078": {
+      "object_id": 826,
+      "oai_local_identifier": 83,
+      "slug": "almanach-botanique-de-pierrefonte-n-0-78",
+      "published": true
+    },
+    "silene-v1-0079": {
+      "object_id": 831,
+      "oai_local_identifier": 84,
+      "slug": "plan-nautique-de-sorelande-n-0-79",
+      "published": true
+    },
+    "silene-v1-0080": {
+      "object_id": 836,
+      "oai_local_identifier": 85,
+      "slug": "atlas-nautique-de-clairmoutier-n-0-80",
+      "published": true
+    },
+    "silene-v1-0081": {
+      "object_id": 839,
+      "oai_local_identifier": 86,
+      "slug": "carnet-annot-e-de-clairmoutier-n-0-81",
+      "published": true
+    },
+    "silene-v1-0082": {
+      "object_id": 842,
+      "oai_local_identifier": 87,
+      "slug": "registre-botanique-de-ostrevant-n-0-82",
+      "published": true
+    },
+    "silene-v1-0083": {
+      "object_id": 846,
+      "oai_local_identifier": 88,
+      "slug": "almanach-g-eologique-de-marzelle-n-0-83",
+      "published": true
+    },
+    "silene-v1-0084": {
+      "object_id": 849,
+      "oai_local_identifier": 89,
+      "slug": "registre-g-eologique-de-sorelande-n-0-84",
+      "published": true
+    },
+    "silene-v1-0085": {
+      "object_id": 852,
+      "oai_local_identifier": 90,
+      "slug": "plan-colori-e-de-clairmoutier-n-0-85",
+      "published": true
+    },
+    "silene-v1-0086": {
+      "object_id": 857,
+      "oai_local_identifier": 91,
+      "slug": "portulan-g-eologique-de-marzelle-n-0-86",
+      "published": true
+    },
+    "silene-v1-0087": {
+      "object_id": 862,
+      "oai_local_identifier": 92,
+      "slug": "plan-botanique-de-sorelande-n-0-87",
+      "published": true
+    },
+    "silene-v1-0088": {
+      "object_id": 865,
+      "oai_local_identifier": 93,
+      "slug": "plan-paroissial-de-brenneval-n-0-88",
+      "published": true
+    },
+    "silene-v1-0089": {
+      "object_id": 870,
+      "oai_local_identifier": 94,
+      "slug": "album-g-eologique-de-ostrevant-n-0-89",
+      "published": true
+    },
+    "silene-v1-0090": {
+      "object_id": 873,
+      "oai_local_identifier": 95,
+      "slug": "registre-botanique-de-clairmoutier-n-0-90",
+      "published": true
+    },
+    "silene-v1-0091": {
+      "object_id": 878,
+      "oai_local_identifier": 96,
+      "slug": "inventaire-annot-e-de-pierrefonte-n-0-91",
+      "published": true
+    },
+    "silene-v1-0092": {
+      "object_id": 882,
+      "oai_local_identifier": 97,
+      "slug": "album-paroissial-de-hautegrive-n-0-92",
+      "published": true
+    },
+    "silene-v1-0093": {
+      "object_id": 888,
+      "oai_local_identifier": 98,
+      "slug": "cahier-manuscrit-de-valbrume-n-0-93",
+      "published": true
+    },
+    "silene-v1-0094": {
+      "object_id": 893,
+      "oai_local_identifier": 99,
+      "slug": "plan-illustr-e-de-valbrume-n-0-94",
+      "published": true
+    },
+    "silene-v1-0095": {
+      "object_id": 898,
+      "oai_local_identifier": 100,
+      "slug": "cahier-manuscrit-de-valbrume-n-0-95",
+      "published": true
+    },
+    "silene-v1-0096": {
+      "object_id": 903,
+      "oai_local_identifier": 101,
+      "slug": "registre-botanique-de-valbrume-n-0-96",
+      "published": true
+    },
+    "silene-v1-0097": {
+      "object_id": 906,
+      "oai_local_identifier": 102,
+      "slug": "almanach-g-eologique-de-brenneval-n-0-97",
+      "published": true
+    },
+    "silene-v1-0098": {
+      "object_id": 911,
+      "oai_local_identifier": 103,
+      "slug": "portulan-botanique-de-ostrevant-n-0-98",
+      "published": true
+    },
+    "silene-v1-0099": {
+      "object_id": 916,
+      "oai_local_identifier": 104,
+      "slug": "registre-manuscrit-de-valbrume-n-0-99",
+      "published": true
+    },
+    "silene-v1-0100": {
+      "object_id": 920,
+      "oai_local_identifier": 105,
+      "slug": "herbier-manuscrit-de-ostrevant-n-0-100",
+      "published": true
+    },
+    "silene-v1-0101": {
+      "object_id": 925,
+      "oai_local_identifier": 106,
+      "slug": "album-manuscrit-de-marzelle-n-0-101",
+      "published": true
+    },
+    "silene-v1-0102": {
+      "object_id": 929,
+      "oai_local_identifier": 107,
+      "slug": "album-g-eologique-de-pierrefonte-n-0-102",
+      "published": true
+    },
+    "silene-v1-0103": {
+      "object_id": 934,
+      "oai_local_identifier": 108,
+      "slug": "almanach-musical-de-clairmoutier-n-0-103",
+      "published": true
+    },
+    "silene-v1-0104": {
+      "object_id": 938,
+      "oai_local_identifier": 109,
+      "slug": "inventaire-botanique-de-sorelande-n-0-104",
+      "published": true
+    },
+    "silene-v1-0105": {
+      "object_id": 944,
+      "oai_local_identifier": 110,
+      "slug": "inventaire-illustr-e-de-ostrevant-n-0-105",
+      "published": true
+    },
+    "silene-v1-0106": {
+      "object_id": 947,
+      "oai_local_identifier": 111,
+      "slug": "album-annot-e-de-valbrume-n-0-106",
+      "published": true
+    },
+    "silene-v1-0107": {
+      "object_id": 951,
+      "oai_local_identifier": 112,
+      "slug": "livre-colori-e-de-marzelle-n-0-107",
+      "published": true
+    },
+    "silene-v1-0108": {
+      "object_id": 956,
+      "oai_local_identifier": 113,
+      "slug": "recueil-ancien-de-clairmoutier-n-0-108",
+      "published": true
+    },
+    "silene-v1-0109": {
+      "object_id": 960,
+      "oai_local_identifier": 114,
+      "slug": "recueil-colori-e-de-sorelande-n-0-109",
+      "published": true
+    },
+    "silene-v1-0110": {
+      "object_id": 965,
+      "oai_local_identifier": 115,
+      "slug": "plan-g-eologique-de-hautegrive-n-0-110",
+      "published": true
+    },
+    "silene-v1-0111": {
+      "object_id": 970,
+      "oai_local_identifier": 116,
+      "slug": "portulan-musical-de-sorelande-n-0-111",
+      "published": true
+    },
+    "silene-v1-0112": {
+      "object_id": 973,
+      "oai_local_identifier": 117,
+      "slug": "portulan-nautique-de-marzelle-n-0-112",
+      "published": true
+    },
+    "silene-v1-0113": {
+      "object_id": 978,
+      "oai_local_identifier": 118,
+      "slug": "almanach-g-eologique-de-sorelande-n-0-113",
+      "published": true
+    },
+    "silene-v1-0114": {
+      "object_id": 983,
+      "oai_local_identifier": 119,
+      "slug": "atlas-manuscrit-de-pierrefonte-n-0-114",
+      "published": true
+    },
+    "silene-v1-0115": {
+      "object_id": 987,
+      "oai_local_identifier": 120,
+      "slug": "inventaire-ancien-de-ostrevant-n-0-115",
+      "published": true
+    },
+    "silene-v1-0116": {
+      "object_id": 993,
+      "oai_local_identifier": 121,
+      "slug": "registre-annot-e-de-hautegrive-n-0-116",
+      "published": true
+    },
+    "silene-v1-0117": {
+      "object_id": 998,
+      "oai_local_identifier": 122,
+      "slug": "plan-ancien-de-sorelande-n-0-117",
+      "published": true
+    },
+    "silene-v1-0118": {
+      "object_id": 1002,
+      "oai_local_identifier": 123,
+      "slug": "album-annot-e-de-marzelle-n-0-118",
+      "published": true
+    },
+    "silene-v1-0119": {
+      "object_id": 1006,
+      "oai_local_identifier": 124,
+      "slug": "recueil-annot-e-de-valbrume-n-0-119",
+      "published": true
+    },
+    "silene-v1-0120": {
+      "object_id": 1011,
+      "oai_local_identifier": 125,
+      "slug": "livre-annot-e-de-ostrevant-n-0-120",
+      "published": true
+    },
+    "silene-v1-0121": {
+      "object_id": 1016,
+      "oai_local_identifier": 126,
+      "slug": "album-annot-e-de-brenneval-n-0-121",
+      "published": true
+    },
+    "silene-v1-0122": {
+      "object_id": 1021,
+      "oai_local_identifier": 127,
+      "slug": "inventaire-illustr-e-de-brenneval-n-0-122",
+      "published": true
+    },
+    "silene-v1-0123": {
+      "object_id": 1027,
+      "oai_local_identifier": 128,
+      "slug": "atlas-paroissial-de-hautegrive-n-0-123",
+      "published": true
+    },
+    "silene-v1-0124": {
+      "object_id": 1030,
+      "oai_local_identifier": 129,
+      "slug": "cahier-illustr-e-de-sorelande-n-0-124",
+      "published": true
+    },
+    "silene-v1-0125": {
+      "object_id": 1035,
+      "oai_local_identifier": 130,
+      "slug": "cahier-botanique-de-brenneval-n-0-125",
+      "published": true
+    },
+    "silene-v1-0126": {
+      "object_id": 1040,
+      "oai_local_identifier": 131,
+      "slug": "recueil-colori-e-de-clairmoutier-n-0-126",
+      "published": true
+    },
+    "silene-v1-0127": {
+      "object_id": 1044,
+      "oai_local_identifier": 132,
+      "slug": "registre-botanique-de-marzelle-n-0-127",
+      "published": true
+    },
+    "silene-v1-0128": {
+      "object_id": 1047,
+      "oai_local_identifier": 133,
+      "slug": "herbier-botanique-de-brenneval-n-0-128",
+      "published": true
+    },
+    "silene-v1-0129": {
+      "object_id": 1051,
+      "oai_local_identifier": 134,
+      "slug": "recueil-botanique-de-clairmoutier-n-0-129",
+      "published": true
+    },
+    "silene-v1-0130": {
+      "object_id": 1054,
+      "oai_local_identifier": 135,
+      "slug": "almanach-botanique-de-sorelande-n-0-130",
+      "published": true
+    },
+    "silene-v1-0131": {
+      "object_id": 1059,
+      "oai_local_identifier": 136,
+      "slug": "carnet-botanique-de-brenneval-n-0-131",
+      "published": true
+    },
+    "silene-v1-0132": {
+      "object_id": 1064,
+      "oai_local_identifier": 137,
+      "slug": "herbier-annot-e-de-ostrevant-n-0-132",
+      "published": true
+    },
+    "silene-v1-0133": {
+      "object_id": 1068,
+      "oai_local_identifier": 138,
+      "slug": "inventaire-musical-de-valbrume-n-0-133",
+      "published": true
+    },
+    "silene-v1-0134": {
+      "object_id": 1074,
+      "oai_local_identifier": 139,
+      "slug": "livre-manuscrit-de-hautegrive-n-0-134",
+      "published": true
+    },
+    "silene-v1-0135": {
+      "object_id": 1077,
+      "oai_local_identifier": 140,
+      "slug": "atlas-manuscrit-de-clairmoutier-n-0-135",
+      "published": true
+    },
+    "silene-v1-0136": {
+      "object_id": 1080,
+      "oai_local_identifier": 141,
+      "slug": "portulan-manuscrit-de-hautegrive-n-0-136",
+      "published": true
+    },
+    "silene-v1-0137": {
+      "object_id": 1084,
+      "oai_local_identifier": 142,
+      "slug": "cahier-botanique-de-marzelle-n-0-137",
+      "published": true
+    },
+    "silene-v1-0138": {
+      "object_id": 1088,
+      "oai_local_identifier": 143,
+      "slug": "almanach-manuscrit-de-sorelande-n-0-138",
+      "published": true
+    },
+    "silene-v1-0139": {
+      "object_id": 1093,
+      "oai_local_identifier": 144,
+      "slug": "almanach-annot-e-de-hautegrive-n-0-139",
+      "published": true
+    },
+    "silene-v1-0140": {
+      "object_id": 1097,
+      "oai_local_identifier": 145,
+      "slug": "plan-illustr-e-de-marzelle-n-0-140",
+      "published": true
+    },
+    "silene-v1-0141": {
+      "object_id": 1100,
+      "oai_local_identifier": 146,
+      "slug": "recueil-colori-e-de-ostrevant-n-0-141",
+      "published": true
+    },
+    "silene-v1-0142": {
+      "object_id": 1105,
+      "oai_local_identifier": 147,
+      "slug": "inventaire-illustr-e-de-brenneval-n-0-142",
+      "published": true
+    },
+    "silene-v1-0143": {
+      "object_id": 1109,
+      "oai_local_identifier": 148,
+      "slug": "portulan-g-eologique-de-marzelle-n-0-143",
+      "published": true
+    },
+    "silene-v1-0144": {
+      "object_id": 1112,
+      "oai_local_identifier": 149,
+      "slug": "inventaire-g-eologique-de-ostrevant-n-0-144",
+      "published": true
+    },
+    "silene-v1-0145": {
+      "object_id": 1115,
+      "oai_local_identifier": 150,
+      "slug": "atlas-g-eologique-de-brenneval-n-0-145",
+      "published": true
+    },
+    "silene-v1-0146": {
+      "object_id": 1120,
+      "oai_local_identifier": 151,
+      "slug": "inventaire-annot-e-de-marzelle-n-0-146",
+      "published": true
+    },
+    "silene-v1-0147": {
+      "object_id": 1125,
+      "oai_local_identifier": 152,
+      "slug": "portulan-manuscrit-de-pierrefonte-n-0-147",
+      "published": true
+    },
+    "silene-v1-0148": {
+      "object_id": 1130,
+      "oai_local_identifier": 153,
+      "slug": "portulan-ancien-de-hautegrive-n-0-148",
+      "published": true
+    },
+    "silene-v1-0149": {
+      "object_id": 1134,
+      "oai_local_identifier": 154,
+      "slug": "herbier-colori-e-de-marzelle-n-0-149",
+      "published": true
+    },
+    "silene-v1-0150": {
+      "object_id": 1139,
+      "oai_local_identifier": 155,
+      "slug": "herbier-ancien-de-marzelle-n-0-150",
+      "published": true
+    },
+    "silene-v1-0151": {
+      "object_id": 1143,
+      "oai_local_identifier": 156,
+      "slug": "inventaire-manuscrit-de-valbrume-n-0-151",
+      "published": true
+    },
+    "silene-v1-0152": {
+      "object_id": 1148,
+      "oai_local_identifier": 157,
+      "slug": "livre-illustr-e-de-hautegrive-n-0-152",
+      "published": true
+    },
+    "silene-v1-0153": {
+      "object_id": 1151,
+      "oai_local_identifier": 158,
+      "slug": "carnet-illustr-e-de-ostrevant-n-0-153",
+      "published": true
+    },
+    "silene-v1-0154": {
+      "object_id": 1155,
+      "oai_local_identifier": 159,
+      "slug": "herbier-manuscrit-de-sorelande-n-0-154",
+      "published": true
+    },
+    "silene-v1-0155": {
+      "object_id": 1160,
+      "oai_local_identifier": 160,
+      "slug": "almanach-manuscrit-de-valbrume-n-0-155",
+      "published": true
+    },
+    "silene-v1-0156": {
+      "object_id": 1163,
+      "oai_local_identifier": 161,
+      "slug": "registre-musical-de-hautegrive-n-0-156",
+      "published": true
+    },
+    "silene-v1-0157": {
+      "object_id": 1168,
+      "oai_local_identifier": 162,
+      "slug": "inventaire-annot-e-de-ostrevant-n-0-157",
+      "published": true
+    },
+    "silene-v1-0158": {
+      "object_id": 1171,
+      "oai_local_identifier": 163,
+      "slug": "atlas-colori-e-de-valbrume-n-0-158",
+      "published": true
+    },
+    "silene-v1-0159": {
+      "object_id": 1175,
+      "oai_local_identifier": 164,
+      "slug": "cahier-nautique-de-sorelande-n-0-159",
+      "published": true
+    },
+    "silene-v1-0160": {
+      "object_id": 1180,
+      "oai_local_identifier": 165,
+      "slug": "almanach-nautique-de-marzelle-n-0-160",
+      "published": true
+    },
+    "silene-v1-0161": {
+      "object_id": 1183,
+      "oai_local_identifier": 166,
+      "slug": "registre-annot-e-de-sorelande-n-0-161",
+      "published": true
+    },
+    "silene-v1-0162": {
+      "object_id": 1186,
+      "oai_local_identifier": 167,
+      "slug": "portulan-g-eologique-de-sorelande-n-0-162",
+      "published": true
+    },
+    "silene-v1-0163": {
+      "object_id": 1190,
+      "oai_local_identifier": 168,
+      "slug": "album-manuscrit-de-hautegrive-n-0-163",
+      "published": true
+    },
+    "silene-v1-0164": {
+      "object_id": 1195,
+      "oai_local_identifier": 169,
+      "slug": "inventaire-illustr-e-de-marzelle-n-0-164",
+      "published": true
+    },
+    "silene-v1-0165": {
+      "object_id": 1199,
+      "oai_local_identifier": 170,
+      "slug": "herbier-botanique-de-ostrevant-n-0-165",
+      "published": true
+    },
+    "silene-v1-0166": {
+      "object_id": 1202,
+      "oai_local_identifier": 171,
+      "slug": "album-nautique-de-pierrefonte-n-0-166",
+      "published": true
+    },
+    "silene-v1-0167": {
+      "object_id": 1205,
+      "oai_local_identifier": 172,
+      "slug": "portulan-manuscrit-de-marzelle-n-0-167",
+      "published": true
+    },
+    "silene-v1-0168": {
+      "object_id": 1209,
+      "oai_local_identifier": 173,
+      "slug": "herbier-illustr-e-de-pierrefonte-n-0-168",
+      "published": true
+    },
+    "silene-v1-0169": {
+      "object_id": 1213,
+      "oai_local_identifier": 174,
+      "slug": "livre-manuscrit-de-pierrefonte-n-0-169",
+      "published": true
+    },
+    "silene-v1-0170": {
+      "object_id": 1217,
+      "oai_local_identifier": 175,
+      "slug": "almanach-g-eologique-de-marzelle-n-0-170",
+      "published": true
+    },
+    "silene-v1-0171": {
+      "object_id": 1220,
+      "oai_local_identifier": 176,
+      "slug": "almanach-ancien-de-sorelande-n-0-171",
+      "published": true
+    },
+    "silene-v1-0172": {
+      "object_id": 1225,
+      "oai_local_identifier": 177,
+      "slug": "atlas-colori-e-de-pierrefonte-n-0-172",
+      "published": true
+    },
+    "silene-v1-0173": {
+      "object_id": 1229,
+      "oai_local_identifier": 178,
+      "slug": "album-illustr-e-de-marzelle-n-0-173",
+      "published": true
+    },
+    "silene-v1-0174": {
+      "object_id": 1233,
+      "oai_local_identifier": 179,
+      "slug": "livre-colori-e-de-pierrefonte-n-0-174",
+      "published": true
+    },
+    "silene-v1-0175": {
+      "object_id": 1236,
+      "oai_local_identifier": 180,
+      "slug": "portulan-paroissial-de-marzelle-n-0-175",
+      "published": true
+    },
+    "silene-v1-0176": {
+      "object_id": 1241,
+      "oai_local_identifier": 181,
+      "slug": "herbier-paroissial-de-brenneval-n-0-176",
+      "published": true
+    },
+    "silene-v1-0177": {
+      "object_id": 1245,
+      "oai_local_identifier": 182,
+      "slug": "livre-botanique-de-brenneval-n-0-177",
+      "published": true
+    },
+    "silene-v1-0178": {
+      "object_id": 1250,
+      "oai_local_identifier": 183,
+      "slug": "portulan-manuscrit-de-hautegrive-n-0-178",
+      "published": true
+    },
+    "silene-v1-0179": {
+      "object_id": 1253,
+      "oai_local_identifier": 184,
+      "slug": "plan-ancien-de-clairmoutier-n-0-179",
+      "published": true
+    },
+    "silene-v1-0180": {
+      "object_id": 1258,
+      "oai_local_identifier": 185,
+      "slug": "registre-botanique-de-valbrume-n-0-180",
+      "published": true
+    },
+    "silene-v1-0181": {
+      "object_id": 1262,
+      "oai_local_identifier": 186,
+      "slug": "plan-g-eologique-de-sorelande-n-0-181",
+      "published": true
+    },
+    "silene-v1-0182": {
+      "object_id": 1267,
+      "oai_local_identifier": 187,
+      "slug": "atlas-illustr-e-de-hautegrive-n-0-182",
+      "published": true
+    },
+    "silene-v1-0183": {
+      "object_id": 1272,
+      "oai_local_identifier": 188,
+      "slug": "carnet-paroissial-de-marzelle-n-0-183",
+      "published": true
+    },
+    "silene-v1-0184": {
+      "object_id": 1276,
+      "oai_local_identifier": 189,
+      "slug": "herbier-annot-e-de-hautegrive-n-0-184",
+      "published": true
+    },
+    "silene-v1-0185": {
+      "object_id": 1279,
+      "oai_local_identifier": 190,
+      "slug": "herbier-botanique-de-hautegrive-n-0-185",
+      "published": true
+    },
+    "silene-v1-0186": {
+      "object_id": 1284,
+      "oai_local_identifier": 191,
+      "slug": "inventaire-g-eologique-de-hautegrive-n-0-186",
+      "published": true
+    },
+    "silene-v1-0187": {
+      "object_id": 1288,
+      "oai_local_identifier": 192,
+      "slug": "inventaire-ancien-de-sorelande-n-0-187",
+      "published": true
+    },
+    "silene-v1-0188": {
+      "object_id": 1293,
+      "oai_local_identifier": 193,
+      "slug": "registre-g-eologique-de-sorelande-n-0-188",
+      "published": true
+    },
+    "silene-v1-0189": {
+      "object_id": 1296,
+      "oai_local_identifier": 194,
+      "slug": "inventaire-botanique-de-marzelle-n-0-189",
+      "published": true
+    },
+    "silene-v1-0190": {
+      "object_id": 1301,
+      "oai_local_identifier": 195,
+      "slug": "cahier-colori-e-de-sorelande-n-0-190",
+      "published": true
+    },
+    "silene-v1-0191": {
+      "object_id": 1306,
+      "oai_local_identifier": 196,
+      "slug": "atlas-manuscrit-de-marzelle-n-0-191",
+      "published": true
+    },
+    "silene-v1-0192": {
+      "object_id": 1310,
+      "oai_local_identifier": 197,
+      "slug": "cahier-annot-e-de-ostrevant-n-0-192",
+      "published": true
+    },
+    "silene-v1-0193": {
+      "object_id": 1315,
+      "oai_local_identifier": 198,
+      "slug": "cahier-ancien-de-hautegrive-n-0-193",
+      "published": true
+    },
+    "silene-v1-0194": {
+      "object_id": 1319,
+      "oai_local_identifier": 199,
+      "slug": "carnet-colori-e-de-pierrefonte-n-0-194",
+      "published": true
+    },
+    "silene-v1-0195": {
+      "object_id": 1323,
+      "oai_local_identifier": 200,
+      "slug": "registre-paroissial-de-marzelle-n-0-195",
+      "published": true
+    },
+    "silene-v1-0196": {
+      "object_id": 1328,
+      "oai_local_identifier": 201,
+      "slug": "registre-manuscrit-de-brenneval-n-0-196",
+      "published": true
+    },
+    "silene-v1-0197": {
+      "object_id": 1332,
+      "oai_local_identifier": 202,
+      "slug": "inventaire-botanique-de-hautegrive-n-0-197",
+      "published": true
+    },
+    "silene-v1-0198": {
+      "object_id": 1335,
+      "oai_local_identifier": 203,
+      "slug": "herbier-manuscrit-de-clairmoutier-n-0-198",
+      "published": true
+    },
+    "silene-v1-0199": {
+      "object_id": 1338,
+      "oai_local_identifier": 204,
+      "slug": "atlas-musical-de-ostrevant-n-0-199",
+      "published": true
+    },
+    "silene-v1-0200": {
+      "object_id": 1341,
+      "oai_local_identifier": 205,
+      "slug": "recueil-ancien-de-hautegrive-n-0-200",
+      "published": true
+    },
+    "silene-v1-0201": {
+      "object_id": 1345,
+      "oai_local_identifier": 206,
+      "slug": "dossier-r-eserv-e-silenecanaryeee3f68fe5be",
+      "published": false
+    },
+    "silene-v1-0202": {
+      "object_id": 1352,
+      "oai_local_identifier": 207,
+      "slug": "dossier-r-eserv-e-silenecanary076ee22a48d1",
+      "published": false
+    },
+    "silene-v1-0203": {
+      "object_id": 1357,
+      "oai_local_identifier": 208,
+      "slug": "dossier-r-eserv-e-silenecanary423eda81cffb",
+      "published": false
+    },
+    "silene-v1-0204": {
+      "object_id": 1363,
+      "oai_local_identifier": 209,
+      "slug": "dossier-r-eserv-e-silenecanaryc80efd4b306c",
+      "published": false
+    },
+    "silene-v1-0205": {
+      "object_id": 1368,
+      "oai_local_identifier": 210,
+      "slug": "dossier-r-eserv-e-silenecanary9fac96cc85d5",
+      "published": false
+    },
+    "silene-v1-0206": {
+      "object_id": 1374,
+      "oai_local_identifier": 211,
+      "slug": "dossier-r-eserv-e-silenecanaryd6a7efd737e3",
+      "published": false
+    },
+    "silene-v1-0207": {
+      "object_id": 1379,
+      "oai_local_identifier": 212,
+      "slug": "dossier-r-eserv-e-silenecanary524b5484ee0e",
+      "published": false
+    },
+    "silene-v1-0208": {
+      "object_id": 1384,
+      "oai_local_identifier": 213,
+      "slug": "dossier-r-eserv-e-silenecanary4333f6a2fbbe",
+      "published": false
+    },
+    "silene-v1-0209": {
+      "object_id": 1390,
+      "oai_local_identifier": 214,
+      "slug": "dossier-r-eserv-e-silenecanaryccffc8f1e8f1",
+      "published": false
+    },
+    "silene-v1-0210": {
+      "object_id": 1397,
+      "oai_local_identifier": 215,
+      "slug": "dossier-r-eserv-e-silenecanaryfa1b25acd8f8",
+      "published": false
+    },
+    "silene-v1-0211": {
+      "object_id": 1402,
+      "oai_local_identifier": 216,
+      "slug": "dossier-r-eserv-e-silenecanarybe104a19a8b3",
+      "published": false
+    },
+    "silene-v1-0212": {
+      "object_id": 1407,
+      "oai_local_identifier": 217,
+      "slug": "dossier-r-eserv-e-silenecanarye0973895b5c0",
+      "published": false
+    },
+    "silene-v1-0213": {
+      "object_id": 1413,
+      "oai_local_identifier": 218,
+      "slug": "dossier-r-eserv-e-silenecanary31e1673e5cd0",
+      "published": false
+    },
+    "silene-v1-0214": {
+      "object_id": 1419,
+      "oai_local_identifier": 219,
+      "slug": "dossier-r-eserv-e-silenecanary0f8d62783f07",
+      "published": false
+    },
+    "silene-v1-0215": {
+      "object_id": 1426,
+      "oai_local_identifier": 220,
+      "slug": "dossier-r-eserv-e-silenecanary13461eec8861",
+      "published": false
+    },
+    "silene-v1-0216": {
+      "object_id": 1432,
+      "oai_local_identifier": 221,
+      "slug": "dossier-r-eserv-e-silenecanary6a0a74a3aa1d",
+      "published": true
+    },
+    "silene-v1-0217": {
+      "object_id": 1437,
+      "oai_local_identifier": 222,
+      "slug": "dossier-r-eserv-e-silenecanary61dd681b4802",
+      "published": true
+    },
+    "silene-v1-0218": {
+      "object_id": 1443,
+      "oai_local_identifier": 223,
+      "slug": "dossier-r-eserv-e-silenecanary619a08cd5169",
+      "published": true
+    },
+    "silene-v1-0219": {
+      "object_id": 1450,
+      "oai_local_identifier": 224,
+      "slug": "dossier-r-eserv-e-silenecanaryef49b691e84a",
+      "published": true
+    },
+    "silene-v1-0220": {
+      "object_id": 1457,
+      "oai_local_identifier": 225,
+      "slug": "dossier-r-eserv-e-silenecanary536172d3ac9b",
+      "published": true
+    },
+    "silene-v1-0221": {
+      "object_id": 1464,
+      "oai_local_identifier": 226,
+      "slug": "carnet-ancien-de-sorelande-n-0-221",
+      "published": true
+    },
+    "silene-v1-0222": {
+      "object_id": 1469,
+      "oai_local_identifier": 227,
+      "slug": "album-paroissial-de-pierrefonte-n-0-222",
+      "published": true
+    },
+    "silene-v1-0223": {
+      "object_id": 1474,
+      "oai_local_identifier": 228,
+      "slug": "livre-annot-e-de-marzelle-n-0-223",
+      "published": true
+    },
+    "silene-v1-0224": {
+      "object_id": 1479,
+      "oai_local_identifier": 229,
+      "slug": "herbier-g-eologique-de-hautegrive-n-0-224",
+      "published": true
+    },
+    "silene-v1-0225": {
+      "object_id": 1482,
+      "oai_local_identifier": 230,
+      "slug": "cahier-musical-de-marzelle-n-0-225",
+      "published": true
+    },
+    "silene-v1-0226": {
+      "object_id": 1485,
+      "oai_local_identifier": 231,
+      "slug": "registre-annot-e-de-brenneval-n-0-226",
+      "published": true
+    },
+    "silene-v1-0227": {
+      "object_id": 1488,
+      "oai_local_identifier": 232,
+      "slug": "livre-nautique-de-ostrevant-n-0-227",
+      "published": true
+    },
+    "silene-v1-0228": {
+      "object_id": 1492,
+      "oai_local_identifier": 233,
+      "slug": "plan-botanique-de-valbrume-n-0-228",
+      "published": true
+    },
+    "silene-v1-0229": {
+      "object_id": 1497,
+      "oai_local_identifier": 234,
+      "slug": "registre-botanique-de-pierrefonte-n-0-229",
+      "published": true
+    },
+    "silene-v1-0230": {
+      "object_id": 1500,
+      "oai_local_identifier": 235,
+      "slug": "atlas-ancien-de-pierrefonte-n-0-230",
+      "published": true
+    },
+    "silene-v1-col-a": {
+      "object_id": 450,
+      "oai_local_identifier": 2,
+      "slug": "fonds-synth-etique-aub-epine",
+      "published": true
+    },
+    "silene-v1-col-a-s1": {
+      "object_id": 453,
+      "oai_local_identifier": 5,
+      "slug": "s-erie-synth-etique-aub-epine-premiers-registres",
+      "published": true
+    },
+    "silene-v1-col-b": {
+      "object_id": 451,
+      "oai_local_identifier": 3,
+      "slug": "fonds-synth-etique-bruy-ere",
+      "published": true
+    },
+    "silene-v1-col-private": {
+      "object_id": 452,
+      "oai_local_identifier": 4,
+      "slug": "r-eserve-non-publi-ee-silenecanaryff39ca6d2cef",
+      "published": false
+    },
+    "silene-v1-e03": {
+      "object_id": 1512,
+      "oai_local_identifier": 238,
+      "slug": "caf-e-cr-eme-a-lh-otel-dieu-de-sorelande",
+      "published": true
+    },
+    "silene-v1-e04": {
+      "object_id": 1516,
+      "oai_local_identifier": 239,
+      "slug": "cafe-cre-me-a-lho-tel-dieu-de-sorelande",
+      "published": true
+    },
+    "silene-v1-e05": {
+      "object_id": 1521,
+      "oai_local_identifier": 240,
+      "slug": "herbier-manuscrit-de-pierrefonte-n-0-235",
+      "published": true
+    },
+    "silene-v1-e06": {
+      "object_id": 1526,
+      "oai_local_identifier": 241,
+      "slug": "herbier-illustr-e-de-brenneval-n-0-236",
+      "published": true
+    },
+    "silene-v1-e07": {
+      "object_id": 1529,
+      "oai_local_identifier": 242,
+      "slug": "portulan-manuscrit-de-ostrevant-n-0-237",
+      "published": true
+    },
+    "silene-v1-e08": {
+      "object_id": 1534,
+      "oai_local_identifier": 243,
+      "slug": "plan-nautique-de-marzelle-n-0-238",
+      "published": true
+    },
+    "silene-v1-e09": {
+      "object_id": 1537,
+      "oai_local_identifier": 244,
+      "slug": "cahier-manuscrit-de-valbrume-n-0-239",
+      "published": true
+    },
+    "silene-v1-e10": {
+      "object_id": 1545,
+      "oai_local_identifier": 245,
+      "slug": "3w49-xn8e-sgc2",
+      "published": true
+    }
+  },
+  "files": {
+    "ead-public.xml": {
+      "request": "/registre-paroissial-de-pierrefonte-n-0-6;ead?sf_format=xml",
+      "dataset_id": "silene-v1-0006",
+      "version": "2.10.2"
+    },
+    "oai-error-bad-verb.xml": {
+      "request": {
+        "verb": "NoSuchVerb"
+      },
+      "records": []
+    },
+    "oai-error-id-does-not-exist.xml": {
+      "request": {
+        "verb": "GetRecord",
+        "metadataPrefix": "oai_dc",
+        "identifier": "oai:127.0.0.1:63001:silene_0"
+      },
+      "records": []
+    },
+    "oai-get-record-oai_dc-draft.xml": {
+      "request": {
+        "verb": "GetRecord",
+        "metadataPrefix": "oai_dc",
+        "identifier": "oai:127.0.0.1:63001:silene_206"
+      },
+      "records": [],
+      "case": "draft",
+      "dataset_id": "silene-v1-0201"
+    },
+    "oai-get-record-oai_dc-edge-01.xml": {
+      "request": {
+        "verb": "GetRecord",
+        "metadataPrefix": "oai_dc",
+        "identifier": "oai:127.0.0.1:63001:silene_236"
+      },
+      "records": [
+        "ark:/99999/sln1e01/vol/2",
+        "silene-v1-col-a"
+      ],
+      "case": "edge-01",
+      "dataset_id": "ark:/99999/sln1e01/vol/2"
+    },
+    "oai-get-record-oai_dc-edge-02.xml": {
+      "request": {
+        "verb": "GetRecord",
+        "metadataPrefix": "oai_dc",
+        "identifier": "oai:127.0.0.1:63001:silene_237"
+      },
+      "records": [
+        "ark:/99999/sln1e02%2F100%25",
+        "silene-v1-col-b"
+      ],
+      "case": "edge-02",
+      "dataset_id": "ark:/99999/sln1e02%2F100%25"
+    },
+    "oai-get-record-oai_dc-edge-03.xml": {
+      "request": {
+        "verb": "GetRecord",
+        "metadataPrefix": "oai_dc",
+        "identifier": "oai:127.0.0.1:63001:silene_238"
+      },
+      "records": [
+        "silene-v1-e03",
+        "silene-v1-col-a"
+      ],
+      "case": "edge-03",
+      "dataset_id": "silene-v1-e03"
+    },
+    "oai-get-record-oai_dc-edge-04.xml": {
+      "request": {
+        "verb": "GetRecord",
+        "metadataPrefix": "oai_dc",
+        "identifier": "oai:127.0.0.1:63001:silene_239"
+      },
+      "records": [
+        "silene-v1-e04",
+        "silene-v1-col-b"
+      ],
+      "case": "edge-04",
+      "dataset_id": "silene-v1-e04"
+    },
+    "oai-get-record-oai_dc-fonds.xml": {
+      "request": {
+        "verb": "GetRecord",
+        "metadataPrefix": "oai_dc",
+        "identifier": "oai:127.0.0.1:63001:silene_2"
+      },
+      "records": [
+        "silene-v1-col-a",
+        "silene-v1-col-a"
+      ],
+      "case": "fonds",
+      "dataset_id": "silene-v1-col-a"
+    },
+    "oai-get-record-oai_dc-hidden-element.xml": {
+      "request": {
+        "verb": "GetRecord",
+        "metadataPrefix": "oai_dc",
+        "identifier": "oai:127.0.0.1:63001:silene_6"
+      },
+      "records": [
+        "silene-v1-0001",
+        "silene-v1-col-a"
+      ],
+      "case": "hidden-element",
+      "dataset_id": "silene-v1-0001"
+    },
+    "oai-get-record-oai_dc-in-private-fonds.xml": {
+      "request": {
+        "verb": "GetRecord",
+        "metadataPrefix": "oai_dc",
+        "identifier": "oai:127.0.0.1:63001:silene_25"
+      },
+      "records": [],
+      "case": "in-private-fonds",
+      "dataset_id": "silene-v1-0020"
+    },
+    "oai-get-record-oai_dc-non-communicable.xml": {
+      "request": {
+        "verb": "GetRecord",
+        "metadataPrefix": "oai_dc",
+        "identifier": "oai:127.0.0.1:63001:silene_221"
+      },
+      "records": [],
+      "case": "non-communicable",
+      "dataset_id": "silene-v1-0216"
+    },
+    "oai-get-record-oai_dc-private-fonds.xml": {
+      "request": {
+        "verb": "GetRecord",
+        "metadataPrefix": "oai_dc",
+        "identifier": "oai:127.0.0.1:63001:silene_4"
+      },
+      "records": [],
+      "case": "private-fonds",
+      "dataset_id": "silene-v1-col-private"
+    },
+    "oai-get-record-oai_dc-public.xml": {
+      "request": {
+        "verb": "GetRecord",
+        "metadataPrefix": "oai_dc",
+        "identifier": "oai:127.0.0.1:63001:silene_11"
+      },
+      "records": [
+        "silene-v1-0006",
+        "silene-v1-col-a"
+      ],
+      "case": "public",
+      "dataset_id": "silene-v1-0006"
+    },
+    "oai-get-record-oai_dc-series.xml": {
+      "request": {
+        "verb": "GetRecord",
+        "metadataPrefix": "oai_dc",
+        "identifier": "oai:127.0.0.1:63001:silene_5"
+      },
+      "records": [
+        "silene-v1-col-a-s1",
+        "silene-v1-col-a"
+      ],
+      "case": "series",
+      "dataset_id": "silene-v1-col-a-s1"
+    },
+    "oai-get-record-oai_dc-unapproved-field.xml": {
+      "request": {
+        "verb": "GetRecord",
+        "metadataPrefix": "oai_dc",
+        "identifier": "oai:127.0.0.1:63001:silene_226"
+      },
+      "records": [
+        "silene-v1-0221",
+        "silene-v1-col-b"
+      ],
+      "case": "unapproved-field",
+      "dataset_id": "silene-v1-0221"
+    },
+    "oai-identify.xml": {
+      "request": {
+        "verb": "Identify"
+      },
+      "records": []
+    },
+    "oai-list-identifiers-oai_dc-col-b-page1.xml": {
+      "request": {
+        "verb": "ListIdentifiers",
+        "metadataPrefix": "oai_dc",
+        "set": "oai:127.0.0.1:63001:silene_3"
+      },
+      "records": [
+        "silene-v1-col-b",
+        "silene-v1-0121",
+        "silene-v1-0122",
+        "silene-v1-0123",
+        "silene-v1-0124",
+        "silene-v1-0125",
+        "silene-v1-0126",
+        "silene-v1-0127",
+        "silene-v1-0128",
+        "silene-v1-0129",
+        "silene-v1-0130",
+        "silene-v1-0131",
+        "silene-v1-0132",
+        "silene-v1-0133",
+        "silene-v1-0134",
+        "silene-v1-0135",
+        "silene-v1-0136",
+        "silene-v1-0137",
+        "silene-v1-0138",
+        "silene-v1-0139",
+        "silene-v1-0140",
+        "silene-v1-0141",
+        "silene-v1-0142",
+        "silene-v1-0143",
+        "silene-v1-0144",
+        "silene-v1-0145",
+        "silene-v1-0146",
+        "silene-v1-0147",
+        "silene-v1-0148",
+        "silene-v1-0149",
+        "silene-v1-0150",
+        "silene-v1-0151",
+        "silene-v1-0152",
+        "silene-v1-0153",
+        "silene-v1-0154",
+        "silene-v1-0155",
+        "silene-v1-0156",
+        "silene-v1-0157",
+        "silene-v1-0158",
+        "silene-v1-0159",
+        "silene-v1-0160",
+        "silene-v1-0161",
+        "silene-v1-0162",
+        "silene-v1-0163",
+        "silene-v1-0164",
+        "silene-v1-0165",
+        "silene-v1-0166",
+        "silene-v1-0167",
+        "silene-v1-0168",
+        "silene-v1-0169",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b"
+      ]
+    },
+    "oai-list-metadata-formats.xml": {
+      "request": {
+        "verb": "ListMetadataFormats"
+      },
+      "records": []
+    },
+    "oai-list-records-oai_dc-col-a-page1.xml": {
+      "request": {
+        "verb": "ListRecords",
+        "metadataPrefix": "oai_dc",
+        "set": "oai:127.0.0.1:63001:silene_2"
+      },
+      "records": [
+        "silene-v1-col-a",
+        "silene-v1-col-a-s1",
+        "silene-v1-0001",
+        "silene-v1-0002",
+        "silene-v1-0003",
+        "silene-v1-0004",
+        "silene-v1-0005",
+        "silene-v1-0006",
+        "silene-v1-0007",
+        "silene-v1-0008",
+        "silene-v1-0009",
+        "silene-v1-0010",
+        "silene-v1-0011",
+        "silene-v1-0012",
+        "silene-v1-0013",
+        "silene-v1-0014",
+        "silene-v1-0015",
+        "silene-v1-0016",
+        "silene-v1-0017",
+        "silene-v1-0018",
+        "silene-v1-0019",
+        "silene-v1-0025",
+        "silene-v1-0026",
+        "silene-v1-0027",
+        "silene-v1-0028",
+        "silene-v1-0029",
+        "silene-v1-0030",
+        "silene-v1-0031",
+        "silene-v1-0032",
+        "silene-v1-0033",
+        "silene-v1-0034",
+        "silene-v1-0035",
+        "silene-v1-0036",
+        "silene-v1-0037",
+        "silene-v1-0038",
+        "silene-v1-0039",
+        "silene-v1-0040",
+        "silene-v1-0041",
+        "silene-v1-0042",
+        "silene-v1-0043",
+        "silene-v1-0044",
+        "silene-v1-0045",
+        "silene-v1-0046",
+        "silene-v1-0047",
+        "silene-v1-0048",
+        "silene-v1-0049",
+        "silene-v1-0050",
+        "silene-v1-0051",
+        "silene-v1-0052",
+        "silene-v1-0053",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a"
+      ]
+    },
+    "oai-list-records-oai_dc-col-a-page2.xml": {
+      "request": {
+        "verb": "ListRecords",
+        "resumptionToken": "eyJmcm9tIjoiIiwidW50aWwiOiIiLCJjdXJzb3IiOjUwLCJtZXRhZGF0YVByZWZpeCI6Im9haV9kYyIsInNldCI6Im9haToxMjcuMC4wLjE6NjMwMDE6c2lsZW5lXzIifQ=="
+      },
+      "records": [
+        "silene-v1-0054",
+        "silene-v1-0055",
+        "silene-v1-0056",
+        "silene-v1-0057",
+        "silene-v1-0058",
+        "silene-v1-0059",
+        "silene-v1-0060",
+        "silene-v1-0061",
+        "silene-v1-0062",
+        "silene-v1-0063",
+        "silene-v1-0064",
+        "silene-v1-0065",
+        "silene-v1-0066",
+        "silene-v1-0067",
+        "silene-v1-0068",
+        "silene-v1-0069",
+        "silene-v1-0070",
+        "silene-v1-0071",
+        "silene-v1-0072",
+        "silene-v1-0073",
+        "silene-v1-0074",
+        "silene-v1-0075",
+        "silene-v1-0076",
+        "silene-v1-0077",
+        "silene-v1-0078",
+        "silene-v1-0079",
+        "silene-v1-0080",
+        "silene-v1-0081",
+        "silene-v1-0082",
+        "silene-v1-0083",
+        "silene-v1-0084",
+        "silene-v1-0085",
+        "silene-v1-0086",
+        "silene-v1-0087",
+        "silene-v1-0088",
+        "silene-v1-0089",
+        "silene-v1-0090",
+        "silene-v1-0091",
+        "silene-v1-0092",
+        "silene-v1-0093",
+        "silene-v1-0094",
+        "silene-v1-0095",
+        "silene-v1-0096",
+        "silene-v1-0097",
+        "silene-v1-0098",
+        "silene-v1-0099",
+        "silene-v1-0100",
+        "silene-v1-0101",
+        "silene-v1-0102",
+        "silene-v1-0103",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a",
+        "silene-v1-col-a"
+      ],
+      "set": "oai:127.0.0.1:63001:silene_2"
+    },
+    "oai-list-records-oai_dc-col-b-page1.xml": {
+      "request": {
+        "verb": "ListRecords",
+        "metadataPrefix": "oai_dc",
+        "set": "oai:127.0.0.1:63001:silene_3"
+      },
+      "records": [
+        "silene-v1-col-b",
+        "silene-v1-0121",
+        "silene-v1-0122",
+        "silene-v1-0123",
+        "silene-v1-0124",
+        "silene-v1-0125",
+        "silene-v1-0126",
+        "silene-v1-0127",
+        "silene-v1-0128",
+        "silene-v1-0129",
+        "silene-v1-0130",
+        "silene-v1-0131",
+        "silene-v1-0132",
+        "silene-v1-0133",
+        "silene-v1-0134",
+        "silene-v1-0135",
+        "silene-v1-0136",
+        "silene-v1-0137",
+        "silene-v1-0138",
+        "silene-v1-0139",
+        "silene-v1-0140",
+        "silene-v1-0141",
+        "silene-v1-0142",
+        "silene-v1-0143",
+        "silene-v1-0144",
+        "silene-v1-0145",
+        "silene-v1-0146",
+        "silene-v1-0147",
+        "silene-v1-0148",
+        "silene-v1-0149",
+        "silene-v1-0150",
+        "silene-v1-0151",
+        "silene-v1-0152",
+        "silene-v1-0153",
+        "silene-v1-0154",
+        "silene-v1-0155",
+        "silene-v1-0156",
+        "silene-v1-0157",
+        "silene-v1-0158",
+        "silene-v1-0159",
+        "silene-v1-0160",
+        "silene-v1-0161",
+        "silene-v1-0162",
+        "silene-v1-0163",
+        "silene-v1-0164",
+        "silene-v1-0165",
+        "silene-v1-0166",
+        "silene-v1-0167",
+        "silene-v1-0168",
+        "silene-v1-0169",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b",
+        "silene-v1-col-b"
+      ]
+    },
+    "oai-list-sets.xml": {
+      "request": {
+        "verb": "ListSets"
+      },
+      "records": [
+        "silene-v1-col-a",
+        "silene-v1-col-b"
+      ]
+    }
+  }
+}

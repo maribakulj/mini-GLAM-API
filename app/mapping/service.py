@@ -35,7 +35,13 @@ from app.publication.models import FieldUsage
 from app.schemas.record import Record
 
 # The registry entry describing each pulled source kind.
-_REGISTRY_BY_KIND = {"omeka_s": "omeka-s", "oaipmh": "oai-pmh", "sru": "sru", "koha": "koha"}
+_REGISTRY_BY_KIND = {
+    "omeka_s": "omeka-s",
+    "oaipmh": "oai-pmh",
+    "sru": "sru",
+    "koha": "koha",
+    "atom": "atom",
+}
 
 
 def mapping_profile(

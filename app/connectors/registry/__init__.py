@@ -240,6 +240,10 @@ class Signature(BaseModel):
     detector: str
     applies_to: str = "all"
     proves: Literal["structure", "version"] = "structure"
+    # A located probe: this locator reads the answer at ``probe_path`` and
+    # names one path of the same installation, whose answer ``detector``
+    # judges (AtoM's EAD export of a description its OAI-PMH lists, I-43).
+    locate: str | None = None
 
 
 class Visibility(BaseModel):
@@ -285,7 +289,7 @@ class RegistryEntry(BaseModel):
     # The path of the product's own interface under its installation (CON-04):
     # an address typed with it is probed at the installation (Koha's
     # ``/cgi-bin/koha/oai.pl``).
-    interface_path: str | None = Field(default=None, pattern=r"^/[A-Za-z0-9_./-]+$")
+    interface_path: str | None = Field(default=None, pattern=r"^/[A-Za-z0-9_./;-]+$")
     # Versions that leak what the source hides: level D, no fallback (I-42).
     unsafe_ranges: tuple[UnsafeRange, ...] = ()
 
@@ -297,6 +301,8 @@ class RegistryEntry(BaseModel):
             raise ValueError(f"evidence_required names no signature: {missing}")
         if any(s.proves == "version" for s in self.signatures) and not self.evidence_required:
             raise ValueError("a version signature needs evidence_required (I-43)")
+        if any(s.locate and s.proves != "version" for s in self.signatures):
+            raise ValueError("a located probe proves a version only (I-43)")
         for unsafe in self.unsafe_ranges:
             for supported in self.qualification.supported_ranges:
                 if unsafe.overlaps(supported):

@@ -174,6 +174,25 @@ class Repository:
         """Dataset ids the repository holds or held and must not serve now."""
         return set(self.data["identifiers"]) - self.served()
 
+    @property
+    def keeps_deletions(self) -> bool:
+        """Whether the repository lists what it no longer serves (``deletedRecord``).
+
+        AtoM's is ``no``: a record deleted or hidden is simply absent, and
+        withdrawn at a full harvest only (decision I-44).
+        """
+        return self.data.get("deleted_record", "persistent") != "no"
+
+    def identifiers_only(self) -> set[str]:
+        """OAI identifiers listed by ``ListIdentifiers`` and served by no other verb.
+
+        AtoM 2.10.2 checks the anonymous read permission in ``ListRecords``
+        and ``GetRecord`` but not in ``ListIdentifiers``: its
+        non-communicable descriptions appear there, header only. The
+        harness declares them (``identifiers_only``); none is ever served.
+        """
+        return self.identifiers(self.data.get("identifiers_only", []))
+
     def sets_of(self, dataset_id: str) -> set[str]:
         return {spec for spec, ids in self.data["sets"].items() if dataset_id in ids}
 
@@ -630,6 +649,10 @@ def test_the_repository_is_recognised_and_its_answers_are_valid(
     others = {p: v for p, v in found.items() if p != "oai-pmh"}
     if repo.data["software"] == "Koha":
         assert others == {"koha": ("confirmed", repo.data["version"])}, others
+    elif repo.data["software"] == "AtoM":
+        # Since lot L5-g, AtoM at its own path (``/;oai``): ``Identify`` and
+        # the version its EAD export names (I-43).
+        assert others == {"atom": ("confirmed", repo.data["version"])}, others
     else:
         assert others == {}, others
     qual_facts["detection"] = {p: list(v) for p, v in found.items()}
@@ -661,11 +684,18 @@ def test_a_full_harvest_follows_every_token_and_stores_exactly_the_public_record
     # The independent harvester sees the same repository.
     listing = source.list("ListIdentifiers")
     records = source.list("ListRecords")
-    assert listing.by_status() == records.by_status()
+    # Both lists agree, but for the identifiers the harness declares
+    # listed by ListIdentifiers alone (AtoM's non-communicable
+    # descriptions, header only: a fact of AtoM, recorded, and checked
+    # exactly; their metadata is served by no verb).
+    only = repo.identifiers_only()
+    assert set(listing.by_status()) - set(records.by_status()) == only
+    assert {i: v for i, v in listing.by_status().items() if i not in only} == records.by_status()
+    qual_facts["listed_by_list_identifiers_only"] = len(only)
     assert records.pages == len(tokens) + 1
     qual_facts["pages"] = {"ListRecords": records.pages, "ListIdentifiers": listing.pages}
-    served = {h.identifier for h in listing.headers if h.status != "deleted"}
-    deleted = {h.identifier for h in listing.headers if h.status == "deleted"}
+    served = {h.identifier for h in records.headers if h.status != "deleted"}
+    deleted = {h.identifier for h in records.headers if h.status == "deleted"}
     dataset = set(repo.data["identifiers"].values())
     # The dataset's records only are compared: a harness may load others.
     assert served & dataset == repo.identifiers(repo.served())
@@ -799,9 +829,12 @@ def test_incremental_harvests_follow_real_changes(
     changed = source.list(
         "ListIdentifiers", **{"from": t0.strftime(SECOND), "until": t1.strftime(SECOND)}
     )
+    # A repository without deleted records (AtoM, ``deletedRecord=no``)
+    # lists only the modified ones: the others are simply gone.
+    gone_status = {repo.identifier(i): "deleted" for i in hidden + deleted}
     assert changed.by_status() == {
         **{repo.identifier(i): None for i in modified},
-        **{repo.identifier(i): "deleted" for i in hidden + deleted},
+        **(gone_status if repo.keeps_deletions else {}),
     }
     earlier = source.list("ListIdentifiers", until=(t0 - timedelta(seconds=1)).strftime(SECOND))
     everything = source.list("ListIdentifiers")
@@ -821,7 +854,15 @@ def test_incremental_harvests_follow_real_changes(
     qual_facts["incremental_from"] = window[0]["from"]
     qual_facts["incremental_counters"] = dict(job.counters)
     assert job.counters.get("read") == len(modified)
-    assert job.counters.get("deleted") == len(hidden) + len(deleted)
+    if repo.keeps_deletions:
+        assert job.counters.get("deleted") == len(hidden) + len(deleted)
+    else:
+        # Nothing tells an incremental harvest: the records stay until the
+        # next full harvest, which withdraws what is absent (I-44).
+        assert not job.counters.get("deleted")
+        assert {repo.identifier(d) for d in hidden + deleted} <= set(silene.stored())
+        job = silene.synced("full")
+        qual_facts["withdrawn_at_full_harvest"] = len(hidden) + len(deleted)
     after = silene.stored()
     for did in modified:
         title = after[repo.identifier(did)][1].get("title") or ""
@@ -875,10 +916,16 @@ def test_a_record_hidden_before_it_was_served_leaves_no_trace(
     window = source.list("ListIdentifiers", **{"from": first["from"]}).by_status()
     live = sorted(i for i, status in window.items() if status != "deleted")
     qual_facts["never_served_window_live"] = live
-    assert {i for i, status in window.items() if status == "deleted"} >= identifiers
     assert not identifiers & set(live)
     assert job.counters.get("read") == len(live)
-    assert job.counters.get("deleted") == len(window) - len(live)
+    if repo.keeps_deletions:
+        assert {i for i, status in window.items() if status == "deleted"} >= identifiers
+        assert job.counters.get("deleted") == len(window) - len(live)
+    else:
+        # Absent from the window: the next full harvest withdraws them (I-44).
+        assert not identifiers & set(window)
+        assert not job.counters.get("deleted")
+        silene.synced("full")
     assert not identifiers & set(silene.stored())
     assert silene.tombstones() == set()
     dump = silene.dump()

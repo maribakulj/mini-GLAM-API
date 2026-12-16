@@ -160,7 +160,12 @@ def test_koha_is_probed_on_its_own_paths_only() -> None:
     # (Koha answers 200 on ``oai.pl/<anything>``, PATH_INFO).
     assert "/cgi-bin/koha/opac-main.pl" in paths
     identify = [r for r in source.requests if r.url.params.get("verb") == "Identify"]
-    assert identify and all(r.url.path == "/cgi-bin/koha/oai.pl" for r in identify)
+    # Since lot L5-g one Identify also goes to AtoM's own path, ``/;oai`` at
+    # the installation (the AtoM profile's probe, not Koha's): Koha's own
+    # stay on oai.pl, and nothing goes under the address typed.
+    koha_identify = [r for r in identify if r.url.path != "/;oai"]
+    assert [r.url.path for r in identify if r not in koha_identify] == ["/;oai"]
+    assert koha_identify and all(r.url.path == "/cgi-bin/koha/oai.pl" for r in koha_identify)
     assert not any("/cgi-bin/koha/oai.pl/cgi-bin/" in p for p in paths)
 
 

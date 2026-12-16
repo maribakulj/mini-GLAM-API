@@ -69,6 +69,7 @@ SUPPORTED_KINDS: tuple[str, ...] = (
     "omeka_s",
     "sru",
     "koha",
+    "atom",
 )
 
 # Sub-set that supports the OAI-PMH ``Identify`` verb. The admin API
@@ -77,8 +78,9 @@ OAIPMH_KINDS: frozenset[str] = frozenset({"oaipmh", "oaipmh_lido", "oaipmh_marcx
 
 # Sources Silene reads at their address (a job pulls them), as opposed to
 # files uploaded to a source (I-15): OAI-PMH, the Omeka S REST API, one
-# SRU database (lot L5-a) and Koha's OAI-PMH server (lot L5-d).
-PULLED_KINDS: frozenset[str] = OAIPMH_KINDS | {"omeka_s", "sru", "koha"}
+# SRU database (lot L5-a), Koha's OAI-PMH server (lot L5-d) and AtoM's
+# (lot L5-g).
+PULLED_KINDS: frozenset[str] = OAIPMH_KINDS | {"omeka_s", "sru", "koha", "atom"}
 
 # MARC flavors supported by :mod:`app.importers.marc`. Stored on the
 # ``metadata_prefix`` column for MARC kinds.
@@ -131,6 +133,11 @@ def normalize_metadata_prefix(kind: str, raw: str | None) -> str | None:
         from app.sync.sru import check_record_format
 
         return check_record_format(value)
+    if kind == "atom":
+        # AtoM is read in Dublin Core only (EAD is out of V1, D-5).
+        if value and value != "oai_dc":
+            raise ValueError("atom sources are read in oai_dc only")
+        return "oai_dc"
     if kind in {"lido_file", "ead_file", "dc_xml_file", "omeka_s"}:
         if value:
             raise ValueError(f"{kind} sources take no metadata_prefix")

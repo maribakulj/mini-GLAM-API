@@ -103,6 +103,41 @@ def _oai(
     return out[:limit]
 
 
+def _atom(
+    client: httpx.Client,
+    params: dict[str, Any],
+    limit: int,
+    sleep: Callable[[float], None],
+    deadline: float,
+    clock: Callable[[], float],
+) -> list[tuple[str, dict[str, Any]]]:
+    """The first records of an AtoM source, read as its synchronisation reads them.
+
+    The level is assessed first: at D nothing is read (I-42).
+    """
+    from app.sync import atom
+    from app.sync.harvest import harvest_pages
+
+    url = str(params["url"])
+    atom.refuse_unreadable(atom.assess(url, client=client, budget=atom.CHECK_BUDGET))
+    out: list[tuple[str, dict[str, Any]]] = []
+    pages = harvest_pages(
+        client,
+        url,
+        metadata_prefix=atom.PREFIX,
+        set_spec=params.get("set_spec") or None,
+        sleep=sleep,
+        max_seconds=MAX_SECONDS,
+        deadline=deadline,
+        clock=clock,
+    )
+    for count, page in enumerate(pages, start=1):
+        out.extend(page.upserts)
+        if len(out) >= limit or count >= MAX_PAGES:
+            break  # nothing more is requested
+    return out[:limit]
+
+
 def _koha(
     client: httpx.Client,
     params: dict[str, Any],
@@ -243,6 +278,8 @@ def sample_source(
         reader = _sru
     elif kind == "koha":
         reader = _koha
+    elif kind == "atom":
+        reader = _atom
     else:
         raise _unavailable(kind)
     if not params.get("url"):

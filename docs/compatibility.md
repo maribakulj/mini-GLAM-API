@@ -14,7 +14,7 @@ and an unreadable version cannot exclude it (decision I-42).
 
 | Source | Category | Status | Qualified versions | Supported ranges | Refused versions | Interface (modes) | Visibility |
 |---|---|---|---|---|---|---|---|
-| AtoM | application | Not available yet | — | — | — | oai_pmh (mirror) | harvest_scope |
+| AtoM | application | Experimental | — | — | — | oai_pmh (mirror) | harvest_scope |
 | CollectiveAccess | application | Not available yet | — | — | — | rest_json (mirror) | public_api_scope |
 | Koha | application | Qualified in CI | 25.11.11 MARC 21 (2026-12-15)<br>25.11.11 UNIMARC (2026-12-15) | 25.11.05 ≤ v < 25.12 | v < 25.11.05<br>25.12 ≤ v < 26.05<br>unknown version | oai_pmh (mirror) | harvest_scope |
 | Omeka S | application | Qualified in CI | 4.2.1 (2026-12-15)<br>4.1.1 (2026-12-15) | 4.1 ≤ v < 4.3 | — | rest_json (mirror) | public_api_scope |
@@ -31,13 +31,13 @@ and an unreadable version cannot exclude it (decision I-42).
 
 ### AtoM
 
-- **Status:** Not available yet. Target AtoM 2.10.2 (decision D-5); profile written and qualified in lot L5.
-- **Source configuration:** The AtoM OAI-PMH plugin enabled.
-- **Authentication:** Anonymous preferred; never the source's administrator password.
-- **Formats:** OAI-PMH Dublin Core; EAD 2002 optionally
-- **Limits:** Bounded harvest; Retry-After honoured.
-- **Visibility:** harvest_scope — Published descriptions and selected sets; non-communicable archives excluded. Unknown visibility blocks publication.
-- **Synchronisation and deletions:** Incremental where the interface allows it; otherwise full re-extraction.
+- **Status:** Experimental. Lot L5-g: profile written against AtoM 2.10.2 (decision D-5), qualified by tests/qualification/atom in the AtoM job of the qualification workflow; not certified until that job is green.
+- **Source configuration:** The address of an AtoM site, 2.10.2, with arOaiPlugin enabled (Admin, Plugins) and OAI-PMH open without authentication (Admin, Settings, OAI repository: "Require API key authentication" off), read anonymously at /;oai; the EAD export of one public description at the same address proves the version (one request, whose answer holds that description's descendants). The collections are AtoM's OAI sets (its fonds and other collection roots).
+- **Authentication:** Anonymous only; never an AtoM account or API key.
+- **Formats:** OAI-PMH Dublin Core (oai_dc); EAD 2002 out of the V1 qualification
+- **Limits:** Bounded harvest (pages, duration); Retry-After honoured; resumption tokens followed with cycle detection; one GetRecord per absent description before any withdrawal.
+- **Visibility:** harvest_scope — What AtoM's OAI-PMH provider serves anonymously in Dublin Core: published descriptions the anonymous group may read, in every set or the one chosen. Drafts and descriptions whose read permission is denied to the anonymous group (non-communicable archives) are not served, by GetRecord either. AtoM keeps no deleted record (deletedRecord=no): a description deleted or put back in draft is absent, and withdrawn at the next full synchronisation, after AtoM is asked again for it by GetRecord; at most visibility_max_age_hours (24 hours) later (decision I-44). The sets are AtoM's collection roots; the hierarchy below them is not in its Dublin Core and is not kept. Archivist's notes and other elements hidden from the public by AtoM's element visibility are outside its Dublin Core. Unknown visibility blocks publication.
+- **Synchronisation and deletions:** Incremental from the last harvest (OAI-PMH from/until) reads what changed and withdraws nothing: AtoM lists no deletion (deletedRecord=no). A full synchronisation, at least every 24 hours (decisions I-6, I-44), asks AtoM again by GetRecord for each description it did not read: one still served is kept, one AtoM no longer serves (idDoesNotExist) is withdrawn, with a tombstone only if Silene served it (I-7); any other answer stops the run before anything is withdrawn. A description put back in draft is therefore withdrawn within 24 hours.
 - **When not eligible:** falls back to `oai-pmh`.
 
 ### CollectiveAccess

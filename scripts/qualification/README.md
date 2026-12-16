@@ -328,12 +328,158 @@ confirmed, every set published (the set of withdrawn records, empty at
 the source, accepted knowingly), and the public API answering without a
 canary.
 
+## AtoM 2.10.2, with its development compose file (lot L5-f)
+
+```sh
+export SILENE_QUAL_WORKDIR=/tmp/silene-qualification   # never inside the repository
+export SILENE_QUAL_DATASET=/tmp/silene-synthetic-v1.json
+sudo sysctl -w vm.max_map_count=262144                 # Elasticsearch 7
+scripts/qualification/atom/install.sh                  # 15 to 30 minutes
+# instance.env is in the GITHUB_ENV format: "/;oai" is not shell-safe.
+while IFS= read -r line; do export "$line"; done < "$SILENE_QUAL_WORKDIR/atom/instance.env"
+SILENE_QUAL_REPORT=/tmp/qualification-report-atom-preflight.json \
+    pytest -m qualification --no-cov -p no:randomly tests/qualification/atom/test_preflight_atom.py
+python scripts/qualification/atom/record_fixtures.py \
+    --instance-env "$SILENE_QUAL_WORKDIR/atom/instance.env"   # optional, before any change
+# The AtoM profile (lot L5-g); its last tests change descriptions (atom.sh mutate).
+SILENE_QUAL_DESTRUCTIVE=1 SILENE_QUAL_REPORT=/tmp/qualification-report-atom-2.10.2.json \
+    pytest -m qualification --no-cov -p no:randomly tests/qualification/atom
+# The generic OAI-PMH suite (lot L5-c) last, from the state the descriptor says.
+SILENE_QUAL_DESTRUCTIVE=1 SILENE_DISCOVERY_TIMEOUT=10 \
+    SILENE_QUAL_REPORT=/tmp/qualification-report-oai-generic-atom-2.10.2.json \
+    pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic
+scripts/qualification/atom/atom.sh logs                # into $DIR/logs
+scripts/qualification/atom/stop.sh
+```
+
+AtoM is qualified on 2.10.2 (decision D-5) with the development compose
+file of its own repository (`docker-compose.dev.yml`), everything pinned
+in `atom/atom.sh` (I-48, I-49):
+
+- AtoM at tag `v2.10.2` (commit `02a70b8a4b23`, checked after a shallow
+  clone, and `qubitConfiguration::VERSION` declaring `2.10.2`);
+- images by digest, each the image list's, read on 2026-12-16:
+  `php:8.3-fpm-alpine` and `composer:2` (the Dockerfile's `FROM` and
+  `COPY --from`, rewritten to the digests in `Dockerfile.silene`),
+  `nginx`, `percona/percona-server:8.4`, `memcached` and
+  `docker.elastic.co/elasticsearch/elasticsearch-oss:7.10.2`. Docker
+  Hub's are pulled in three attempts, Docker Hub, `mirror.gcr.io` (same
+  digest), Docker Hub; Elastic's from its registry three times. Exit 75
+  (pull rate limit) and 76 (purged digest) are « not run », as for Koha.
+- AtoM's image is built from the repository's Dockerfile (composer and
+  npm as its lock files say); `SILENE_QUAL_ATOM_IMAGE` names one built
+  beforehand on a host whose containers cannot reach the downloads, and
+  `SILENE_QUAL_ATOM_COMPOSE_EXTRA` adds a compose file last on a host
+  that refuses what the compose file asks (memlock for Elasticsearch);
+  the CI uses neither. The job worker and gearmand are not started: the
+  harness runs no job.
+
+One instance at a time on a host: port 63001 (nginx: the site and
+`/;oai`), 63002 (Elasticsearch) and 63003 (MySQL) on the loopback.
+
+- `atom/project.py` projects the dataset without changing its
+  fingerprint: `descriptions.csv` for `csv:import` (legacy id = dataset
+  id, kept in AtoM's keymap), `setup.sql` and `projection.json`. The
+  cases: 215 published descriptions; 15 drafts (publication status
+  draft); 5 non-communicable descriptions (published, read denied to the
+  anonymous group in `acl_permission`); a private fonds in draft with 5
+  descriptions; two published fonds, one with a series, so fonds ›
+  series › item. 80 canaries are placed (titles, scope and content,
+  access points, archivist's notes, notes AtoM keeps out of its Dublin
+  Core); the media canaries are not projected (AtoM's digital objects are
+  outside its OAI-PMH Dublin Core), and the file says so.
+- `atom/install.sh` (`atom.sh install`) runs `atom/container/setup.sh` in
+  the AtoM container: `tools:install`, `tools:atom-plugins add
+  arOaiPlugin`, `csv:import`; then `setup.sql` through MySQL (OAI-PMH
+  without authentication, repository code `silene`, 50 records per
+  page, the anonymous group denied the non-communicable descriptions),
+  the search index and caches rebuilt, PHP restarted. `export_ids.py`
+  maps dataset ids to AtoM's (`atom-ids.json`: object id, OAI local
+  identifier, slug, published), `oai_repository.py` writes the generic
+  suite's descriptor, and `instance.env` lists the variables the tests
+  read (in the `GITHUB_ENV` format).
+- `atom.sh mutate modify|hide|show|delete` (dataset ids on stdin) runs
+  `atom/container/mutate.php` through AtoM's own model (`tools:run`): a
+  title suffix, back to draft, published again, a deletion; then updates
+  the descriptor. It is the harness changing its own instance: Silene
+  only reads AtoM.
+- `atom/record_fixtures.py` writes `tests/fixtures/atom-2.10.2/`: the
+  OAI-PMH answers by set and by case, two errors and the EAD export that
+  proves the version, each answer checked to name only dataset records.
+
+The preflight (`tests/qualification/atom/test_preflight_atom.py`,
+skipped without `SILENE_QUAL_ATOM_OAI_URL`, `QUALIFIES = False`) checks,
+in AtoM's database, that every canary is where the projection put it,
+the OAI settings and the plugin, the permissions denied, the statuses
+and the three levels of description; then `Identify` (`deletedRecord`
+`no`) and the public proof of version.
+
+**The version proof (I-43), the harness's conclusion.** Searched on the
+2.10.2 instance, anonymously: AtoM's OAI-PMH answers (`Identify`,
+`ListMetadataFormats`, `ListSets`, records, errors) name no version, nor
+do the public pages, their assets (no version suffix) or the static
+files (`package.json` says `0.0.0`). The EAD 2002 export of a public
+description (`/<slug>;ead?sf_format=xml`, open to anonymous users like
+the description itself) does: `<eadheader><profiledesc><creation>Generated
+by Access to Memory (AtoM) 2.10.2 <date …>`, written from
+`qubitConfiguration::VERSION`. It is a proof of the same origin as
+`Identify` on `/;oai`, which proves the structure; the two together
+confirm AtoM 2.10.2 (`detect` on the site's address: two waves of
+probes, under a second on the instance). The export holds the description's
+subtree: detection asks it for the last record of the first
+`ListRecords` page that is not a collection root (an item, about 0.1 s;
+a series of 55 items took 2 s on the instance). An AtoM whose OAI-PMH
+is open but whose EAD export is refused (a theme, a proxy) is
+`probable`: profile C, generic B.
+
+What AtoM 2.10.2 serves over OAI-PMH, recorded by the suites as facts:
+
+- `ListRecords` and `GetRecord` serve published descriptions the
+  anonymous group may read; drafts, the private fonds and its
+  descriptions, and the non-communicable descriptions answer
+  `idDoesNotExist`;
+- `ListIdentifiers` checks no permission: it lists the non-communicable
+  descriptions' identifiers, datestamps and sets (no metadata);
+- `deletedRecord` is `no`: a description deleted or put back in draft is
+  absent from every list, its datestamp moved; one published again is
+  listed with a new datestamp; changing a child does not change its
+  parent's datestamp;
+- sets are the published collection roots (`oai:<host>:<code>_<id>`);
+  the Dublin Core names no parent (`dc:relation` names the repository);
+  the first `dc:identifier` is the description's address;
+- departures from the OAI-PMH schema (the descriptor's
+  `xsd_deviations`): `xsi:type="dcterms:ISO639-3"` on `dc:language`
+  with the `dcterms` prefix undeclared, a `cursor` attribute on the
+  `<request>` of resumed lists, empty `<responseDate>` and `<request>`
+  in error answers, and `repositoryIdentifier` an IP address on a
+  loopback instance (`127.0.0.1`), which the identifier pattern refuses.
+
+## The AtoM profile's suite (lot L5-g)
+
+`tests/qualification/atom/test_qualification_atom.py` (skipped without
+`SILENE_QUAL_ATOM_OAI_URL` and `SILENE_QUAL_OAI_REPOSITORY`) qualifies
+the AtoM profile on the instance: detection `confirmed` at the installed
+version from the site's and `/;oai`'s addresses with the two proofs, the
+profile's level (C while experimental, A once certified on this line)
+and the generic fallback's (B); a full synchronisation of an `atom`
+source (Dublin Core, every set, `oai-dc-v1`) storing exactly what AtoM
+serves, in its sets, with the dataset's titles and no parent, no
+`GetRecord` when nothing is absent; every withheld description (draft,
+non-communicable, private fonds) absent by direct `GetRecord`; the
+canary crawl of every public surface; a description Silene serves and
+AtoM's lists skip (a recorder drops it) asked again by `GetRecord` and
+kept, and a `GetRecord` error failing the run with nothing withdrawn.
+With `SILENE_QUAL_DESTRUCTIVE=1`, last: a published description put back
+in draft (`mutate hide`) kept by the incremental, withdrawn by the next
+full synchronisation after `GetRecord`, a tombstone kept, served again
+once published (`mutate show`); a deletion withdrawn (TST-16).
+
 ## The generic OAI-PMH suite (lot L5-c)
 
 `tests/qualification/oai_generic` qualifies Silene's generic OAI-PMH
 connector against any real repository a harness describes in a JSON
 descriptor named by `SILENE_QUAL_OAI_REPOSITORY` (decision I-48: Koha
-here; AtoM and CollectiveAccess's provider later). `koha.sh install`
+and AtoM here; CollectiveAccess's provider later). `koha.sh install`
 writes it (`koha/oai_repository.py`, `$DIR/oai-repository.json`): the
 base URL, the OAI identifier of every dataset record and whether it is
 public, hidden or deleted, the sets, the titles, every canary, the plain

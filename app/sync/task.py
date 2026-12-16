@@ -12,15 +12,17 @@ A source record goes through, before anything is stored (SEC-04, I-6):
 
 Modes (SYN-04, SYN-06, I-8):
 
-* ``full`` (OAI, Koha, Omeka S, SRU) and ``replace`` (file) build a new
+* ``full`` (OAI, Koha, AtoM, Omeka S, SRU) and ``replace`` (file) build a new
   generation, activated when complete: what it no longer holds is deleted
   (tombstoned if served). An Omeka S run first asks again, by id, for each
   published record it did not read: one still public joins the generation
   (a page shifted while read skipped it), so absence alone withdraws
   nothing. An SRU run withdraws by difference once the count it read
   equals the server's, after the same by-id check when the operator chose
-  an exact identifier index (I-40);
-* ``incremental`` (OAI, Koha) and ``upsert`` (file) write in place on the active
+  an exact identifier index (I-40). An AtoM run likewise asks again, by
+  ``GetRecord``, for each description it did not read (AtoM lists no
+  deletion, I-44);
+* ``incremental`` (OAI, Koha, AtoM) and ``upsert`` (file) write in place on the active
   generation: what the source does not list is kept; a ``status="deleted"``
   record, or one now out of the published scope, is deleted (I-7).
 
@@ -378,6 +380,63 @@ class MirrorSyncTask:
                     {"token": page.token, "from": from_, "started": started, "prefix": prefix},
                 )
 
+    def _atom_pages(self, gen: Generation, resume: dict[str, Any]) -> Iterator[_Page]:
+        """AtoM's published descriptions through its OAI-PMH provider (lot L5-g).
+
+        A run that starts (not one that resumes) assesses AtoM's level
+        first: D stops it before anything is read (I-42). The records are
+        read in ``oai_dc``, every set. AtoM lists no deletion
+        (``deletedRecord=no``): a full run then asks again, by
+        ``GetRecord``, for each description the active generation serves
+        and the run did not read (:func:`app.sync.atom.still_served`);
+        one still served joins the new generation, the others are
+        confirmed withdrawals. An incremental run withdraws nothing.
+        """
+        from app.sync import atom
+
+        params = self.params
+        config = self.config()
+        url = str(params["url"])
+        kwargs: dict[str, Any] = {}
+        if self.sleep is not None:
+            kwargs["sleep"] = self.sleep
+        with self.client_factory() as client:
+            if not resume:
+                atom.refuse_unreadable(atom.assess(url, client=client, budget=atom.CHECK_BUDGET))
+            started = resume.get("started")
+            if not resume.get("check"):
+                from_ = resume.get("from")
+                if self.mode == "incremental" and not resume:
+                    previous = self._last_harvest(gen)
+                    if previous:
+                        from app.importers.oaipmh import identify
+
+                        granularity = identify(url, client=client).get("granularity", "")
+                        from_ = incremental_from(
+                            previous, granularity, config.mirror.overlap_seconds
+                        )
+                for page in harvest_pages(
+                    client,
+                    url,
+                    metadata_prefix=atom.PREFIX,
+                    set_spec=params.get("set_spec") or None,
+                    from_=from_,
+                    token=resume.get("token"),
+                    **kwargs,
+                ):
+                    started = started or page.response_date
+                    yield _Page(
+                        page.upserts,
+                        page.deletions,
+                        {"token": page.token, "from": from_, "started": started},
+                    )
+            if self.mode != "full":
+                return
+            # Every page is written: what the run did not read is known.
+            absent = self._absent_from(gen)
+            for found in atom.still_served(client, url, absent, **kwargs):
+                yield _Page(found, [], {"check": True, "started": started})
+
     def _check_oai_source(self, resume: dict[str, Any]) -> None:
         """A generic OAI-PMH source recognised as a refused Koha is not read (I-42).
 
@@ -608,6 +667,8 @@ class MirrorSyncTask:
             pages = self._sru_pages(gen, resume)
         elif self.params.get("connector") == "koha":
             pages = self._koha_pages(gen, resume)
+        elif self.params.get("connector") == "atom":
+            pages = self._atom_pages(gen, resume)
         else:
             self._check_oai_source(resume)
             pages = self._oai_pages(gen, resume)

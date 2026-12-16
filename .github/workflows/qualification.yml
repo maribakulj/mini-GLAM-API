@@ -15,6 +15,10 @@ name: Qualification
 # Each Koha job runs the Koha profile's suite and the simple assistant in a
 # browser (lot L5-d), the SRU sentinel (lot L5-e, I-41) and the generic
 # OAI-PMH suite on Koha's repository (lot L5-c, I-48).
+# AtoM 2.10.2 (lots L5-f, L5-g) runs with its repository's development
+# compose file at the tag: images by digest, the tag's commit pinned in
+# scripts/qualification/atom/atom.sh. Its job runs the harness's preflight,
+# the AtoM profile's suite and the generic OAI-PMH suite on its repository.
 
 on:
   pull_request:
@@ -350,3 +354,121 @@ jobs:
       - name: Stop Koha
         if: always()
         run: scripts/qualification/koha/stop.sh "${{ matrix.flavour }}"
+
+  # Lots L5-f and L5-g (D-5; I-43, I-44, I-48, I-49): AtoM 2.10.2 from its
+  # repository's development compose file at the tag, images by digest,
+  # populated with the AtoM projection of silene-synthetic-v1 by CSV. Two
+  # attempts at most count (pull limits and purged digests excluded, I-48).
+  atom:
+    name: AtoM 2.10.2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Whether the secret exists, never its value (I-49: a login only then).
+      HAS_DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Paths
+        run: |
+          {
+            echo "SILENE_QUAL_WORKDIR=$RUNNER_TEMP/silene-qualification"
+            echo "SILENE_QUAL_DATASET=$RUNNER_TEMP/silene-synthetic-v1.json"
+            echo "SILENE_QUAL_REPORT=$RUNNER_TEMP/qualification-report-atom-2.10.2.json"
+            echo "SILENE_QUAL_ATOM_FIXTURES=$RUNNER_TEMP/atom-fixtures"
+          } >> "$GITHUB_ENV"
+
+      # Read-only Docker Hub token, only if a maintainer created one after a
+      # pull rate limit was seen (I-49); skipped otherwise.
+      - name: Docker Hub login
+        if: env.HAS_DOCKERHUB_TOKEN == 'true'
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install project (dev extras)
+        run: |
+          python -m pip install --upgrade pip
+          ./scripts/lock-constraints.sh > constraints.txt
+          python -m pip install -c constraints.txt -e ".[dev]"
+
+      - name: Generate silene-synthetic-v1
+        run: python scripts/qualification/make_dataset.py --seed 20261214 --out "$SILENE_QUAL_DATASET"
+
+      # Elasticsearch 7 needs vm.max_map_count of 262144 at least; the
+      # runner's sudo has no password (atom.sh checks it as well).
+      - name: Raise vm.max_map_count
+        run: sudo sysctl -w vm.max_map_count=262144
+
+      # Exit 75 or 76: not run (pull rate limit, purged digest); the report
+      # says so and no version is recorded (I-48, I-49).
+      - name: Start and populate AtoM 2.10.2
+        run: |
+          scripts/qualification/atom/install.sh
+          cat "$SILENE_QUAL_WORKDIR/atom/instance.env" >> "$GITHUB_ENV"
+
+      # The harness's checks, on the instance as installed: every canary in
+      # AtoM's database, the settings, the permissions, the hierarchy, and
+      # the public proof of version (I-43). They qualify nothing.
+      - name: Preflight (every canary in AtoM's database)
+        run: >-
+          SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-atom-preflight.json"
+          pytest -m qualification --no-cov -p no:randomly
+          tests/qualification/atom/test_preflight_atom.py
+
+      - name: Record fixtures (dataset records only)
+        run: |
+          python scripts/qualification/atom/record_fixtures.py \
+            --instance-env "$SILENE_QUAL_ATOM_DIR/instance.env" --out "$SILENE_QUAL_ATOM_FIXTURES"
+
+      # Lot L5-g: the AtoM profile's suite (the job's report). Its changes go
+      # through atom.sh mutate, which keeps the descriptor current for the
+      # generic suite after it.
+      - name: AtoM profile (tests/qualification/atom)
+        env:
+          SILENE_QUAL_DESTRUCTIVE: "1"
+        run: pytest -m qualification --no-cov -p no:randomly tests/qualification/atom
+
+      # Lot L5-c (I-48): the generic OAI-PMH suite on AtoM's repository, its
+      # own report, last, from the state the AtoM suite left (the descriptor
+      # says it). Detection with the per-request limit extended to 10 s, as
+      # for Koha (CON-03: extensible on user action).
+      - name: Generic OAI-PMH suite (tests/qualification/oai_generic)
+        env:
+          SILENE_QUAL_DESTRUCTIVE: "1"
+          SILENE_DISCOVERY_TIMEOUT: "10"
+        run: >-
+          SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-oai-generic-atom-2.10.2.json"
+          pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic
+
+      - name: Collect logs
+        if: always()
+        run: scripts/qualification/atom/atom.sh logs
+
+      - name: Upload the report, logs and fixtures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: qualification-atom-2.10.2
+          path: |
+            ${{ runner.temp }}/qualification-report-atom-2.10.2.json
+            ${{ runner.temp }}/qualification-report-atom-preflight.json
+            ${{ runner.temp }}/qualification-report-oai-generic-atom-2.10.2.json
+            ${{ runner.temp }}/atom-fixtures
+            ${{ runner.temp }}/silene-qualification/atom/oai-repository.json
+            ${{ runner.temp }}/silene-qualification/atom/logs
+            ${{ runner.temp }}/silene-qualification/atom/atom-ids.json
+            ${{ runner.temp }}/silene-qualification/atom/share/projection.json
+            ${{ runner.temp }}/silene-qualification/atom/images.env
+          if-no-files-found: ignore
+
+      - name: Stop AtoM
+        if: always()
+        run: scripts/qualification/atom/stop.sh

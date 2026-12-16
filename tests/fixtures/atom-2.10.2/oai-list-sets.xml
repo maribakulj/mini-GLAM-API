@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
+  <responseDate>2026-12-16T09:59:25Z</responseDate>
+  <request verb="ListSets">http://127.0.0.1:63001/;oai</request>
+  <ListSets>
+            <set>
+           <setSpec>oai:127.0.0.1:63001:silene_2</setSpec>
+           <setName>Fonds synthétique Aubépine</setName>
+        </set>
+            <set>
+           <setSpec>oai:127.0.0.1:63001:silene_3</setSpec>
+           <setName>Fonds synthétique Bruyère</setName>
+        </set>
+          </ListSets>
+</OAI-PMH>

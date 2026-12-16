@@ -51,7 +51,8 @@ class CreateImportSourceRequest(_StrictModel):
     # ``url`` is the OAI-PMH base URL of the oaipmh_* kinds, the
     # installation URL of an Omeka S (its REST API is read anonymously),
     # the address of one SRU database (its path names the database), a
-    # Koha OPAC or its OAI-PMH server (``/cgi-bin/koha/oai.pl``); a
+    # Koha OPAC or its OAI-PMH server (``/cgi-bin/koha/oai.pl``), an AtoM
+    # site or its OAI-PMH provider (``/;oai``); a
     # ``*_file`` source needs none: its file is uploaded (decision I-15).
     kind: Literal[
         "oaipmh",
@@ -67,6 +68,7 @@ class CreateImportSourceRequest(_StrictModel):
         "omeka_s",
         "sru",
         "koha",
+        "atom",
     ] = "oaipmh"
     url: str | None = Field(default=None, min_length=1, max_length=2048)
     # For OAI-PMH kinds this is the metadataPrefix; for MARC kinds the
@@ -104,6 +106,13 @@ class CreateImportSourceRequest(_StrictModel):
 
             try:
                 self.url = oai_url(self.url)
+            except AppError as exc:
+                raise ValueError(exc.message) from None
+        if self.kind == "atom" and self.url:
+            from app.sync.atom import oai_url as atom_oai_url
+
+            try:
+                self.url = atom_oai_url(self.url)
             except AppError as exc:
                 raise ValueError(exc.message) from None
         if self.kind == "sru" and self.url:
@@ -309,6 +318,9 @@ def pull_params(src: Any) -> dict[str, Any]:
             "marc_flavor": src.metadata_prefix,
             "include_items": False,
         }
+    if src.kind == "atom":
+        # Dublin Core, every set or the one chosen (lot L5-g).
+        return {"url": src.url, "connector": "atom", "set_spec": src.set_spec or None}
     if src.kind == "sru":
         return {
             "url": src.url,

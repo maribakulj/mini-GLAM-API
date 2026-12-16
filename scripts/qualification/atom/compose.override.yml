@@ -1,0 +1,55 @@
+# Lot L5-f: AtoM's docker/docker-compose.dev.yml at tag v2.10.2, overridden
+# by the AtoM harness (atom.sh install). Images by digest, pulled
+# beforehand by `atom.sh pull` (I-49); AtoM's own image built from the
+# repository's Dockerfile with the same digests (Dockerfile.silene).
+#
+# What changes, and why:
+# * the checkout is no longer bind-mounted into atom and nginx: the built
+#   image's /atom/src goes to the volume atom_src, which nginx reads (it
+#   starts after atom, so the volume holds the image's files);
+# * development mode and Xdebug off (the compose file's defaults are for a
+#   developer's machine: a debugger waiting at every request);
+# * PHP's time zone is MySQL's (UTC): AtoM writes updated_at from both
+#   (OAI-PMH datestamps and the from/until windows depend on it);
+# * the projection of the dataset under /silene, read only.
+# The job worker and gearmand are not started (the harness runs no job:
+# csv:import is synchronous).
+volumes:
+  atom_src:
+
+services:
+  atom:
+    image: ${SILENE_ATOM_IMAGE:?built by atom.sh install}
+    pull_policy: never
+    environment:
+      - ATOM_DEVELOPMENT_MODE=off
+      - ATOM_PHP_DATE_TIMEZONE=UTC
+      - NODE_ENV=production
+    volumes:
+      - atom_src:/atom/src:rw
+      - ${SILENE_ATOM_SHARE:?}/xdebug-off.ini:/usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini:ro
+      - ${SILENE_ATOM_SHARE:?}:/silene:ro
+    depends_on:
+      - percona
+      - elasticsearch
+      - memcached
+
+  nginx:
+    image: ${SILENE_NGINX_IMAGE:?pulled by atom.sh pull}
+    pull_policy: never
+    volumes:
+      - atom_src:/atom/src:ro
+    depends_on:
+      - atom
+
+  elasticsearch:
+    image: ${SILENE_ES_IMAGE:?pulled by atom.sh pull}
+    pull_policy: never
+
+  percona:
+    image: ${SILENE_PERCONA_IMAGE:?pulled by atom.sh pull}
+    pull_policy: never
+
+  memcached:
+    image: ${SILENE_MEMCACHED_IMAGE:?pulled by atom.sh pull}
+    pull_policy: never

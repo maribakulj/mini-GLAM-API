@@ -38,10 +38,17 @@ what is *still* deliberately deferred.
   `include_items`) and the format choice (`choose_prefix`, `409
   koha_items_unavailable`) are ready; the source setting, its
   confirmation screen and an item mapping are not.
+- TODO: AtoM beyond Dublin Core (lot L5-g, decision D-5). The AtoM
+  profile reads `oai_dc` only: EAD 2002 over OAI-PMH (`oai_ead`, the
+  hierarchy below a collection root, which AtoM's Dublin Core does not
+  carry) and digital objects are outside the V1 qualification. The
+  simple assistant reads an AtoM site as a generic OAI-PMH repository
+  (level B); an AtoM path in the assistant (the profile, its sets
+  chosen as collections) waits until after V1.
 - TODO: Generic OAI-PMH beyond Dublin Core (lot L5-c, decision I-48).
   The generic connector is qualified on `oai_dc` with the `oai-dc-v1`
   profile; the MARCXML, LIDO and EAD kinds over OAI-PMH use the same
   harvester but are not qualified on a real repository, and the suite
   checks only the OAI-PMH envelope of a MARC answer (no MARC21slim
-  schema in `tests/fixtures/xsd`). AtoM and CollectiveAccess jobs (lots
-  L5-f, L5-h) are to run the same suite and add their lines.
+  schema in `tests/fixtures/xsd`). The AtoM job (lot L5-f) runs the same
+  suite; the CollectiveAccess job (lot L5-h) is to run it and add its line.

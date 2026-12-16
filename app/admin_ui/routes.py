@@ -828,6 +828,7 @@ _ALLOWED_KINDS = {
     "omeka_s",
     "sru",
     "koha",
+    "atom",
 }
 _MARC_FLAVORS = {"marc21", "unimarc"}
 _ALLOWED_SCHEDULES = {"hourly", "6h", "daily", "weekly"}
@@ -877,7 +878,9 @@ async def imports_add(request: Request) -> Response:
     set_spec = (data.get("set_spec") or "").strip() or None
     schema_profile = (data.get("schema_profile") or "library").strip()
 
-    if not label or ((kind.startswith("oaipmh") or kind in {"omeka_s", "sru", "koha"}) and not url):
+    if not label or (
+        (kind.startswith("oaipmh") or kind in {"omeka_s", "sru", "koha", "atom"}) and not url
+    ):
         # A file source needs no path: its file is uploaded (I-15).
         return _render_imports(
             request, error=_text_error(request, "imports.error.label"), status_code=400
@@ -898,6 +901,13 @@ async def imports_add(request: Request) -> Response:
 
         try:
             url = oai_url(url)
+        except AppError as exc:
+            return _render_imports(request, error=_error(request, exc), status_code=400)
+    if kind == "atom":
+        from app.sync.atom import oai_url as atom_oai_url
+
+        try:
+            url = atom_oai_url(url)
         except AppError as exc:
             return _render_imports(request, error=_error(request, exc), status_code=400)
     if kind == "sru":
@@ -934,6 +944,9 @@ async def imports_add(request: Request) -> Response:
         metadata_prefix = flavor_hint
     elif kind == "oaipmh_ead":
         metadata_prefix = "ead"
+    elif kind == "atom":
+        # AtoM is read in Dublin Core only (lot L5-g; EAD outside V1).
+        metadata_prefix = "oai_dc"
     elif kind == "sru":
         metadata_prefix = (data.get("sru_format") or "").strip()
         if metadata_prefix not in {"dc", "marc21", "unimarc"}:

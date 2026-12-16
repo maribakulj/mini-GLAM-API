@@ -172,6 +172,7 @@ EN: dict[str, str] = {
     "imports.kind.omeka_s": "Omeka S — public API (address of the site)",
     "imports.kind.sru": "SRU 1.1 / 1.2 — one database (expert, mirror)",
     "imports.kind.koha": "Koha 25.11 — OAI-PMH, MARCXML (address of the OPAC; MARC flavour)",
+    "imports.kind.atom": "AtoM 2.10 — OAI-PMH, Dublin Core (address of the site)",
     "imports.add.sru": "SRU source (SRU kind only)",
     "imports.add.sru_help": (
         "The address is that of one database: http://server:port/database. Silene reads "
@@ -555,6 +556,7 @@ FR: dict[str, str] = {
     "imports.kind.omeka_s": "Omeka S — API publique (adresse du site)",
     "imports.kind.sru": "SRU 1.1 / 1.2 — une base (expert, miroir)",
     "imports.kind.koha": "Koha 25.11 — OAI-PMH, MARCXML (adresse de l'OPAC ; variante MARC)",
+    "imports.kind.atom": "AtoM 2.10 — OAI-PMH, Dublin Core (adresse du site)",
     "imports.add.sru": "Source SRU (type SRU seulement)",
     "imports.add.sru_help": (
         "L'adresse est celle d'une base : http://serveur:port/base. Silene lit l'explain du "
