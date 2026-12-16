@@ -549,7 +549,7 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
   - Spec : §2.2 (« SRU si activé et approprié »), §2.1 (D : visibilité impossible à déterminer), TST-04.
   - Acceptation : le test négatif passe ; Silene ne reconnaissant pas Koha derrière une URL SRU (TST-03), c'est l'acquittement SRU générique qui nomme le cas et renvoie à l'OAI-PMH, et la fiche d'assistance Koha (INS-13) explique comment activer l'OAI-PMH (I-41).
   - Preuve CI : étape du job Koha.
-- [ ] **L5-f** Harnais AtoM 2.10.2, en deux tentatives au plus (D-5). Décisions : I-43, I-48, I-49.
+- [x] **L5-f** (5a42091, e637ccf) Harnais AtoM 2.10.2, en deux tentatives au plus (D-5). Décisions : I-43, I-48, I-49.
   - Compose de développement au tag, images tierces épinglées par digest, `vm.max_map_count` relevé.
   - `arOaiPlugin` activé et OAI anonyme posés en SQL.
   - Projection AtoM du jeu importée par CSV : brouillons canaris, description non communicable, fonds privé, hiérarchie.
@@ -560,7 +560,7 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
   - Acceptation : instance peuplée en CI, contrôle préalable des canaris dans AtoM.
   - Preuve CI : job `AtoM 2.10.2`, `timeout-minutes: 60`.
   - **BLOQUÉ (humain)** après deux échecs (limites de tirage exclues, I-48) : une instance AtoM. Effet : générique B (L5-c), profil C.
-- [ ] **L5-g** Profil AtoM (OAI-PMH Dublin Core ; EAD hors qualification V1, D-5). Décisions : I-43, I-44.
+- [x] **L5-g** (5a42091, e637ccf) Profil AtoM (OAI-PMH Dublin Core ; EAD hors qualification V1, D-5). Décisions : I-43, I-44.
   - Signature `Identify` sur `/;oai` et preuve de version (I-43).
   - Sets choisis comme collections.
   - Retrait par absence (`deletedRecord=no`) avec redemande `GetRecord` des absents avant tout retrait.
