@@ -28,6 +28,11 @@ name: Qualification
 # on forge.sigb.net (SHA-256 pinned in scripts/qualification/pmb/pmb.sh) on
 # PHP 8.3 and the mariadb:11.4 service, behind `php -S`: no Docker image.
 # Its job runs the generic OAI-PMH suite on PMB's outgoing OAI connector.
+# Every `pytest -m qualification` step is followed by
+# scripts/qualification/check_report.py on the report it wrote: pytest exits
+# 0 when every test skips (an instance's URL missing), so a step is green
+# only when its report qualifies and nothing was skipped (--harness for the
+# preflights and the SRU sentinel, which qualify nothing by design).
 
 on:
   pull_request:
@@ -149,11 +154,17 @@ jobs:
           pytest -m "browser and qualification" --no-cov -p no:randomly
           tests/browser/test_l6f_qualification_omeka.py
 
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$SILENE_QUAL_REPORT"
+
       - name: Qualification tests
         env:
           # The instance is thrown away: TST-16 may delete items at the source.
           SILENE_QUAL_DESTRUCTIVE: "1"
         run: pytest -m qualification --no-cov -p no:randomly tests/qualification/omeka_s
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$SILENE_QUAL_REPORT"
 
       - name: Upload the report
         if: always()
@@ -214,6 +225,9 @@ jobs:
 
       - name: Qualification tests
         run: pytest -m qualification --no-cov -p no:randomly tests/qualification/sru_zebra
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$SILENE_QUAL_REPORT"
 
       - name: Stop the SRU server
         if: always()
@@ -294,6 +308,9 @@ jobs:
           tests/qualification/koha/test_preflight_koha.py
           tests/qualification/koha/test_sru_sentinel_koha.py
 
+      - name: Check the report (harness checks all passed)
+        run: python scripts/qualification/check_report.py --harness "$RUNNER_TEMP/qualification-report-koha-preflight-${{ matrix.flavour }}.json"
+
       - name: Record fixtures (dataset records only)
         run: |
           python scripts/qualification/koha/record_fixtures.py \
@@ -312,6 +329,9 @@ jobs:
           pytest -m "browser and qualification" --no-cov -p no:randomly
           tests/browser/test_l5d_qualification_koha.py
 
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$SILENE_QUAL_REPORT"
+
       # Lot L5-d: the Koha profile's suite (the job's report), in one session
       # with the preflight, before its changes, and the sentinel, which reads
       # records it does not change. Its changes go through koha.sh mutate,
@@ -320,6 +340,9 @@ jobs:
         env:
           SILENE_QUAL_DESTRUCTIVE: "1"
         run: pytest -m qualification --no-cov -p no:randomly tests/qualification/koha
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$SILENE_QUAL_REPORT"
 
       # Lot L5-c (I-48): the generic OAI-PMH suite on Koha's repository, its
       # own report. Last: its incremental tests change records at the source
@@ -337,6 +360,9 @@ jobs:
         run: >-
           SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-oai-generic-koha-25.11.11-${{ matrix.flavour }}.json"
           pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$RUNNER_TEMP/qualification-report-oai-generic-koha-25.11.11-${{ matrix.flavour }}.json"
 
       - name: Collect logs
         if: always()
@@ -432,6 +458,9 @@ jobs:
           pytest -m qualification --no-cov -p no:randomly
           tests/qualification/atom/test_preflight_atom.py
 
+      - name: Check the report (harness checks all passed)
+        run: python scripts/qualification/check_report.py --harness "$RUNNER_TEMP/qualification-report-atom-preflight.json"
+
       - name: Record fixtures (dataset records only)
         run: |
           python scripts/qualification/atom/record_fixtures.py \
@@ -445,6 +474,9 @@ jobs:
           SILENE_QUAL_DESTRUCTIVE: "1"
         run: pytest -m qualification --no-cov -p no:randomly tests/qualification/atom
 
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$SILENE_QUAL_REPORT"
+
       # Lot L5-c (I-48): the generic OAI-PMH suite on AtoM's repository, its
       # own report, last, from the state the AtoM suite left (the descriptor
       # says it). Detection with the per-request limit extended to 10 s, as
@@ -456,6 +488,9 @@ jobs:
         run: >-
           SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-oai-generic-atom-2.10.2.json"
           pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$RUNNER_TEMP/qualification-report-oai-generic-atom-2.10.2.json"
 
       - name: Collect logs
         if: always()
@@ -561,6 +596,9 @@ jobs:
           pytest -m qualification --no-cov -p no:randomly
           tests/qualification/collectiveaccess/test_preflight_collectiveaccess.py
 
+      - name: Check the report (harness checks all passed)
+        run: python scripts/qualification/check_report.py --harness "$RUNNER_TEMP/qualification-report-collectiveaccess-preflight.json"
+
       - name: Record fixtures (dataset records only)
         run: |
           python scripts/qualification/collectiveaccess/record_fixtures.py \
@@ -574,6 +612,9 @@ jobs:
           SILENE_QUAL_DESTRUCTIVE: "1"
         run: pytest -m qualification --no-cov -p no:randomly tests/qualification/collectiveaccess
 
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$SILENE_QUAL_REPORT"
+
       # Lot L5-c (I-48): the generic OAI-PMH suite on CollectiveAccess's
       # provider, its own report, last, from the state the profile's suite
       # left (the descriptor says it, and declares the provider's two
@@ -585,6 +626,9 @@ jobs:
         run: >-
           SILENE_QUAL_REPORT="$RUNNER_TEMP/qualification-report-oai-generic-collectiveaccess-2.0.12.json"
           pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$RUNNER_TEMP/qualification-report-oai-generic-collectiveaccess-2.0.12.json"
 
       - name: Collect logs
         if: always()
@@ -712,6 +756,9 @@ jobs:
           SILENE_QUAL_DESTRUCTIVE: "1"
           SILENE_DISCOVERY_TIMEOUT: "10"
         run: pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic
+
+      - name: Check the report (it qualifies)
+        run: python scripts/qualification/check_report.py "$SILENE_QUAL_REPORT"
 
       - name: Collect logs
         if: always()

@@ -98,6 +98,19 @@ fingerprints, each test's outcome, facts (counts, pages, duration),
 The workflow runs TST-16 (its instance is thrown away) and uploads the
 report as an artifact.
 
+`pytest` exits 0 when every test is skipped (an instance's URL missing):
+such a step would be green and qualify nothing. So each `pytest -m
+qualification` step of the workflow is followed by
+`check_report.py REPORT`, which fails unless the report says
+`"qualified": true` and every test passed (in CI nothing is skipped: a
+destructive test skipped is a TST-16 not proven). A harness step
+(preflight, Koha's SRU sentinel: `QUALIFIES = False`, `qualified: false`
+by design) is checked with `--harness`: every test passed, every one a
+harness check. Checking the report rather than failing on a missing URL
+when `CI` is set keeps the unit CI's browser job, which collects the
+qualification browser tests without an instance, as it is, and catches
+any other cause of an all-skipped step.
+
 Omeka S 4.1.1 answers `500` to `DELETE /api/items/{id}` for an item with
 media although the item is deleted (a Doctrine error while rendering the
 answer): the harness checks the deletion with a keyed `GET` (`404`).

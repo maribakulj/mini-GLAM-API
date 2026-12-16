@@ -14,6 +14,7 @@ The fixes of one profile are tested with it (``test_v1_l5a_sru.py``,
 from __future__ import annotations
 
 import html
+import re
 import time
 from pathlib import Path
 
@@ -108,3 +109,122 @@ def test_a_cut_page_is_read_safely() -> None:
         assert time.monotonic() - started < 2.0
     # Cut short, as the probe's body cap leaves it: what is whole is read.
     assert 0 < len(detection._complete_records(page.encode()[: len(page) // 2])) < 50
+
+
+# ---------------------------------------------------------------------------
+# A qualification step that qualified nothing is red (finding 4)
+# ---------------------------------------------------------------------------
+
+WORKFLOW = ROOT / ".github" / "workflows" / "qualification.yml"
+CHECK = ROOT / "scripts" / "qualification" / "check_report.py"
+# Modules that check a harness only (``QUALIFIES = False``).
+HARNESS_MODULES = (
+    "test_preflight_koha.py",
+    "test_sru_sentinel_koha.py",
+    "test_preflight_atom.py",
+    "test_preflight_collectiveaccess.py",
+)
+
+
+def _report(tmp: Path, results: dict[str, str], **extra: object) -> Path:
+    import json
+
+    harness = sorted(n for n in results if any(m in n for m in HARNESS_MODULES))
+    qualifying = [o for n, o in results.items() if n not in harness]
+    report = {
+        "profile": "koha",
+        "results": results,
+        "harness_checks": harness,
+        "qualified": bool(results)
+        and all(o in {"passed", "skipped"} for o in results.values())
+        and qualifying.count("passed") > 0,
+        **extra,
+    }
+    path = tmp / "report.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    return path
+
+
+def _check(*args: str) -> int:
+    import subprocess
+    import sys
+
+    done = subprocess.run(
+        [sys.executable, "-I", str(CHECK), *args], capture_output=True, text=True, check=False
+    )
+    return done.returncode
+
+
+PROFILE = "tests/qualification/koha/test_qualification_koha.py::test_a"
+PREFLIGHT = "tests/qualification/koha/test_preflight_koha.py::test_b"
+
+
+def test_the_harness_modules_are_those_that_qualify_nothing() -> None:
+    marked = {
+        p.name
+        for p in (ROOT / "tests" / "qualification").glob("*/test_*.py")
+        if "\nQUALIFIES = False\n" in p.read_text(encoding="utf-8")
+    }
+    assert marked == set(HARNESS_MODULES)
+
+
+def test_a_report_qualifies_only_when_every_test_ran_and_passed(tmp_path: Path) -> None:
+    assert _check(str(_report(tmp_path, {PROFILE: "passed", PREFLIGHT: "passed"}))) == 0
+    # Every test skipped (the instance's URL missing): pytest exits 0.
+    assert _check(str(_report(tmp_path, {PROFILE: "skipped", PREFLIGHT: "skipped"}))) == 1
+    # "qualified" tolerates a skip; CI does not (a destructive test skipped).
+    partial = _report(tmp_path, {PROFILE: "passed", PROFILE + "2": "skipped"})
+    assert _check(str(partial)) == 1
+    assert _check(str(_report(tmp_path, {PROFILE: "failed"}))) == 1
+    assert _check(str(_report(tmp_path, {}))) == 1
+    assert _check(str(tmp_path / "missing.json")) == 1
+    assert _check(str(_report(tmp_path, {PROFILE: "passed"}, qualified=False))) == 1
+
+
+def test_a_harness_report_passes_without_qualifying(tmp_path: Path) -> None:
+    harness = _report(tmp_path, {PREFLIGHT: "passed"})
+    assert _check(str(harness)) == 1  # a profile's check would fail it
+    assert _check("--harness", str(harness)) == 0
+    assert _check("--harness", str(_report(tmp_path, {PREFLIGHT: "skipped"}))) == 1
+    assert _check("--harness", str(_report(tmp_path, {}))) == 1
+    # A harness step that ran a profile's test is not a harness step.
+    mixed = _report(tmp_path, {PREFLIGHT: "passed", PROFILE: "passed"})
+    assert _check("--harness", str(mixed)) == 1
+
+
+def _report_path(step: dict[str, object]) -> str:
+    """The report a pytest step writes: its own SILENE_QUAL_REPORT, or the job's."""
+    import re
+
+    run = str(step.get("run", ""))
+    inline = re.search(r'SILENE_QUAL_REPORT="([^"]+)"', run)
+    env = step.get("env") or {}
+    assert isinstance(env, dict)
+    if inline:
+        return inline.group(1)
+    return str(env.get("SILENE_QUAL_REPORT", "$SILENE_QUAL_REPORT"))
+
+
+def test_every_qualification_step_is_followed_by_its_report_check() -> None:
+    import yaml
+
+    jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    checked = 0
+    for name, job in jobs.items():
+        steps = job["steps"]
+        for index, step in enumerate(steps):
+            run = " ".join(str(step.get("run", "")).split())
+            if not ("pytest -m" in run and "qualification" in run):
+                continue
+            harness = all(m in HARNESS_MODULES for m in re.findall(r"(test_\w+\.py)", run))
+            harness = harness and bool(re.findall(r"(test_\w+\.py)", run))
+            following = steps[index + 1]
+            check = " ".join(str(following.get("run", "")).split())
+            assert "scripts/qualification/check_report.py" in check, (name, step.get("name"))
+            assert ("--harness" in check) == harness, (name, step.get("name"))
+            assert f'"{_report_path(step)}"' in check, (name, step.get("name"), check)
+            assert "if" not in following  # runs only when pytest passed
+            checked += 1
+    # Omeka S (browser, suite), SRU, Koha (preflight, browser, profile,
+    # generic), AtoM and CollectiveAccess (preflight, profile, generic), PMB.
+    assert checked == 2 + 1 + 4 + 3 + 3 + 1

@@ -1510,6 +1510,12 @@ so the harness serves it at `ws/oai/N` (see
 generic connector gains the line of PMB's repository; PMB has no profile
 of its own yet. Its offline tests are
 `tests/security/test_v1_l5j0_pmb.py`.
+In every job of the qualification workflow, each `pytest -m
+qualification` step is followed by `scripts/qualification/check_report.py`
+on the report it wrote: a step is green only when its report says
+`"qualified": true` and every test passed (`--harness` for the
+preflights and Koha's SRU sentinel, which qualify nothing by design),
+never when its tests were all skipped.
 Without Playwright or a Chromium it can launch, the suite is skipped;
 `SILENE_TEST_BROWSER=required` (the CI `browser` job, a release gate)
 turns that into a failure.

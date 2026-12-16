@@ -603,6 +603,18 @@ I-40 to I-42, I-48, I-49.
     and `public_codes` accepted it (with an acknowledgement) while saying
     « positive integers ». Both refuse it now, the API, the imports page
     and a stored job alike; the messages say it.
+  - *A qualification step that qualified nothing is red.* Each
+    qualification module skips without its instance's URL, and `pytest`
+    exits 0 when every test skips: a job could go green qualifying
+    nothing. Every `pytest -m qualification` step of `qualification.yml`
+    (14) is now followed by `scripts/qualification/check_report.py` on
+    the report it wrote: `"qualified": true` and every test passed;
+    `--harness` for the preflights and Koha's SRU sentinel
+    (`QUALIFIES = False`), whose reports never qualify by design. The
+    check reads the outcome, so it also catches a step skipped for any
+    other reason; failing on a missing URL whenever `CI` is set would
+    have broken the unit CI's browser job, which collects those tests
+    without an instance.
 
 ### V1 conformity, lot L6: assistant and operations
 
