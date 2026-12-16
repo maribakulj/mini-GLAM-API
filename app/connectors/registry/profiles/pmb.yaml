@@ -22,7 +22,8 @@ qualification:
   note: >-
     No PMB profile yet: read PMB's outgoing OAI connector with the generic
     OAI-PMH connector (level B), qualified on PMB 8.1.1.8's repository by the
-    PMB 8.1 job of the qualification workflow (lot L5-j0, decision I-47). PMB's
+    PMB 8.1 job of the qualification workflow (lot L5-j0, decision I-47, run
+    49831788948). PMB's
     default base URL carries a query string, which Silene refuses: a rewrite
     rule gives the repository a path (INSTALL.md).
 fallback: oai-pmh

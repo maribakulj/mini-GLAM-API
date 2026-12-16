@@ -544,6 +544,12 @@ I-40 to I-42, I-48, I-49.
     is recorded as deleted only when the repository refreshes the set,
     not by the form's manual update; dates are PHP's local time marked
     `Z`.
+  - *Qualification.* The first run (49824578313) never reached
+    forge.sigb.net (every connection timed out): not run, an
+    infrastructure failure (I-48). The next, run 49831788948, installed
+    and populated PMB in 24 s and passed the generic suite (7 of 7): the
+    generic OAI-PMH entry gains the line of PMB 8.1.1.8's repository
+    (I-48). PMB has no profile of its own yet (`app/TODO.md`).
 
 ### V1 conformity, lot L6: assistant and operations
 

@@ -1555,7 +1555,9 @@ réviser.
   Koha 25.11.11 en MARC 21 et en UNIMARC, sur celui d'AtoM 2.10.2
   (`deletedRecord=no`, run 49771057405) et sur celui de CollectiveAccess
   2.0.12 (`deletedRecord=transient`, deux écarts au protocole déclarés et
-  prouvés, run 49800893608). Chaque autre dépôt réel de
+  prouvés, run 49800893608) et sur le connecteur sortant OAI de PMB
+  8.1.1.8 (`deletedRecord=persistent`, un écart au protocole déclaré et
+  prouvé, run 49831788948). Chaque autre dépôt réel de
   la CI ajoute sa ligne (I-48). MARCXML, LIDO et EAD en OAI-PMH ne
   sont pas qualifiés par cette ligne.
 
@@ -1687,7 +1689,9 @@ réviser.
   ses propres formulaires, sans image tierce ; projection UNIMARC du jeu
   synthétique, statut réservé caché à l'OPAC pour les notices privées,
   set multicritère des notices publiques, suppressions persistantes. Job
-  `PMB 8.1` de `qualification.yml`, suite `oai_generic`.
+  `PMB 8.1` de `qualification.yml`, suite `oai_generic` : vert au run
+  49831788948 (le run 49824578313 n'a pas joint la forge, panne
+  d'infrastructure, I-48), ligne du dépôt de PMB ajoutée au générique.
 - Écarts du dépôt, déclarés par le descripteur et prouvés par la suite :
   `from` et `until` lus à la minute (`window_to_the_minute` : la suite
   pose ses fenêtres sur des frontières de minute ; la moisson de Silene,

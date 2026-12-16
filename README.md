@@ -1247,7 +1247,8 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     connector is certified (level B, with the acknowledgement) by
     `tests/qualification/oai_generic` against Koha 25.11.11's repository,
     MARC 21 and UNIMARC, with Dublin Core (lot L5-c), AtoM 2.10.2's
-    (lot L5-f) and CollectiveAccess 2.0.12's (lot L5-h, run 49800893608). Repositories
+    (lot L5-f), CollectiveAccess 2.0.12's (lot L5-h, run 49800893608) and
+    PMB 8.1.1.8's outgoing OAI connector (lot L5-j0, run 49831788948). Repositories
     that serve more to trusted addresses are named too
     (CollectiveAccess's `privileged_networks`: Silene's address must not
     be one of them).
@@ -1494,7 +1495,9 @@ set of the public records, and runs the generic OAI-PMH suite on it. The
 repository's departures are declared and proven (`from` and `until` read
 to the minute among them); PMB's default base URL carries a query string,
 so the harness serves it at `ws/oai/N` (see
-`scripts/qualification/README.md`). Its offline tests are
+`scripts/qualification/README.md`). Green at run 49831788948: the
+generic connector gains the line of PMB's repository; PMB has no profile
+of its own yet. Its offline tests are
 `tests/security/test_v1_l5j0_pmb.py`.
 Without Playwright or a Chromium it can launch, the suite is skipped;
 `SILENE_TEST_BROWSER=required` (the CI `browser` job, a release gate)

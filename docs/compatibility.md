@@ -21,7 +21,7 @@ and an unreadable version cannot exclude it (decision I-42).
 | PMB | application | Not available yet | — | — | — | oai_pmh (mirror) | harvest_scope |
 | CSV, Dublin Core XML, MARC, LIDO and EAD files | file | Experimental | — | — | — | file (mirror) | file_scope |
 | Silene local store (SQLite FTS5) | local_store | Experimental | — | — | — | sqlite_fts5 (mirror) | harvest_scope |
-| OAI-PMH 2.0 repository (generic) | protocol | Qualified in CI | 2.0 (2026-12-15)<br>2.0 (2026-12-16)<br>2.0 (2026-12-16) | 2.0 ≤ v < 2.1 | — | oai_pmh (mirror) | verified_public_surface |
+| OAI-PMH 2.0 repository (generic) | protocol | Qualified in CI | 2.0 (2026-12-15)<br>2.0 (2026-12-16)<br>2.0 (2026-12-16)<br>2.0 (2026-12-16) | 2.0 ≤ v < 2.1 | — | oai_pmh (mirror) | verified_public_surface |
 | SRU 1.1 / 1.2 (generic) | protocol | Qualified in CI | 1.2 (2026-12-15)<br>1.1 (2026-12-15) | 1.1 ≤ v < 1.3 | — | sru (mirror) | verified_public_surface |
 | Elasticsearch | search_engine | Qualified in CI | 7.17.29 (2026-12-14)<br>8.15.3 (2026-12-14) | 7.17 ≤ v < 8<br>8.15 ≤ v < 9 | — | es_rest (direct) | field_predicate |
 | OpenSearch | search_engine | Qualified in CI | 1.3.20 (2026-12-14)<br>2.19.8 (2026-12-14) | 1.3 ≤ v < 2<br>2.19 ≤ v < 3 | — | es_rest (direct) | field_predicate |
@@ -82,7 +82,7 @@ and an unreadable version cannot exclude it (decision I-42).
 
 ### PMB
 
-- **Status:** Not available yet. No PMB profile yet: read PMB's outgoing OAI connector with the generic OAI-PMH connector (level B), qualified on PMB 8.1.1.8's repository by the PMB 8.1 job of the qualification workflow (lot L5-j0, decision I-47). PMB's default base URL carries a query string, which Silene refuses: a rewrite rule gives the repository a path (INSTALL.md).
+- **Status:** Not available yet. No PMB profile yet: read PMB's outgoing OAI connector with the generic OAI-PMH connector (level B), qualified on PMB 8.1.1.8's repository by the PMB 8.1 job of the qualification workflow (lot L5-j0, decision I-47, run 49831788948). PMB's default base URL carries a query string, which Silene refuses: a rewrite rule gives the repository a path (INSTALL.md).
 - **Source configuration:** An OAI repository configured by the institution.
 - **Authentication:** Anonymous preferred; never the source's administrator password.
 - **Formats:** OAI repository exported by the institution
@@ -113,7 +113,7 @@ and an unreadable version cannot exclude it (decision I-42).
 
 ### OAI-PMH 2.0 repository (generic)
 
-- **Status:** Qualified in CI. Harvested into Silene's own store, full or incremental (decisions D-2, I-5, I-15). Qualified with Dublin Core (oai_dc) and the oai-dc-v1 profile on Koha 25.11.11's, AtoM 2.10.2's and CollectiveAccess 2.0.12's repositories; each further repository of the CI adds its line (I-48). The MARCXML, LIDO and EAD kinds over OAI-PMH are not qualified by it.
+- **Status:** Qualified in CI. Harvested into Silene's own store, full or incremental (decisions D-2, I-5, I-15). Qualified with Dublin Core (oai_dc) and the oai-dc-v1 profile on Koha 25.11.11's, AtoM 2.10.2's, CollectiveAccess 2.0.12's and PMB 8.1.1.8's repositories; each further repository of the CI adds its line (I-48). The MARCXML, LIDO and EAD kinds over OAI-PMH are not qualified by it.
 - **Source configuration:** A base URL that answers Identify; oai_dc at least.
 - **Authentication:** Anonymous preferred.
 - **Formats:** oai_dc, MARCXML, LIDO, EAD
@@ -123,6 +123,7 @@ and an unreadable version cannot exclude it (decision I-42).
 - **Qualified:** 2.0 on 2026-12-15 — .github/workflows/qualification.yml (Koha 25.11.11 (marc21) and Koha 25.11.11 (unimarc), tests/qualification/oai_generic, run 49652898497): dépôt Koha 25.11.11, MARC 21 and UNIMARC, oai_dc; silene-synthetic-v1 (seed 20261214, CC0, Koha projection, both MARC flavours).
 - **Qualified:** 2.0 on 2026-12-16 — .github/workflows/qualification.yml (AtoM 2.10.2, tests/qualification/oai_generic, run 49771057405): dépôt AtoM 2.10.2, oai_dc, deletedRecord=no; silene-synthetic-v1 (seed 20261214, CC0, AtoM projection).
 - **Qualified:** 2.0 on 2026-12-16 — .github/workflows/qualification.yml (CollectiveAccess 2.0.12, tests/qualification/oai_generic, run 49800893608): dépôt CollectiveAccess 2.0.12, oai_dc, deletedRecord=transient, two protocol departures declared and proven (until alone ignored, windows on any change); silene-synthetic-v1 (seed 20261214, CC0, CollectiveAccess projection).
+- **Qualified:** 2.0 on 2026-12-16 — .github/workflows/qualification.yml (PMB 8.1, tests/qualification/oai_generic, run 49831788948): dépôt PMB 8.1.1.8 (connecteur sortant OAI), oai_dc, deletedRecord=persistent, one protocol departure declared and proven (from and until read to the minute); silene-synthetic-v1 (seed 20261214, CC0, PMB projection in UNIMARC).
 
 ### SRU 1.1 / 1.2 (generic)
 

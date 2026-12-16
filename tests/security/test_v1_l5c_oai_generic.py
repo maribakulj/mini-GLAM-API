@@ -221,12 +221,14 @@ def test_oai_pmh_is_certified_on_koha_and_level_b() -> None:
     assert q.status == "certified"
     # One line per real repository of the CI (I-48): Koha's (L5-c), then
     # AtoM 2.10.2's (lot L5-f, run 49771057405), then CollectiveAccess
-    # 2.0.12's provider (lot L5-h, run 49800893608): a third repository,
-    # hence a third line, as I-48 asks.
-    assert [(t.line, t.exact) for t in q.tested_versions] == [("2.0", "2.0")] * 3
+    # 2.0.12's provider (lot L5-h, run 49800893608), then PMB 8.1.1.8's
+    # outgoing OAI connector (lot L5-j0, run 49831788948): one line per
+    # repository, as I-48 asks.
+    assert [(t.line, t.exact) for t in q.tested_versions] == [("2.0", "2.0")] * 4
     assert "dépôt Koha 25.11.11" in q.tested_versions[0].ci
     assert "dépôt AtoM 2.10.2" in q.tested_versions[1].ci
     assert "dépôt CollectiveAccess 2.0.12" in q.tested_versions[2].ci
+    assert "dépôt PMB 8.1.1.8" in q.tested_versions[3].ci
     assert all("oai_generic" in t.ci for t in q.tested_versions)
     level = support_level(OAI_2, load_registry()["oai-pmh"], LIVE, "passed")
     assert level.level == "B", level.reasons
