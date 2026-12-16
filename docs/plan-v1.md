@@ -624,7 +624,6 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
   - README, INSTALL, CHANGELOG et SPECS à jour.
   - Revue indépendante, corrections, PR.
   - Acceptation : D-5, « Étiquetage honnête », est appliquée. Tant qu'un des cinq profils n'est pas en A, les livraisons restent des `1.0.0-rc.N`.
-
   - Fait : matrice régénérée (`--check`) ; TST-02 par la suite générique sur les dépôts réels (Koha et AtoM nommés à leur version, CA et PMB sans logiciel nommé) ; corpus négatif enrichi de toutes les réponses enregistrées de Koha, AtoM, CA et Zebra (`test_v1_l5k_detection_corpus.py`) ; I-5 renvoie déjà à I-40 ; table « Ce qui reste bloqué » à jour ; I-50 (cache de l'archive PMB) arbitrée et appliquée.
   - Écarts revue L5 (revue indépendante de 50c4e6d..a4a4627, 10 constats, tous traités, aucun bloquant) :
     - important : une source Koha ignorait son set OAI (moissonnage du catalogue entier) ; le set suit désormais le choix du format, la collecte, l'échantillon et les paramètres de synchronisation ;
