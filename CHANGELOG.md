@@ -557,8 +557,8 @@ I-40 to I-42, I-48, I-49.
     discards a copy that does not match. The job is « not run » only when
     the cache is empty and the forge unreachable.
 - **L5 review fixes.** The independent review of lot L5, item by item.
-  Tests: additions to `tests/security/test_v1_l5g_atom.py` and
-  `test_v1_l5d_koha.py`.
+  Tests: `tests/security/test_v1_l5_review.py`, additions to
+  `test_v1_l5g_atom.py` and `test_v1_l5d_koha.py`.
   - *AtoM's absence check is bounded* (`app/sync/recheck.py`, shared
     with Koha). At most 100,000 descriptions asked again
     (`409 source_changed` past it, before any request) within an hour
@@ -583,6 +583,13 @@ I-40 to I-42, I-48, I-49.
     other answer fails the run with nothing withdrawn. A resumed run
     goes back to the check without listing again. Consistent with I-44
     (the full run still withdraws within 24 hours).
+  - *Detection parses XML with defusedxml.* `app/connectors/detection.py`
+    read probed answers, the ZeeRex record an SRU explain packs as a
+    string and the cut `ListRecords` page of AtoM's located probe with
+    the standard library. All three go through defusedxml now (the cut
+    page through its `iterparse`, within the probe's 256 KB cap): an
+    answer that declares an entity or an external DTD is recognised as
+    nothing.
 
 ### V1 conformity, lot L6: assistant and operations
 

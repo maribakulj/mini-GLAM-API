@@ -1719,7 +1719,10 @@ réviser.
 
 - si plusieurs détections réussissent, proposer un classement de confiance ;
 - si aucune détection ne réussit, permettre un mode manuel ;
-- ne jamais persister les secrets backend en clair dans les journaux.
+- ne jamais persister les secrets backend en clair dans les journaux ;
+- lire le XML des réponses sondées avec `defusedxml`, page coupée
+  comprise : aucune entité de DTD développée, aucune entité ni DTD
+  externe chargée ; une réponse qui en déclare n'est reconnue comme rien.
 
 ---
 

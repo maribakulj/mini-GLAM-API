@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import io
 import ipaddress
 import json
 import re
@@ -29,6 +30,12 @@ from typing import Any, Literal, cast
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
+
+# Parsing goes through defusedxml (no DTD entity expanded, no external
+# entity or DTD fetched): a probed address is a third party. The types
+# (``Element``, ``ParseError``) still come from the standard library,
+# which defusedxml does not re-export; its refusals are ``ValueError``s.
+from defusedxml.ElementTree import fromstring as _safe_fromstring, iterparse as _safe_iterparse
 
 from app.connectors.errors import ConnectorError
 from app.connectors.registry import load_registry, parse_version
@@ -224,8 +231,8 @@ def _xml(resp: Response) -> ET.Element | None:
     if head != b"<":
         return None
     try:
-        root = ET.fromstring(resp.body)  # noqa: S314 - stdlib parser, no external entities
-    except ET.ParseError:
+        root: ET.Element = _safe_fromstring(resp.body)
+    except (ET.ParseError, ValueError):
         return None
     return root
 
@@ -356,9 +363,10 @@ def _zeerex(record_data: ET.Element) -> ET.Element | None:
     if not text.startswith("<"):
         return None
     try:
-        return ET.fromstring(text)  # noqa: S314 - stdlib parser, no external entities
-    except ET.ParseError:
+        root: ET.Element = _safe_fromstring(text)
+    except (ET.ParseError, ValueError):
         return None
+    return root
 
 
 def detect_sru(resp: Response) -> Finding | None:
@@ -521,19 +529,27 @@ _ATOM_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,254}$")
 
 
 def _complete_records(body: bytes) -> list[ET.Element]:
-    """The ``record`` elements a (possibly cut) OAI-PMH answer holds whole."""
-    parser = ET.XMLPullParser(events=("end",))
+    """The ``record`` elements a (possibly cut) OAI-PMH answer holds whole.
+
+    Read incrementally by defusedxml's parser (the body is at most the
+    probe's 256 KB cap): the records closed before the cut are kept. A
+    body that declares an entity or an external DTD yields none.
+    """
     records: list[ET.Element] = []
     try:
-        parser.feed(body)
-        # typeshed's union for read_events() does not unpack: only "end"
+        # typeshed's union for the events does not unpack: only "end"
         # events are asked for, whose second item is an element.
-        events = cast("Iterator[tuple[str, object]]", parser.read_events())
+        events = cast(
+            "Iterator[tuple[str, object]]",
+            _safe_iterparse(io.BytesIO(body[:_MAX_BODY_BYTES]), events=("end",)),
+        )
         for _event, element in events:
             if isinstance(element, ET.Element) and element.tag == f"{_OAI_NS}record":
                 records.append(element)
+    except ValueError:
+        return []  # an entity or a DTD: nothing is read from this body
     except ET.ParseError:
-        pass
+        pass  # cut short: the records closed before the cut
     return records
 
 
