@@ -1400,6 +1400,7 @@ Le système doit toujours répondre avec un code métier stable.
 - `enumeration_refused` (409 : le serveur SRU refuse `cql.allRecords`, niveau D ; aucune autre requête n'est inventée et rien n'est retiré, décision I-40, lot L5-a)
 - `record_schema_mismatch` (502 : une notice SRU arrive dans un autre schéma ou un autre espace de noms que celui demandé ; le job échoue et rien n'est retiré, lot L5-a)
 - `id_index_unusable` (409 : l'index d'identifiant exact choisi pour une source SRU ne retrouve pas une notice que la lecture vient de lister, ou en rend d'autres ; rien n'est retiré, lot L5-a)
+- `duplicate_identifier` (409 : deux notices différentes d'une base SRU partagent l'identifiant sur lequel Silene les repère, premier `dc:identifier` en Dublin Core, 001 en MARCXML, ou une même réponse le liste deux fois ; il n'est pas unique et relancer n'y change rien ; rien n'est retiré. La même notice, inchangée, revenue sur une page suivante reste `source_changed`, revue du lot L5)
 - `source_changed` (la lecture d'une source Omeka S n'est pas cohérente : les pages lues ne totalisent pas le nombre annoncé par la dernière, ou les collections ou les classes ont changé pendant leur lecture ; ou plus de 100 000 notices publiées manquent à une lecture complète, au-delà de ce que Silene revérifie une à une. Rien n'est retiré ; l'opérateur relance la synchronisation, lot L4-b. Un item supprimé pendant la lecture décale les pages suivantes : avant tout retrait, chaque notice publiée que la lecture n'a pas vue est redemandée par identifiant, et seule celle que l'API ne montre plus anonymement est retirée)
 - `mirror_full` (le magasin atteint `mirror.max_records`)
 - `not_omeka_s` (l'adresse donnée à l'assistant Omeka S ne répond pas comme un site Omeka S d'une version prise en charge, détection confirmée ou probable exigée ; rien n'est créé, lot L4-d)
@@ -1467,7 +1468,7 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 - `401` → `invalid_api_key`
 - `403` → `forbidden`
 - `404` → `not_found`
-- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`, `publication_in_service`, `other_sources_declared`, `sync_pending`, `level_c_not_measured`, `enumeration_refused`, `id_index_unusable`, `source_credentials_missing`
+- `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`, `duplicate_identifier`, `publication_in_service`, `other_sources_declared`, `sync_pending`, `level_c_not_measured`, `enumeration_refused`, `id_index_unusable`, `source_credentials_missing`
 - `413` → `payload_too_large`
 - `422` → `empty_generation`, `mapping_invalid`, `not_omeka_s`
 - `429` → `quota_exceeded`

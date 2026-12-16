@@ -654,7 +654,11 @@ API (lot L5-a, decision I-40). It is never on the simple path.
    the server refuses to list everything (`enumeration_refused`: this
    database cannot be read reliably), when the number of records read
    differs from the number the server announces or a record comes twice
-   (`source_changed`: run it again), when a record arrives in another
+   (`source_changed`: run it again), when two different records share
+   the identifier Silene keys them on, the first `dc:identifier` in Dublin
+   Core or 001 in MARCXML (`duplicate_identifier`: running again does not
+   help; have the catalogue's identifiers corrected, or try the other
+   format), when a record arrives in another
    format than asked (`record_schema_mismatch`), or when the identifier
    index does not find the server's own records (`id_index_unusable`:
    change it or leave it empty). Otherwise a record the server no longer

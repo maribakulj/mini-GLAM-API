@@ -556,7 +556,9 @@ class MirrorSyncTask:
         The explain gives the version and the schema; ``cql.allRecords``
         lists the database page by page, and the count read must equal
         ``numberOfRecords`` (:func:`app.sync.sru.record_pages`). A record
-        read twice means the database moved: nothing is withdrawn. Then,
+        read twice means the database moved, two different records under
+        one identifier that it is not unique (:class:`app.sync.sru.Listed`):
+        either way nothing is withdrawn. Then,
         with an identifier index chosen, each published record the run did
         not read is asked for again (:func:`app.sync.sru.still_present`);
         without one, the count concordance is the proof and the records
@@ -594,18 +596,10 @@ class MirrorSyncTask:
                 )
             if not resume.get("check"):
                 start = sru.Position.from_dict(resume) if "start" in resume else None
-                seen = self._held_by(gen)
+                listed = sru.Listed(fmt, self._held_by(gen))
                 for page in sru.record_pages(client, url, info, fmt, start=start, **kwargs):
-                    for rid, doc in page.documents:
-                        if rid in seen:
-                            raise AppError(
-                                "source_changed",
-                                f"The SRU server listed record {rid[:80]} twice: the database "
-                                "moved while it was read; nothing was withdrawn",
-                                {"scope": "sru"},
-                                status_code=409,
-                            )
-                        seen.add(rid)
+                    listed.add(page.documents)
+                    for _rid, doc in page.documents:
                         doc[SETS_FIELD] = list(sets)
                     yield _Page(
                         page.documents,

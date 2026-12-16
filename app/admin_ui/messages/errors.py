@@ -215,6 +215,11 @@ EN: dict[str, str] = {
         "The source changed while it was read. Nothing was withdrawn: run the synchronisation "
         "again."
     ),
+    "errors.duplicate_identifier": (
+        "Two records of the source share one identifier, which Silene keys records on. "
+        "Nothing was withdrawn, and running again gives the same result: have the "
+        "identifiers corrected in the catalogue."
+    ),
     "errors.full_only": "This source is synchronised in full only.",
     "errors.source_access_breach": (
         "The source sent records it marks as not public, although Silene asked for public "
@@ -602,6 +607,11 @@ FR: dict[str, str] = {
     ),
     "errors.source_changed": (
         "La source a changé pendant sa lecture. Rien n'a été retiré : relancez la synchronisation."
+    ),
+    "errors.duplicate_identifier": (
+        "Deux notices de la source partagent un identifiant, sur lequel Silene les repère. "
+        "Rien n'a été retiré, et relancer donne le même résultat : faites corriger les "
+        "identifiants dans le catalogue."
     ),
     "errors.full_only": "Cette source se synchronise seulement en entier.",
     "errors.source_access_breach": (

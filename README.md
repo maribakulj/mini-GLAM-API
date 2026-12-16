@@ -1163,7 +1163,10 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     built and escaped by Silene. SRU lists no changes, so a source runs
     `full` or `rebuild` only (`400 full_only`). The count read must equal
     `numberOfRecords`, which must not move, and no record may come
-    twice (`409 source_changed`); a server refusing `cql.allRecords` is
+    twice (`409 source_changed`; two different records under one
+    identifier, the first `dc:identifier` or 001, or one identifier twice
+    in one answer: `409 duplicate_identifier`, an identifier that is not
+    unique, which no new run fixes); a server refusing `cql.allRecords` is
     level D (`409 enumeration_refused`). Either way nothing is withdrawn.
     Otherwise a record no longer listed is withdrawn by difference (a
     tombstone if it was served); with an identifier index chosen, it is

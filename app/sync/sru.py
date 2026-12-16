@@ -42,6 +42,8 @@ query string or fragment. Nothing is ever written to the server.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -591,6 +593,57 @@ def _changed(message: str, **details: object) -> AppError:
         {"scope": "sru", **details},
         status_code=409,
     )
+
+
+# What a record is keyed on, by format (:func:`record_document`).
+_KEYS = {"dc": "its first dc:identifier", "marc21": "its 001", "unimarc": "its 001"}
+
+
+def _not_unique(rid: str, fmt: RecordFormat) -> AppError:
+    return AppError(
+        "duplicate_identifier",
+        f"The SRU database holds two records under the identifier {rid[:80]} "
+        f"({_KEYS.get(fmt, 'its identifier')}): Silene keys each record on it, and it is "
+        "not unique in this database; nothing was withdrawn. Running again gives the same "
+        "result: have the identifiers corrected in the catalogue, or read another format",
+        {"scope": "sru", "record": rid[:80], "record_format": fmt},
+        status_code=409,
+    )
+
+
+class Listed:
+    """The records a full listing read, to refuse one listed twice.
+
+    Two different records under one identifier, or one identifier twice
+    in a single answer (one view of the database), is an identifier that
+    is not unique (``409 duplicate_identifier``): running again cannot
+    fix it. The same record on a later page, unchanged, is a database that
+    moved while it was read (``409 source_changed``: run again); so is a
+    record a resumed run already holds (its content is no longer known).
+    """
+
+    def __init__(self, fmt: RecordFormat, held: Iterable[str] = ()) -> None:
+        self.fmt = fmt
+        self._held = set(held)
+        self._digests: dict[str, bytes] = {}
+
+    def add(self, documents: list[tuple[str, dict[str, Any]]]) -> None:
+        on_page: set[str] = set()
+        for rid, doc in documents:
+            raw = json.dumps(doc, sort_keys=True, default=str).encode("utf-8")
+            digest = hashlib.sha256(raw).digest()
+            if rid in on_page or self._digests.get(rid, digest) != digest:
+                raise _not_unique(rid, self.fmt)
+            if rid in self._digests or rid in self._held:
+                raise AppError(
+                    "source_changed",
+                    f"The SRU server listed record {rid[:80]} twice: the database moved while "
+                    "it was read; nothing was withdrawn",
+                    {"scope": "sru"},
+                    status_code=409,
+                )
+            on_page.add(rid)
+            self._digests[rid] = digest
 
 
 def _refused(error: ConnectorError) -> AppError:

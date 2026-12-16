@@ -697,6 +697,41 @@ def test_a_failed_run_withdraws_nothing(
     assert _tombstones(mirror) == []
 
 
+@pytest.mark.parametrize("fmt", ["dc", "marc21"])
+@pytest.mark.parametrize("where", ["same page", "next page"])
+def test_an_identifier_two_records_share_is_named_not_unique(
+    state: SQLiteStore, mirror: MirrorStore, fmt: str, where: str
+) -> None:
+    # Review of L5 (finding 8): two different records under one identifier
+    # (the first dc:identifier, or 001) failed every run with "the database
+    # moved... run again", which no run again can fix.
+    mirror.sync_serving(True)
+    source = Sru(_records(6))
+    source.maximum = 3
+    h = Harness(state, mirror, source)
+    assert h.run(record_format=fmt).state == "activated"
+    shared = source.records[0][0]
+    source.records[1 if where == "same page" else 3] = (shared, "Another record")
+    job = h.run(record_format=fmt)
+    assert (job.state, job.error_code) == ("failed", "duplicate_identifier")
+    text = json.dumps(job.errors)
+    assert "not unique" in text and shared in text and "run again" not in text
+    assert sorted(h.stored()) == [f"rec-{i:03d}" for i in range(1, 7)]
+    assert _tombstones(mirror) == []
+
+
+def test_one_record_listed_on_one_page_twice_is_an_identifier_not_unique(
+    state: SQLiteStore, mirror: MirrorStore
+) -> None:
+    # One answer is one view of the database: the same record twice in it
+    # is not a shift between two pages.
+    source = Sru(_records(6))
+    source.maximum = 3
+    source.records[1] = source.records[0]
+    job = Harness(state, mirror, source).run()
+    assert (job.state, job.error_code) == ("failed", "duplicate_identifier")
+
+
 def test_an_absent_record_is_asked_for_again_before_it_is_withdrawn(
     state: SQLiteStore, mirror: MirrorStore
 ) -> None:
