@@ -1172,9 +1172,10 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     (`409 id_index_unusable` otherwise). Direct mode (searching the SRU
     server live) is deferred after V1.
   - **Koha** (lot L5-d): kind `koha`, the OPAC's address (stored as
-    `…/cgi-bin/koha/oai.pl`) and the MARC flavour (`metadata_prefix`:
+    `…/cgi-bin/koha/oai.pl`), the MARC flavour (`metadata_prefix`:
     `marc21` or `unimarc`, proposed by the mapping proposal from the
-    records). Read through Koha's OAI-PMH server only (never SRU, I-41),
+    records) and optionally one OAI-PMH set (`set_spec`), read by the
+    format samples, the harvest and the sample alike. Read through Koha's OAI-PMH server only (never SRU, I-41),
     in MARCXML chosen by namespace, items (952, 995), local fields (9XX)
     and `$9` dropped; mapping profiles `koha-marc21-v1` and
     `koha-unimarc-v1`. Detection confirms Koha with two proofs, its

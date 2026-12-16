@@ -323,9 +323,11 @@ class MirrorSyncTask:
         first: D (a version that serves hidden records, or none readable,
         I-42) stops it before anything is read. It then chooses the
         MARCXML format by namespace and checks the operator's MARC flavour
-        against the records (:mod:`app.sync.koha`). Every page is checked
-        against the flavour as well; a resumed run keeps the format it
-        started with (the resumption token names it).
+        against the records (:mod:`app.sync.koha`). Every set is read, or
+        the one the operator chose (the format samples included). Every
+        page is checked against the flavour as well; a resumed run keeps
+        the format it started with (the resumption token names it, and
+        the set).
         """
         from app.sync import koha
 
@@ -341,6 +343,7 @@ class MirrorSyncTask:
                 status_code=409,
             )
         include_items = bool(params.get("include_items"))
+        set_spec = params.get("set_spec") or None
         kwargs: dict[str, Any] = {}
         if self.sleep is not None:
             kwargs["sleep"] = self.sleep
@@ -352,7 +355,9 @@ class MirrorSyncTask:
                         koha.KOHA, url, client=client, variant=flavour, budget=koha.CHECK_BUDGET
                     )
                 )
-                chosen = koha.choose_prefix(client, url, include_items=include_items, **kwargs)
+                chosen = koha.choose_prefix(
+                    client, url, include_items=include_items, set_spec=set_spec, **kwargs
+                )
                 koha.check_flavour(flavour, list(chosen.documents))
                 prefix = chosen.prefix
             from_ = resume.get("from")
@@ -368,6 +373,7 @@ class MirrorSyncTask:
                 client,
                 url,
                 metadata_prefix=prefix,
+                set_spec=set_spec,
                 from_=from_,
                 token=resume.get("token"),
                 parser=koha.record_parser(include_items),

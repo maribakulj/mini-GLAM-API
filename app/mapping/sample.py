@@ -196,12 +196,14 @@ def _koha(
     koha.refuse_unreadable(
         koha.assess(koha.KOHA, url, client=client, variant=flavour, budget=koha.CHECK_BUDGET)
     )
-    chosen = koha.choose_prefix(client, url, sleep=sleep)
+    set_spec = params.get("set_spec") or None
+    chosen = koha.choose_prefix(client, url, set_spec=set_spec, sleep=sleep)
     out: list[tuple[str, dict[str, Any]]] = []
     pages = harvest_pages(
         client,
         url,
         metadata_prefix=chosen.prefix,
+        set_spec=set_spec,
         parser=koha.record_parser(False),
         sleep=sleep,
         max_seconds=MAX_SECONDS,

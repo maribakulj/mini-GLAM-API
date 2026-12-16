@@ -557,7 +557,8 @@ I-40 to I-42, I-48, I-49.
     discards a copy that does not match. The job is « not run » only when
     the cache is empty and the forge unreachable.
 - **L5 review fixes.** The independent review of lot L5, item by item.
-  Tests: additions to `tests/security/test_v1_l5g_atom.py`.
+  Tests: additions to `tests/security/test_v1_l5g_atom.py` and
+  `test_v1_l5d_koha.py`.
   - *AtoM's absence check is bounded* (`app/sync/recheck.py`, shared
     with Koha). At most 100,000 descriptions asked again
     (`409 source_changed` past it, before any request) within an hour
@@ -568,6 +569,11 @@ I-40 to I-42, I-48, I-49.
   - *AtoM with one set.* A description `GetRecord` puts under another
     collection root than the set the source reads is a confirmed
     absence: withdrawn, where it was kept before.
+  - *Koha reads the set chosen.* A Koha source's `set_spec` (API and
+    imports page) was stored and never sent: `pull_params` now passes
+    it, and the format samples (`choose_prefix`), the harvest and the
+    mapping sample all send it (Koha serves OAI-PMH sets; its resumption
+    tokens carry the set).
 
 ### V1 conformity, lot L6: assistant and operations
 

@@ -449,7 +449,8 @@ every connector, the generic OAI-PMH one included.
   OAI-PMH, MARCXML*, the OPAC's address (Silene stores
   `…/cgi-bin/koha/oai.pl`) and the MARC flavour; with the admin API,
   `{"kind": "koha", "url": "https://opac.example.org",
-  "metadata_prefix": "marc21"}` (or `unimarc`). Without a flavour the
+  "metadata_prefix": "marc21"}` (or `unimarc`), and `"set_spec"` to read
+  one of Koha's OAI-PMH sets only (every set by default). Without a flavour the
   source is declared, its mapping proposal says which flavour its records
   show (`marc_flavour.proposed`), and nothing is synchronised until a
   source is declared with it.

@@ -272,6 +272,7 @@ def choose_prefix(
     url: str,
     *,
     include_items: bool = False,
+    set_spec: str | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Sample:
     """The MARCXML format to read, by namespace; the one without items by default.
@@ -282,7 +283,8 @@ def choose_prefix(
     items and last with them; the others keep Koha's order. Without items:
     the first whose records carry no item field, else the first (items are
     dropped anyway). With items (a widening, I-44): the first whose records
-    carry them, else ``409 koha_items_unavailable``.
+    carry them, else ``409 koha_items_unavailable``. A source that reads
+    one set samples that set (its records are the ones read).
     """
     formats = marc_formats(client, url, sleep=sleep)
     if not formats:
@@ -297,7 +299,7 @@ def choose_prefix(
     ordered = sorted(formats, key=lambda f: (f.prefix == ITEM_FREE_PREFIX) == include_items)
     samples: list[Sample] = []
     for fmt in ordered:
-        found = sample(client, url, fmt.prefix, sleep=sleep)
+        found = sample(client, url, fmt.prefix, sleep=sleep, set_spec=set_spec)
         if bool(found.with_items) == include_items:
             return found
         samples.append(found)

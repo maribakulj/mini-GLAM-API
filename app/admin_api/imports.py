@@ -386,11 +386,13 @@ def pull_params(src: Any) -> dict[str, Any]:
         return {"url": src.url, "connector": "omeka_s"}
     if src.kind == "koha":
         # Items are never read (I-44, I-46): widening to them is deferred.
+        # Every set, or the one chosen (Koha's OAI-PMH sets, OAI-PMH:ConfFile).
         return {
             "url": src.url,
             "connector": "koha",
             "marc_flavor": src.metadata_prefix,
             "include_items": False,
+            "set_spec": src.set_spec or None,
         }
     if src.kind == "atom":
         # Dublin Core, every set or the one chosen (lot L5-g).

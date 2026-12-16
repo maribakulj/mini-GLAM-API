@@ -72,6 +72,17 @@ class _Crash(BaseException):
     """The process stops (not an error the job sees)."""
 
 
+PAGES = (
+    "oai-list-records-marc21-silene-v1-col-a-page1.xml",
+    "oai-list-records-marc21-silene-v1-col-a-page2.xml",
+)
+SET_A = "silene-v1-col-a"
+SET_B = "silene-v1-col-b"
+RECORD = re.compile(r"<record><header>.*?</metadata></record>", re.S)
+HEADER_ID = re.compile(r"<header><identifier>([^<]+)</identifier>")
+TOKEN = re.compile(r"<resumptionToken[^>]*>[^<]*</resumptionToken>")
+
+
 class Koha:
     """A Koha answering with the recorded pages (an ``httpx.MockTransport``)."""
 
@@ -90,6 +101,29 @@ class Koha:
         self.oai_path = "/cgi-bin/koha/oai.pl"
         self.requests: list[httpx.Request] = []
         self.fail_on_token = False
+        # The listed pages (2: both; 1: the first, its token removed) and
+        # what GetRecord serves: every record of both pages.
+        self.pages = 2
+        self.get_error: str | None = None
+        self.records: dict[str, str] = {}
+        for name in PAGES:
+            for block in RECORD.findall(_fixture(flavour, name)):
+                found = HEADER_ID.search(block)
+                assert found is not None
+                self.records[found.group(1)] = block
+        self.served = set(self.records)
+
+    def _get_record(self, identifier: str) -> httpx.Response:
+        if self.get_error or identifier not in self.served:
+            error = _fixture(self.flavour, "oai-error-id-does-not-exist.xml")
+            if self.get_error:
+                error = error.replace("code='idDoesNotExist'", f"code='{self.get_error}'")
+            return httpx.Response(200, text=error, headers={"content-type": "text/xml"})
+        envelope = _fixture(self.flavour, "oai-get-record-marcxml-public.xml")
+        listed = RECORD.search(envelope)
+        assert listed is not None
+        body = envelope.replace(listed.group(0), self.records[identifier])
+        return httpx.Response(200, text=body, headers={"content-type": "text/xml"})
 
     def _page(self, name: str) -> httpx.Response:
         return httpx.Response(
@@ -112,6 +146,8 @@ class Koha:
             return self._page("oai-list-metadata-formats.xml")
         if verb == "ListSets":
             return self._page("oai-list-sets.xml")
+        if verb == "GetRecord":
+            return self._get_record(query.get("identifier", ""))
         if verb == "ListRecords":
             token = query.get("resumptionToken", "")
             if token.startswith("marc21/100/"):
@@ -121,8 +157,14 @@ class Koha:
                     raise _Crash  # the process stops here
 
                 return self._page("oai-list-records-marc21-silene-v1-col-a-page2.xml")
+            if self.pages == 1:
+                first = TOKEN.sub("", _fixture(self.flavour, PAGES[0]))
+                return httpx.Response(200, text=first, headers={"content-type": "text/xml"})
             return self._page("oai-list-records-marc21-silene-v1-col-a-page1.xml")
         return httpx.Response(404, text="Not Found")
+
+    def asked(self, verb: str) -> list[dict[str, str]]:
+        return [dict(r.url.params) for r in self.requests if r.url.params.get("verb") == verb]
 
     def client(self) -> httpx.Client:
         return httpx.Client(transport=httpx.MockTransport(self.handler))
@@ -652,6 +694,46 @@ def test_a_run_resumes_at_its_checkpoint_with_its_format(
     assert len(restarted.stored()) == 100
 
 
+def _listed_without_token(source: Koha) -> list[dict[str, str]]:
+    return [p for p in source.asked("ListRecords") if "resumptionToken" not in p]
+
+
+def test_a_set_is_read_alone(state: SQLiteStore, mirror: MirrorStore) -> None:
+    # Review of L5 (finding 1): the set was stored, never sent. Every list
+    # that starts (the format samples and the harvest) names it; the
+    # resumption tokens Koha returns carry it.
+    source = Koha()
+    job = Harness(state, mirror, source).run(set_spec=SET_A)
+    assert job.state == "activated", job.errors
+    started = _listed_without_token(source)
+    assert len(started) >= 2  # a format sample, then the harvest
+    assert all(p.get("set") == SET_A for p in started), started
+    without = Koha()
+    assert Harness(state, mirror, without).run().state == "activated"
+    assert not any("set" in p for p in without.asked("ListRecords"))
+
+
+def test_the_format_samples_read_the_set() -> None:
+    source = Koha()
+    with source.client() as client:
+        koha.choose_prefix(client, OAI_URL, set_spec=SET_A)
+    assert source.asked("ListRecords")
+    assert all(p.get("set") == SET_A for p in source.asked("ListRecords"))
+
+
+def test_the_sample_reads_the_set() -> None:
+    source = Koha()
+    sample = sample_source(
+        "koha",
+        {"url": OAI_URL, "marc_flavor": "marc21", "set_spec": SET_A},
+        5,
+        client_factory=source.client,
+    )
+    assert len(sample.records) == 5
+    started = _listed_without_token(source)
+    assert started and all(p.get("set") == SET_A for p in started), started
+
+
 # ---------------------------------------------------------------------------
 # Sample, API, imports page and assistant
 # ---------------------------------------------------------------------------
@@ -695,12 +777,28 @@ def test_the_api_declares_a_koha_source(client: TestClient, admin_headers: dict[
     from app.dependencies import container
 
     src = container.store.get_import_source(body["id"])
+    # ``set_spec`` added by the review of L5 (finding 1): the set the
+    # operator chose was stored but never sent to Koha; it is read now.
     assert pull_params(src) == {
         "url": "https://opac.example.org/cgi-bin/koha/oai.pl",
         "connector": "koha",
         "marc_flavor": None,
         "include_items": False,
+        "set_spec": None,
     }
+    one_set = client.post(
+        "/admin/v1/imports",
+        json={
+            "label": "Koha, one set",
+            "kind": "koha",
+            "url": "https://opac.example.org/",
+            "set_spec": SET_A,
+        },
+        headers=admin_headers,
+    )
+    assert one_set.status_code == 201, one_set.text
+    src = container.store.get_import_source(one_set.json()["id"])
+    assert pull_params(src)["set_spec"] == SET_A
     wrong = client.post(
         "/admin/v1/imports",
         json={"label": "Koha", "kind": "koha", "url": BASE, "metadata_prefix": "dc"},
@@ -714,6 +812,26 @@ def test_the_api_declares_a_koha_source(client: TestClient, admin_headers: dict[
     )
     assert secret.status_code in {400, 422}
     assert "u:p" not in secret.text
+
+
+def test_the_imports_page_reads_a_koha_set(client: TestClient, admin_ui_session: str) -> None:
+    from app.admin_api.imports import pull_params
+    from app.dependencies import container
+
+    ui = client.post(
+        "/admin/ui/imports/add",
+        data={
+            "csrf_token": admin_ui_session,
+            "label": "Koha UI set",
+            "kind": "koha",
+            "url": "https://opac.example.org/",
+            "marc_flavor": "unimarc",
+            "set_spec": SET_A,
+        },
+    )
+    assert ui.status_code == 200, ui.text
+    [stored] = [s for s in container.store.list_import_sources() if s.label == "Koha UI set"]
+    assert pull_params(stored)["set_spec"] == SET_A
 
 
 @pytest.mark.parametrize(

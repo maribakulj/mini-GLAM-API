@@ -47,7 +47,7 @@ source_configuration: >-
   anonymously at /cgi-bin/koha/oai.pl; the OPAC's home page at the same
   address proves the version. The MARC flavour (MARC 21 or UNIMARC) is
   proposed from the records and confirmed by the operator; the OAI sets are
-  the collections. Never through SRU: Koha's Zebra server answers records
+  the collections, all read, or the one the operator chooses (set_spec). Never through SRU: Koha's Zebra server answers records
   suppressed from the OPAC and non-public item notes (bug 42952), so Silene
   reads Koha through OAI-PMH only (decision I-41).
 authentication: Anonymous only; never a Koha account.

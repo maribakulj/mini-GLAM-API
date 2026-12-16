@@ -1583,8 +1583,10 @@ réviser.
   vérifiée sur chaque page (décision I-46). Exemplaires (952, 995),
   champs locaux (9XX) et sous-champs `$9` écartés avant toute lecture ;
   identifiant : le biblionumber. Profils `koha-marc21-v1` et
-  `koha-unimarc-v1`. La version est reprouvée avant chaque
-  synchronisation.
+  `koha-unimarc-v1`. Tous les ensembles OAI-PMH, ou celui que l'opérateur
+  choisit (`set_spec`), envoyé à chaque liste qui commence : échantillons
+  de format, moisson et échantillon de mapping. La version est reprouvée
+  avant chaque synchronisation.
 - Visibilité `harvest_scope` (décision I-44) : 942$n et suppressions
   vus à la synchronisation suivante ; une règle `OpacHiddenItems`
   changée sans toucher la notice, à la réconciliation complète, au plus
