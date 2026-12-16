@@ -74,7 +74,13 @@ def run_axe(page: Any) -> dict[str, Any]:
 
     The script is evaluated through the DevTools protocol, so the page's
     own Content-Security-Policy (no inline script) stays in force.
+
+    The page is audited once loaded, its stylesheet applied: an element
+    can be found while the stylesheet is still on its way, and axe then
+    measures unstyled controls (a Koha UNIMARC run, 49806456000, saw the
+    sign-out buttons at a browser's default 21 px).
     """
+    page.wait_for_load_state("load")
     if not page.evaluate("() => typeof window.axe !== 'undefined'"):
         page.evaluate(axe_source())
     result: dict[str, Any] = page.evaluate(_RUN, list(TAGS))

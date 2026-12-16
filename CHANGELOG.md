@@ -496,7 +496,9 @@ I-40 to I-42, I-48, I-49.
     and the whole workflow at run 49800893608: the profile at C (not
     certified: no read-only role, no version, L5-h), the generic OAI-PMH
     entry gains the line of CollectiveAccess 2.0.12's provider (I-48).
-    The fixtures are the job's.
+    The fixtures are the job's. The next run's Koha UNIMARC browser test
+    measured the sign-out buttons unstyled (21 px): axe now audits a page
+    once it is loaded, its stylesheet applied (`tests/browser/_axe.py`).
 
 ### V1 conformity, lot L6: assistant and operations
 
