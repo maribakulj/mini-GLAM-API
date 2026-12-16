@@ -558,7 +558,8 @@ I-40 to I-42, I-48, I-49.
     the cache is empty and the forge unreachable.
 - **L5 review fixes.** The independent review of lot L5, item by item.
   Tests: `tests/security/test_v1_l5_review.py`, additions to
-  `test_v1_l5g_atom.py`, `test_v1_l5d_koha.py` and `test_v1_l5a_sru.py`.
+  `test_v1_l5g_atom.py`, `test_v1_l5d_koha.py`, `test_v1_l5a_sru.py` and
+  `test_v1_l5i_collectiveaccess.py`.
   - *AtoM's absence check is bounded* (`app/sync/recheck.py`, shared
     with Koha). At most 100,000 descriptions asked again
     (`409 source_changed` past it, before any request) within an hour
@@ -597,6 +598,11 @@ I-40 to I-42, I-48, I-49.
     `409 duplicate_identifier`, naming the identifier and what it is
     read from (`sru.Listed`); the same record unchanged on a later page
     stays `source_changed`. Nothing is withdrawn either way.
+  - *CollectiveAccess: access code 0 refused.* `0` is
+    CollectiveAccess's « not accessible to public », yet `parse_access_codes`
+    and `public_codes` accepted it (with an acknowledgement) while saying
+    « positive integers ». Both refuse it now, the API, the imports page
+    and a stored job alike; the messages say it.
 
 ### V1 conformity, lot L6: assistant and operations
 

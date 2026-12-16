@@ -557,7 +557,8 @@ assistant has no CollectiveAccess path yet.
    (`public_access`). Another code (`"metadata_prefix": "1,2"`, or the
    *Public access codes* field) publishes every object carrying it: a
    widening, refused without the acknowledgement (`"acknowledge": true`,
-   or the box under the field).
+   or the box under the field). Codes are positive integers: `0`,
+   CollectiveAccess's *not accessible to public*, is always refused.
 
 What is published: Silene sends the public codes with every request
 (`checkAccess`) and reads `access` again on every object, related object,

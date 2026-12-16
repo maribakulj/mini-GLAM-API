@@ -157,12 +157,19 @@ def normalize_metadata_prefix(kind: str, raw: str | None) -> str | None:
 
 
 def parse_access_codes(raw: str) -> tuple[int, ...]:
-    """``"1, 2"`` → ``(1, 2)``: the public access codes of a CollectiveAccess source."""
+    """``"1, 2"`` → ``(1, 2)``: the public access codes of a CollectiveAccess source.
+
+    ``0`` is CollectiveAccess's « not accessible to public »: never a
+    public code, refused like any other non-positive value.
+    """
     codes: set[int] = set()
     for part in raw.split(","):
         text = part.strip()
-        if not (text.isascii() and text.isdigit()) or len(text) > 4:
-            raise ValueError("access codes are integers separated by commas (1 by default)")
+        if not (text.isascii() and text.isdigit()) or len(text) > 4 or int(text) < 1:
+            raise ValueError(
+                "access codes are positive integers separated by commas (1 by default; "
+                "0 is CollectiveAccess's 'not accessible to public')"
+            )
         codes.add(int(text))
     return tuple(sorted(codes))
 

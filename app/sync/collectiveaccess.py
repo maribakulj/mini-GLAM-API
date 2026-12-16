@@ -414,12 +414,16 @@ def _variables(public: frozenset[int], **extra: Any) -> dict[str, Any]:
 
 
 def public_codes(codes: Iterable[int] | None) -> frozenset[int]:
-    """The public access codes: ``1`` unless the operator widened them (I-32, I-45)."""
+    """The public access codes: ``1`` unless the operator widened them (I-32, I-45).
+
+    ``0`` (« not accessible to public » in CollectiveAccess) is refused.
+    """
     found = frozenset(int(c) for c in (codes or DEFAULT_PUBLIC_CODES))
-    if not found or any(c < 0 for c in found):
+    if not found or any(c < 1 for c in found):
         raise AppError(
             "invalid_configuration",
-            "The public access codes of a CollectiveAccess source are positive integers",
+            "The public access codes of a CollectiveAccess source are positive integers "
+            "(0 is CollectiveAccess's 'not accessible to public')",
             {"scope": COLLECTIVEACCESS},
             status_code=409,
         )

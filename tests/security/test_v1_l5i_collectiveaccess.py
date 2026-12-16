@@ -734,6 +734,43 @@ def test_the_access_codes_are_read_strictly() -> None:
             parse_access_codes(bad)
 
 
+def test_access_code_0_is_never_public(
+    client: TestClient, admin_headers: dict[str, str], admin_ui_session: str
+) -> None:
+    # Review of L5 (finding 6): 0 is CollectiveAccess's "not accessible to
+    # public"; it was accepted although the text said "positive integers".
+    from app.dependencies import container
+
+    for raw in ("0", "0,1", "1, 0", "00"):
+        with pytest.raises(ValueError) as refused:
+            parse_access_codes(raw)
+        assert "positive" in str(refused.value)
+    with pytest.raises(AppError) as zero:
+        ca.public_codes([0, 1])
+    assert zero.value.code == "invalid_configuration"
+    assert "positive" in zero.value.message
+    before = container.store.list_import_sources()
+    api = _create(client, admin_headers, metadata_prefix="0,1", acknowledge=True)
+    assert api.status_code in {400, 422}, api.text
+    form = {
+        "csrf_token": admin_ui_session,
+        "label": "CA zero",
+        "kind": "collectiveaccess",
+        "url": f"{BASE}/",
+        "ca_username": "silene-reader",
+        "ca_password": "Reader-pass-2",
+        "ca_access_codes": "0,1",
+        "ca_acknowledge": "1",
+    }
+    ui = client.post("/admin/ui/imports/add", data=form)
+    assert ui.status_code == 400, ui.text
+    assert container.store.list_import_sources() == before
+    from app.admin_ui.messages.console import EN as CONSOLE_EN, FR as CONSOLE_FR
+
+    assert "positive" in CONSOLE_EN["imports.error.ca_codes"]
+    assert "positifs" in CONSOLE_FR["imports.error.ca_codes"]
+
+
 # ---------------------------------------------------------------------------
 # The harness (lot L5-h)
 # ---------------------------------------------------------------------------

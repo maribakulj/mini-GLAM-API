@@ -281,7 +281,10 @@ EN: dict[str, str] = {
         "A CollectiveAccess account is only sent over HTTPS (or to this machine): use an "
         "https:// address."
     ),
-    "imports.error.ca_codes": "Access codes are whole numbers separated by commas (1 by default).",
+    "imports.error.ca_codes": (
+        "Access codes are positive whole numbers separated by commas (1 by default; 0 means "
+        "not accessible to the public)."
+    ),
     "imports.error.ca_credentials": (
         "Give the dedicated account's user name and password, or its token (not both)."
     ),
@@ -710,7 +713,8 @@ FR: dict[str, str] = {
         "utilisez une adresse https://."
     ),
     "imports.error.ca_codes": (
-        "Les codes d'accès sont des nombres entiers séparés par des virgules (1 par défaut)."
+        "Les codes d'accès sont des nombres entiers positifs séparés par des virgules (1 par "
+        "défaut ; 0 signifie non accessible au public)."
     ),
     "imports.error.ca_credentials": (
         "Donnez l'identifiant et le mot de passe du compte dédié, ou son jeton (pas les deux)."

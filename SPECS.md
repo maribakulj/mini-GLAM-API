@@ -1661,7 +1661,8 @@ réviser.
   d'écrire pour vérifier un rôle.
 - Visibilité `field_predicate` : `checkAccess` toujours envoyé avec les
   codes publics (`1` par défaut ; un autre code est un élargissement
-  acquitté, I-32), puis `access` relu sur chaque objet, objet lié,
+  acquitté, I-32 ; entiers positifs seulement : `0`, « non accessible au
+  public » chez CollectiveAccess, est toujours refusé), puis `access` relu sur chaque objet, objet lié,
   collection et représentation ; un code absent ou illisible vaut
   privé. Une ligne liée hors des codes publics est retirée entière ; un
   objet hors de ces codes fait échouer le job sans rien activer
