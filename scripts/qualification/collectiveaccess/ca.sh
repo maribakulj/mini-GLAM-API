@@ -75,7 +75,7 @@ CA_VERSION="2.0.12"
 CA_TAG="2.0.12"
 CA_COMMIT="49f5d21cbfdbe95568ddba77bcb78fa065bb4664"
 CA_ARCHIVE_URL="https://github.com/collectiveaccess/providence/archive/refs/tags/$CA_TAG.tar.gz"
-CA_ARCHIVE_SHA256="e6a7c07e422f2ddbc4db430d74074da5bb1d1145d06da1408a4834c000190a80"
+CA_ARCHIVE_SHA256="04bc88950576d319f96cd0cc9814aa01c71a7b2f853f5d74e1ad3f970401d094"
 
 # mysql:8.0, the image list's digest, read on 2026-12-16 (I-49).
 MYSQL_IMAGE="library/mysql"

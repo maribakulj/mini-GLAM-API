@@ -350,7 +350,9 @@ answers from that copy: the Omeka S site is only read, never changed.
         password is meant for publication, then the assistant goes on.
         Some library systems serve over OAI-PMH records their OPAC
         hides, for example Koha before 25.11.05: check yours, or update
-        it, before you confirm.
+        it, before you confirm. Others serve more to addresses they trust
+        (CollectiveAccess's `privileged_networks`): check that Silene's
+        address is not one of them.
       - Elasticsearch, OpenSearch or Solr: the page explains that this
         source is set up in the expert configuration and links to it.
       - An SRU server (1.1 or 1.2): the page explains that an SRU source
@@ -511,6 +513,61 @@ anonymous group are not served. Withdrawals:
 
 AtoM's Dublin Core names no parent: the hierarchy below a collection
 root is not kept. Digital objects are not read.
+
+## Silene in front of a CollectiveAccess installation (expert, experimental)
+
+CollectiveAccess (Providence 2.0.12) is read through its GraphQL services
+with a dedicated account, from the expert *Data imports* page or the
+admin API (lots L5-h, L5-i, decision I-45). The profile is experimental,
+level C: it needs the expert acknowledgement of that level. The simple
+assistant has no CollectiveAccess path yet.
+
+1. **On CollectiveAccess's side.** Enable the GraphQL services
+   (`app/conf/local/app.conf`: `graphql_services_enabled = 1`) and serve
+   the installation over HTTPS. Create a role holding only
+   `can_use_graphql_services`, `can_search_ca_objects`,
+   `can_search_ca_collections` and `can_search_ca_object_representations`,
+   and a user with that role only, for Silene. Never give Silene an
+   administrator's account. In 2.0.12 such a role is **not read-only**:
+   the GraphQL `Edit` service accepts its writes (the qualification
+   harness shows it). Silene sends no write, but guard that password as
+   you would an editor's.
+2. **Expert path.** On the *Data imports* page, kind *CollectiveAccess
+   2.0*, the installation's address (`https://ca.example.org/providence`;
+   an address ending in `/service.php/…` is cut back to it), the
+   account's user name and password, or its token. With the admin API:
+   `{"kind": "collectiveaccess", "url": "https://ca.example.org/providence",
+   "username": "silene-reader", "password": "…"}`. The credentials are
+   only sent over HTTPS, or to this machine (CON-05); Silene keeps them in
+   `SILENE_HOME/secrets/sources/source-<id>.json` (mode 0600), bound to
+   the source and its address, never shows them again, and deletes them
+   with the source.
+3. **Access codes.** Silene publishes the objects whose `access` is `1`
+   (`public_access`). Another code (`"metadata_prefix": "1,2"`, or the
+   *Public access codes* field) publishes every object carrying it: a
+   widening, refused without the acknowledgement (`"acknowledge": true`,
+   or the box under the field).
+
+What is published: Silene sends the public codes with every request
+(`checkAccess`) and reads `access` again on every object, related object,
+collection and representation. A related row with another code, or with
+none, is removed whole (no identifier, no label). An object with another
+code means the server did not filter: the synchronisation fails
+(`source_access_breach`) and nothing it read is published.
+
+Synchronisation is full only. Each run reads every public object; an
+object Silene publishes that the run did not read is asked for again by
+id, kept if still public, withdrawn otherwise. An object made private or
+deleted is therefore withdrawn at the next full synchronisation, at most
+`mirror.visibility_max_age_hours` (24 h) later.
+
+**Fallback.** CollectiveAccess's OAI-PMH provider can be read as a
+generic OAI-PMH repository (level B), anonymously, once you confirm
+that what it serves is public **and** that Silene's address is not in
+the provider's `privileged_networks` (which would serve it non-public
+records). The provider ignores an `until` given alone and stamps some
+records with an earlier change than their last; Silene's harvest sends
+`from` only and does not read those stamps.
 
 ## Silene in front of an SRU server (expert)
 

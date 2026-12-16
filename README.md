@@ -1212,6 +1212,32 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     for AtoM 2.10.2 only (run 49771057405); another version is C, with
     the generic OAI-PMH connector at B. The simple assistant reads AtoM
     as a generic OAI-PMH repository at `…/;oai` (level B).
+  - **CollectiveAccess** (lot L5-i, experimental, level C): kind
+    `collectiveaccess`, the address of the Providence installation
+    (HTTPS, or this machine: CON-05) and a dedicated account (`username`
+    and `password`, or `token`), kept in Silene's secrets
+    (`secrets/sources/source-<id>.json`, mode 0600, bound to the source
+    and its origin, deleted with it, never returned). API and imports page
+    only (expert path). Read through CollectiveAccess's GraphQL services
+    (`Auth`, `Status`, `Search`) with constant query documents, none a
+    mutation. `checkAccess` goes with every request, and Silene reads
+    `access` again on every object, related object, collection and
+    representation: an absent or unreadable code is private, a related
+    row outside the public codes is removed whole, and an object outside
+    them fails the run with nothing activated (`source_access_breach`).
+    Public codes: `1` (`public_access`) by default, stored in
+    `metadata_prefix`; another code is a widening that needs
+    `acknowledge: true` (I-32). Full synchronisation only (`full_only`):
+    every page is counted against the total the search announces, and
+    each published object the run did not read is asked again by id
+    before any withdrawal. Mapping profile `collectiveaccess-v1`. Level C
+    (decision I-45): in 2.0.12 the dedicated role is not read-only
+    (GraphQL `Edit` accepts its writes) and no answer the account reads
+    names the version (lot L5-h); the fallback is the generic OAI-PMH
+    connector on CollectiveAccess's provider (level B), whose
+    acknowledgement says Silene's address is not in the provider's
+    `privileged_networks`. The simple assistant has no CollectiveAccess
+    path yet (deferred, `app/TODO.md`).
   - **OAI-PMH — Dublin Core** (S22): universal SIGB/OAI protocol.
     Generic mode (decision I-6): Silene publishes what the repository
     serves anonymously, on the operator's acknowledgement, which names
@@ -1220,8 +1246,11 @@ Same-origin console at `/admin/*`, served by Jinja2 templates (autoescape enforc
     proposal starts from the `oai-dc-v1` profile (lot L5-c). The
     connector is certified (level B, with the acknowledgement) by
     `tests/qualification/oai_generic` against Koha 25.11.11's repository,
-    MARC 21 and UNIMARC, with Dublin Core (lot L5-c), and AtoM 2.10.2's
-    (lot L5-f).
+    MARC 21 and UNIMARC, with Dublin Core (lot L5-c), AtoM 2.10.2's
+    (lot L5-f) and CollectiveAccess 2.0.12's (lot L5-h). Repositories
+    that serve more to trusted addresses are named too
+    (CollectiveAccess's `privileged_networks`: Silene's address must not
+    be one of them).
   - **OAI-PMH — LIDO** (S24): same protocol with the LIDO museum
     metadata prefix. Maps into the museum schema profile.
   - **OAI-PMH — MARCXML** (S25): for catalogues that expose
@@ -1432,6 +1461,27 @@ withdrawn at the next full synchronisation; the job then runs the
 generic OAI-PMH suite on AtoM's repository. The AtoM profile is
 certified, level A for AtoM 2.10.2 (run 49771057405). Its offline tests are
 `tests/security/test_v1_l5g_atom.py`.
+For CollectiveAccess (lots L5-h and L5-i), the `CollectiveAccess 2.0.12`
+job installs Providence 2.0.12 from its tag archive (SHA-256 and commit
+pinned, the harness's `composer.lock`) on PHP's built-in server and
+`mysql:8.0` by digest, loads the CollectiveAccess projection of the
+synthetic dataset (private and restricted objects, a private collection,
+relations to private objects, restricted representations) with a
+dedicated account, and checks that every canary is in CollectiveAccess
+(`tests/qualification/collectiveaccess/test_preflight_collectiveaccess.py`,
+skipped without `SILENE_QUAL_CA_URL`). The harness, never Silene, probes
+the account's write points (`Edit`, `MetadataImport`, `Config`) and the
+version it can read: in 2.0.12 `Edit` accepts its writes, and no answer
+it reads names the version, so the profile stays C (I-45). Its recorded
+answers are in `tests/fixtures/collectiveaccess-2.0.12/`. The profile's
+suite (`tests/qualification/collectiveaccess/test_qualification_collectiveaccess.py`)
+checks that every request filters and none writes, a full
+synchronisation storing exactly the public objects, no canary (relations
+included), a server ignoring `checkAccess` failing the job with nothing
+published, a widening, and the withdrawals of an object made private
+(TST-08) and deleted (TST-16); the job then runs the generic OAI-PMH
+suite on CollectiveAccess's provider. Its offline tests are
+`tests/security/test_v1_l5i_collectiveaccess.py`.
 Without Playwright or a Chromium it can launch, the suite is skipped;
 `SILENE_TEST_BROWSER=required` (the CI `browser` job, a release gate)
 turns that into a failure.

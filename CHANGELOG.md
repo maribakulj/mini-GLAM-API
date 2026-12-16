@@ -403,6 +403,93 @@ I-40 to I-42, I-48, I-49.
     to lower what detection asks of a server that is not AtoM, AtoM's
     `ListRecords` probe, until then sent to every address, now waits for
     AtoM's `Identify`.
+- **CollectiveAccess 2.0.12 harness (L5-h).** Spec V1 §2.2, §15.2;
+  decisions D-5, I-43, I-45, I-48, I-49. Tests:
+  `tests/qualification/collectiveaccess/test_preflight_collectiveaccess.py`
+  (the `CollectiveAccess 2.0.12` job of `qualification.yml`,
+  `timeout-minutes: 60`).
+  - *Instance* (`scripts/qualification/collectiveaccess/ca.sh`,
+    `install.sh`, `stop.sh`). Providence's tag archive `2.0.12` by
+    SHA-256, the commit it was made from (`git get-tar-commit-id`) and
+    the version `app/version.php` declares; the harness's own
+    `composer.lock` (the tag has none), installed without development
+    packages; PHP 8.3's built-in server on the host; `mysql:8.0` by
+    digest, pulled three times with a growing wait, Docker Hub then
+    mirror.gcr.io (exit 75, 76: « not run », I-48, I-49). `caUtils
+    install` (default profile), GraphQL services on, representations
+    without a media file allowed, the OAI-PMH provider `dc` (no sets,
+    public code `1`, no privileged network, deleted records shown) with
+    its `oai_dc` export mapping.
+  - *Projection* (`project.py`, `php/populate.php`). 220 public objects,
+    15 private (`access` 0), 5 restricted (`access` 2), two public
+    collections and a private one, relations to private objects,
+    restricted representations (no media file); 88 canaries placed
+    (labels, descriptions, internal notes, provenance, notes,
+    representation and collection labels); a dedicated account with
+    role `silene_reader` (GraphQL services, search of objects,
+    collections and representations).
+  - *Write points and version (`probe.py`).* The harness, never Silene,
+    checks the dedicated account: GraphQL `Edit` **accepts** its writes
+    (an object created and changed, then removed for good),
+    `MetadataImport` has no mutation for anyone, `Config` refuses it
+    (the administrator is accepted, the control). A read-only role is
+    therefore impossible in 2.0.12. No answer the account can read names
+    the version: `Status` gives the API version (1.0), OAI-PMH
+    `Identify` the toolkit's (2.0), the health check none; only the
+    static `README.md` names 2.0.12, a page string (I-43).
+  - *Preflight.* Every canary in CollectiveAccess at its place, the
+    access codes, relations and representations, the write points (a
+    sentinel: it fails the day `Edit` refuses the role), the version
+    search, and the OAI-PMH provider with an anonymous search refused.
+  - *Fixtures* (`record_fixtures.py`,
+    `tests/fixtures/collectiveaccess-2.0.12/`): OAI-PMH answers and the
+    GraphQL answers to Silene's documents, with and without
+    `checkAccess`; dataset records only, no token recorded.
+  - *Generic suite.* `tests/qualification/oai_generic` runs on
+    CollectiveAccess's provider. A descriptor may declare protocol
+    departures, each proven before the suite takes another route: the
+    provider ignores an `until` given alone (the earlier window is read
+    from `earliestDatestamp`), and selects a window on any change of a
+    record while stamping a header with one of its changes, not always
+    the last (the windows may overlap on the changed records only).
+    Silene's harvest sends `from` only and reads no datestamp.
+  - *Detection.* CollectiveAccess's provider answers below its own path
+    any probe appended to it: AtoM and Koha are now recognised only when
+    `<request>` names their own path (`/;oai`, `/oai.pl`).
+- **CollectiveAccess profile over GraphQL (L5-i, level C).** Spec V1
+  §2.2, CON-05, TST-07, TST-08, TST-16; decisions D-5, I-32, I-43, I-45.
+  Tests: `tests/security/test_v1_l5i_collectiveaccess.py`,
+  `tests/qualification/collectiveaccess/test_qualification_collectiveaccess.py`.
+  - *Connector* (`app/sync/collectiveaccess.py`). Kind
+    `collectiveaccess` (API, imports page): the installation's address
+    and the dedicated account (user name and password, or token). Query
+    documents are constants, none a mutation (tested), and the session
+    sends no other. `checkAccess` with the public codes on every request;
+    `access` read again on every object, related object, collection and
+    representation (an absent or unreadable code is private): a related
+    row outside the public codes is removed whole, an object outside
+    them fails the run (`502 source_access_breach`) with nothing
+    activated. Public codes: `1` by default, another code a widening
+    acknowledged (`acknowledgement_required`, I-32). Full only
+    (`full_only`): pages counted against the announced total
+    (`409 source_changed` otherwise), and each published object a run
+    did not read asked again by id before any withdrawal. Mapping
+    profile `collectiveaccess-v1`; registry: protocol `graphql`,
+    `credentials: basic_or_bearer`, visibility `field_predicate`.
+  - *Credentials* (`app/importers/source_credentials.py`). Over HTTPS or
+    to this machine only (CON-05); kept in
+    `secrets/sources/source-<id>.json` (0600 from the first byte),
+    bound to the source's id, creation time and origin
+    (`409 source_credentials_missing` otherwise), never in a job's
+    parameters or an answer, deleted with the source.
+  - *Level.* C (experimental), with the generic OAI-PMH connector on the
+    provider at B as the fallback: the dedicated role is not read-only
+    in 2.0.12 and no version is readable by the account (L5-h). Lifting
+    that is a revision of I-45, the maintainer's. The generic OAI-PMH
+    acknowledgement (assistant, imports page, registry) now names
+    `privileged_networks`.
+  - *Assistant.* No CollectiveAccess path yet (deferred, `app/TODO.md`);
+    the expert path is the imports page or the API.
 
 ### V1 conformity, lot L6: assistant and operations
 
