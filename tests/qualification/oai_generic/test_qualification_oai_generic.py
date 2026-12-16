@@ -814,15 +814,30 @@ def test_incremental_harvests_follow_real_changes(
     silene: Silene, repo: Repository, source: Source, qual_facts: dict[str, Any]
 ) -> None:
     _destructive(qual_facts)
+    declared = {d["code"] for d in repo.data.get("protocol_deviations", [])}
+    # Changed route, written reason: the descriptor declares that this
+    # repository reads ``from`` and ``until`` to the minute, seconds dropped
+    # (PMB 8.1.1.8, iso8601::iso8601_to_unixtime). The windows below are
+    # then laid on minute boundaries: nothing changes in the minute of the
+    # full harvest before it starts, the changes start a minute of their
+    # own, and ``until`` falls in the minute after them. The declaration is
+    # proven below.
+    to_the_minute = "window_to_the_minute" in declared
+    if to_the_minute:
+        _next_minute(source)
     silene.synced("full")
     before = silene.stored()
     modified, hidden, deleted = repo.take(2), repo.take(2), repo.take(1)
+    if to_the_minute:
+        _next_minute(source)
     t0 = source.now()
     time.sleep(1.5)
     repo.mutate("modify", modified)
     repo.mutate("hide", hidden)
     repo.mutate("delete", deleted)
     time.sleep(1.5)
+    if to_the_minute:
+        _next_minute(source)
     t1 = source.now()
     # The repository's own windows: [t0, t1] holds exactly the changes,
     # up to t0 - 1 s everything else; together, the whole repository.
@@ -836,9 +851,25 @@ def test_incremental_harvests_follow_real_changes(
         **{repo.identifier(i): None for i in modified},
         **(gone_status if repo.keeps_deletions else {}),
     }
+    if to_the_minute:
+        # The declaration must still be true: a record changed inside a
+        # minute is listed from one second after its datestamp.
+        probe = [
+            h
+            for h in changed.headers
+            if h.status != "deleted" and 0 < datetime.strptime(h.datestamp, SECOND).second < 59
+        ]
+        assert probe, "no changed record to prove the window's precision on"
+        later = datetime.strptime(probe[0].datestamp, SECOND) + timedelta(seconds=1)
+        after = source.list("ListIdentifiers", **{"from": later.strftime(SECOND)})
+        assert probe[0].identifier in after.by_status(), "from is now read to the second"
+        qual_facts.setdefault("protocol_deviations_met", []).append("window_to_the_minute")
+        # The same minute bounds the earlier window below as ``until``: PMB
+        # keeps a window's ids for its record cache's duration under a key
+        # that holds the minute, not which bound it is. Wait it out.
+        time.sleep(2)
     until = (t0 - timedelta(seconds=1)).strftime(SECOND)
     everything = source.list("ListIdentifiers")
-    declared = {d["code"] for d in repo.data.get("protocol_deviations", [])}
     if "until_alone_ignored" in declared:
         # Changed route, written reason: the descriptor declares that this
         # repository drops an ``until`` given alone (CollectiveAccess 2.0.12,
@@ -852,7 +883,7 @@ def test_incremental_harvests_follow_real_changes(
         earliest = (
             source.get({"verb": "Identify"}).findtext(f"{OAI}Identify/{OAI}earliestDatestamp") or ""
         )
-        qual_facts["protocol_deviations_met"] = ["until_alone_ignored"]
+        qual_facts.setdefault("protocol_deviations_met", []).append("until_alone_ignored")
         earlier = source.list("ListIdentifiers", **{"from": earliest, "until": until})
     else:
         earlier = source.list("ListIdentifiers", until=until)
@@ -925,6 +956,11 @@ def test_incremental_harvests_follow_real_changes(
         public_id = back[repo.identifier(did)][0]
         assert silene.client.get(record_path(public_id)).status_code == 200
     assert leaks(repo.tokens, [("store", silene.dump())]) == []
+
+
+def _next_minute(source: Source) -> None:
+    """Wait for the repository's clock to start a new minute (one second in)."""
+    time.sleep(61 - source.now().second)
 
 
 def test_a_record_hidden_before_it_was_served_leaves_no_trace(

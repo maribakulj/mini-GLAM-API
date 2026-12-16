@@ -62,3 +62,11 @@ what is *still* deliberately deferred.
   the way in), media files of representations, incremental reads (the
   GraphQL search lists no deletion), and CollectiveAccess's user
   interface write points, which the harness did not exercise.
+- TODO: A PMB profile (lot L5-j0, decisions D-5, I-43, I-47). The PMB
+  8.1.1.8 harness runs in CI and the generic OAI-PMH connector is
+  qualified on PMB's outgoing OAI connector; PMB has no profile of its
+  own yet (detection signature, proof of version, level A possible), and
+  no lot of the plan carries it. Also for the maintainer: PMB's default
+  base URL (`ws/connector_out.php?source_id=N`) carries a query string,
+  which Silene refuses (OAI-PMH 2.0 §3.1.1); an installation needs a
+  rewrite rule (INSTALL.md) until that is decided.

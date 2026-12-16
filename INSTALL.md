@@ -569,6 +569,38 @@ records). The provider ignores an `until` given alone and stamps some
 records with an earlier change than their last; Silene's harvest sends
 `from` only and does not read those stamps.
 
+## Silene in front of PMB (generic OAI-PMH)
+
+Silene has no PMB profile yet: PMB is read through its outgoing OAI
+connector as a generic OAI-PMH repository (level B, with the generic
+acknowledgement). The qualification ran that path against PMB 8.1.1.8
+(lot L5-j0). On PMB's side (*Administration › Connecteurs*):
+
+1. **A set** (*Sets*) of the records to publish, for example a
+   multi-criteria set on the records' status: only what it holds is
+   served. A record that leaves it is listed as deleted when the
+   repository next refreshes it.
+2. **The outgoing OAI connector's source** (*Connecteurs sortants ›
+   OAI*): *Sets inclus dans la source*, that set; *Mode de gestion des
+   suppressions des enregistrements*, *Persistant*; *Mettre en cache les
+   enregistrements complets* ticked with a short *Durée de vie des
+   enregistrements dans le cache*, a few seconds: PMB keeps each record,
+   its datestamp included, for that long (a day by default, and an
+   unticked box means a day), so a change waits that long before an
+   incremental synchronisation sees it.
+3. **A base URL without a query string.** PMB offers
+   `…/ws/connector_out.php?source_id=N`, which Silene refuses (OAI-PMH
+   2.0 defines a base URL as a host and a path). Give the repository a
+   path of its own with a rewrite rule on the web server (for example
+   `…/ws/oai/N` to `ws/connector_out.php?source_id=N`), and declare it in
+   *URL de base de l'entrepot*.
+4. **PHP in UTC.** PMB writes its dates in PHP's local time, marked
+   `Z`: set `date.timezone = UTC` for the web server's PHP.
+
+Then the simple assistant or the *Data imports* page (kind OAI-PMH,
+Dublin Core) on that address. PMB reads `from` to the minute: an
+incremental synchronisation may read a few records twice, never fewer.
+
 ## Silene in front of an SRU server (expert)
 
 An SRU 1.1 or 1.2 server (a library catalogue's Z39.50/SRU interface,

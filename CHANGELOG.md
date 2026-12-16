@@ -504,6 +504,44 @@ I-40 to I-42, I-48, I-49.
     The fixtures are the job's. The next run's Koha UNIMARC browser test
     measured the sign-out buttons unstyled (21 px): axe now audits a page
     once it is loaded, its stylesheet applied (`tests/browser/_axe.py`).
+- **PMB 8.1.1.8 harness (L5-j0), the one scripted attempt.** Spec V1
+  §2.2, §15.2; decisions D-5, I-47, I-48. Tests:
+  `tests/security/test_v1_l5j0_pmb.py`, and the generic OAI-PMH suite in
+  the `PMB 8.1` job of `qualification.yml` (`timeout-minutes: 45`).
+  - *Conditions (I-47), checked first.* PMB Services' forge
+    (forge.sigb.net) serves `pmb8.1.1.8.zip` without an account, with
+    its SHA-256; licence CeCILL 2.1 (GPL-compatible); the harness pins
+    the SHA-256 and checks the version `includes/config.inc.php`
+    declares. A failed download is « not run » (exit 75, I-48).
+  - *Instance* (`scripts/qualification/pmb/pmb.sh`, `install.sh`,
+    `stop.sh`). PHP 8.3's built-in server on the host (UTC) and the
+    `mariadb:11.4` service; no container, no third-party image. PMB's
+    installer form, then its administration's own forms
+    (`populate.py`): database update, a reserved status hidden at the
+    OPAC, the UNIMARC imports, a multi-criteria set of the records in
+    the default status, the outgoing OAI connector's source (persistent
+    deletions, records cached one second).
+  - *Projection* (`project.py`, `oai_repository.py`). 220 public and 20
+    private records in UNIMARC (ISO 2709, UTF-8); PMB's import refuses
+    the title-less one, which the descriptor lists as not loaded;
+    `internal_note` in 610$a; 70 canaries placed, 18 not projected with
+    the reason (private values, media, links to private records, the
+    private collection).
+  - *Generic suite.* PMB's repository answers in `oai_dc` with
+    `deletedRecord=persistent`; its descriptor declares four schema
+    departures and one protocol departure, `window_to_the_minute`
+    (`from` and `until` read to the minute): the generic suite gains
+    that code, lays its incremental windows on minute boundaries when a
+    repository declares it, and proves it first.
+  - *Found on the instance.* PMB offers a base URL with a query string
+    (`ws/connector_out.php?source_id=N`), which Silene refuses (OAI-PMH
+    2.0 §3.1.1): the harness serves the repository at `ws/oai/N` as a
+    rewrite rule would; accepting PMB's default address is the
+    maintainer's decision. A changed record keeps its datestamp for the
+    record cache's duration (a day by default); a record leaving the set
+    is recorded as deleted only when the repository refreshes the set,
+    not by the form's manual update; dates are PHP's local time marked
+    `Z`.
 
 ### V1 conformity, lot L6: assistant and operations
 

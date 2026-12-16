@@ -1484,6 +1484,18 @@ suite on CollectiveAccess's provider (green, run 49800893608: the profile
 at C, the provider's line added to the generic connector). Its offline
 tests are
 `tests/security/test_v1_l5i_collectiveaccess.py`.
+For PMB (lot L5-j0, decision I-47: one scripted attempt), the `PMB 8.1`
+job downloads PMB 8.1.1.8 from its publisher's forge (SHA-256 pinned,
+licence CeCILL 2.1), installs it on PHP's built-in server and the
+`mariadb:11.4` service through PMB's own forms, imports the UNIMARC
+projection of the synthetic dataset (a reserved status hidden at the
+OPAC for the private records), sets up the outgoing OAI connector on a
+set of the public records, and runs the generic OAI-PMH suite on it. The
+repository's departures are declared and proven (`from` and `until` read
+to the minute among them); PMB's default base URL carries a query string,
+so the harness serves it at `ws/oai/N` (see
+`scripts/qualification/README.md`). Its offline tests are
+`tests/security/test_v1_l5j0_pmb.py`.
 Without Playwright or a Chromium it can launch, the suite is skipped;
 `SILENE_TEST_BROWSER=required` (the CI `browser` job, a release gate)
 turns that into a failure.

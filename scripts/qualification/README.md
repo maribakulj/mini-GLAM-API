@@ -590,12 +590,109 @@ private (`mutate hide`) withdrawn by the next full synchronisation and
 served again once public (`mutate show`, TST-08), and a deletion
 withdrawn (TST-16).
 
+## PMB 8.1.1.8, from the publisher's archive (lot L5-j0)
+
+```sh
+export SILENE_QUAL_WORKDIR=/tmp/silene-qualification   # never inside the repository
+export SILENE_QUAL_DATASET=/tmp/silene-synthetic-v1.json
+export SILENE_QUAL_DB_HOST=127.0.0.1 SILENE_QUAL_DB_PORT=3306 SILENE_QUAL_DB_ROOT_PASSWORD=…
+scripts/qualification/pmb/install.sh                    # about a minute
+set -a; . "$SILENE_QUAL_WORKDIR/pmb/instance.env"; set +a
+# The generic OAI-PMH suite on PMB's outgoing OAI connector; its last
+# tests change records (pmb.sh mutate).
+SILENE_QUAL_DESTRUCTIVE=1 SILENE_DISCOVERY_TIMEOUT=10 \
+    SILENE_QUAL_REPORT=/tmp/qualification-report-oai-generic-pmb-8.1.1.8.json \
+    pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic
+scripts/qualification/pmb/pmb.sh logs                   # into $DIR/logs
+scripts/qualification/pmb/stop.sh
+```
+
+Decision I-47 allowed one scripted attempt, on three conditions checked
+first (2026-12-16):
+
+- **The publisher's archive, without an account.** PMB Services' forge
+  lists `pmb8.1.1.8.zip` (11/12/2026, 116 MB) with its SHA-256
+  (<https://forge.sigb.net/projects/pmb/files>); it downloads anonymously
+  from <https://forge.sigb.net/attachments/download/5640/pmb8.1.1.8.zip>.
+  Version 8.1.1 is « compatibilité PHP8.3 »
+  (<https://forge.sigb.net/versions/22>).
+- **A licence that allows it.** CeCILL 2.1, GPL-compatible
+  (`Licence_CeCILL_V2-1-fr.html` and `-en.html` in the archive,
+  <https://cecill.info/licences/Licence_CeCILL_V2.1-fr.html>).
+- **A pinned SHA-256.** `pmb.sh` pins the forge's (`1ac4ce35…`), checks
+  it, then the version `includes/config.inc.php` declares (`8.1.1`,
+  patch `8`).
+
+The attempt succeeded. Needs PHP 8.3 (curl, dom, gd, iconv, intl,
+mbstring, mysqli, xml, xsl, zip), the mysql client, curl, unzip,
+sha256sum and python3; a MariaDB the caller provides (the `mariadb:11.4`
+service in CI). No container, no third-party image (I-47). A failed
+download is « not run » (exit 75, I-48).
+
+PHP's built-in server serves PMB on 127.0.0.1:63201 (`date.timezone`
+UTC). `pmb.sh install` creates the database, posts PMB's installer form
+(`tables/install_rep.php`: an existing database, the essential data, no
+thesaurus), then `populate.py setup` goes through the administration's
+own forms, as a browser posts them:
+
+- the database update (`v5.34` to `v6.03`), then the minor changes;
+- the status « Réservé (jeu synthétique) », hidden at the OPAC;
+- `project.py`'s two UNIMARC files (ISO 2709, UTF-8) imported by
+  « Imports > Notices » (`func_pmb`), the public one in the default
+  status, the private one in the reserved status: 219 public records
+  (the title-less one is refused by PMB's import) and 20 reserved;
+  `internal_note` in 610$a (free keywords); private values, media,
+  links to private records and the private collection are not projected
+  (`projection.json` says why);
+- a multi-criteria set of the records in the default status (the
+  catalogue's search, then « Transférer dans un set »);
+- the outgoing OAI connector's source: that set, 50 records a page,
+  persistent deletions, datestamp = last change, records cached one
+  second.
+
+`oai_repository.py` writes the descriptor from what PMB's database
+holds (each record found by its description, its status checked); the
+install checks every canary in the database and that `Identify` answers.
+
+What PMB 8.1.1.8 shows, found on the instance:
+
+- **A base URL with a query string.** PMB offers
+  `ws/connector_out.php?source_id=N`; OAI-PMH 2.0 (§3.1.1) defines a base
+  URL as host, port and path, and Silene refuses one with a query (an
+  HTTP client would drop it). The harness's router also answers at
+  `ws/oai/N`, as an administrator's rewrite rule would, and the source
+  declares that address. Whether Silene should accept PMB's default
+  address is the maintainer's decision.
+- **Records cached a day by default.** The source keeps each converted
+  record, header included, for « Durée de vie des enregistrements dans le
+  cache » seconds whatever its checkbox (an unticked box or 0 means
+  86400): a record
+  changed meanwhile keeps its old datestamp. The harness sets one second.
+- **Deletions recorded by the repository only.** A record leaving the set
+  is recorded as deleted when the repository refreshes the set (its cache
+  lasts 0 seconds by default); the form's « Mise à jour manuelle »
+  refreshes it without recording them. `pmb.sh mutate` therefore asks
+  `Identify` once the cache has expired.
+- **Dates in PHP's local time.** Datestamps, `responseDate` and the
+  windows are PHP's local time marked `Z`: right only when PHP runs in
+  UTC, as here.
+- **Departures declared in the descriptor**, each proven by the generic
+  suite: `from` and `until` read to the minute (`iso8601_to_unixtime`
+  reads the seconds from the wrong variable; protocol departure
+  `window_to_the_minute`: the suite lays its windows on minute boundaries
+  and proves a record is listed from one second after its datestamp);
+  `dcterms:created` inside `oai_dc:dc`; `pmb_xml_unimarc`'s `<notice>`
+  without a namespace; a deleted record's `setSpec` before its
+  `datestamp`, and in ListIdentifiers a deleted record as a whole
+  `<record>`. Silene harvests with ListRecords in `oai_dc` and reads a
+  header's children by name.
+
 ## The generic OAI-PMH suite (lot L5-c)
 
 `tests/qualification/oai_generic` qualifies Silene's generic OAI-PMH
 connector against any real repository a harness describes in a JSON
 descriptor named by `SILENE_QUAL_OAI_REPOSITORY` (decision I-48: Koha,
-AtoM and CollectiveAccess's provider here). `koha.sh install`
+AtoM, CollectiveAccess's provider and PMB's outgoing OAI connector here). `koha.sh install`
 writes it (`koha/oai_repository.py`, `$DIR/oai-repository.json`): the
 base URL, the OAI identifier of every dataset record and whether it is
 public, hidden or deleted, the sets, the titles, every canary, the plain
@@ -611,6 +708,11 @@ on KTD's sample records a `dc:relation` with a `type` attribute and
   the suite. Metadata in a namespace whose schema is not shipped (the
   MARC formats, read only by the formats control) has its envelope
   checked, not its record, and the report says so.
+- A repository's protocol departures (`protocol_deviations`: a code and
+  its reason) change a route only once the suite has proven them:
+  `until_alone_ignored` and `window_on_any_change` (CollectiveAccess
+  2.0.12), `window_to_the_minute` (PMB 8.1.1.8: the incremental windows
+  are laid on minute boundaries).
 - `koha.sh mutate FLAVOUR modify|hide|show|delete|hide-items|show-items`
   (dataset ids on stdin) runs `koha/container/mutate.pl` in the Koha
   container: a title suffix, 942$n set or removed, a deletion (items

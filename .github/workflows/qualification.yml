@@ -24,6 +24,10 @@ name: Qualification
 # scripts/qualification/collectiveaccess/ca.sh. Its job runs the harness's
 # preflight (canaries, write points, version), the CollectiveAccess profile's
 # suite (GraphQL) and the generic OAI-PMH suite on its provider.
+# PMB 8.1.1.8 (lot L5-j0, decision I-47) runs from the publisher's archive
+# on forge.sigb.net (SHA-256 pinned in scripts/qualification/pmb/pmb.sh) on
+# PHP 8.3 and the mariadb:11.4 service, behind `php -S`: no Docker image.
+# Its job runs the generic OAI-PMH suite on PMB's outgoing OAI connector.
 
 on:
   pull_request:
@@ -608,3 +612,97 @@ jobs:
       - name: Stop CollectiveAccess
         if: always()
         run: scripts/qualification/collectiveaccess/stop.sh
+
+  pmb:
+    name: PMB 8.1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: silene-qual-root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      SILENE_QUAL_DB_HOST: 127.0.0.1
+      SILENE_QUAL_DB_PORT: "3306"
+      # Throwaway password of a CI-only database service, not a secret.
+      SILENE_QUAL_DB_ROOT_PASSWORD: silene-qual-root
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Paths
+        run: |
+          {
+            echo "SILENE_QUAL_WORKDIR=$RUNNER_TEMP/silene-qualification"
+            echo "SILENE_QUAL_DATASET=$RUNNER_TEMP/silene-synthetic-v1.json"
+            echo "SILENE_QUAL_REPORT=$RUNNER_TEMP/qualification-report-oai-generic-pmb-8.1.1.8.json"
+          } >> "$GITHUB_ENV"
+
+      - name: Set up PHP 8.3
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
+        with:
+          php-version: "8.3"
+          extensions: curl, dom, gd, iconv, intl, mbstring, mysqli, xml, xsl, zip, simplexml, xmlreader, xmlwriter, fileinfo, gettext, calendar
+          coverage: none
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install project (dev extras)
+        run: |
+          python -m pip install --upgrade pip
+          ./scripts/lock-constraints.sh > constraints.txt
+          python -m pip install -c constraints.txt -e ".[dev]"
+
+      - name: Generate silene-synthetic-v1
+        run: python scripts/qualification/make_dataset.py --seed 20261214 --out "$SILENE_QUAL_DATASET"
+
+      # Lot L5-j0 (I-47): PMB 8.1.1.8 from the publisher's forge (SHA-256
+      # pinned in scripts/qualification/pmb/pmb.sh), installed and set up
+      # through its own forms, populated in UNIMARC, its outgoing OAI
+      # connector configured. Exit 75: the forge could not be reached, not
+      # run (I-48), the report says so.
+      - name: Install and populate PMB 8.1.1.8
+        run: |
+          scripts/qualification/pmb/install.sh
+          cat "$SILENE_QUAL_WORKDIR/pmb/instance.env" >> "$GITHUB_ENV"
+
+      # The generic OAI-PMH suite on PMB's repository: the descriptor
+      # declares its schema departures and one protocol departure (a
+      # window read to the minute), each proven before it is accepted.
+      - name: Generic OAI-PMH suite (tests/qualification/oai_generic)
+        env:
+          SILENE_QUAL_DESTRUCTIVE: "1"
+          SILENE_DISCOVERY_TIMEOUT: "10"
+        run: pytest -m qualification --no-cov -p no:randomly tests/qualification/oai_generic
+
+      - name: Collect logs
+        if: always()
+        run: scripts/qualification/pmb/pmb.sh logs
+
+      - name: Upload the report and logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: qualification-pmb-8.1.1.8
+          path: |
+            ${{ runner.temp }}/qualification-report-oai-generic-pmb-8.1.1.8.json
+            ${{ runner.temp }}/silene-qualification/pmb/oai-repository.json
+            ${{ runner.temp }}/silene-qualification/pmb/pmb-setup.json
+            ${{ runner.temp }}/silene-qualification/pmb/projection.json
+            ${{ runner.temp }}/silene-qualification/pmb/logs
+          if-no-files-found: ignore
+
+      - name: Stop PMB
+        if: always()
+        run: scripts/qualification/pmb/stop.sh

@@ -82,7 +82,7 @@ and an unreadable version cannot exclude it (decision I-42).
 
 ### PMB
 
-- **Status:** Not available yet. Target PMB 8.1 (decision D-5); profile written and qualified in lot L5.
+- **Status:** Not available yet. No PMB profile yet: read PMB's outgoing OAI connector with the generic OAI-PMH connector (level B), qualified on PMB 8.1.1.8's repository by the PMB 8.1 job of the qualification workflow (lot L5-j0, decision I-47). PMB's default base URL carries a query string, which Silene refuses: a rewrite rule gives the repository a path (INSTALL.md).
 - **Source configuration:** An OAI repository configured by the institution.
 - **Authentication:** Anonymous preferred; never the source's administrator password.
 - **Formats:** OAI repository exported by the institution

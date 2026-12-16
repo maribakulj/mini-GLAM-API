@@ -1677,6 +1677,29 @@ réviser.
   n'envoie que `from` et ne lit pas ces dates. Vert au run 49800893608 :
   profil C, ligne du fournisseur ajoutée au générique (I-48).
 
+### 25.4 sexies PMB *(OAI-PMH générique, lot L5-j0)*
+
+- Pas de profil PMB : PMB se lit par son connecteur sortant OAI, comme
+  un dépôt OAI-PMH générique (§25.4 bis, niveau B avec l'acquittement).
+- Harnais (décision I-47, une tentative scriptée) : PMB 8.1.1.8 tiré de
+  la forge de l'éditeur (forge.sigb.net, sans compte, licence CeCILL 2.1,
+  SHA-256 épinglé), PHP 8.3 et `mariadb:11.4`, installé et configuré par
+  ses propres formulaires, sans image tierce ; projection UNIMARC du jeu
+  synthétique, statut réservé caché à l'OPAC pour les notices privées,
+  set multicritère des notices publiques, suppressions persistantes. Job
+  `PMB 8.1` de `qualification.yml`, suite `oai_generic`.
+- Écarts du dépôt, déclarés par le descripteur et prouvés par la suite :
+  `from` et `until` lus à la minute (`window_to_the_minute` : la suite
+  pose ses fenêtres sur des frontières de minute ; la moisson de Silene,
+  `from` seul, relit au plus quelques notices) ; quatre écarts aux XSD
+  (`dcterms:created` dans `oai_dc:dc`, `<notice>` de `pmb_xml_unimarc`
+  sans espace de noms, `setSpec` avant `datestamp` et `<record>` dans
+  ListIdentifiers pour une notice supprimée).
+- Adresse : PMB propose `ws/connector_out.php?source_id=N`, une URL de
+  base avec requête que Silene refuse (OAI-PMH 2.0 §3.1.1) ; le harnais
+  sert le dépôt à `ws/oai/N`, comme une règle de réécriture. Accepter
+  l'adresse par défaut de PMB revient au mainteneur.
+
 ### 25.5 Règles
 
 - si plusieurs détections réussissent, proposer un classement de confiance ;
