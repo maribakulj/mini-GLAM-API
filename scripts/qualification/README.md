@@ -424,8 +424,10 @@ the description itself) does: `<eadheader><profiledesc><creation>Generated
 by Access to Memory (AtoM) 2.10.2 <date …>`, written from
 `qubitConfiguration::VERSION`. It is a proof of the same origin as
 `Identify` on `/;oai`, which proves the structure; the two together
-confirm AtoM 2.10.2 (`detect` on the site's address: two waves of
-probes, under a second on the instance). The export holds the description's
+confirm AtoM 2.10.2 (`detect` on the site's address: three waves of
+probes, `Identify` with the other products' probes, then `ListRecords`
+once `Identify` matched, then the export; under a second on the
+instance). The export holds the description's
 subtree: detection asks it for the last record of the first
 `ListRecords` page that is not a collection root (an item, about 0.1 s;
 a series of 55 items took 2 s on the instance). An AtoM whose OAI-PMH

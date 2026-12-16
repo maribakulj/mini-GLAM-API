@@ -358,8 +358,10 @@ I-40 to I-42, I-48, I-49.
   `tests/qualification/atom/test_qualification_atom.py`.
   - *Detection.* A signature may be a located probe (`locate`): its
     path is read from another probe's answer by a named locator
-    (`LOCATORS`), asked at the same installation in a second wave,
-    within the probe budget, and must prove a version. AtoM: `Identify`
+    (`LOCATORS`), asked at the same installation, within the probe
+    budget, and must prove a version; the probe it reads is sent only
+    once its product's own signatures matched (a server that is not
+    AtoM is asked one request on `/;oai`, no more). AtoM: `Identify`
     on `/;oai` (structure) and the version of the EAD export of a
     description the first `ListRecords` page names (the last one that is
     not a collection root; its slug only), read strictly. `Identify`
@@ -394,7 +396,13 @@ I-40 to I-42, I-48, I-49.
     49771057405): the AtoM profile is certified, level A for AtoM 2.10.2
     only (supported range 2.10.2 ≤ v < 2.10.3; another version is C with
     the generic B), and the generic OAI-PMH entry gains the line of
-    AtoM 2.10.2's repository (I-48). The fixtures are the job's.
+    AtoM 2.10.2's repository (I-48). The fixtures are the job's. The
+    next run (49774604737) found level A on the live instance. Its Koha
+    UNIMARC job failed once in the browser test (the assistant's verdict
+    page did not appear within 30 s; it had passed in the run before):
+    to lower what detection asks of a server that is not AtoM, AtoM's
+    `ListRecords` probe, until then sent to every address, now waits for
+    AtoM's `Identify`.
 
 ### V1 conformity, lot L6: assistant and operations
 

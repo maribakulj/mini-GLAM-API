@@ -694,23 +694,24 @@ class DetectionResult:
 
 def _probe_plan() -> list[tuple[str, str]]:
     """``(probe_path, signature_id)`` pairs judged on the probe's own answer."""
-    return [(path, sig) for path, sig, _at, locate in _located_plan() if locate is None]
+    return [(path, sig) for path, sig, _at, locate, _p in _located_plan() if locate is None]
 
 
 def _located_plan(
     products: frozenset[str] | None = None,
-) -> list[tuple[str, str, bool, str | None]]:
-    """``(probe_path, signature_id, at_installation, locator)``, deduplicated.
+) -> list[tuple[str, str, bool, str | None, str]]:
+    """``(probe_path, signature_id, at_installation, locator, product)``, deduplicated.
 
     ``at_installation``: the signature belongs to a product that declares
     its interface path (CON-04), so it is probed under the installation an
     address typed with that path names (:func:`installation_url`).
     ``locator``: a located probe (:data:`LOCATORS`), whose detector judges
     the answer at the path the locator reads in the probe's answer.
+    ``product``: the registry entry the signature belongs to.
     ``products`` keeps the signatures of these registry entries only.
     """
     seen: set[tuple[str, str]] = set()
-    plan: list[tuple[str, str, bool, str | None]] = []
+    plan: list[tuple[str, str, bool, str | None, str]] = []
     for entry in load_registry().values():
         if products is not None and entry.id not in products:
             continue
@@ -722,7 +723,13 @@ def _located_plan(
                 continue
             seen.add(key)
             plan.append(
-                (sig.probe_path, sig.detector, entry.interface_path is not None, sig.locate)
+                (
+                    sig.probe_path,
+                    sig.detector,
+                    entry.interface_path is not None,
+                    sig.locate,
+                    entry.id,
+                )
             )
     return plan
 
@@ -813,19 +820,22 @@ def detect(
     installation = installation_url(target.url)
     # Group by URL: one request serves every detector of the same path.
     by_url: dict[str, list[str]] = {}
-    # Located probes: the URL whose answer names the path to judge.
-    located: dict[str, list[tuple[str, str, str]]] = {}
+    # Located probes: the URL whose answer names the path to judge, and the
+    # product whose structure proof must match first.
+    located: dict[str, list[tuple[str, str, str, str]]] = {}
     shown: dict[str, str] = {}
-    for probe_path, signature, at_installation, locate in _located_plan(products):
+    for probe_path, signature, at_installation, locate, product in _located_plan(products):
         base = installation if at_installation else target.url
         url = _probe_url(base, probe_path)
         if locate is None:
-            by_url.setdefault(url, [])
-            by_url[url].append(signature)
+            by_url.setdefault(url, []).append(signature)
         else:
-            located.setdefault(url, []).append((locate, signature, base))
-            by_url.setdefault(url, [])
+            located.setdefault(url, []).append((locate, signature, base, product))
         shown[url] = (url[len(base) :] or "/") if base == installation else ""
+    # A located probe's source is asked only once its product's own
+    # signatures matched (AtoM's ListRecords after its Identify): another
+    # product's server never pays for it.
+    sources = [u for u in located if u not in by_url]
     urls = list(by_url)
     notes: list[str] = []
     exhausted = len(urls) > budget.max_requests
@@ -882,32 +892,57 @@ def detect(
             # cancelled, running ones finish in the background and are ignored.
             pool.shutdown(wait=False, cancel_futures=True)
 
-    # Located probes: the second wave, inside the same budget.
-    second: dict[str, list[str]] = {}
+    def product_matched(url: str, product: str) -> bool:
+        outcome = responses.get(url)
+        if not isinstance(outcome, Response):
+            return False
+        return any(
+            (f := classify(sig, outcome)) is not None and f.product == product
+            for sig in by_url.get(url, [])
+        )
+
+    def follow(batch: list[str], kind: str) -> list[str]:
+        """Send what fits of ``batch`` in the budget left; the URLs sent."""
+        room = max(budget.max_requests - len(urls), 0)
+        if len(batch) > room:
+            nonlocal exhausted
+            exhausted = True
+            notes.append(f"probe budget: {room} of {len(batch)} {kind} sent")
+            batch = batch[:room]
+        if batch:
+            wave(batch)
+        return batch
+
     try:
         wave(urls)
-        for url in urls:
+        # Second wave: the sources of located probes whose product matched.
+        proven = {u for u in urls if by_url[u]}
+        gated = [
+            u
+            for u in sources
+            if any(
+                product_matched(p, product) for p in proven for _l, _s, _b, product in located[u]
+            )
+        ]
+        for url in follow(gated, "located sources"):
+            by_url[url] = []
+            urls.append(url)
+        # Third wave: the paths their answers name.
+        second: dict[str, list[str]] = {}
+        for url in [u for u in urls if u in located]:
             outcome = responses.get(url)
             if not isinstance(outcome, Response) or outcome.status != 200:
                 continue
-            for locate, signature, base in located.get(url, []):
+            for locate, signature, base, _product in located[url]:
                 path = LOCATORS[locate](outcome)
                 if path is None:
                     continue
-                follow = base + path
-                second.setdefault(follow, []).append(signature)
-                shown[follow] = path if base == installation else ""
-        follows = [u for u in second if u not in by_url]
-        room = budget.max_requests - len(urls)
-        if len(follows) > max(room, 0):
-            exhausted = True
-            notes.append(f"probe budget: {max(room, 0)} of {len(follows)} located probes sent")
-            follows = follows[: max(room, 0)]
-        if follows:
-            wave(follows)
-        for follow in follows:
-            by_url[follow] = second[follow]
-        urls = urls + follows
+                target_url = base + path
+                second.setdefault(target_url, []).append(signature)
+                shown[target_url] = path if base == installation else ""
+        for url in follow([u for u in second if u not in by_url], "located probes"):
+            by_url[url] = second[url]
+            urls.append(url)
     finally:
         if own_client:
             http.close()

@@ -1600,8 +1600,10 @@ réviser.
   aucune réponse OAI-PMH ni aucune page publique : l'export est une
   *sonde située* (`locate`), dont le chemin est lu dans la première page
   de `ListRecords` (la dernière description qui n'est pas une racine de
-  collection, son slug seul), demandée à l'installation sondée dans une
-  seconde vague, dans le budget de sondes. `confirmé` exige les deux
+  collection, son slug seul), demandée à l'installation sondée, dans le
+  budget de sondes ; cette page n'est demandée qu'une fois `Identify`
+  reconnu sur `/;oai` (trois vagues : un serveur qui n'est pas AtoM ne
+  reçoit qu'une requête sur `/;oai`). `confirmé` exige les deux
   preuves ; sinon `probable`, version inconnue : profil C, repli
   générique B.
 - Lecture : `oai_dc` seulement (EAD hors qualification V1, D-5), tous

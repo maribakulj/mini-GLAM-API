@@ -238,7 +238,25 @@ def test_the_ead_export_without_identify_is_not_atom() -> None:
                 return httpx.Response(404, text="Not Found")
             return super().handler(request)
 
-    assert _atom(_detect(NoOai())) is None
+    source = NoOai()
+    assert _atom(_detect(source)) is None
+    # AtoM's ListRecords and the export wait for its Identify: a server
+    # that is not AtoM is asked one request on /;oai, no more.
+    on_atom = [r for r in source.requests if r.url.path == "/;oai" or ";ead" in r.url.path]
+    assert [r.url.params.get("verb") for r in on_atom] == ["Identify"]
+
+
+def test_the_probes_come_in_three_waves_within_the_budget() -> None:
+    source = Atom()
+    result = _detect(source)
+    asked = [
+        r.url.params.get("verb") or r.url.path.rsplit(";", 1)[-1]
+        for r in source.requests
+        if r.url.path == "/;oai" or r.url.path.endswith(";ead")
+    ]
+    # Identify (with the other products' probes), then ListRecords, then the export.
+    assert asked == ["Identify", "ListRecords", "ead"]
+    assert result.requests_made == len(source.requests)
 
 
 def test_the_located_probe_stays_within_the_budget() -> None:
