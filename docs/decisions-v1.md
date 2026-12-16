@@ -65,6 +65,7 @@ réviser. La [spécification V1](./specs/silene-v1.md) reste une proposition
 | I-47 | PMB : une seule tentative scriptée (L5-j0), seulement si l'archive officielle 8.1 est téléchargeable et épinglable | L5-j | Instance ou export PMB si la tentative échoue ou n'est pas possible |
 | I-48 | Deux tentatives de harnais pour Koha aussi (KTD, puis KTD corrigé ou `koha-common` à la version exacte) ; OAI générique certifié par tout dépôt OAI réel de la CI | L5-b, L5-c, L5-f, L5-h | Instance Koha après deux échecs |
 | I-49 | Images tierces par digest, trois tentatives, `docker login` seulement si un jeton existe ; limite de tirage ≠ échec de harnais | L5-b, L5-f, L5-h | Jeton Docker Hub en lecture seule, si la limite est constatée |
+| I-50 | Archive PMB épinglée gardée dans le cache de GitHub, clé = son SHA-256, vérifiée par `pmb.sh` comme un téléchargement ; reprises actuelles inchangées ; sortie 75 reste rouge | L5-j0 | — (miroir seulement si le cache froid bute encore sur la forge, voir « Réviser si ») |
 
 ---
 
@@ -3681,6 +3682,75 @@ qui reste bloqué » : jeton conditionnel.
 (limite de tirage) » (le jeton devient nécessaire), ou si la politique
 de Docker Hub change.
 
+### I-50 — Archive PMB injoignable depuis la CI : cache épinglé (L5-j0 ; précise I-47, I-48)
+
+Arbitrage : agent d'analyse mandaté, 16 décembre 2026, sur le point
+laissé au mainteneur par L5-j0 (« un cache de l'archive épinglée ou un
+miroir serait à décider »).
+
+**Question.** Le job `PMB 8.1` télécharge `pmb8.1.1.8.zip` (116 Mo)
+depuis forge.sigb.net. Deux runs sur quatre n'ont pas joint la forge
+(443 et 80 en délai dépassé, GitHub joignable) : sortie 75, « non
+exécuté », job et workflow rouges. Une PR n'est fusionnée qu'au vert, et
+la relance est refusée (403) : chaque run rouge coûte un commit.
+
+**Analyse.**
+- Les reprises existent déjà (4114354 : trois essais, connexion bornée à
+  30 s, attentes de 30 puis 60 s). Le run 49837594292 les avait et a
+  échoué : la coupure dure plus que quelques minutes. Les allonger
+  ajoute du temps à chaque échec sans preuve qu'elles aboutiraient.
+- L'objection d'I-48 vise un cache **seule source** : le dépôt apt de
+  Koha ne garde que la dernière construction, une éviction perdrait la
+  version épinglée. Ici la forge garde l'archive à une adresse stable :
+  le cache accélère, l'éviction ramène seulement au téléchargement
+  d'aujourd'hui. L'objection ne s'applique pas.
+- Rien n'est republié : le cache d'Actions est privé au dépôt, à la
+  différence d'un miroir public (redistribution, I-48, I-49).
+- Le SHA-256 épinglé fait foi quelle que soit la source, comme le digest
+  d'I-49. Une clé de cache est immuable : l'enregistrer seulement après
+  vérification, sinon une entrée fausse ferait retélécharger jusqu'à
+  son éviction.
+- Le run de nuit, sur la branche par défaut, garde l'entrée vivante
+  (éviction après sept jours sans accès) et la rend lisible par toutes
+  les PR ; un premier téléchargement réussi dans une PR sert ses commits
+  suivants.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Cache seul | Retire le reste des reprises : rien à gagner |
+| (b) Reprises plus longues | Déjà en place, insuffisantes (run 49837594292) |
+| **(c) Cache clé = SHA-256, reprises actuelles gardées** | Un téléchargement réussi sert les runs suivants ; même preuve |
+| (d) Statu quo, miroir au mainteneur | BLOQUÉ (humain) pour une panne que le dépôt peut absorber |
+| (e) Sortie 75 neutre | Rejetée : une preuve sautée paraîtrait verte |
+
+**Retenu : (c).**
+- Clé `pmb-archive-sha256-<SHA-256>`, lue dans `pmb.sh` par une étape
+  du job (pas de seconde copie de l'épinglage) ; correspondance exacte,
+  sans `restore-keys`. Chemin : celui que `pmb.sh` lit déjà,
+  `$RUNNER_TEMP/silene-qualification/pmb/pmb<version>.zip`.
+- `actions/cache/restore` avant l'installation ; `actions/cache/save`
+  juste après, seulement si l'installation a réussi (archive vérifiée)
+  et sans entrée trouvée. Actions épinglées par SHA complet (v5.1.0).
+- `pmb.sh` vérifie le fichier restauré comme un téléchargement. Il dit
+  d'où vient l'archive. Un fichier qui ne correspond pas est signalé,
+  effacé, puis retéléchargé et vérifié : jamais utilisé.
+- Sortie 75 inchangée et rouge (rejet de (e)). Vert = suite PMB passée
+  sur l'archive épinglée, quelle qu'en soit la source.
+
+**Raisons.** Le cache supprime la dépendance réseau de chaque run sans
+toucher à la preuve : mêmes octets, même vérification, même suite.
+
+**Conséquences.** `qualification.yml` (job `PMB 8.1`) et `pmb.sh`
+(`fetch_archive`) ; README de la qualification, CHANGELOG, `app/TODO.md`
+et L5-j0 au plan : le cache n'est plus « à décider ». Reste rouge : un
+cache froid (nouvel épinglage, éviction) pendant une coupure de la forge.
+
+**Réviser si** deux runs de nuit consécutifs finissent « non exécuté »
+cache froid (un miroir devient nécessaire, au mainteneur), ou si
+l'éditeur retire l'archive de la forge.
+
 ---
 
 ## Ce qui reste bloqué sur un humain
@@ -3694,10 +3764,9 @@ de Docker Hub change.
 | Environnement `release` : relecteur requis, tags `v*` seulement (I-22) | L7-c | Tout run de tag échoue à `plan`, rien n'est publié |
 | Releases immuables activées dans les réglages du dépôt (I-21) | L7-c | Les fichiers d'une release publiée restent modifiables par un compte en écriture |
 | Paquet GHCR rendu public après la première publication (I-23) | L7-c | TST-19 de la release suivante échoue |
-| Instance PMB 8.1 ou export d'entrepôt, si la tentative scriptée unique échoue ou ne peut être faite (I-47) | L5 | PMB en générique B, profil C |
-| Instance Koha, AtoM ou CA si son harnais CI échoue deux fois (D-5, I-48) | L5 | Profil C ; générique B seulement si un autre dépôt OAI de la CI le certifie (I-48) |
-| Écart d'AtoM ou de CA si aucune preuve publique de version n'existe (I-43) : réduction de périmètre ou amendement d'I-2 | L5 | Profil C, générique B ; pas de 1.0 (D-5) |
+| Miroir de l'archive PMB 8.1.1.8, seulement si deux runs de nuit consécutifs finissent « non exécuté » avec un cache vide (I-50) ; la tentative scriptée a abouti (L5-j0, I-47) | L5 | Job PMB non exécuté ; la ligne PMB du générique OAI-PMH n'est plus revalidée |
+| Révision d'I-45 pour CollectiveAccess 2.0.12 : aucun rôle en lecture seule n'est prouvable (le point GraphQL d'édition accepte le compte) et le compte ne lit aucune version (I-43) ; Koha, AtoM et CA ont leur instance en CI, AtoM sa preuve de version (L5-f à L5-i) | L5-i | CollectiveAccess au niveau C ; pas de 1.0 (D-5) |
 | Jeton Docker Hub en lecture seule (secret `DOCKERHUB_TOKEN`), seulement si deux runs de nuit consécutifs finissent « non lancé (limite de tirage) » (I-49) | L5 | Jobs Koha et AtoM non lancés ; aucune version inscrite |
 | Utilisateur non technique observé (critère L4), panel d'au moins 10 personnes, lecteur d'écran | L4, L6, L8 | Critères marqués BLOQUÉ (humain) ; le reste du lot avance |
 | Corpus réel par profil, poste de référence, audit de sécurité indépendant | L8 | Recette incomplète ; releases `1.0.0-rc.N` seulement |
-| Fusion des PR, tags de release, validation de la spec V1 (dont l'écart du poste Linux sans démarrage en un clic, I-26, la lecture de « rétention bornée », I-34, et la réécriture de SPECS §26, I-36) et du libellé AGENTS.md sur le chemin d'écriture | tous | La boucle prépare, ne fusionne ni ne publie |
+| Tags de release, validation de la spec V1 (dont l'écart du poste Linux sans démarrage en un clic, I-26, la lecture de « rétention bornée », I-34, et la réécriture de SPECS §26, I-36) et du libellé AGENTS.md sur le chemin d'écriture | tous | La boucle fusionne les PR dont la CI est verte (consigne du mainteneur, commit de fusion), ne publie pas |

@@ -70,6 +70,6 @@ what is *still* deliberately deferred.
   base URL (`ws/connector_out.php?source_id=N`) carries a query string,
   which Silene refuses (OAI-PMH 2.0 §3.1.1); an installation needs a
   rewrite rule (INSTALL.md) until that is decided. The forge is not
-  always reachable from GitHub's runners (two runs of three): the PMB 8.1
-  job is then « not run » (exit 75); a cache of the pinned archive or a
-  mirror is the maintainer's choice.
+  always reachable from GitHub's runners: the CI caches the pinned
+  archive (I-50); a mirror is needed only if two nightly runs in a row
+  end « not run » with an empty cache.

@@ -667,15 +667,42 @@ jobs:
       - name: Generate silene-synthetic-v1
         run: python scripts/qualification/make_dataset.py --seed 20261214 --out "$SILENE_QUAL_DATASET"
 
+      # The forge is not always reachable from GitHub's runners (I-50): the
+      # pinned archive is cached, keyed on its SHA-256, which pmb.sh checks
+      # again on every copy. No restore-keys: only these exact bytes.
+      - name: PMB archive pin
+        id: pmb-pin
+        run: |
+          version="$(sed -n 's/^PMB_VERSION="\([0-9.]*\)"$/\1/p' scripts/qualification/pmb/pmb.sh)"
+          sha256="$(sed -n 's/^PMB_ARCHIVE_SHA256="\([0-9a-f]\{64\}\)"$/\1/p' scripts/qualification/pmb/pmb.sh)"
+          if [ -z "$version" ] || [ -z "$sha256" ]; then echo "::error::no PMB pin in pmb.sh"; exit 1; fi
+          { echo "version=$version"; echo "sha256=$sha256"; } >> "$GITHUB_OUTPUT"
+
+      - name: Restore the PMB archive
+        id: pmb-archive
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/silene-qualification/pmb/pmb${{ steps.pmb-pin.outputs.version }}.zip
+          key: pmb-archive-sha256-${{ steps.pmb-pin.outputs.sha256 }}
+
       # Lot L5-j0 (I-47): PMB 8.1.1.8 from the publisher's forge (SHA-256
       # pinned in scripts/qualification/pmb/pmb.sh), installed and set up
       # through its own forms, populated in UNIMARC, its outgoing OAI
-      # connector configured. Exit 75: the forge could not be reached, not
-      # run (I-48), the report says so.
+      # connector configured. Exit 75: the forge could not be reached and
+      # the cache was empty, not run (I-48, I-50), the report says so.
       - name: Install and populate PMB 8.1.1.8
         run: |
           scripts/qualification/pmb/install.sh
           cat "$SILENE_QUAL_WORKDIR/pmb/instance.env" >> "$GITHUB_ENV"
+
+      # Saved only once the install verified it: a cache key is never
+      # overwritten, so it must only ever hold the pinned bytes.
+      - name: Save the PMB archive
+        if: steps.pmb-archive.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/silene-qualification/pmb/pmb${{ steps.pmb-pin.outputs.version }}.zip
+          key: pmb-archive-sha256-${{ steps.pmb-pin.outputs.sha256 }}
 
       # The generic OAI-PMH suite on PMB's repository: the descriptor
       # declares its schema departures and one protocol departure (a

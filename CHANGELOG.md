@@ -551,6 +551,11 @@ I-40 to I-42, I-48, I-49.
     and populated PMB in 24 s and passed the generic suite (7 of 7): the
     generic OAI-PMH entry gains the line of PMB 8.1.1.8's repository
     (I-48). PMB has no profile of its own yet (`app/TODO.md`).
+  - *Archive cache (I-50).* The PMB 8.1 job caches the pinned archive,
+    keyed on its SHA-256, saved only after an install that verified it;
+    `pmb.sh` checks the SHA-256 of every copy, cached or downloaded, and
+    discards a copy that does not match. The job is « not run » only when
+    the cache is empty and the forge unreachable.
 
 ### V1 conformity, lot L6: assistant and operations
 

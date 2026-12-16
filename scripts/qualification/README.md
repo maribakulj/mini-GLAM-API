@@ -631,7 +631,13 @@ download is « not run » (exit 75, I-48): its report keeps each attempt's
 error and whether the runner reaches the forge (HTTPS, HTTP) and GitHub.
 The forge is not always reachable from GitHub's runners (runs
 49824578313 and 49837594292: connections timed out on ports 443 and 80
-while GitHub answered; run 49831788948 downloaded it in 4 s).
+while GitHub answered; run 49831788948 downloaded it in 4 s). So the CI
+caches the pinned archive (I-50): `actions/cache` keyed on its SHA-256,
+restored before the install, saved only after an install that verified
+it, without `restore-keys`. `pmb.sh` checks every copy's SHA-256 again,
+cached or not, and discards one that does not match. The job is « not
+run » only when the cache is empty (a new pin, an eviction) and the
+forge unreachable.
 
 PHP's built-in server serves PMB on 127.0.0.1:63201 (`date.timezone`
 UTC). `pmb.sh install` creates the database, posts PMB's installer form

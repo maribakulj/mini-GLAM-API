@@ -158,7 +158,18 @@ reachability() {
 
 fetch_archive() {
     local zip="$DIR/pmb$PMB_VERSION.zip"
-    if [ ! -f "$zip" ] || ! printf '%s  %s\n' "$PMB_ARCHIVE_SHA256" "$zip" | sha256sum --check --status; then
+    # A copy already there (the CI cache keyed on the SHA-256, I-50, or an
+    # earlier run) is used only if its bytes are the pinned ones; any other
+    # copy is discarded and the forge is asked again.
+    if [ -f "$zip" ]; then
+        if printf '%s  %s\n' "$PMB_ARCHIVE_SHA256" "$zip" | sha256sum --check --status; then
+            log "archive already present (CI cache or an earlier run), SHA-256 matches"
+        else
+            log "discarding $zip: sha256 $(sha256sum "$zip" | cut -d' ' -f1), not the pinned one"
+            rm -f "$zip"
+        fi
+    fi
+    if [ ! -f "$zip" ]; then
         log "downloading $PMB_ARCHIVE_URL"
         local attempt error evidence=""
         for attempt in 1 2 3; do
