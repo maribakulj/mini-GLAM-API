@@ -907,7 +907,7 @@ Sous-lots (I-9, I-14 ; chacun avec sa preuve CI, les parties humaines à part) :
     - workflow `perf.yml` (remplace `perf-nightly.yml`) : nuit à 250 000 notices, 10 min à 5 req/s, cache système vidé ; porte de PR limitée aux chemins de lecture du magasin, à échelle réduite ; actions épinglées par empreinte.
   - Acceptation : seuils de la spec sans relâchement (p95 ≤ 500 ms simple, ≤ 1 s avec facettes, erreurs < 1 %) ; un rapport qui manque un objectif, une mémoire ou un magasin hors budget, ou une phase sans requête, fait sortir le banc en 1.
   - Preuve CI : pytest (`tests/unit/test_perf.py`) ; job `gate` de `perf.yml` sur la PR, job `nightly` après fusion.
-- [ ] **L8-b** Charge et dégradation contrôlée (§15.1 « Charge source », TST-18, SPECS §36.4).
+- [x] **L8-b** (7addf20) Charge et dégradation contrôlée (§15.1 « Charge source », TST-18, SPECS §36.4).
   - Contenu :
     - phase de surcharge du banc : clients concurrents en boucle fermée sur le vrai serveur, au-delà du quota public ;
     - mode direct contre un moteur de substitution sur socket réel, lent à volonté : ce que la source reçoit, comparé aux plafonds configurés ; surcoût de Silene mesuré à part du temps de la source.

@@ -67,6 +67,21 @@ marked BLOQUÉ (humain) in the plan.
   - No request path changed: the existing ceilings already held. Silene has
     no configured concurrency ceiling towards the source (see the plan,
     L8-b): the bound proven is "no more than its callers".
+- **Guides in French and English (L8-c).** Spec V1 §14
+  ("Documentation"), §18 ("guides FR/EN"). Tests:
+  `tests/security/test_v1_l8c_docs.py`.
+  - `docs/guide/en/` and `docs/guide/fr/`, page for page: Silene in ten
+    minutes, operating Silene, using the public API, compatibility
+    (support levels and what each software reaches), troubleshooting,
+    privacy, glossary and error catalogue; a bilingual index
+    (`docs/guide/README.md`), linked from README and INSTALL.
+  - The glossary and the error catalogue are generated from the
+    console's catalogue by `python -m app.admin_ui.messages.catalogue_doc`
+    (`--check` exits 1 when a page is stale).
+  - The test keeps them in step: the same pages with the same structure
+    of headings in both languages, each page in its language, every
+    relative link and guide anchor resolving, the generated pages
+    current, and every error code of `app/` in both catalogues.
 
 ### V1 conformity, lot L5: remaining profiles
 

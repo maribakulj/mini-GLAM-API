@@ -155,6 +155,15 @@ moves to the compiler lives in
 This is the contract contributors should read before adding semantic
 features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
 
+**Guides in English and French (lot L8-c).** The user-facing guides —
+Silene in ten minutes, operating Silene, using the public API,
+compatibility, troubleshooting, privacy, glossary and error catalogue —
+exist page for page in both languages under
+[docs/guide/README.md](./docs/guide/README.md) (*guides en français et en
+anglais*). The glossary and the error catalogue are generated from the
+console's own catalogue; a test keeps the two languages in step. This
+README, INSTALL and SECURITY stay the English reference.
+
 ---
 
 ## Table of contents

@@ -1,5 +1,9 @@
 # Installation and Local Operations
 
+The short guides, in English and in French, start at
+[docs/guide/README.md](./docs/guide/README.md) (*Silene en dix minutes*,
+*Exploiter Silene*). This file is the full reference.
+
 ## Recommended first run (single command)
 
 ```bash
