@@ -1547,7 +1547,14 @@ proposed in spec V1 §15.1 (p95 ≤ 500 ms simple, ≤ 1 s with facets,
 late) and two budgets derived from the reference machine (lot L8-a):
 peak memory at most a quarter of its 8 GiB, a store that fits three
 times in its 10 GiB of free disk. `--enforce` exits 1 when any of them
-is missed or unknown. The `Performance` workflow (`perf.yml`) runs it
+is missed or unknown. `--overload-seconds N --overload-clients C` adds
+the overload phase of lot L8-b: C clients in a closed loop for N seconds
+(under the one-minute quota window) past the public quota
+(`--public-quota`, four times the rate by default); every answer must be
+a 200 or a 429/503 with `Retry-After`, never more served than the quota,
+and the server must still answer after (spec V1 §15.1, "Charge
+source"). A quota the measured phases would reach, or an overload as
+long as the window, is refused before anything runs. The `Performance` workflow (`perf.yml`) runs it
 with `--enforce` every night at the reference scale (250 000 records,
 10 minutes at 5 requests/s, OS cache dropped) and, at a reduced scale
 (50 000 records, 2 minutes), on every pull request that touches the read

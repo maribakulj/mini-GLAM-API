@@ -43,6 +43,30 @@ marked BLOQUÉ (humain) in the plan.
     requests/s, OS cache dropped) and a pull-request gate at a reduced
     scale (50 000 records, 2 minutes), only for the pull requests that
     touch the read path of the store, both with `--enforce`.
+- **Load and controlled degradation (L8-b).** Spec V1 §15.1 ("Charge
+  source"), TST-18, SPECS §36.4. Tests:
+  `tests/security/test_v1_l8b_load.py`, on a real `uvicorn` with
+  concurrent clients, each on its own connection.
+  - `app.perf.load`: closed-loop clients and a summary of what came back
+    against the quota (served never above it over a phase shorter than
+    the window, the quota really reached, no answer other than 200, 429
+    or 503, every refusal with `Retry-After`).
+  - The bench's overload phase (`--overload-seconds`,
+    `--overload-clients`, `--public-quota`) enters the verdict, with a
+    liveness check after it; both jobs of `perf.yml` run it. A quota
+    the measured phases would reach, or an overload as long as the
+    quota window, is refused (exit 2).
+  - Direct mode against an Elasticsearch stand-in that cancels a search
+    whose connection closed, as Elasticsearch and OpenSearch do: no
+    search reaches the source for a refused call (quota, depth), never
+    more searches open at once at the source than callers at Silene, a
+    source slower than `timeout_seconds` gives a 503 with `Retry-After`
+    within `timeout × (max_retries + 1)` plus the backoff, after exactly
+    `max_retries + 1` attempts; Silene's own cost, measured apart from
+    the source's, stays under the simple-search budget.
+  - No request path changed: the existing ceilings already held. Silene has
+    no configured concurrency ceiling towards the source (see the plan,
+    L8-b): the bound proven is "no more than its callers".
 
 ### V1 conformity, lot L5: remaining profiles
 

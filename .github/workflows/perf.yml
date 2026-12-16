@@ -9,6 +9,9 @@ name: Performance
 # - gate: a reduced scale, only on the pull requests that touch the read
 #   path of the store, so a regression is seen before the merge.
 #
+# Both end with the overload phase of lot L8-b: concurrent clients past
+# the public quota, answered only by 200s and refusals with Retry-After.
+#
 # The reports are artifacts labelled as GitHub runner measurements: the
 # reference workstation stays a human step (lot L8-i).
 
@@ -76,6 +79,7 @@ jobs:
         run: |
           sudo --preserve-env=PATH,RECORDS,DURATION "$(command -v python)" -m app.perf \
             --records "$RECORDS" --duration "$DURATION" --rate 5 --cold-requests 50 \
+            --overload-seconds 20 --overload-clients 16 \
             --drop-caches --enforce --out perf-report
 
       - name: Summary
@@ -118,7 +122,7 @@ jobs:
       - name: Measure and enforce the targets
         run: |
           python -m app.perf --records 50000 --duration 120 --rate 5 --cold-requests 20 \
-            --enforce --out perf-report \
+            --overload-seconds 10 --overload-clients 8 --enforce --out perf-report \
             --label "GitHub-hosted runner, reduced scale (50 000 records), not the reference workstation"
 
       - name: Summary

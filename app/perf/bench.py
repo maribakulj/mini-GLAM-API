@@ -11,7 +11,11 @@ Steps, each timed and reported:
 5. *warm*: an open-loop load at ``rate`` requests per second for
    ``duration`` seconds, half simple searches and half searches with
    facets; a request is never held back by a slow previous one;
-6. the server's peak memory (``VmHWM``, Linux).
+6. *overload* (lot L8-b, opt-in): ``overload_clients`` concurrent
+   clients in a closed loop for ``overload_seconds``, past the public
+   quota; every answer must be a 200 or a refusal that says when to come
+   back (:mod:`app.perf.load`), and the server must still answer after;
+7. the server's peak memory (``VmHWM``, Linux).
 
 The targets are those proposed in spec V1 §15.1 for the reference mirror:
 p95 at most 500 ms for a simple search and 1 s with facets, under 1 %
@@ -45,6 +49,7 @@ from app.config.manager import ConfigManager
 from app.config.models import AppConfig
 from app.config.revisions import RevisionNote
 from app.perf.corpus import query_words, records
+from app.perf.load import closed_loop, summarize
 from app.storage.sqlite_store import SQLiteStore
 from app.store.mirror import MirrorStore
 from app.store.writer import MirrorWriter
@@ -80,6 +85,14 @@ class BenchSettings:
     cold_requests: int = 50
     label: str = CI_LABEL
     drop_caches: bool = False
+    # Public requests a minute; ``None``: well above the measured rate.
+    public_quota: int | None = None
+    # The overload phase (lot L8-b); 0 seconds: not run.
+    overload_seconds: float = 0.0
+    overload_clients: int = 16
+
+    def quota(self) -> int:
+        return self.public_quota or default_quota(self.rate)
 
 
 @dataclass
@@ -126,7 +139,22 @@ def _percentile(sorted_ms: list[float], pct: float) -> float | None:
 # ---------------------------------------------------------------------------
 
 
-def bench_config(rate: float) -> dict[str, Any]:
+QUOTA_WINDOW_SECONDS = 60
+
+
+def default_quota(rate: float) -> int:
+    """Four times the measured rate: the warm phase never meets the limit."""
+    return max(60, int(rate * QUOTA_WINDOW_SECONDS * 4))
+
+
+def measured_in_window(settings: BenchSettings) -> int:
+    """The most cold and warm requests one quota window can see."""
+    return settings.cold_requests + math.ceil(
+        settings.rate * min(settings.duration, QUOTA_WINDOW_SECONDS)
+    )
+
+
+def bench_config(rate: float, quota: int | None = None) -> dict[str, Any]:
     """A published catalogue read from the store; public rate limit above the load."""
     return {
         "backend": {"type": "mirror"},
@@ -141,8 +169,8 @@ def bench_config(rate: float) -> dict[str, Any]:
             "subjects": {"source": "subjects"},
         },
         "rate_limit": {
-            "public_max_requests": max(60, int(rate * 60 * 4)),
-            "public_window_seconds": 60,
+            "public_max_requests": quota or default_quota(rate),
+            "public_window_seconds": QUOTA_WINDOW_SECONDS,
         },
         "publication": {
             "status": "public",
@@ -190,7 +218,7 @@ def load(settings: BenchSettings) -> dict[str, Any]:
     where = paths(settings.home)
     for path in where.values():
         path.parent.mkdir(parents=True, exist_ok=True)
-    raw = bench_config(settings.rate)
+    raw = bench_config(settings.rate, settings.quota())
     config = AppConfig.model_validate(raw)
     # The active revision is the configuration (decision I-31).
     ConfigManager(settings.home).save(
@@ -344,6 +372,41 @@ def drive(base: str, *, rate: float, count: int, seed: int) -> Phase:
     return phase
 
 
+def overload(base: str, settings: BenchSettings) -> dict[str, Any]:
+    """Closed-loop clients past the public quota (lot L8-b)."""
+    words = query_words(settings.seed + 2)
+
+    def params(n: int) -> list[tuple[str, str]]:
+        word = words[n % len(words)]
+        if n % 2 == 0:
+            return [("q", word)]
+        return [("q", word), ("facet", "type"), ("facet", "subject")]
+
+    outcomes = closed_loop(
+        base,
+        clients=settings.overload_clients,
+        seconds=settings.overload_seconds,
+        path="/v1/search",
+        params_for=params,
+    )
+    found = summarize(
+        outcomes,
+        seconds=settings.overload_seconds,
+        clients=settings.overload_clients,
+        quota=settings.quota(),
+        window=QUOTA_WINDOW_SECONDS,
+    )
+    try:
+        with httpx.Client(base_url=base, timeout=10.0) as client:
+            alive = client.get("/v1/livez").status_code == 200
+    except httpx.HTTPError:
+        alive = False
+    found["alive_after"] = alive
+    found["checks"]["alive_after"] = alive
+    found["ok"] = found["ok"] and alive
+    return found
+
+
 def peak_memory_kib(pid: int) -> int | None:
     status = Path(f"/proc/{pid}/status")
     if not status.exists():
@@ -387,7 +450,9 @@ def environment(settings: BenchSettings) -> dict[str, Any]:
         "duration_seconds": settings.duration,
         "cold_requests": settings.cold_requests,
         "os_cache_dropped": False,
-        "config": bench_config(settings.rate),
+        "overload_seconds": settings.overload_seconds,
+        "overload_clients": settings.overload_clients,
+        "config": bench_config(settings.rate, settings.quota()),
     }
 
 
@@ -435,16 +500,19 @@ def assess(report: dict[str, Any]) -> dict[str, Any]:
         "budget_bytes": STORE_BUDGET_BYTES,
         "ok": size is not None and size <= STORE_BUDGET_BYTES,
     }
-    found["met"] = all(
-        (
-            found["simple_p95"]["ok"],
-            found["faceted_p95"]["ok"],
-            found["error_rate_ok"],
-            found["load_held"]["ok"],
-            found["memory"]["ok"],
-            found["store"]["ok"],
-        )
-    )
+    checks = [
+        found["simple_p95"]["ok"],
+        found["faceted_p95"]["ok"],
+        found["error_rate_ok"],
+        found["load_held"]["ok"],
+        found["memory"]["ok"],
+        found["store"]["ok"],
+    ]
+    if "overload" in report:
+        # Only when the phase ran (lot L8-b): the workflows always run it.
+        found["overload"] = {"ok": bool(report["overload"]["ok"])}
+        checks.append(found["overload"]["ok"])
+    found["met"] = all(checks)
     return found
 
 
@@ -470,6 +538,8 @@ def run(settings: BenchSettings) -> dict[str, Any]:
         report["cold"] = {k: cold.summary(k) for k in ("simple", "faceted")}
         report["warm"] = {k: warm.summary(k) for k in ("simple", "faceted")}
         report["warm"]["late_starts"] = warm.late_starts
+        if settings.overload_seconds > 0:
+            report["overload"] = overload(base, settings)
         report["server_peak_memory_kib"] = peak_memory_kib(server.pid)
     finally:
         server.terminate()
@@ -542,6 +612,23 @@ def markdown(report: dict[str, Any]) -> str:
         f"- Store size ≤ {v['store']['budget_bytes']} bytes (three times in the reference"
         f" machine's 10 GiB free): {v['store']['bytes']} bytes — {said(v['store']['ok'])}",
         "",
+    ]
+    if "overload" in report:
+        o = report["overload"]
+        lines += [
+            "## Overload (lot L8-b)",
+            "",
+            f"- {o['clients']} clients in a closed loop for {o['seconds']} s, public quota"
+            f" {o['quota']} per {o['window_seconds']} s",
+            f"- {o['requests']} answers ({o['answered_per_second']} per second): {o['served']}"
+            f" served, {o['refused']} refused, {o['unexpected']} unexpected;"
+            f" statuses {o['statuses']}",
+            f"- p95 served {o['served_p95_ms']} ms, refused {o['refused_p95_ms']} ms;"
+            f" refusals without Retry-After: {o['refusals_without_retry_after']}",
+            f"- Checks: {o['checks']} — {said(o['ok'])}",
+            "",
+        ]
+    lines += [
         f"**Verdict: {'all targets met' if v['met'] else 'a target is NOT met'}.**",
         "",
     ]

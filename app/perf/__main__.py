@@ -5,9 +5,17 @@ from __future__ import annotations
 import argparse
 import sys
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
-from app.perf.bench import CI_LABEL, BenchSettings, run, write_report
+from app.perf.bench import (
+    CI_LABEL,
+    QUOTA_WINDOW_SECONDS,
+    BenchSettings,
+    measured_in_window,
+    run,
+    write_report,
+)
 
 
 def main(argv: list[str]) -> int:
@@ -24,22 +32,48 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--enforce", action="store_true", help="exit 1 when a target or budget is missed"
     )
+    parser.add_argument(
+        "--public-quota",
+        type=int,
+        help="public requests a minute (default: four times the rate)",
+    )
+    parser.add_argument(
+        "--overload-seconds",
+        type=float,
+        default=0.0,
+        help="closed-loop phase past the quota, under a minute (0: not run)",
+    )
+    parser.add_argument("--overload-clients", type=int, default=16)
     args = parser.parse_args(argv)
+    settings = BenchSettings(
+        home=Path("."),
+        records=args.records,
+        seed=args.seed,
+        rate=args.rate,
+        duration=args.duration,
+        cold_requests=args.cold_requests,
+        label=args.label,
+        drop_caches=args.drop_caches,
+        public_quota=args.public_quota,
+        overload_seconds=args.overload_seconds,
+        overload_clients=args.overload_clients,
+    )
+    # Explicit refusals (lot L8-b): a quota the measured phases reach would
+    # measure 429s, not latency; an overload as long as the window cannot
+    # bound what it serves.
+    if measured_in_window(settings) >= settings.quota():
+        parser.error(
+            f"--public-quota {settings.quota()} is reached by the measured phases"
+            f" ({measured_in_window(settings)} requests in one minute)"
+        )
+    if not 0 <= args.overload_seconds < QUOTA_WINDOW_SECONDS:
+        parser.error(f"--overload-seconds must be under {QUOTA_WINDOW_SECONDS}")
+    if args.overload_clients < 1:
+        parser.error("--overload-clients must be at least 1")
 
     with tempfile.TemporaryDirectory(prefix="silene-perf-") as scratch:
         home = args.home or Path(scratch)
-        report = run(
-            BenchSettings(
-                home=home,
-                records=args.records,
-                seed=args.seed,
-                rate=args.rate,
-                duration=args.duration,
-                cold_requests=args.cold_requests,
-                label=args.label,
-                drop_caches=args.drop_caches,
-            )
-        )
+        report = run(replace(settings, home=home))
     as_json, as_md = write_report(report, args.out)
     print(as_md.read_text(encoding="utf-8"))
     print(f"wrote {as_json} and {as_md}")

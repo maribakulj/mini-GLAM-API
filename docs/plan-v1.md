@@ -899,7 +899,7 @@ Contenu :
 - **Dossier de livraison (§18).** Aucun : les preuves sont dispersées dans le plan, les décisions et les runs CI.
 
 Sous-lots (I-9, I-14 ; chacun avec sa preuve CI, les parties humaines à part) :
-- [ ] **L8-a** Performance du magasin, objectifs appliqués (§15.1, I-14).
+- [x] **L8-a** (3e25634) Performance du magasin, objectifs appliqués (§15.1, I-14).
   - Contenu :
     - verdict étendu : p95 simple et à facettes, erreurs, plus mémoire de pointe du serveur et taille du magasin rapportées au poste de référence ;
     - `--enforce` dans la CI : un objectif manqué rend le job rouge ;
@@ -916,7 +916,7 @@ Sous-lots (I-9, I-14 ; chacun avec sa preuve CI, les parties humaines à part) :
     - la source ne reçoit aucune requête pour un appel refusé (quota, profondeur), jamais `from + size` au-delà de `max_depth`, jamais plus de `max_retries + 1` tentatives ;
     - source plus lente que `timeout_seconds` : 503 avec `Retry-After`, dans le délai borné ;
     - surcoût p95 de Silene sous le budget de la recherche simple.
-  - Preuve CI : pytest (`tests/perf/test_l8b_load.py`, jobs `test` 3.10 à 3.13) ; phase de surcharge dans les deux jobs de `perf.yml`.
+  - Preuve CI : pytest (`tests/security/test_v1_l8b_load.py`, jobs `test` 3.10 à 3.13) ; phase de surcharge dans les deux jobs de `perf.yml`.
 - [ ] **L8-c** Documentation FR/EN (§14 « Documentation », §18 « guides FR/EN »).
   - Contenu : `docs/guide/en/` et `docs/guide/fr/`, mêmes fichiers : guide en dix minutes, guide d'exploitation, guide de l'API publique, dépannage, glossaire, confidentialité, catalogue d'erreurs généré depuis le catalogue de la console (`python -m app.admin_ui.messages.catalogue_doc`) ; index bilingue ; liens depuis README et INSTALL.
   - Acceptation : chaque page existe dans les deux langues avec la même structure de titres ; chaque lien relatif se résout ; chaque code d'erreur de `app/` figure dans les deux catalogues, identiques au catalogue de la console.
