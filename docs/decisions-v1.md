@@ -75,6 +75,8 @@ réviser. La [spécification V1](./specs/silene-v1.md) reste une proposition
 | I-57 | OpenAPI validé par `openapi-spec-validator` (dev, Python 3.11 et plus) ; réponses réelles validées contre leurs schémas | L8-o | — |
 | I-58 | Garde de destination à chaque connexion sortante vers une source (TST-10, SEC-11) ; certificat invalide testé | L8-m | — |
 | I-59 | TLS réel derrière nginx en CI, avec le gabarit que Silene génère (TST-20) | L8-n | — |
+| I-60 | Périmètre de sortie déclaré, plus appris : classe attendue tirée du nom (adresse littérale, `localhost`, nom sans point, `.local`, `.internal`, `.home.arpa` : interne) ou de `address_scope: internal` confirmé par l'administrateur, gardé dans la révision ou la fiche de source ; tout écart refusé dans les deux sens (précise I-58) | L8-p | — |
+| I-61 | Part de chaque appelant public : 2 appels en cours au plus par sujet (`rate_limit.public_max_inflight`, IPv6 par /64), 429 `concurrency_exceeded` ; un délai de lecture dépassé n'ouvre le disjoncteur que si la série vient d'au moins deux sujets ou contient un échec franc ; opérateurs flous, de proximité et de troncature retirés d'Elasticsearch et OpenSearch (précise I-53) | L8-q | — |
 
 ---
 
@@ -4468,6 +4470,389 @@ quel dans INSTALL).
 
 **Réviser si** un utilisateur signale un gabarit Caddy ou Apache faux :
 étendre le job au serveur en cause.
+
+### Arbitrages de la revue de L8 (I-60, I-61)
+
+Arbitrage : agent d'analyse mandaté, 17 décembre 2026, sur deux
+questions de conception soulevées par la revue indépendante de L8 (garde
+de destination de L8-m, charge vers la source de L8-l). Aucune ne demande
+d'humain : la boucle les applique en deux sous-lots, dans cet ordre
+(sécurité d'abord) :
+
+| Sous-lot | Décisions | Contenu |
+|---|---|---|
+| L8-p | I-60 | Périmètre de sortie déclaré, refus dans les deux sens |
+| L8-q | I-61 | Part par sujet, disjoncteur et délais de lecture, coût des requêtes ES et OS |
+
+Chaque sous-lot suit le protocole de la boucle (test d'abord, ruff,
+format, mypy, pytest ; suite sur moteurs réels pour les deux, qui
+touchent le transport ou les requêtes des adaptateurs ; suite navigateur
+pour L8-p, qui ajoute une question à l'assistant).
+
+### I-60 — Périmètre de sortie déclaré, plus appris par client (L8-p ; SEC-11 ; précise I-58)
+
+**Question.** La garde d'I-58 fixe la classe d'un nom (interne ou
+publique) à sa première résolution *dans chaque client*
+(`DestinationGuard._classes.setdefault`, `app/network/egress.py`), et
+chaque `source_client()` crée une garde neuve. Or un client se recrée à
+chaque démarrage, révision de configuration, job de synchronisation et
+détection. Qui tient la zone DNS d'une source publique peut répondre une
+adresse interne à la première résolution d'un client neuf : le nom est
+fixé « interne », admis, et les identifiants de la source partent vers
+l'hôte interne. Comment le périmètre doit-il être déclaré et gardé, sans
+compliquer le cas courant (moteur local en boucle locale ou nom
+d'intranet) ?
+
+**Analyse.**
+- SEC-11 : « adresses internes permises seulement dans le périmètre
+  explicitement configuré par l'admin ». Une classe apprise de la
+  première réponse DNS n'est pas configurée par l'administrateur : elle
+  l'est par qui répond au DNS à ce moment. I-58 la tenait pour l'acte
+  explicite ; le constat montre que ce n'est vrai qu'une fois par client,
+  et les clients sont nombreux et éphémères. Le défaut est réel, pas
+  théorique : une révision ou un redémarrage suffit à le rejouer.
+- Une classe apprise puis gardée sur disque (révision, fiche de source)
+  déplace le problème sans le résoudre : la première résolution de la
+  détection reste celle de l'attaquant.
+- La plupart des sources internes se reconnaissent **au nom tapé**, sans
+  DNS public : adresse littérale (`127.0.0.1`, `10.0.0.5`, `[::1]`),
+  `localhost` et `*.localhost`, nom sans point (service Docker ou
+  Compose : `elasticsearch`, `solr` ; poste Windows), noms réservés à
+  l'usage privé et jamais délégués dans le DNS public : `.local`
+  (RFC 6762), `.internal` (réservé par l'ICANN en 2024), `.home.arpa`
+  (RFC 8375). Un nom sans point passe par les domaines de recherche de la
+  machine, que l'établissement tient. Les tests de qualification et les
+  installations Docker de la documentation entrent tous dans ce cas.
+- Reste un seul cas qui demande l'administrateur : un nom pleinement
+  qualifié, d'apparence publique, qui résout vers une adresse interne
+  (intranet à DNS séparé : `catalogue.bib-ville.fr` → `10.1.2.3`, ou
+  `.lan`, `.corp`, qui ne sont pas réservés). C'est exactement la forme
+  de l'attaque : Silene ne peut pas les distinguer, seul l'administrateur
+  le peut.
+- Le sens interne → public, admis par I-58, n'est pas sans risque pour un
+  nom confirmé interne : une réponse publique enverrait les identifiants
+  hors de l'établissement (DNS interne détourné, poste portable hors du
+  réseau qui interroge un DNS public). Refuser l'écart dans les deux sens
+  est la lecture prudente. Un intranet à double pile répond souvent une
+  adresse IPv4 privée et une IPv6 globale pour le même hôte : refuser
+  toute la réponse le casserait ; ne garder que les adresses internes
+  suffit.
+- Une classe tirée de la configuration ne dépend plus de l'histoire du
+  client : démarrage, révision, job et détection donnent la même
+  réponse, et l'état mutable de la garde (`_classes`, verrou) disparaît.
+- Les sources sont gardées à deux endroits : le moteur direct dans
+  `backend` (révision de configuration, `app/config/revisions.py`) ; les
+  sources d'import et de miroir dans la table `import_sources` (état,
+  `app/storage/sqlite_store.py`), lue par les importeurs et par
+  `MirrorSyncTask` (`app/sync/task.py:194`, qui ouvre aujourd'hui son
+  client sans rien savoir de la source).
+- Le projet n'a jamais été déployé (AGENTS.md) : aucune configuration
+  réelle à reprendre ; la cohérence prime.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder I-58, documenter | SEC-11 non remplie : périmètre fixé par le DNS, rejouable à chaque client neuf |
+| (b) Proposition de la revue : classe de la première résolution enregistrée à la validation, imposée ensuite | Refus dans les deux sens, mais la première résolution (détection) reste celle de l'attaquant ; une question à chaque source, même `localhost` |
+| **(c) Classe attendue tirée du nom tapé ; seul un nom qualifié qui mène à une adresse interne demande une confirmation, gardée avec la source ; tout écart refusé dans les deux sens** | SEC-11 littérale ; aucune question pour la boucle locale, Docker et les noms réservés ; une question, une fois, pour l'intranet à DNS séparé |
+| (d) Liste d'hôtes ou de réseaux internes autorisés, saisie à part | Un réglage de plus, en CIDR ; contraire au parcours sans YAML |
+
+**Retenu : (c).**
+- **Classe attendue** (fonction pure `expected_class(host, address_scope)`
+  dans `app/network/egress.py`, sans DNS) :
+  - adresse littérale : sa classe (`refused` : refusée dès la
+    validation de la configuration) ;
+  - `localhost`, `*.localhost`, nom sans point, suffixes `.local`,
+    `.internal`, `.home.arpa` (liste fermée, en constante) : `internal` ;
+  - tout autre nom : `internal` si l'administrateur l'a confirmé
+    (`address_scope: internal`), sinon `public`.
+- **Garde sans état** (`DestinationGuard`, plus de `setdefault` ni de
+  `_classes`), à chaque connexion TCP neuve, comme I-58 :
+  - une adresse de classe `refused` dans la réponse : refus
+    (`why: special_address`), même sous `internal` ;
+  - attendu `public`, une adresse interne dans la réponse : refus
+    (`why: internal_not_confirmed`) ; cela couvre la première résolution
+    comme le rebinding ;
+  - attendu `internal` : seules les adresses internes de la réponse sont
+    essayées, dans l'ordre du résolveur ; aucune : refus
+    (`why: public_not_expected`).
+  Le refus reste `DestinationRefused` (`unavailable`, raison
+  `destination_refused`) : public 503 `backend_unavailable` sans détail ;
+  administration : la raison `why` et la classe, sans identifiant ni
+  corps (I-58).
+- **Fabrique** : `source_client(*, perimeter: Perimeter, ...)`,
+  `perimeter` **obligatoire** (pas de valeur par défaut : aucun appelant
+  ne peut l'oublier). `Perimeter` est l'ensemble figé des noms confirmés
+  internes ; `Perimeter.of(url, address_scope)` le construit (le nom de
+  l'URL si `internal`, sinon vide). Un autre hôte que celui de la source
+  (lien absolu renvoyé par une source) a sa classe tirée du nom seul.
+  `address_class(client, host)` rend la classe attendue (l'assistant dit
+  toujours « source sur le réseau local », information, pas question).
+- **Où c'est gardé** :
+  - moteur direct : `BackendConfig.address_scope: Literal["auto",
+    "internal"] = "auto"` (mode expert), dans la révision. Refusé hors
+    `auto` dans un bloc `mirror` (même règle que `url`, I-15) ; refusé
+    avec une adresse littérale publique (contradiction) ; neutre pour
+    `app/publication/widening.py` (ne publie rien) ; changer
+    `address_scope` sans changer l'origine ne demande pas de nouveaux
+    identifiants (`credential_binding.py` inchangé) ;
+  - sources d'import et de miroir : colonne `address_scope TEXT NOT NULL
+    DEFAULT 'auto'` de `import_sources` (migration nouvelle),
+    champ de `ImportSource`, de l'API d'administration des sources et du
+    formulaire ; `MirrorSyncTask`, `importers/oaipmh.py` et les
+    connecteurs de miroir construisent le client avec
+    `Perimeter.of(source.url, source.address_scope)` ; la fabrique par
+    défaut de `MirrorSyncTask` lit la source du job.
+- **Ce que demande l'interface.** Rien au départ. Avant tout contact
+  avec la source (test de connexion de l'assistant, détection, aperçu,
+  enregistrement d'une source), Silene résout le nom seulement
+  (`egress.preflight(url, address_scope)` → `ok`, `needs_confirmation`
+  ou `refused`, sans connexion TCP). Sur `needs_confirmation` (nom
+  qualifié, `auto`, réponse interne), l'assistant pose une question, une
+  seule fois : « Cette adresse mène à une machine du réseau interne de
+  l'établissement. Est-ce bien votre serveur ? » — « Oui, c'est notre
+  serveur interne » (le brouillon prend `address_scope: internal`,
+  enregistré avec la révision ou la source) ou « Non, corriger
+  l'adresse ». Aucune requête, donc aucun identifiant, ne part avant la
+  réponse. La console (page du moteur, formulaire de source) montre une
+  case « Serveur du réseau interne (intranet) » dans les réglages
+  avancés, avec le même contrôle à l'enregistrement.
+- **Détection avant qu'une source existe** : même règle, avec le
+  `address_scope` du brouillon (`auto` au départ) ; la question ci-dessus
+  la précède.
+- **Configurations existantes** : aucune reprise de valeur (jamais
+  déployé). `auto` couvre la boucle locale, les adresses littérales,
+  Docker et les noms réservés. Une configuration dont le nom qualifié
+  résout en interne est refusée avec `internal_not_confirmed` :
+  `/v1/readyz` non prêt, journal `source_internal_not_confirmed` au
+  démarrage (pré-vol), et le tableau de bord de la console propose
+  l'action « C'est notre serveur interne », qui enregistre une révision
+  avec `address_scope: internal`. CHANGELOG : rupture signalée.
+- **Tests** (`tests/security/test_v1_l8p_perimeter.py`, résolveur
+  simulé et serveur local qui note chaque connexion et chaque en-tête) :
+  1. nom qualifié `auto` dont la *première* résolution est `10.0.0.5` :
+     refus, aucune connexion, aucun `Authorization` reçu ; rejoué avec un
+     client neuf à chaque fois (démarrage, révision, job, détection) ;
+  2. même nom avec `internal` : admis ; réponse `10.0.0.5` et
+     `203.0.113.5` : seule `10.0.0.5` est contactée ; réponse publique
+     seule : refus `public_not_expected`, aucun en-tête reçu ;
+  3. `auto` admis sans question : `localhost`, `elasticsearch`,
+     `es.internal`, `nas.local`, `x.home.arpa`, `10.0.0.5`, `[::1]` ;
+  4. nom public, puis résolution interne : refus (rebinding, gardé) ;
+  5. `169.254.169.254`, `[fe80::1]`, `fd00:ec2::254` refusés même sous
+     `internal` ;
+  6. configuration : `address_scope` hors `auto` refusé dans un bloc
+     `mirror` et avec une adresse littérale publique ;
+  7. migration de `import_sources` ; `MirrorSyncTask` et l'importeur
+     OAI construisent leur client avec le périmètre de la source ;
+  8. assistant : `needs_confirmation` affiche la question, le moteur de
+     substitution ne reçoit rien avant la réponse ; après « Oui », la
+     révision porte `address_scope: internal` (suite navigateur) ;
+  9. le test statique (AST) d'I-58 est gardé ; un appel à
+     `source_client` sans `perimeter` ne passe pas mypy.
+  Les tests d'I-58 qui supposaient la fixation par première résolution
+  (« `10.0.0.5` dès la première fois → admis » pour un nom qualifié)
+  passent à la règle nouvelle. Suite sur moteurs réels (transport des
+  adaptateurs) et qualification (sources en conteneurs : noms sans
+  point, donc `internal` sans question).
+
+**Raisons.** Le périmètre devient ce que l'administrateur a tapé ou
+confirmé, pas ce que le DNS a répondu le premier ; c'est la lecture
+littérale de SEC-11. Le cas courant (boucle locale, Docker) ne voit
+aucune question ; le seul cas ambigu en voit une, une fois, avant
+qu'aucun identifiant ne parte.
+
+**Conséquences.** `app/network/egress.py` (classe attendue, garde sans
+état, `Perimeter`, `preflight`), les huit appels à `source_client`,
+`app/config/models.py`, `app/storage/migrations.py` et
+`sqlite_store.py`, `app/sync/task.py`, `app/importers/oaipmh.py`,
+assistant et console (question, case, action du tableau de bord),
+messages FR/EN (`internal_not_confirmed`, `public_not_expected`),
+catalogue d'erreurs, README (table de configuration, sécurité), INSTALL
+(intranet à DNS séparé), SECURITY.md, guides FR/EN (dépannage),
+CHANGELOG, dossier (TST-10, SEC-11). I-58 reste en vigueur pour tout le
+reste (fabrique unique, adresses spéciales, connexion à l'adresse
+vérifiée, certificat invalide).
+
+**Réviser si** un réseau légitime répond, pour un nom confirmé interne,
+uniquement des adresses IPv6 globales (intranet IPv6 seul) : ajouter une
+déclaration de préfixe, pas lever le refus ; ou si un suffixe d'usage
+privé est réservé à son tour (l'ajouter à la liste fermée).
+
+### I-61 — Part de chaque appelant public vers la source (L8-q ; SEC-13, §9.2 ; précise I-53)
+
+**Question.** Le plafond d'I-53 (5 appels par défaut) est global par
+adaptateur, sans part par appelant (`app/adapters/http_engine.py`,
+`_guarded`). Cinq recherches lentes simultanées d'une seule adresse le
+remplissent : tous les autres reçoivent `503 backend_saturated`. Et un
+délai de lecture dépassé compte comme échec du disjoncteur : cinq
+recherches qui dépassent `timeout_seconds` l'ouvrent 30 s pour tous. Le
+quota public limite un débit, pas une concurrence : l'attaque se rejoue
+bien en dessous de 60 requêtes par minute. Faut-il une part par sujet,
+changer ce que compte le disjoncteur, ou les deux ?
+
+**Analyse.**
+- §9.2 : « Les limites s'appliquent globalement et par sujet, y compris
+  derrière proxy. » I-53 n'a posé que la limite globale ; la limite par
+  sujet manque, et c'est elle qui manque à l'attaque.
+- Le sujet existe déjà : `key:<key_id>` pour une clé, sinon
+  `ip:<adresse du client>` (`app/auth/dependencies.py`), l'adresse étant
+  celle que donne `X-Forwarded-For` seulement depuis un proxy déclaré
+  dans `network.trusted_proxies` (`app/network/middleware.py`). Il est
+  fiable derrière proxy. Faiblesse : une adresse IPv6 complète est un
+  sujet ; qui tient un /64 en a 2^64. Regrouper l'IPv6 par /64 vaut pour
+  la part comme pour le quota.
+- Une part de 2 par sujet sous un plafond de 5 : un sujet seul ne remplit
+  plus le plafond ; il en faut trois. Une page publique peut lancer une
+  recherche et des facettes en parallèle : 2 suffit ; au-delà, un refus
+  immédiat est un signal clair (429, pas 503 : c'est la limite du sujet,
+  pas la saturation de la source).
+- Ne plus compter les délais de lecture ôterait au disjoncteur le seul
+  frein au travail abandonné d'une source qui ne lâche pas (Solr, I-53,
+  test 2). Ce serait céder la sûreté de la source (AGENTS.md) à la
+  disponibilité. Mais un délai dépassé par un seul sujet dit surtout
+  « cette requête coûte cher », pas « la source va mal » ; une source en
+  détresse fait dépasser les délais de plusieurs sujets, ou échoue
+  franchement (transport, 5xx). Le compte « consécutif » d'I-53 est déjà
+  remis à zéro par tout succès : l'attaque ne marche que sur une
+  instance peu fréquentée, où aucun succès ne s'intercale, mais elle y
+  marche avec une seule adresse.
+- Exiger au moins deux sujets dans la série pour qu'un délai de lecture
+  ouvre le disjoncteur : un sujet seul ne l'ouvre plus. Son travail
+  abandonné reste borné par sa part (2 appels en cours, au plus 2
+  recherches abandonnées par `timeout_seconds`), du même ordre que le
+  cycle d'I-53 (5 recherches puis 30 s fermé). Les échecs francs ouvrent
+  comme avant, d'un seul sujet.
+- Le coût des requêtes : Solr reçoit le texte échappé mot à mot (ni
+  joker, ni flou, ni proximité). Elasticsearch et OpenSearch reçoivent
+  `simple_query_string` avec ses drapeaux par défaut (`ALL`) : `a*`,
+  `mot~2`, `"a b"~10` y sont des opérateurs, multipliés par 512
+  caractères. Ce sont les seuls amplificateurs de coût que le public
+  commande ; ils ne sont promis nulle part et Solr ne les a pas : les
+  retirer borne le coût et rend la grammaire publique identique d'un
+  moteur à l'autre (« backend-agnostic »). Cela ne rend pas les délais
+  rares sur une source sous-dimensionnée (facettes à froid) : c'est un
+  complément, pas un substitut à la part par sujet.
+- Le plafond, la part et le disjoncteur sont par processus, sans Redis
+  (§9.2 : « pas de dépendance Redis obligatoire en instance simple ») ;
+  avec plusieurs workers, la part effective est `workers ×
+  public_max_inflight`, comme le plafond d'I-53.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder I-53 | Un client anonyme refuse le service à tous, rejouable sous le quota |
+| (b) Ne plus compter les délais de lecture | Disponibilité gagnée, travail abandonné d'une source qui ne lâche pas sans frein : sûreté cédée |
+| (c) Part par sujet seule | Le plafond n'est plus remplissable d'un sujet, mais deux appels lents d'un sujet ouvrent encore le disjoncteur sur une instance calme |
+| **(d) Part par sujet, délais de lecture d'un seul sujet sans effet sur l'ouverture, opérateurs coûteux retirés d'ES et OS** | Un sujet seul ne refuse plus le service ; la source reste protégée des échecs francs et des délais venus de plusieurs sujets |
+
+**Retenu : (d).**
+- **Sujet** : une fonction `public_subject(request, identity)` (dans
+  `app/auth/dependencies.py`), seule source du sujet pour le quota et la
+  part : `key:<key_id>`, sinon `ip:<adresse>` (IPv4 entière, IPv6
+  ramenée à son /64 : `ip:2001:db8:1:2::/64`), sinon `anonymous`. Le
+  sujet est aussi posé dans une `ContextVar` (`app/auth/subject.py`)
+  pour que l'adaptateur le lise ; un appel sans sujet public
+  (administration, jobs, `/v1/readyz`) a le sujet `system`.
+- **Part par sujet** : `RateLimitConfig.public_max_inflight: int = 2`
+  (1 à 20). Refus de configuration en mode direct si
+  `public_max_inflight > max(1, backend.max_concurrent_requests - 1)` :
+  la part laisse toujours une place aux autres (sauf plafond de 1).
+  Limiteur en mémoire `app/rate_limit/inflight.py`
+  (`InflightLimiter.acquire(subject) -> bool`, `release(subject)`,
+  entrée supprimée à zéro, verrou). Pris dans
+  `authorize_public_caller` après le quota (un refus compte au quota),
+  sans attente ; rendu par le middleware public de `app/main.py` une
+  fois la réponse entièrement envoyée, corps en flux compris, dans un
+  `finally`. Vaut pour toutes les routes `/v1/*` qui passent par
+  `authorize_public_caller` (recherche, notice, facettes, suggestions,
+  OAI), en direct comme en miroir ; ni `/v1/livez`, ni `/v1/readyz`, ni
+  l'administration. Refus : 429 `concurrency_exceeded`,
+  `Retry-After: 1`, aucune requête à la source ; compteur
+  `silene_public_concurrency_refusals_total` (sans étiquette de sujet).
+  Le quota (`InMemoryRateLimiter` et Redis) prend le même sujet (IPv6
+  par /64).
+- **Disjoncteur** (`app/adapters/circuit.py`) : l'issue d'un appel
+  devient `success`, `neutral`, `failure` (transport, connexion, 5xx et
+  429 après tentatives) ou `timeout` (délai de lecture ou d'écriture
+  dépassé, non retenté depuis I-53). `record(ticket, outcome, subject)` ;
+  la série en cours garde son compte, un drapeau « échec franc » et
+  l'ensemble des sujets de ses `timeout`. Elle ouvre quand
+  `compte >= failure_threshold` **et** (échec franc dans la série **ou**
+  au moins deux sujets distincts parmi ses `timeout`). Un succès remet
+  tout à zéro. L'appel d'essai (mi-ouvert) rouvre sur `failure` comme
+  sur `timeout`, quel qu'en soit le sujet (inchangé). `_counted` lit le
+  sujet dans la `ContextVar` et distingue `timeout` par le type de
+  l'exception (`httpx.ReadTimeout`, `httpx.WriteTimeout`), porté par la
+  `ConnectorError` comme attribut interne, jamais sérialisé.
+- **Coût des requêtes** : Elasticsearch et OpenSearch envoient
+  `simple_query_string` avec `"flags": "AND|OR|NOT|PHRASE|PRECEDENCE|WHITESPACE|ESCAPE"`
+  (plus de `PREFIX`, `FUZZY`, `NEAR`, `SLOP`) : `*` et `~` y deviennent du
+  texte, comme dans Solr. Les suggestions (`match_phrase_prefix`) ne
+  changent pas. `timeout_seconds` et `retry_deadline_seconds` gardent
+  leurs valeurs (I-53).
+- **Erreurs** : `concurrency_exceeded` (429) entre dans le catalogue de
+  la console, les deux catalogues des guides (test de L8-c) et
+  l'OpenAPI des routes publiques.
+- **Tests** (`tests/security/test_v1_l8q_fair_share.py`, vrai uvicorn et
+  moteur de substitution de L8-b, sujets distincts par clés ou par
+  `X-Forwarded-For` depuis un proxy déclaré) :
+  1. un sujet, 6 recherches lentes simultanées : au plus 2 atteignent la
+     source, les autres reçoivent 429 `concurrency_exceeded` avec
+     `Retry-After: 1` ; un autre sujet reçoit 200 pendant ce temps ;
+  2. un sujet, recherches plus lentes que le délai, au-delà de
+     `failure_threshold` : le disjoncteur reste fermé, un autre sujet
+     reçoit 200 (moteur lent pour un seul `q`) ;
+  3. délais dépassés venus de deux sujets jusqu'au seuil : ouverture
+     (comportement d'I-53) ; connexions refusées d'un seul sujet :
+     ouverture ;
+  4. deux adresses du même /64 partagent la part et le quota ; deux
+     adresses avec la même clé aussi ; un `X-Forwarded-For` d'un pair non
+     déclaré est ignoré ;
+  5. la place est rendue après une réponse en flux (OAI) et après une
+     erreur ;
+  6. configuration : bornes, refus de la part qui égale le plafond ;
+  7. Elasticsearch et OpenSearch : `q=mot~2` et `q=a*` cherchent le
+     texte littéral (test de compilation, et suite sur moteurs réels) ;
+  plus des tests unitaires de l'automate (sujets, échec franc, remise à
+  zéro) à horloge simulée. Les tests d'I-53 (16 clients d'une même
+  adresse) passent à des sujets distincts : leur borne
+  (`max_concurrent_requests + failure_threshold` recherches ouvertes)
+  reste vraie. Suite sur moteurs réels (requêtes ES et OS changées).
+
+**Raisons.** §9.2 demande la limite par sujet, qui manquait. Garder les
+délais de lecture dans le disjoncteur dès que plusieurs sujets les
+subissent conserve la protection de la source qui ne lâche pas (sûreté
+d'abord), tandis qu'un sujet seul ne peut plus que se ralentir lui-même.
+Retirer les opérateurs coûteux d'ES et OS borne le coût sans rien
+retirer de promis, et aligne les trois moteurs.
+
+**Conséquences.** `app/auth/dependencies.py`, `app/auth/subject.py`,
+`app/rate_limit/inflight.py`, `app/rate_limit/limiter.py` et
+`redis_limiter.py` (sujet IPv6 /64), `app/main.py` (rendu de la place),
+`app/adapters/circuit.py`, `app/adapters/http_engine.py`,
+`app/adapters/elasticsearch/adapter.py` (OpenSearch hérite ou suit),
+`app/config/models.py`, `app/metrics/`, catalogue d'erreurs, OpenAPI,
+README (table de configuration, grammaire de `q`), INSTALL (part
+effective avec plusieurs workers), guides FR/EN (429
+`concurrency_exceeded`, opérateurs), CHANGELOG (rupture : `*` et `~`
+littéraux sur ES et OS), `app/TODO.md`, dossier (SEC-13, « Charge
+source »). Risque restant, écrit dans les guides et le TODO : trois
+sujets ou plus (plusieurs adresses IPv4, plusieurs /64) remplissent
+encore le plafond, et deux sujets peuvent encore ouvrir le disjoncteur
+par des délais dépassés ; une attaque distribuée relève d'un pare-feu
+applicatif devant Silene, hors V1.
+
+**Réviser si** un partenaire légitime, servant beaucoup d'usagers par
+une seule clé, bute sur `concurrency_exceeded` : ajouter une part par
+clé (comme le quota par clé), pas relever la valeur anonyme ; ou si les
+mesures du poste de référence (L8-i) montrent des 429
+`concurrency_exceeded` sous la charge de recette ; ou si un utilisateur
+réclame la troncature (`*`) sur ES ou OS : la rendre par une grammaire
+publique bornée commune aux trois moteurs (longueur minimale du
+préfixe), pas en rouvrant les drapeaux.
 
 ---
 
