@@ -19,6 +19,7 @@ clients, each on its own connection (never ``TestClient``):
 from __future__ import annotations
 
 import json
+import math
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -208,9 +209,19 @@ def test_direct_overload_never_reaches_the_source_past_the_quota(tmp_path: Path)
         assert _peak_at_source(engine.searches) <= clients
         # Silene's own cost, apart from the source's: within the budget of
         # the simple search (spec V1 §15.1, "mesurer surcoût Silene séparément").
-        served = sorted(o.ms for o in outcomes if o.status == 200)
-        source = sorted(s["ms"] for s in searches)
-        overhead_p95 = served[int(0.95 * (len(served) - 1))] - source[len(source) // 2]
+        # Per request (review of L8, F9): each search is paired with the
+        # answer Silene gave by its request id (X-Opaque-Id at the source,
+        # X-Request-ID at the caller), and the overhead is the difference.
+        # It was the p95 of the answers less the median of the searches,
+        # two different populations.
+        answered = {o.request_id: o.ms for o in outcomes if o.status == 200}
+        overheads = sorted(
+            answered[s["opaque_id"]] - s["ms"] for s in searches if s["opaque_id"] in answered
+        )
+        # Every search the source saw is paired with an answer served.
+        assert len(overheads) == len(searches), (len(overheads), len(searches))
+        assert all(o >= 0 for o in overheads), overheads[:3]
+        overhead_p95 = overheads[max(0, math.ceil(0.95 * len(overheads)) - 1)]
         assert overhead_p95 <= bench.SIMPLE_P95_TARGET_MS, overhead_p95
         with httpx.Client(base_url=base, timeout=5) as client:
             assert client.get("/v1/livez").status_code == 200
@@ -260,6 +271,8 @@ def test_a_slow_source_under_load_degrades_without_a_500(tmp_path: Path) -> None
             base, clients=clients, seconds=3.0, path="/v1/search",
             params_for=lambda n: [("q", f"w{n}")], timeout=10.0,
         )  # fmt: skip
+        # An empty load would pass every check below (review of L8, F9).
+        assert outcomes
         statuses = {o.status for o in outcomes}
         # Only refusals that say when to come back: the source is too slow.
         assert statuses <= {429, 503}, statuses

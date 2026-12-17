@@ -110,6 +110,9 @@ class Engine(BaseHTTPRequestHandler):
                         "end": time.perf_counter(),
                         "ms": (time.perf_counter() - began) * 1000,
                         "cancelled": cancelled,
+                        # Silene's request id (X-Opaque-Id): pairs a search
+                        # with the answer Silene gave.
+                        "opaque_id": self.headers.get("X-Opaque-Id"),
                     }
                 )
 

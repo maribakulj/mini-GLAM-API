@@ -34,6 +34,8 @@ class Outcome:
     status: int  # 0: no answer (timeout, connection error)
     ms: float
     retry_after: bool
+    # Silene's X-Request-ID: pairs an answer with what the source saw.
+    request_id: str | None = None
 
 
 Params = list[tuple[str, str]]
@@ -60,15 +62,17 @@ def closed_loop(
                 with lock:
                     n = next(counter)
                 began = time.perf_counter()
+                request_id: str | None = None
                 try:
                     response = client.get(path, params=tuple(params_for(n)))
                     status = response.status_code
                     retry_after = "retry-after" in response.headers
+                    request_id = response.headers.get("x-request-id")
                 except httpx.HTTPError:
                     status, retry_after = 0, False
                 ms = (time.perf_counter() - began) * 1000
                 with lock:
-                    outcomes.append(Outcome(status, ms, retry_after))
+                    outcomes.append(Outcome(status, ms, retry_after, request_id))
 
     threads = [threading.Thread(target=caller, daemon=True) for _ in range(max(1, clients))]
     for thread in threads:

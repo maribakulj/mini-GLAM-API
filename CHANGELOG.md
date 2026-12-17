@@ -156,6 +156,14 @@ marked BLOQUÉ (humain) in the plan.
     neutral for the widening check (they publish nothing) and refused
     in a `mirror` block. L8-b's slow-source test now expects one
     attempt, not `max_retries + 1`.
+- **Review of L8.** An independent review found these, each fixed with a
+  test that failed before the fix:
+  - F9: L8-b's direct-mode test measured Silene's overhead as the p95 of
+    the answers less the median of the searches, two populations; each
+    search is now paired with its answer by request id (`X-Opaque-Id` at
+    the source, `X-Request-ID` at the caller; `app.perf.load.Outcome`
+    carries it) and the p95 is taken over the per-request differences.
+    The slow-source load test asserts it got answers at all.
 
 ### V1 conformity, lot L5: remaining profiles
 
