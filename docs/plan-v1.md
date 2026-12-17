@@ -583,7 +583,7 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
   - Preuve CI : job `CollectiveAccess 2.0.12`.
   - **BLOQUÉ (humain)** après deux échecs : une instance CA. Effet : générique B, profil C.
   - Résultat : job vert à la première tentative réelle (le job CollectiveAccess du run 49796496632, run en échec sur Omeka S 4.2.1 ; puis le run 49800893608, entièrement vert ; le run 49796145754 n'a fait qu'afficher le SHA-256 de l'archive, que le harnais ne pouvait lire hors de la CI). Instance peuplée, 88 canaris présents. Points d'écriture du compte dédié : `Edit` **accepte** ses écritures (le rôle n'est pas en lecture seule en 2.0.12), `MetadataImport` n'a pas de mutation, `Config` le refuse. Version (I-43) : aucune réponse lisible par le compte ne la nomme (`Status` donne l'API 1.0, `Identify` la boîte à outils 2.0, le contrôle de santé rien sans sa clé ; seul le `README.md` statique nomme 2.0.12, une chaîne de page). Effet prévu par I-45 : profil C, sans bascule vers l'OAI de CA ; le fournisseur OAI de CA passe la suite `oai_generic` (deux écarts au protocole déclarés et prouvés) et ajoute sa ligne au générique (run 49800893608).
-- [ ] **L5-i** Profil CollectiveAccess au niveau A (GraphQL, D-5). Décisions : I-45, I-43.
+- [ ] **L5-i** Profil CollectiveAccess au niveau A (GraphQL, D-5). Décisions : I-45, I-43. **BLOQUÉ (humain)** : révision d'I-45 (voir ci-dessous) ; livré au niveau C.
   - Identifiants du compte dédié en HTTPS ou en boucle locale (CON-05).
   - `checkAccess` toujours envoyé par Silene, puis `access` relu sur chaque objet, relation et représentation : une absence vaut privé (défense en profondeur, comme `o:is_public` pour Omeka S).
   - Codes publics : `access = 1` par défaut ; un autre code est un élargissement (I-32, I-45). Une relation vers un objet non public est retirée entière.
@@ -607,7 +607,7 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
   - Livré, tentative réussie : harnais sans conteneur ni image tierce (PHP 8.3, `mariadb:11.4`, installateur et administration de PMB par leurs formulaires, projection UNIMARC, set des notices publiques, connecteur sortant OAI) ; job `PMB 8.1`, suite `oai_generic` verte au run 49831788948 (7 sur 7, instance peuplée en 24 s) ; les runs 49824578313 et 49837594292 n'ont pas joint forge.sigb.net (délais de connexion en 443 et en 80, GitHub joignable), pannes d'infrastructure qui ne comptent pas (I-48). Ligne du dépôt PMB 8.1.1.8 ajoutée au générique OAI-PMH (I-48) ; écart `window_to_the_minute` (`from` et `until` lus à la minute) déclaré et prouvé, appris par la suite générique.
   - Forge pas toujours joignable depuis les runners de GitHub (deux runs sur quatre) : archive épinglée mise en cache, clé SHA-256, revérifiée par `pmb.sh` (I-50) ; un miroir seulement si deux runs de nuit consécutifs finissent « non exécuté » cache vide.
   - Reste au mainteneur : le profil PMB lui-même (signature, preuve de version, A possible, I-43), qu'aucun lot ne porte ; l'URL de base par défaut de PMB (`ws/connector_out.php?source_id=N`), avec requête, que Silene refuse (le harnais sert `ws/oai/N`, comme une règle de réécriture).
-- [ ] **L5-j** PMB : profil C d'après la documentation (D-5, I-2), si L5-j0 n'aboutit pas. Décision : I-47.
+- [ ] **L5-j** PMB : profil C d'après la documentation (D-5, I-2), si L5-j0 n'aboutit pas. Décision : I-47. **Sans objet** : L5-j0 a abouti.
   - Signature de l'entrepôt OAI sortant, si la documentation en donne une, et repli générique B.
   - Fiche d'assistance pour activer le connecteur sortant OAI.
   - Spec : §2.2 (PMB).
@@ -1017,3 +1017,19 @@ Mandat du mainteneur : avancer jusqu'à la réalisation complète du plan, hors 
 5. Un arbitrage nouveau : un agent d'analyse (modèle Opus) tranche et l'ajoute à `decisions-v1.md`.
 6. Ce qui exige un humain (instances réelles fournies par des tiers, budget de signature, panel d'utilisateurs, audit externe) est marqué **BLOQUÉ (humain)** avec la raison, et la boucle passe au suivant.
 7. La boucle s'arrête quand toutes les cases sont cochées ou BLOQUÉ ; le bilan final est écrit ici.
+
+### Bilan final de la boucle (17 décembre 2026)
+
+Toutes les cases sont cochées, BLOQUÉ (humain) ou sans objet ; la boucle s'arrête.
+
+- **Lots fusionnés dans `main`** (commit de fusion, CI verte) : L0-bis (#37), L1 (#38), L2 (#39), L3 (#40), L4 (#41), L2-S (#42), L7 (#43), L6 (#44), L5 (#45), L8 (#46).
+- **Décisions** : D-1 à D-9 et I-1 à I-61 dans [decisions-v1.md](./decisions-v1.md), chacune tranchée par un agent d'analyse distinct ; chaque lot a eu sa revue indépendante, L8 deux, et chaque constat a été corrigé avec un test.
+- **Produit** : API publique normalisée et en lecture seule devant Elasticsearch, OpenSearch et Solr (direct) et devant le miroir SQLite FTS5 que Silene possède (Omeka S, OAI-PMH, Koha, AtoM, CollectiveAccess, SRU, fichiers) ; politique de publication et de requêtes ; assistant FR/EN ; exploitation (sauvegarde, retour arrière, tableau de bord) ; distribution serveur, OCI et bureau ; recette automatisée (performance, charge, TLS derrière nginx, OpenAPI, sorties réseau, audit des dépendances).
+- **Vérifications sur f17c671** (tête de L8) : `check.sh` sortie 0, pytest 3861 réussis et 184 sautés, couverture 90,57 % ; suite navigateur 209 réussis ; ES 8.15 et OS 2.19 réels 87 réussis chacun ; CI 49979483265, Qualification 49979483129 (8 jobs), Performance 49979483105, archive serveur, release et paquets de bureau verts.
+- **Verdict honnête** ([livraison-v1.md](./livraison-v1.md)) : la V1 n'est pas « terminée » au sens du §18 ; les livraisons restent des `1.0.0-rc.N` (D-5).
+- **Ce qui attend le mainteneur** (table « Ce qui reste bloqué sur un humain » de decisions-v1.md) :
+  - valider la spec V1 (`docs/specs/silene-v1.md`) et ses écarts consignés ;
+  - réviser I-45 (rôle en lecture seule de CollectiveAccess), sans quoi CA reste en C ;
+  - environnement `release`, règles de tags, protection de `main`, releases immuables, paquet GHCR public ; certificats SignPath et Apple ; confirmer Apache-2.0 ;
+  - L8-e à L8-i : panel d'utilisateurs, corpus réels, audit de sécurité externe, lecteurs d'écran, poste de référence ;
+  - profil PMB propre (TODO) ; un miroir de l'archive PMB seulement si le cache ne suffit pas (I-50).
