@@ -242,6 +242,12 @@ marked BLOQUÉ (humain) in the plan.
   - F8, the guides' checks only looked at the pages listed in the test:
     the pages of `docs/guide/en/`, of `docs/guide/fr/` and the list are
     now required to be the same set.
+  - F10, two blind spots of the dossier checks: the plan's L8-a proof
+    cited `tests/unit/test_perf.py` (the L3-f bench tests), not
+    `tests/security/test_v1_l8a_perf.py`; each L8 sub-lot's proof must
+    now cite its own test file, and every file the L8 section cites must
+    exist. The "Indicateurs de recette" table is held to the same honest
+    state words as the other tables.
   - F9: L8-b's direct-mode test measured Silene's overhead as the p95 of
     the answers less the median of the searches, two populations; each
     search is now paired with its answer by request id (`X-Opaque-Id` at

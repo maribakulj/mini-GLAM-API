@@ -78,10 +78,13 @@ def test_every_state_is_one_of_the_honest_words() -> None:
         r"^(fait|livré|partiel|BLOQUÉ \(humain\)|non prouvé|fait sur runner|"
         r"fait \(.+\)|construits et testés, jamais publiés|produits à blanc)$"
     )
-    for title in ("Conditions de terminé", "Livrables", "Scénarios bloquants"):
+    # Review finding F10: the indicators of §15.1 are held to the same words.
+    titles = ("Conditions de terminé", "Livrables", "Scénarios bloquants", "Indicateurs de recette")
+    for title in titles:
         table = _section(_dossier(), title)
         rows = [r for r in table.splitlines() if r.startswith("| ") and not r.startswith("| #")]
-        rows = [r for r in rows if not r.startswith(("| Livrable", "| ID"))]
+        rows = [r for r in rows if not r.startswith(("| Livrable", "| ID", "| Indicateur"))]
+        assert rows, title
         column = 3 if title == "Conditions de terminé" else 2
         for row in rows:
             state = row.split("|")[column].strip()
@@ -93,6 +96,24 @@ _PATH = re.compile(
     r"[A-Z]+\.md|Dockerfile|requirements\.txt)`"
 )
 _LINK = re.compile(r"\]\((\.{1,2}/[^)#\s]+|[\w-]+\.md)(?:#[^)]*)?\)")
+
+
+def test_every_l8_sub_lot_cites_its_own_tests_as_proof() -> None:
+    # Review finding F10: L8-a's proof cited ``tests/unit/test_perf.py``
+    # (the bench tests of L3-f), not the file that holds L8-a's own tests.
+    section = _section(PLAN.read_text(encoding="utf-8"), "L8 — Recette")
+    own = sorted((ROOT / "tests" / "security").glob("test_v1_l8?_*.py"))
+    assert len(own) >= 7
+    for path in own:
+        lot = "L8-" + path.name[len("test_v1_l8")]
+        start = section.index(f"**{lot}**")
+        end = section.find("\n- [", start)
+        entry = section[start : end if end != -1 else len(section)]
+        proof = next(line for line in entry.splitlines() if "Preuve CI" in line)
+        assert f"tests/security/{path.name}" in proof, (lot, proof)
+    cited = {path for path in _PATH.findall(section) if "*" not in path}
+    missing = sorted(path for path in cited if not (ROOT / path).exists())
+    assert not missing, missing
 
 
 def test_every_file_the_dossier_cites_exists() -> None:
