@@ -6,7 +6,15 @@ rules, so they share this base class:
 - an ``httpx.Client`` with ``follow_redirects=False`` (a backend redirect
   must not send Silene, or its credentials, to another host);
 - bounded retries with jitter on transient failures, 5xx and 429, and a
-  typed :class:`~app.connectors.errors.ConnectorError` on exhaustion;
+  typed :class:`~app.connectors.errors.ConnectorError` on exhaustion; a
+  read or write time-out is never retried (the source may still be
+  working on the request, decision I-53), and each attempt gets at most
+  what is left of the global deadline;
+- the load sent to the source (decision I-53, SEC-13): at most
+  ``max_concurrent_requests`` calls at once per adapter, a place awaited
+  one second at most (then ``503 backend_saturated``), and a circuit
+  breaker (:mod:`app.adapters.circuit`) that stops calling a failing
+  source for a while;
 - the classification of an HTTP answer into the closed connector error
   kinds (:meth:`HttpEngineAdapter._ensure_ok`), with the backend URL and
   body kept out of the error payload;
@@ -18,6 +26,7 @@ What each engine sends and reads stays in its own module.
 
 from __future__ import annotations
 
+import math
 import random
 import threading
 import time
@@ -26,9 +35,10 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import structlog
 
+from app.adapters.circuit import CircuitBreaker, Outcome, State, Ticket
 from app.connectors.errors import ConnectorError
 from app.logging import get_logger
-from app.metrics import backend_errors
+from app.metrics import backend_circuit_open, backend_errors, backend_inflight, backend_refusals
 
 if TYPE_CHECKING:  # pragma: no cover
     from app.config.models import BackendAuthConfig
@@ -73,12 +83,24 @@ def _parse_major_version(version: str) -> int | None:
         return None
 
 
+# Transport failures reported as ``unavailable`` (503).
 _TRANSIENT_HTTP_EXCEPTIONS: tuple[type[BaseException], ...] = (
     httpx.TimeoutException,
     httpx.ConnectError,
     httpx.RemoteProtocolError,
     httpx.ReadError,
     httpx.WriteError,
+)
+# Those retried: the request never reached the source, or the connection
+# broke without a time-out. A read or write time-out (and a write error)
+# is not: the source may have the request and keep working on it, so a
+# new attempt would add a search to one it never abandoned (I-53).
+_RETRIED_HTTP_EXCEPTIONS: tuple[type[BaseException], ...] = (
+    httpx.ConnectTimeout,
+    httpx.ConnectError,
+    httpx.PoolTimeout,
+    httpx.RemoteProtocolError,
+    httpx.ReadError,
 )
 
 
@@ -88,6 +110,17 @@ _TRANSIENT_HTTP_EXCEPTIONS: tuple[type[BaseException], ...] = (
 _DEFAULT_RETRY_CAP_SECONDS = 5.0
 _DEFAULT_RETRY_DEADLINE_SECONDS = 30.0
 _JITTER_RATIO = 0.25  # ±25% of the nominal sleep
+# Defaults of the load sent to a source (decision I-53, BackendConfig).
+_DEFAULT_MAX_CONCURRENT_REQUESTS = 5
+_DEFAULT_FAILURE_THRESHOLD = 5
+_DEFAULT_OPEN_SECONDS = 30.0
+# Longest a call waits for a place under max_concurrent_requests.
+SLOT_WAIT_SECONDS = 1.0
+
+
+def _breaker_moved(state: State) -> None:
+    backend_circuit_open.set(0 if state == "closed" else 1)
+    logger.warning("backend_circuit_breaker", state=state)
 
 
 def _build_auth_headers_and_basic(
@@ -151,6 +184,9 @@ class HttpEngineAdapter:
         retry_backoff_cap_seconds: float = _DEFAULT_RETRY_CAP_SECONDS,
         retry_deadline_seconds: float = _DEFAULT_RETRY_DEADLINE_SECONDS,
         auth_config: BackendAuthConfig | None = None,
+        max_concurrent_requests: int = _DEFAULT_MAX_CONCURRENT_REQUESTS,
+        failure_threshold: int = _DEFAULT_FAILURE_THRESHOLD,
+        open_seconds: float = _DEFAULT_OPEN_SECONDS,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.max_retries = max(0, int(max_retries))
@@ -164,6 +200,13 @@ class HttpEngineAdapter:
             follow_redirects=False,
             auth=basic_auth,
         )
+        # The load sent to the source (decision I-53): one ceiling and one
+        # breaker per adapter, so per source and active revision; a new
+        # revision builds a new adapter, its breaker closed.
+        self.max_concurrent_requests = max(1, int(max_concurrent_requests))
+        self._places = threading.BoundedSemaphore(self.max_concurrent_requests)
+        self.breaker = CircuitBreaker(failure_threshold, open_seconds, on_change=_breaker_moved)
+        backend_circuit_open.set(0)
         # In-flight accounting for retire() (phase 2, R2.14).
         self._inflight = 0
         self._inflight_lock = threading.Lock()
@@ -256,12 +299,88 @@ class HttpEngineAdapter:
         with self._inflight_lock:
             self._inflight += 1
         try:
-            return self._request_with_retries(method, url, **kwargs)
+            return self._guarded(method, url, **kwargs)
         finally:
             with self._inflight_lock:
                 self._inflight -= 1
             if self._retired_at is not None:
                 self._close_if_idle()
+
+    def _circuit_open(self, seconds: float) -> ConnectorError:
+        backend_refusals.labels(reason="circuit_open").inc()
+        return ConnectorError(
+            "unavailable",
+            "Backend is unavailable",
+            {"reason": "circuit_open"},
+            headers={"Retry-After": str(max(1, math.ceil(seconds)))},
+        )
+
+    def _guarded(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        """One call under the ceiling and the breaker (decision I-53).
+
+        An open breaker refuses at once; otherwise the call waits for a
+        place at most :data:`SLOT_WAIT_SECONDS`, then asks the breaker
+        again (it may have opened meanwhile). The place is held for the
+        whole call, retries and their waits included, and the outcome is
+        counted before the place is given back.
+        """
+        blocked = self.breaker.blocked_for()
+        if blocked is not None:
+            raise self._circuit_open(blocked)
+        if not self._places.acquire(timeout=SLOT_WAIT_SECONDS):
+            backend_refusals.labels(reason="saturated").inc()
+            raise ConnectorError(
+                "saturated",
+                "Too many calls to the backend at once",
+                {"max_concurrent_requests": self.max_concurrent_requests},
+                headers={"Retry-After": "1"},
+            )
+        backend_inflight.inc()
+        try:
+            ticket = self.breaker.admit()
+            if not ticket.allowed:
+                raise self._circuit_open(ticket.retry_after)
+            return self._counted(ticket, method, url, **kwargs)
+        finally:
+            backend_inflight.dec()
+            self._places.release()
+
+    def _counted(self, ticket: Ticket, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        """The call, its outcome told to the breaker.
+
+        A failure is an ``unavailable`` outcome: transport, time-out, and a
+        5xx or 429 still there after the retries. A 4xx is an answer of a
+        source that works: never a failure.
+        """
+        outcome: Outcome = "neutral"
+        try:
+            response = self._request_with_retries(method, url, **kwargs)
+        except ConnectorError as exc:
+            if exc.kind == "unavailable":
+                outcome = "failure"
+            raise
+        else:
+            outcome = "failure" if _is_transient(response.status_code) else "success"
+            return response
+        finally:
+            self.breaker.record(ticket, outcome)
+
+    def _attempt_timeout(self, deadline: float | None) -> httpx.Timeout | None:
+        """The client's time-outs, each cut to what is left of the deadline."""
+        if deadline is None:
+            return None
+        left = deadline - time.monotonic()
+        base = self.client.timeout
+
+        def cut(value: float | None) -> float:
+            return left if value is None else min(value, left)
+
+        return httpx.Timeout(
+            connect=cut(base.connect),
+            read=cut(base.read),
+            write=cut(base.write),
+            pool=cut(base.pool),
+        )
 
     def _request_with_retries(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         """Issue a request with bounded retries on transient failures/5xx.
@@ -277,11 +396,28 @@ class HttpEngineAdapter:
             if self.retry_deadline_seconds > 0
             else None
         )
+
+        def spent() -> bool:
+            return deadline is not None and time.monotonic() >= deadline
+
+        def pause(attempt: int) -> None:
+            # Never sleep past the deadline: no attempt starts with it spent.
+            nap = self._compute_sleep(attempt)
+            if deadline is not None:
+                nap = min(nap, max(0.0, deadline - time.monotonic()))
+            time.sleep(nap)
+
         for attempt in range(attempts):
+            # Each attempt gets at most what is left of the budget (I-53).
+            timeout = self._attempt_timeout(deadline)
             try:
-                response = self.client.request(method, url, **kwargs)
+                if timeout is None:
+                    response = self.client.request(method, url, **kwargs)
+                else:
+                    response = self.client.request(method, url, timeout=timeout, **kwargs)
             except _TRANSIENT_HTTP_EXCEPTIONS as exc:
                 last_exc = exc
+                retried = isinstance(exc, _RETRIED_HTTP_EXCEPTIONS)
                 logger.warning(
                     "backend_transient_error",
                     attempt=attempt + 1,
@@ -289,19 +425,20 @@ class HttpEngineAdapter:
                     method=method,
                     url=url,
                     error=str(exc),
+                    retried=retried,
                 )
-                if attempt + 1 >= attempts or (
-                    deadline is not None and time.monotonic() >= deadline
-                ):
+                if not retried or attempt + 1 >= attempts or spent():
                     _record_backend_error("backend_unavailable")
                     raise ConnectorError(
                         "unavailable", "Backend is unavailable", {"reason": str(exc)}
                     ) from exc
-                time.sleep(self._compute_sleep(attempt))
+                pause(attempt)
+                if spent():
+                    break
                 continue
 
             if _is_transient(response.status_code) and attempt + 1 < attempts:
-                if deadline is not None and time.monotonic() >= deadline:
+                if spent():
                     # Overall deadline reached; surface the last 5xx rather
                     # than retrying into certain timeout.
                     break
@@ -313,7 +450,9 @@ class HttpEngineAdapter:
                     url=url,
                     status_code=response.status_code,
                 )
-                time.sleep(self._compute_sleep(attempt))
+                pause(attempt)
+                if spent():
+                    break
                 continue
             return response
 

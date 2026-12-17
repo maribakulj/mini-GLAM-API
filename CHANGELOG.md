@@ -122,6 +122,40 @@ marked BLOQUÉ (humain) in the plan.
     `ci.yml` (job `audit`), so by every pull request, `main` and every
     release, and scheduled nightly. An advisory is ignored only by
     `--ignore-vuln`, cited by a decision.
+- **Load sent to the source (L8-l).** Decision I-53; spec V1 SEC-13,
+  §15.1 ("Charge source"). Tests:
+  `tests/security/test_v1_l8l_source_load.py` (a real `uvicorn` against
+  the stand-in of L8-b, now in `tests/_engine_standin.py`, with a mode
+  that does not abandon a search, as Solr may).
+  - `backend.max_concurrent_requests` (5, 1 to 50): calls at the source
+    at once, per adapter and process; a call waits for a place at most
+    one second, then answers `503 backend_saturated` with
+    `Retry-After: 1` without touching the source. New connector error
+    kind `saturated`; the code is in the console's catalogue and both
+    guides' catalogues.
+  - `backend.circuit_breaker` (`failure_threshold` 5, 1 to 100;
+    `open_seconds` 30, 1 to 600; `app/adapters/circuit.py`): consecutive
+    `unavailable` outcomes (transport, time-out, 5xx and 429 after
+    retries; never a 4xx nor a refusal) open it; open, every call
+    answers `503 backend_unavailable` at once with `Retry-After` the
+    seconds left, and `/v1/readyz` is not ready, without a request to
+    the source; then one trial call: success closes, failure reopens.
+  - A read or write time-out (and a write error) is no longer retried:
+    the source may still be working on the request. Connect and pool
+    time-outs, refused connections, protocol and read errors, 5xx and
+    429 still are. Each attempt gets `min(timeout_seconds, what is left
+    of retry_deadline_seconds)`, and no backoff sleeps past the
+    deadline: a call lasts at most `retry_deadline_seconds` plus the
+    second of waiting for a place.
+  - Several workers: the effective ceiling is workers ×
+    `max_concurrent_requests`, logged at start
+    (`source_concurrency_ceiling`) and shown in `GET /admin/v1/status`
+    (`backend.concurrency`, with `backend.circuit_breaker`).
+  - Metrics `silene_backend_inflight`, `silene_backend_circuit_open`,
+    `silene_backend_refusals_total{reason}`. The three settings are
+    neutral for the widening check (they publish nothing) and refused
+    in a `mirror` block. L8-b's slow-source test now expects one
+    attempt, not `max_retries + 1`.
 
 ### V1 conformity, lot L5: remaining profiles
 

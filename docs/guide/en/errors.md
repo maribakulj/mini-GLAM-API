@@ -25,6 +25,7 @@ The console shows, for the same code, the explanation below in the operator's la
 | `backend_access_denied` | The source refused Silene's credentials. Check them, or ask its administrator for read access. |
 | `backend_quota_exceeded` | The source asks Silene to slow down. Wait a moment, then try again. |
 | `backend_rejected_request` | The source refused what Silene asked. Check that the configuration matches the source. |
+| `backend_saturated` | Silene already has as many requests at the source as it allows at once. Wait a moment, then try again. |
 | `backend_unavailable` | Silene could not reach the source. Check that it is running, and its address and credentials, then try again. |
 | `backup_config_invalid` | The configuration in this backup is not valid for this version of Silene. |
 | `backup_in_use` | This backup is the way back of the prepared restore. Cancel the restore first. |

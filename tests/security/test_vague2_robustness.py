@@ -96,7 +96,12 @@ class _FlakyTransport(httpx.BaseTransport):
 
 
 def test_h2_timeout_is_retried_then_succeeds() -> None:
-    transport = _FlakyTransport(fail_times=2, exc=httpx.TimeoutException("slow"))
+    # Decision I-53 (lot L8-l): only a time-out before the request reached
+    # the source (connect, pool) is retried; a read or write time-out is
+    # not, the source may still be working. This test raised the generic
+    # httpx.TimeoutException; it now raises the connect time-out it meant
+    # (tests/security/test_v1_l8l_source_load.py covers the read time-out).
+    transport = _FlakyTransport(fail_times=2, exc=httpx.ConnectTimeout("slow"))
     client = httpx.Client(transport=transport)
     adapter = ElasticsearchAdapter(
         "http://es.local",

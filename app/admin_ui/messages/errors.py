@@ -85,6 +85,10 @@ EN: dict[str, str] = {
     "errors.backend_quota_exceeded": (
         "The source asks Silene to slow down. Wait a moment, then try again."
     ),
+    "errors.backend_saturated": (
+        "Silene already has as many requests at the source as it allows at once. Wait a "
+        "moment, then try again."
+    ),
     "errors.bad_gateway": (
         "The source answered something Silene cannot use. Check that the address is the right "
         "one and that the source works."
@@ -468,6 +472,10 @@ FR: dict[str, str] = {
     ),
     "errors.backend_quota_exceeded": (
         "La source demande à Silene de ralentir. Patientez un instant, puis réessayez."
+    ),
+    "errors.backend_saturated": (
+        "Silene a déjà auprès de la source autant de requêtes qu'il en permet à la fois. "
+        "Patientez un instant, puis réessayez."
     ),
     "errors.bad_gateway": (
         "La source a répondu quelque chose que Silene ne peut pas utiliser. Vérifiez que "

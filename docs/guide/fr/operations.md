@@ -101,3 +101,12 @@ agrégateurs) et exporte vos données. Voir
 - La performance est mesurée sur 250 000 notices synthétiques sur un
   runner de CI, pas sur le poste de référence : voir
   [docs/perf](../../perf/mirror-250k-2026-12.md).
+- En lecture directe d'un moteur de recherche, Silene lui envoie au plus
+  `backend.max_concurrent_requests` recherches à la fois (5 par défaut,
+  configuration experte), par processus Silene : avec plusieurs workers,
+  la source en reçoit jusqu'à workers × cette valeur (`/admin/v1/status`
+  l'affiche). Un appel qui ne trouve pas de place libre en une seconde
+  répond `503 backend_saturated`. Après
+  `backend.circuit_breaker.failure_threshold` échecs de suite (5),
+  Silene cesse d'appeler la source pendant `open_seconds` (30 s), puis
+  essaie une fois.

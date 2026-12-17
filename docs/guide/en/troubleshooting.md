@@ -23,7 +23,14 @@ what each one means and what to do. The most frequent cases follow.
   interface, access refused, or visibility impossible to determine. See
   [Compatibility](compatibility.md).
 - **`backend_unavailable`.** Silene cannot reach the source: check it
-  runs, its address and the credentials, then try again.
+  runs, its address and the credentials, then try again. After several
+  failures in a row, Silene stops calling the source for a while (30 s
+  by default) and says so in `Retry-After`: the first call after that
+  tells whether it is back.
+- **`backend_saturated`.** Silene already has as many searches at the
+  source as `backend.max_concurrent_requests` allows (5 by default):
+  the source is slow, or the load high. Callers retry after
+  `Retry-After`; raise the setting only if the source can take it.
 
 ## Publication
 

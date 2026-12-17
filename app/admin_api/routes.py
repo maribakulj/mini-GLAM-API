@@ -8,6 +8,7 @@ from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.adapters.source_load import source_ceiling
 from app.admin_api.config_history import admin_key_id
 from app.auth.dependencies import require_admin_key
 from app.config.models import AppConfig
@@ -245,6 +246,14 @@ def status() -> dict[str, object]:
     except AppError as exc:
         backend = {"error": {"code": exc.code, "message": exc.message}}
     backend["index_ready"] = container.adapter.ready()
+    # Direct mode: the ceiling of calls to the source beside its effective
+    # value (workers x setting), and the breaker's state (decision I-53).
+    ceiling = source_ceiling(cfg)
+    if ceiling is not None:
+        backend["concurrency"] = ceiling
+    breaker = getattr(container.adapter, "breaker", None)
+    if breaker is not None:
+        backend["circuit_breaker"] = breaker.state
     from app.maintenance.credentials import missing_credentials
 
     body: dict[str, object] = {

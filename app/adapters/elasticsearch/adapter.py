@@ -18,6 +18,9 @@ import httpx
 
 from app.adapters.base import AliasLayout
 from app.adapters.http_engine import (
+    _DEFAULT_FAILURE_THRESHOLD,
+    _DEFAULT_MAX_CONCURRENT_REQUESTS,
+    _DEFAULT_OPEN_SECONDS,
     _DEFAULT_RETRY_CAP_SECONDS,
     _DEFAULT_RETRY_DEADLINE_SECONDS,
     HttpEngineAdapter,
@@ -132,6 +135,9 @@ class ElasticsearchAdapter(HttpEngineAdapter):
         query_fields: QueryFieldsConfig | None = None,
         search_fields: list[str] | None = None,
         id_field: str | None = "id",
+        max_concurrent_requests: int = _DEFAULT_MAX_CONCURRENT_REQUESTS,
+        failure_threshold: int = _DEFAULT_FAILURE_THRESHOLD,
+        open_seconds: float = _DEFAULT_OPEN_SECONDS,
     ) -> None:
         # Audit 2026-12 (P3.1): every backend field name comes from config.
         self.query_fields = query_fields or QueryFieldsConfig()
@@ -164,6 +170,9 @@ class ElasticsearchAdapter(HttpEngineAdapter):
             retry_backoff_cap_seconds=retry_backoff_cap_seconds,
             retry_deadline_seconds=retry_deadline_seconds,
             auth_config=auth_config,
+            max_concurrent_requests=max_concurrent_requests,
+            failure_threshold=failure_threshold,
+            open_seconds=open_seconds,
         )
 
     _MIN_SUPPORTED_MAJOR_VERSION = 7

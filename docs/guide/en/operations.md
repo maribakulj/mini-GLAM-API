@@ -92,3 +92,11 @@ to aggregators) and exports your data. See
   by default); OAI-PMH is the way to harvest everything.
 - Performance is measured on 250 000 synthetic records on a CI runner,
   not on the reference workstation: see [docs/perf](../../perf/mirror-250k-2026-12.md).
+- Reading a search engine live, Silene sends it at most
+  `backend.max_concurrent_requests` searches at once (5 by default,
+  expert configuration), per Silene process: with several workers, the
+  source receives up to workers × that value (`/admin/v1/status` shows
+  it). A call that finds no free place within a second answers
+  `503 backend_saturated`. After `backend.circuit_breaker.failure_threshold`
+  failures in a row (5), Silene stops calling the source for
+  `open_seconds` (30 s), then tries once.

@@ -26,6 +26,14 @@ suivent.
   établir. Voir [Compatibilité](compatibility.md).
 - **`backend_unavailable`.** Silene ne joint pas la source : vérifiez
   qu'elle fonctionne, son adresse et les identifiants, puis réessayez.
+  Après plusieurs échecs de suite, Silene cesse d'appeler la source un
+  moment (30 s par défaut) et le dit dans `Retry-After` : le premier
+  appel suivant dit si elle est revenue.
+- **`backend_saturated`.** Silene a déjà auprès de la source autant de
+  recherches que `backend.max_concurrent_requests` le permet (5 par
+  défaut) : la source est lente, ou la charge forte. Les appelants
+  réessaient après `Retry-After` ; ne relevez le réglage que si la
+  source le supporte.
 
 ## La publication
 

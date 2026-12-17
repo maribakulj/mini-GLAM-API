@@ -236,6 +236,20 @@ def check_backend_url(value: str) -> str:
     return value
 
 
+class CircuitBreakerConfig(BaseModel):
+    """The breaker towards the source in direct mode (decision I-53, SEC-13).
+
+    Opens after ``failure_threshold`` consecutive unavailable outcomes
+    (transport, time-out, 5xx and 429 after retries); refuses every call
+    for ``open_seconds``, then lets one trial through.
+    """
+
+    model_config = _StrictModel
+
+    failure_threshold: int = Field(default=5, ge=1, le=100)
+    open_seconds: float = Field(default=30.0, ge=1, le=600)
+
+
 class BackendConfig(BaseModel):
     model_config = _StrictModel
 
@@ -251,11 +265,15 @@ class BackendConfig(BaseModel):
     retry_backoff_seconds: float = 0.2
     retry_backoff_cap_seconds: float = 5.0
     retry_deadline_seconds: float = 30.0
+    # Direct mode (decision I-53): calls at the source at once, per process
+    # (the effective ceiling is workers x this value), and the breaker.
+    max_concurrent_requests: int = Field(default=5, ge=1, le=50)
+    circuit_breaker: CircuitBreakerConfig = Field(default_factory=CircuitBreakerConfig)
     auth: BackendAuthConfig = Field(default_factory=BackendAuthConfig)
 
     @model_validator(mode="after")
     def _mirror_reads_no_engine(self) -> BackendConfig:
-        """``mirror`` has no URL, index or credentials: refuse them (I-15).
+        """``mirror`` has no URL, index, credentials nor source load: refuse them (I-15, I-53).
 
         Compared with the defaults, not with the keys given: a saved
         configuration writes every field back.
@@ -263,9 +281,12 @@ class BackendConfig(BaseModel):
         if self.type == "mirror":
             given = [
                 name
-                for name in ("url", "index")
+                for name in ("url", "index", "max_concurrent_requests")
                 if getattr(self, name) != type(self).model_fields[name].default
             ]
+            # The store is local: no source to protect (I-53).
+            if self.circuit_breaker != CircuitBreakerConfig():
+                given.append("circuit_breaker")
             if self.auth.mode != "none":
                 given.append("auth")
             if given:

@@ -64,9 +64,21 @@ Prometheus cannot scrape `/metrics` for ≥ 2 min.
 2. If ES is green/yellow, the issue is Silene→ES networking (firewall, DNS).
 3. If ES is unreachable, restore it first: Silene retries honor
    `backend.retry_deadline_seconds` (default 30 s) and surface a typed 503
-   to clients in the meantime.
-4. Once ES is back, latency should return in one retry cycle. No Silene
-   restart needed.
+   to clients in the meantime. After `backend.circuit_breaker.failure_threshold`
+   consecutive failures (5) the breaker opens (`silene_backend_circuit_open`
+   = 1): calls are refused at once, without reaching ES, for
+   `open_seconds` (30 s), then one trial call goes through (decision I-53).
+4. Once ES is back, the next trial closes the breaker. No Silene restart
+   needed.
+
+## source-saturated
+
+`silene_backend_refusals_total{reason="saturated"}` rising: callers get
+`503 backend_saturated`. Silene already holds
+`backend.max_concurrent_requests` calls at the source (per process;
+`silene_backend_inflight`), because the source is slow or the load high.
+Check the source's latency first; raise the setting only if the source
+can take more searches at once (decision I-53).
 
 ## high-5xx
 

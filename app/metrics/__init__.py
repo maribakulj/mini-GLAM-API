@@ -12,6 +12,7 @@ from prometheus_client import (
     CONTENT_TYPE_LATEST,
     CollectorRegistry,
     Counter,
+    Gauge,
     Histogram,
     generate_latest,
 )
@@ -43,6 +44,27 @@ backend_errors = Counter(
     "silene_backend_errors_total",
     "Backend call failures grouped by error code.",
     labelnames=("error_code",),
+    registry=registry,
+)
+
+# The load Silene puts on a source in direct mode (decision I-53, SEC-13:
+# "coût source observable"). Per process: with several workers, sum them.
+backend_inflight = Gauge(
+    "silene_backend_inflight",
+    "Calls to the source holding a place of backend.max_concurrent_requests.",
+    registry=registry,
+)
+
+backend_circuit_open = Gauge(
+    "silene_backend_circuit_open",
+    "1 while the circuit breaker towards the source refuses calls, else 0.",
+    registry=registry,
+)
+
+backend_refusals = Counter(
+    "silene_backend_refusals_total",
+    "Calls refused without touching the source (saturated, circuit_open).",
+    labelnames=("reason",),
     registry=registry,
 )
 

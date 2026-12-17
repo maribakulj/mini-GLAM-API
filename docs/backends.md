@@ -57,7 +57,10 @@ the requests and their translation. `SolrAdapter` (`app/adapters/solr/`)
 is the example: its query syntax and escaping live in `syntax.py`, its
 schema reading in `schema.py`. Take `retry_backoff_*` +
 `retry_deadline_seconds` parameters so the operator can tune them via
-`backend.*` config.
+`backend.*` config, and `max_concurrent_requests`, `failure_threshold`
+and `open_seconds` (decision I-53): every call through
+`HttpEngineAdapter._request` then holds a place of the ceiling and goes
+through the circuit breaker.
 
 Either way, the adapter instance must expose a `client` attribute (the
 `httpx.Client`) so `Container.reload()` can close the old client when

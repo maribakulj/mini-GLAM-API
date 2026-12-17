@@ -1882,6 +1882,13 @@ Si aucune donnée IIIF n’existe, le système ne doit pas fabriquer une URL sup
 - retry limité ;
 - circuit breaker simple recommandé.
 
+En V1 (décision I-53), le mode direct borne aussi la concurrence vers la
+source (`backend.max_concurrent_requests`, 5 par processus), ne retente
+pas un délai de lecture dépassé, coupe chaque tentative au budget global
+restant (`retry_deadline_seconds`) et a un disjoncteur simple
+(`backend.circuit_breaker`) ; refus explicites `503 backend_saturated`
+et `503 backend_unavailable`, avec `Retry-After`.
+
 ### 30.2 Interdit
 
 - stocker la clé backend en clair dans les logs ;

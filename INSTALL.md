@@ -1478,6 +1478,16 @@ public rate limit by the worker count. Silene therefore:
 Set `SILENE_RATE_LIMIT_REDIS_URL=redis://...` to share state across
 workers, or keep the default single-worker run.
 
+The ceiling of calls to the source is per process too (decision I-53):
+`backend.max_concurrent_requests` (5 by default) bounds what one worker
+sends a search engine at once, so the source receives up to
+`workers × max_concurrent_requests` searches. Silene writes that
+effective value to its log at start (`source_concurrency_ceiling`) and
+shows it in `GET /admin/v1/status` (`backend.concurrency`); lower the
+setting when you add workers in front of a small source. The circuit
+breaker is per process as well: each worker stops calling a failing
+source on its own count.
+
 ### Example: Traefik (static labels)
 
 ```yaml

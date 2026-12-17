@@ -364,6 +364,11 @@ NEUTRAL_REVIEWED = frozenset(
         "backend.retry_backoff_seconds",
         "backend.retry_backoff_cap_seconds",
         "backend.retry_deadline_seconds",
+        # Reviewed with decision I-53 (lot L8-l): the load sent to the
+        # source, which publishes nothing.
+        "backend.max_concurrent_requests",
+        "backend.circuit_breaker.failure_threshold",
+        "backend.circuit_breaker.open_seconds",
         "storage.usage_events_retention_days",
         "storage.purge_interval_seconds",
         "mirror.overlap_seconds",
