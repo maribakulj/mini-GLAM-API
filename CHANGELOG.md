@@ -21,6 +21,388 @@ the old names are simply gone.
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
 
+### V1 conformity, lot L8: acceptance (the automatable part)
+
+Plan [docs/plan-v1.md](./docs/plan-v1.md) L8; spec V1 §14, §15, §18;
+decisions I-9, I-14. The human parts (user panel, real corpora,
+independent security audit, screen readers, reference workstation) are
+marked BLOQUÉ (humain) in the plan.
+
+- **Performance targets enforced (L8-a).** Spec V1 §15.1. Tests:
+  `tests/security/test_v1_l8a_perf.py`.
+  - The bench's verdict (`app.perf.bench.assess`) covers every target:
+    p95 simple ≤ 500 ms and with facets ≤ 1 s, unexpected errors < 1 %,
+    the load actually held (at most 1 % of requests started late), and
+    two budgets derived from the reference machine of §15.1: the
+    server's peak memory at most a quarter of 8 GiB, a store that fits
+    three times in 10 GiB of free disk. An unknown value is a miss.
+  - `python -m app.perf --enforce` exits 1 on any miss; the JSON report
+    carries the whole verdict under `verdict` (`met`).
+  - `perf-nightly.yml` becomes `perf.yml` ("Performance"), actions pinned
+    by commit: the nightly job (250 000 records, 10 minutes at 5
+    requests/s, OS cache dropped) and a pull-request gate at a reduced
+    scale (50 000 records, 2 minutes), only for the pull requests that
+    touch the read path of the store, both with `--enforce`.
+- **Load and controlled degradation (L8-b).** Spec V1 §15.1 ("Charge
+  source"), TST-18, SPECS §36.4. Tests:
+  `tests/security/test_v1_l8b_load.py`, on a real `uvicorn` with
+  concurrent clients, each on its own connection.
+  - `app.perf.load`: closed-loop clients and a summary of what came back
+    against the quota (served never above it over a phase shorter than
+    the window, the quota really reached, no answer other than 200, 429
+    or 503, every refusal with `Retry-After`).
+  - The bench's overload phase (`--overload-seconds`,
+    `--overload-clients`, `--public-quota`) enters the verdict, with a
+    liveness check after it; both jobs of `perf.yml` run it. A quota
+    the measured phases would reach, or an overload as long as the
+    quota window, is refused (exit 2).
+  - Direct mode against an Elasticsearch stand-in that cancels a search
+    whose connection closed, as Elasticsearch and OpenSearch do: no
+    search reaches the source for a refused call (quota, depth), never
+    more searches open at once at the source than callers at Silene, a
+    source slower than `timeout_seconds` gives a 503 with `Retry-After`
+    within `timeout × (max_retries + 1)` plus the backoff, after exactly
+    `max_retries + 1` attempts; Silene's own cost, measured apart from
+    the source's, stays under the simple-search budget.
+  - No request path changed: the existing ceilings already held. Silene has
+    no configured concurrency ceiling towards the source (see the plan,
+    L8-b): the bound proven is "no more than its callers".
+- **Guides in French and English (L8-c).** Spec V1 §14
+  ("Documentation"), §18 ("guides FR/EN"). Tests:
+  `tests/security/test_v1_l8c_docs.py`.
+  - `docs/guide/en/` and `docs/guide/fr/`, page for page: Silene in ten
+    minutes, operating Silene, using the public API, compatibility
+    (support levels and what each software reaches), troubleshooting,
+    privacy, glossary and error catalogue; a bilingual index
+    (`docs/guide/README.md`), linked from README and INSTALL.
+  - The glossary and the error catalogue are generated from the
+    console's catalogue by `python -m app.admin_ui.messages.catalogue_doc`
+    (`--check` exits 1 when a page is stale).
+  - The test keeps them in step: the same pages with the same structure
+    of headings in both languages, each page in its language, every
+    relative link and guide anchor resolving, the generated pages
+    current, and every error code of `app/` in both catalogues.
+- **Delivery dossier (L8-d).** Spec V1 §18. Tests:
+  `tests/security/test_v1_l8d_livraison.py`.
+  - `docs/livraison-v1.md` maps each condition of done and each
+    deliverable of §18, each blocking scenario of §15.3 and each
+    acceptance indicator of §15.1 to its evidence (files, tests, CI runs
+    checked against the GitHub API, decisions) or to what is missing,
+    and states the verdict: V1 is not done; releases stay `1.0.0-rc.N`.
+  - The test checks that nothing of §18, §15.3 or §15.1 is left out,
+    that every state is one of a closed set of honest words, that every
+    file cited exists and that every run cited is in the table of
+    checked runs.
+  - Known dependency vulnerabilities: `pip-audit` reports nine published
+    advisories against the locked starlette 1.0.0, anyio 4.13.0,
+    idna 3.13 and certifi 2026.4.22. The dossier lists them under C7,
+    which stays unproven; the upgrade is left to the maintainer
+    (Dependabot PR #34 covers only part of it).
+- **Closure (L8-j).** SPECS §36.4 points to the load tests; the plan
+  carries the L8 review ("Bilan L8") with the proposed decisions P-1 to
+  P-3, kept out of `docs/decisions-v1.md` until the maintainer decides.
+- **Dependencies without published advisories (L8-k).** Decisions
+  I-54, I-55; spec V1 §18 (C7). Tests:
+  `tests/security/test_v1_l8k_audit.py`.
+  - Locked at the smallest fixed versions: starlette 1.0.0 → 1.3.1,
+    anyio 4.13.0 → 4.14.2, idna 3.13 → 3.15, certifi 2026.4.22 →
+    2026.10.18 (both locks). starlette 1.3.1 warns that its `TestClient`
+    on `httpx` is deprecated: a test-only warning.
+  - `pre-commit` moves from `dev` to a new, unlocked `hooks` extra
+    (`./scripts/setup.sh` installs `.[dev,hooks]`): cfgv, distlib,
+    identify, nodeenv, pre-commit, python-discovery and virtualenv leave
+    the development lock, with their 55 advisories.
+  - `dev` gains `pip-audit` (2.10.1) and `openapi-spec-validator` (0.9.0,
+    decision I-57), both behind `python_version >= '3.11'`: the fixed
+    `filelock` 4.3.0 they bring needs 3.11, and the test matrix starts
+    at 3.10.
+  - New `.github/workflows/audit.yml` ("Dependency advisories"):
+    `pip-audit --strict` on `requirements.txt` and
+    `requirements-dev.txt`, blocking, no severity filter; called by
+    `ci.yml` (job `audit`), so by every pull request, `main` and every
+    release, and scheduled nightly. An advisory is ignored only by
+    `--ignore-vuln`, cited by a decision.
+- **Load sent to the source (L8-l).** Decision I-53; spec V1 SEC-13,
+  §15.1 ("Charge source"). Tests:
+  `tests/security/test_v1_l8l_source_load.py` (a real `uvicorn` against
+  the stand-in of L8-b, now in `tests/_engine_standin.py`, with a mode
+  that does not abandon a search, as Solr may).
+  - `backend.max_concurrent_requests` (5, 1 to 50): calls at the source
+    at once, per adapter and process; a call waits for a place at most
+    one second, then answers `503 backend_saturated` with
+    `Retry-After: 1` without touching the source. New connector error
+    kind `saturated`; the code is in the console's catalogue and both
+    guides' catalogues.
+  - `backend.circuit_breaker` (`failure_threshold` 5, 1 to 100;
+    `open_seconds` 30, 1 to 600; `app/adapters/circuit.py`): consecutive
+    `unavailable` outcomes (transport, time-out, 5xx and 429 after
+    retries; never a 4xx nor a refusal) open it; open, every call
+    answers `503 backend_unavailable` at once with `Retry-After` the
+    seconds left, and `/v1/readyz` is not ready, without a request to
+    the source; then one trial call: success closes, failure reopens.
+  - A read or write time-out (and a write error) is no longer retried:
+    the source may still be working on the request. Connect and pool
+    time-outs, refused connections, protocol and read errors, 5xx and
+    429 still are. Each attempt gets `min(timeout_seconds, what is left
+    of retry_deadline_seconds)`, and no backoff sleeps past the
+    deadline (each wait of an attempt is bounded, not the whole call:
+    see F11 of the second review below).
+  - Several workers: the effective ceiling is workers ×
+    `max_concurrent_requests`, logged at start
+    (`source_concurrency_ceiling`) and shown in `GET /admin/v1/status`
+    (`backend.concurrency`, with `backend.circuit_breaker`).
+  - Metrics `silene_backend_inflight`, `silene_backend_circuit_open`,
+    `silene_backend_refusals_total{reason}`. The three settings are
+    neutral for the widening check (they publish nothing) and refused
+    in a `mirror` block. L8-b's slow-source test now expects one
+    attempt, not `max_retries + 1`.
+- **Outbound connections to a source (L8-m).** Decision I-58; spec V1
+  SEC-11, TST-10. Tests: `tests/security/test_v1_l8m_egress.py`.
+  - `app/network/egress.py`: `source_client()` is the only factory of a
+    client towards a source; the eight that existed (engine adapters,
+    detection, discovery, the assistant's detection and collections,
+    the OAI-PMH importer, the mapping sample, synchronisation jobs) use
+    it, and a static test refuses any other `httpx.Client(` in `app/`
+    outside a closed list (Silene's own probe, `app/perf/`, the release
+    check, the update's loopback).
+  - Its transport resolves the host at each new connection, checks every
+    address and connects to a checked one; TLS keeps the name. Always
+    refused: unspecified, link-local (cloud metadata), multicast,
+    broadcast, reserved, `fd00:ec2::254`, and their IPv4-in-IPv6 forms.
+    The class of a name (internal or public) is fixed by its first
+    resolution in a client: public then internal is refused (DNS
+    rebinding), internal from the start (`localhost`, Docker, intranet)
+    is admitted without a setting.
+  - A refusal is `503 backend_unavailable` with reason
+    `destination_refused` (on admin surfaces only), explained in the
+    console's catalogue (`errors.backend_unavailable.address_class`).
+    The assistant says "Source on the local network" when the first
+    resolution is internal.
+  - Source clients no longer use `HTTP(S)_PROXY` (a proxy would hide the
+    destination). A self-signed certificate is shown to fail the
+    handshake before any `Authorization` header leaves.
+- **TLS behind a real reverse proxy (L8-n).** Decision I-59; spec V1
+  TST-20. Test: `tests/integration/test_tls_reverse_proxy.py`; CI job
+  `tls-proxy` (nginx from apt, `SILENE_TEST_TLS_PROXY=required`, also a
+  release gate through `ci.yml`).
+  - The nginx configuration of `app.network.snippets` serves a
+    certificate from a throwaway CA for `silene.test` in front of a real
+    uvicorn, as generated except the certificate paths and the ports 443
+    and 80 (an unprivileged test binds free high ports on the loopback).
+  - Proven: OAI-PMH `baseURL` and redirects on `https://silene.test:<port>`,
+    HSTS on HTTPS only, the console off the public address and the
+    session cookie `Secure`, `HttpOnly`, `SameSite` on the loopback, an
+    unknown `Host` refused, client `X-Forwarded-*` ignored, readiness
+    following the publication, no connection without the CA or with
+    another name.
+  - Two defects it found, fixed with their own tests: a redirect Silene
+    built on the `Host` header (the trailing slash) lost the declared
+    port behind nginx's `$host`, and is now moved onto
+    `network.public_base_url` (`app/network/links.py`); `/v1/readyz`
+    answered ready while the publication was suspended, and is now
+    `503 not_ready` (spec V1 OPS-05).
+- **OpenAPI checked independently, performance gate and limits (L8-o).**
+  Decisions I-51, I-52, I-56, I-57; spec V1 TST-24, §15.1.
+  - `tests/contract/test_openapi_validator.py`: `openapi-spec-validator`
+    validates `/v1/openapi.json` in direct and mirror mode, and
+    `openapi-schema-validator` real answers (search 200 and 400, record
+    200 and 404, facets, 503). Skipped on Python 3.10 only.
+  - Contract change it required: the public operations declared no error
+    answer, and a `422` as FastAPI's `HTTPValidationError`, a shape
+    Silene never sends. Every public operation now declares `4XX` and
+    `5XX` with the envelope `ErrorResponse` (`app/schemas/error.py`).
+    Paths unchanged (snapshot unchanged).
+  - `perf.yml`: the pull-request gate runs on every pull request to
+    `main` except documentation alone (`paths-ignore`), not on a list of
+    read-path files (I-51, review finding F3).
+  - Memory and store budgets kept, labelled in the bench and its report
+    as derived from the reference machine, to be validated with the
+    targets (I-52). Guides: three times the copy's size on disk, and
+    slow first searches after a machine restart (I-56).
+- **Declared egress perimeter (L8-p).** Decision I-60; spec V1 SEC-11,
+  TST-10. Tests: `tests/security/test_v1_l8p_perimeter.py`,
+  `tests/browser/test_l8p_perimeter.py`.
+  - **Breaking change:** the class of a source's name is no longer
+    learned from its first resolution in each client (L8-m). It is
+    declared: `localhost`, `*.localhost`, a name without a dot and the
+    suffixes `.local`, `.internal`, `.home.arpa` are internal, a literal
+    address has its own class, any other name is public unless
+    confirmed internal. An intranet source reached by a qualified name
+    (split DNS) now needs that confirmation: until then it answers
+    `503 backend_unavailable` (`internal_not_confirmed`) and the start
+    logs `source_internal_not_confirmed`.
+  - New `backend.address_scope` (`auto` or `internal`; refused in a
+    `mirror` block, neutral for the widening check; a literal address
+    that contradicts it, or a reserved one, is refused by the
+    configuration) and `import_sources.address_scope` (migration 20,
+    existing sources `auto`; `address_scope` in the admin API's import
+    sources). `source_client(perimeter=...)` is required (mypy refuses
+    a call without it); the guard keeps no state; a confirmed internal
+    name is only connected to its internal addresses, and refused
+    (`public_not_expected`) if it resolves only public.
+  - `app.network.egress.preflight()` resolves a name without sending
+    anything: the wizard and the assistant ask once, before any
+    request, when a qualified name resolves internal; the console's
+    configuration and import forms have the box *Internal network
+    server (intranet)* and refuse a save that needs it with
+    `400 invalid_parameter` (`why`); the dashboard shows the incident
+    and offers the confirmation, which applies a new revision.
+  - The console's catalogue explains `internal_not_confirmed`,
+    `public_not_expected` and `special_address` (both guides'
+    catalogues regenerated).
+- **Each public caller's share of the source (L8-q).** Decision I-61;
+  spec V1 SEC-13, §9.2. Tests: `tests/security/test_v1_l8q_fair_share.py`
+  (a real `uvicorn` against the stand-in of L8-b, distinct callers by
+  key or by `X-Forwarded-For` from a declared proxy).
+  - **Breaking change:** on Elasticsearch and OpenSearch,
+    `simple_query_string` gets `flags: AND|OR|NOT|PHRASE|PRECEDENCE|WHITESPACE|ESCAPE`:
+    `*` (prefix) and `~` (fuzziness, proximity) are text, as on Solr.
+    Suggestions are unchanged.
+  - One subject for the quota and the share
+    (`app.auth.dependencies.public_subject`): `key:<key_id>`, else
+    `ip:<address>` with IPv6 grouped by /64 (an IPv4-mapped address is
+    its IPv4), else `anonymous`; kept in a context variable
+    (`app/auth/subject.py`), `system` for a call with no public caller.
+    `/v1/auth/whoami` names it.
+  - New `rate_limit.public_max_inflight` (2, 1 to 20; in direct mode at
+    most `max(1, backend.max_concurrent_requests - 1)`): past it,
+    `429 concurrency_exceeded` with `Retry-After: 1` at once, without
+    touching the source; the refusal counts for the quota. The place is
+    taken after the quota in `authorize_public_caller` and given back by
+    a pure ASGI middleware once the whole response is sent. Every gated
+    `/v1/*` route; not `/v1/livez`, `/v1/readyz` nor the console. Metric
+    `silene_public_concurrency_refusals_total`. The code is in the
+    console's catalogue, both guides' catalogues and the public OpenAPI
+    (a declared `429` with `Retry-After`).
+  - Circuit breaker: outcomes `success`, `neutral`, `failure`, `timeout`
+    (read or write time-out); a series opens it at the threshold only
+    with a hard failure in it or time-outs of two subjects; a success
+    resets everything; a trial reopens on any failure or time-out.
+  - L8-l's tests now send distinct callers (`X-Forwarded-For`); the test
+    server runs `--no-proxy-headers`, as `silene run` does. The bench
+    sets `public_max_inflight: 20` (all its requests come from one
+    address).
+- **Review of L8.** An independent review found these, each fixed with a
+  test that failed before the fix:
+  - F1 and F3, the PR performance gate and the derived budgets: settled
+    by decisions I-51 and I-52 (L8-o above).
+  - F2, coordinated omission in the bench (`app/perf/bench.py`
+    `drive()`): a request's latency now counts from when it was due, so
+    the time it waited for a free worker is in it; a late start is a
+    worker starting a request more than one interval after it was due;
+    the cold phase reports its late starts too. The cold p95 figures of
+    the nightly run 49810860971 predate it and are marked understated in
+    the plan and the dossier, pending the next nightly run.
+  - F6, a verdict on too small a sample: `--enforce` now also asks a
+    minute's worth of warm requests of each kind at the rate (300 each
+    at 5 requests/s; the PR gate's 120 s sends exactly that), and, when
+    `--drop-caches` was asked, a cache really dropped (`verdict.scale`,
+    `verdict.os_cache`, both in the report).
+  - F7, the overload check (`app/perf/load.py`): the served answers are
+    bounded by the quota less the measured phases' requests still in the
+    limiter's window when the phase ends (`prior_in_window`, computed by
+    the bench from when each was due); the p95 of the refusals must stay
+    within 500 ms and that of the served answers within 1 s (the simple
+    and faceted targets of §15.1).
+  - F8, the guides' checks only looked at the pages listed in the test:
+    the pages of `docs/guide/en/`, of `docs/guide/fr/` and the list are
+    now required to be the same set.
+  - F10, two blind spots of the dossier checks: the plan's L8-a proof
+    cited `tests/unit/test_perf.py` (the L3-f bench tests), not
+    `tests/security/test_v1_l8a_perf.py`; each L8 sub-lot's proof must
+    now cite its own test file, and every file the L8 section cites must
+    exist. The "Indicateurs de recette" table is held to the same honest
+    state words as the other tables.
+  - F4 and F5, the delivery dossier (`docs/livraison-v1.md`): TST-18 is
+    partial (restart under load is not covered) while "Charge source"
+    is proven by L8-l and L8-b, with the gate's overload run 49932044625;
+    the nightly run 49810860971 is said to predate `--enforce` (reported,
+    not judged). The dossier now cites decisions I-1 to I-59 and marks
+    TST-10, TST-20 (nginx), TST-24 and "Conformité" as done, each with
+    its proof and run.
+  - F9: L8-b's direct-mode test measured Silene's overhead as the p95 of
+    the answers less the median of the searches, two populations; each
+    search is now paired with its answer by request id (`X-Opaque-Id` at
+    the source, `X-Request-ID` at the caller; `app.perf.load.Outcome`
+    carries it) and the p95 is taken over the per-request differences.
+    The slow-source load test asserts it got answers at all.
+- **Second review of L8** (621cef4..400b614). F1 and F2 are settled by
+  decisions I-60 and I-61 (L8-p, L8-q); the others are fixed, each with a
+  test that failed before (`tests/security/test_v1_l8_second_review.py`):
+  - F3, probes and the gauges: an adapter built for the console (the
+    publication check, "check the source now", the wizard's probes) set
+    the process-wide `silene_backend_circuit_open` to 0 and counted in
+    `silene_backend_inflight`, and had a ceiling of its own beside the
+    live one. Only the live adapter (the container calls `go_live()` on it)
+    publishes the gauges now; a preview of the live server shares its
+    ceiling (`app.adapters.source_load.with_live_ceiling`); a candidate
+    on another server keeps its own.
+  - F4, a spent deadline: an attempt that started with no time left
+    handed a zero or negative time-out to the socket (`ValueError`, a
+    500). What is left is read once, and nothing left is
+    `503 backend_unavailable` without an attempt. `backend.timeout_seconds`
+    and `retry_deadline_seconds` must be above 0 and at most 600,
+    `max_retries` 0 to 10, the two backoffs 0 to 60.
+  - F5, the sample of a verdict: the minimum was a minute's worth at the
+    rate asked, so `--rate 1` judged a p95 on 60 requests a kind. It is
+    now 300 a kind at least whatever the rate, and `--enforce` refuses a
+    rate under 5 requests/s (spec V1 §15.1). Both jobs of `perf.yml` are
+    checked to meet it (the gate sends exactly 300 a kind).
+  - F6, the OpenAPI document and `/v1/oai`: its `200` is `text/xml` and
+    its `503` on an outage of the source plain text with `Retry-After`,
+    while the document declared JSON. `/v1/oai` now declares both; the
+    search declares its CSV and JSON-LD forms, a record its JSON-LD form,
+    a manifest its `302`. `tests/contract/test_openapi_validator.py`
+    checks the media type of each answer against the document, declared
+    headers included, on every public operation (`/v1/oai` among them);
+    on Python 3.11 or later a missing validator fails instead of
+    skipping.
+  - F7, `Location` and the proxy's `Host`: the edge moved any `Location`
+    built on the request's scheme and `Host` onto `public_base_url`, so a
+    record's IIIF manifest on Silene's own host name was rewritten. Only
+    the `307` Starlette builds for a trailing slash (same path with the
+    slash toggled, same query) is moved now. The nginx configuration
+    passes `Host $http_host` (the port included) and its plain HTTP
+    redirect, like Apache's, names the declared origin instead of the
+    client's `$host`; the real nginx test checks both on a non-default
+    port.
+  - F8, addresses: an IPv4 address carried by NAT64 (`64:ff9b::/96`,
+    `64:ff9b:1::/48`), 6to4 or Teredo was classified as the public IPv6
+    address around it. Every IPv4 an address leads to is classified now,
+    and the strictest class wins. `100.100.100.200` (Alibaba Cloud's
+    metadata) and `192.0.0.0/24` are refused, `198.18.0.0/15`
+    (benchmarking) is internal.
+  - F9, the egress scan: it saw only a call named `Client`,
+    `AsyncClient` or `HTTPTransport`, and exempted whole files (all of
+    `app/perf/`). `tests/_egress_scan.py` also sees httpx's module-level
+    helpers (`httpx.get`, `httpx.stream`...), an aliased import,
+    `functools.partial(httpx.Client, ...)`, the httpx module handed on as
+    a value, `urllib.request`, `http.client`, `requests`, `urllib3` and
+    `aiohttp`; the closed list names nine functions. The adapters,
+    `detection.detect` and the readers that hand them a client take a
+    `SourceClient`. Each new source client proves its connections use
+    the guarded backend, and stops with an error if httpcore moved it.
+  - F10, readiness: `/v1/readyz` answered ready for a publication not
+    published yet. It is `503 not_ready` whenever the publication does
+    not serve (not published, or suspended), without asking the source.
+    `deploy/k8s/silene.yaml` and INSTALL say that the pod then leaves
+    the Service's endpoints, and how to reach the console meanwhile.
+  - F11, the budget of a call: with several addresses for a name, each
+    got the whole connect time-out, and the name's resolution had none,
+    so "a call lasts at most `retry_deadline_seconds` plus one second"
+    was false. The resolution (`getaddrinfo` on a small pool of
+    threads, waited for no longer) and every address now share one
+    connect time-out; each address gets what is left divided by the
+    addresses still to try. The claim is reworded as what holds: no
+    attempt starts once the budget is spent, and each wait of an attempt
+    (pool, resolution and connection, sending, each read) is cut to what
+    was left; a source that keeps sending slowly can still make a call
+    outlast it.
+  - F12, the dossier: its Performance row cites the gate run made after
+    these fixes (run 49975058548 on `b27b6c2`, the last commit before
+    it; the same verdict on `58880fd`, the last change to code), and it
+    now covers decisions I-1 to I-61.
+
 ### V1 conformity, lot L5: remaining profiles
 
 Plan [docs/plan-v1.md](./docs/plan-v1.md) L5; decisions I-1 to I-8, I-36,

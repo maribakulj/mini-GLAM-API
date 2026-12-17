@@ -457,7 +457,10 @@ def silene(instance: Instance, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     # passed to the synchronisation (it used to be dropped, so a source
     # declared on one set harvested the whole repository). None here: the
     # source is declared on the whole repository.
+    # ``address_scope`` added by L8-p (decision I-60): the declared perimeter
+    # of the source's host goes with its parameters; ``auto`` here.
     assert params == {
+        "address_scope": "auto",
         "url": OAI_URL,
         "connector": "koha",
         "marc_flavor": FLAVOUR,

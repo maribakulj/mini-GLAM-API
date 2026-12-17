@@ -450,7 +450,14 @@ def silene(instance: Instance, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         metadata_prefix="oai_dc",
     )
     params = pull_params(src)
-    assert params == {"url": OAI_URL, "connector": "atom", "set_spec": None}
+    # ``address_scope`` added by L8-p (decision I-60): the declared perimeter
+    # of the source's host goes with its parameters; ``auto`` here.
+    assert params == {
+        "url": OAI_URL,
+        "connector": "atom",
+        "set_spec": None,
+        "address_scope": "auto",
+    }
     recorder = Recorder()
 
     def client_factory() -> httpx.Client:

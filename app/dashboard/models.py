@@ -33,10 +33,12 @@ ZONES: tuple[str, ...] = (
 )
 
 # Where each proposed action is done. A form action (``check_source``,
-# ``acknowledge_level_c``) is drawn by the page itself.
+# ``confirm_internal``, ``acknowledge_level_c``) is drawn by the page itself.
 ACTIONS: dict[str, str] = {
     "setup": "/admin/ui/setup",
     "check_source": "/admin/ui#zone-source",
+    # The source's name leads to the internal network (decision I-60).
+    "confirm_internal": "/admin/ui#zone-source",
     "credentials": "/admin/ui/setup",
     "config": "/admin/ui/config",
     "network": "/admin/ui/network",

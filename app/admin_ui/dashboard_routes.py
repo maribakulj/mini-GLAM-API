@@ -6,7 +6,9 @@ Thin: :mod:`app.dashboard.service` measures, builds and decides.
 * ``POST /admin/ui/support-level/acknowledge``: the expert acknowledgement
   of the level C measured on the source (decision I-2), with its reason
   and an explicit confirmation;
-* ``POST /admin/ui/support-level/withdraw``: withdraw it.
+* ``POST /admin/ui/support-level/withdraw``: withdraw it;
+* ``POST /admin/ui/source/confirm-internal``: "it is our internal server",
+  a revision with ``backend.address_scope: internal`` (decision I-60).
 
 The suspend, resume, "check the source now" and update-check forms post
 to the routes of :mod:`app.admin_ui.routes`, which come back here.
@@ -31,7 +33,11 @@ logger = get_logger("silene.admin_ui.dashboard")
 
 router = APIRouter(prefix="/admin/ui", tags=["admin-ui"])
 
-_NOTICES = {"level_c": "dashboard.level_c.done", "level_c_withdrawn": "dashboard.level_c.withdrawn"}
+_NOTICES = {
+    "level_c": "dashboard.level_c.done",
+    "level_c_withdrawn": "dashboard.level_c.withdrawn",
+    "internal_confirmed": "dashboard.confirm_internal.done",
+}
 
 
 def _page(
@@ -111,3 +117,24 @@ async def withdraw(request: Request) -> Response:
         return await _refused(request, exc)
     logger.warning("level_c_acknowledgement_withdrawn", key_id=key_id)
     return RedirectResponse("/admin/ui?done=level_c_withdrawn", status_code=303)
+
+
+@router.post("/source/confirm-internal", response_class=HTMLResponse)
+async def confirm_internal(request: Request) -> Response:
+    """The source's qualified name is the institution's server (decision I-60)."""
+    guard = _require_login(request)
+    if guard is not None:
+        return guard
+    csrf_error = await _enforce_csrf(request)
+    if csrf_error is not None:
+        return csrf_error
+    key_id = get_ui_key_id(request)
+    try:
+        await run_in_threadpool(service.confirm_internal, key_id=key_id)
+    except AppError as exc:
+        logger.warning("source_internal_confirmation_refused", code=exc.code)
+        return await run_in_threadpool(
+            _page, request, error=_error(request, exc), status_code=exc.status_code
+        )
+    logger.warning("source_internal_confirmed", key_id=key_id)
+    return RedirectResponse("/admin/ui?done=internal_confirmed", status_code=303)

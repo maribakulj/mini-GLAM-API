@@ -428,6 +428,8 @@ Clé transmise par défaut dans :
 }
 ```
 
+Le document OpenAPI public déclare cette enveloppe (`ErrorResponse`) pour les réponses `4XX` et `5XX` de chaque opération publique, y compris le `422` d'un paramètre invalide ; un validateur indépendant (`openapi-spec-validator`) vérifie en CI le document et des réponses réelles (décision I-57).
+
 ---
 
 ## 11. Endpoints publics obligatoires
@@ -540,7 +542,7 @@ Sondes d'exploitation, anonymes et minimales.
 #### Réponses
 
 - `GET /v1/livez` : `{"status": "ok"}` tant que le processus répond ; aucun appel au backend.
-- `GET /v1/readyz` : `{"status": "ready"}` quand l'index configuré répond à une recherche ; sinon `503` (`not_ready`) avec `Retry-After`. La santé du reste du cluster n'entre pas en compte ; la réponse est mise en cache quelques secondes, si bien qu'un afflux de sondes coûte au plus une recherche par période.
+- `GET /v1/readyz` : `{"status": "ready"}` quand l'index configuré répond à une recherche ; sinon `503` (`not_ready`) avec `Retry-After`. Une publication qui ne sert pas (pas encore publiée, ou suspendue) n'est pas prête non plus : `503` (`not_ready`), sans dire pourquoi ni interroger la source (décision I-59, spec V1 OPS-05). La santé du reste du cluster n'entre pas en compte ; la réponse est mise en cache quelques secondes, si bien qu'un afflux de sondes coûte au plus une recherche par période.
 
 #### Règles métier
 
@@ -1358,6 +1360,7 @@ Le système doit toujours répondre avec un code métier stable.
 - `missing_parameter`
 - `invalid_api_key`
 - `quota_exceeded`
+- `concurrency_exceeded` (trop de requêtes à la fois d'un même sujet, I-61)
 - `forbidden`
 - `not_found`
 - `backend_unavailable`
@@ -1471,7 +1474,7 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 - `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`, `duplicate_identifier`, `publication_in_service`, `other_sources_declared`, `sync_pending`, `level_c_not_measured`, `enumeration_refused`, `id_index_unusable`, `source_credentials_missing`
 - `413` → `payload_too_large`
 - `422` → `empty_generation`, `mapping_invalid`, `not_omeka_s`
-- `429` → `quota_exceeded`
+- `429` → `quota_exceeded`, `concurrency_exceeded`
 - `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`, `bad_resumption_token`, `record_schema_mismatch`, `source_access_breach`, et `backend_unavailable` quand une source lue par un import ou un échantillon (OAI-PMH, Omeka S, SRU, CollectiveAccess) ne répond pas ou répond de façon inexploitable : l'erreur est inscrite sur le job, ou rendue par l'API d'administration ; elle vaut `503` quand la source demande d'attendre au-delà de ce que Silene accepte (`Retry-After` répété ou dépassant le délai)
 - `503` → `publication_changed` (`Retry-After: 1`), `backend_unavailable`, `backend_quota_exceeded`, `security_undetermined`, `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
 - `500` → `internal_error`, `store_corrupt`
@@ -1882,6 +1885,13 @@ Si aucune donnée IIIF n’existe, le système ne doit pas fabriquer une URL sup
 - retry limité ;
 - circuit breaker simple recommandé.
 
+En V1 (décision I-53), le mode direct borne aussi la concurrence vers la
+source (`backend.max_concurrent_requests`, 5 par processus), ne retente
+pas un délai de lecture dépassé, coupe chaque tentative au budget global
+restant (`retry_deadline_seconds`) et a un disjoncteur simple
+(`backend.circuit_breaker`) ; refus explicites `503 backend_saturated`
+et `503 backend_unavailable`, avec `Retry-After`.
+
 ### 30.2 Interdit
 
 - stocker la clé backend en clair dans les logs ;
@@ -2028,6 +2038,8 @@ La spécification OpenAPI doit inclure :
 - charge ordinaire sur `/search`
 - facettes sur gros index
 - résilience backend lent
+
+Couverts par le banc `python -m app.perf` (objectifs appliqués par `--enforce`, surcharge par `--overload-seconds`), par `tests/security/test_v1_l8b_load.py` (source lente sous charge, refus 429 et 503 avec `Retry-After`) et par le workflow `.github/workflows/perf.yml` (nuit à 250 000 notices, porte de PR filtrée par chemins), lots L8-a et L8-b.
 
 ---
 

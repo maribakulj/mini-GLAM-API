@@ -41,6 +41,10 @@ EN: dict[str, str] = {
     "errors.forbidden": "This action needs an administration key. Sign in again.",
     "errors.invalid_api_key": "This administration key is not valid. Check it and sign in again.",
     "errors.quota_exceeded": "Too many requests in a short time. Wait a moment, then try again.",
+    "errors.concurrency_exceeded": (
+        "Too many requests at once from the same caller. Wait for the previous ones to "
+        "finish, then try again."
+    ),
     "errors.rate_limited": "Too many requests in a short time. Wait a moment, then try again.",
     "errors.invalid_host": "This address is not one under which Silene is published.",
     # Values sent
@@ -53,6 +57,20 @@ EN: dict[str, str] = {
     ),
     "errors.invalid_parameter.parameter": (
         "A search parameter is missing or not valid. Check it, then try again."
+    ),
+    "errors.invalid_parameter.internal_not_confirmed": (
+        "This address leads to a machine of the institution's internal network. If it is "
+        "your server, tick “Internal network server (intranet)”; otherwise correct "
+        "the address."
+    ),
+    "errors.invalid_parameter.public_not_expected": (
+        "This address was declared on the internal network, but its name leads to a public "
+        "address: Silene does not connect to it. Check the address and the name server, or "
+        "untick “Internal network server (intranet)”."
+    ),
+    "errors.invalid_parameter.special_address": (
+        "This address is a reserved one (such as a cloud metadata address): Silene never "
+        "connects to it. Correct the address."
     ),
     "errors.missing_parameter": "A required value is missing. Fill it in, then try again.",
     "errors.unsupported_operation": "Silene does not offer this operation.",
@@ -75,6 +93,20 @@ EN: dict[str, str] = {
         "Silene could not reach the source. Check that it is running, and its address and "
         "credentials, then try again."
     ),
+    "errors.backend_unavailable.address_class": (
+        "Silene did not connect to this source: its address is a reserved one (such as a "
+        "cloud metadata address). Check the source's address and its name server."
+    ),
+    "errors.backend_unavailable.internal_not_confirmed": (
+        "Silene did not connect to this source: its name leads to the institution's internal "
+        "network, which nobody confirmed. If it is your server, confirm it (dashboard, or "
+        "“Internal network server (intranet)”); otherwise check its address and "
+        "its name server."
+    ),
+    "errors.backend_unavailable.public_not_expected": (
+        "Silene did not connect to this source: declared on the internal network, its name "
+        "now leads to a public address. Check its name server, or its address."
+    ),
     "errors.backend_access_denied": (
         "The source refused Silene's credentials. Check them, or ask its administrator for "
         "read access."
@@ -84,6 +116,10 @@ EN: dict[str, str] = {
     ),
     "errors.backend_quota_exceeded": (
         "The source asks Silene to slow down. Wait a moment, then try again."
+    ),
+    "errors.backend_saturated": (
+        "Silene already has as many requests at the source as it allows at once. Wait a "
+        "moment, then try again."
     ),
     "errors.bad_gateway": (
         "The source answered something Silene cannot use. Check that the address is the right "
@@ -419,6 +455,10 @@ FR: dict[str, str] = {
         "Cette clé d'administration n'est pas valide. Vérifiez-la et reconnectez-vous."
     ),
     "errors.quota_exceeded": "Trop de requêtes en peu de temps. Patientez un instant, puis réessayez.",
+    "errors.concurrency_exceeded": (
+        "Trop de requêtes à la fois depuis le même appelant. Attendez la fin des "
+        "précédentes, puis réessayez."
+    ),
     "errors.rate_limited": "Trop de requêtes en peu de temps. Patientez un instant, puis réessayez.",
     "errors.invalid_host": "Cette adresse n'est pas une de celles sous lesquelles Silene est publié.",
     # Valeurs envoyées
@@ -435,6 +475,20 @@ FR: dict[str, str] = {
     ),
     "errors.invalid_parameter.parameter": (
         "Un paramètre de recherche manque ou n'est pas valide. Vérifiez-le, puis réessayez."
+    ),
+    "errors.invalid_parameter.internal_not_confirmed": (
+        "Cette adresse mène à une machine du réseau interne de l'établissement. Si c'est votre "
+        "serveur, cochez « Serveur du réseau interne (intranet) » ; sinon corrigez "
+        "l'adresse."
+    ),
+    "errors.invalid_parameter.public_not_expected": (
+        "Cette adresse a été déclarée sur le réseau interne, mais son nom mène à une adresse "
+        "publique : Silene ne s'y connecte pas. Vérifiez l'adresse et le serveur de noms, ou "
+        "décochez « Serveur du réseau interne (intranet) »."
+    ),
+    "errors.invalid_parameter.special_address": (
+        "Cette adresse est réservée (comme une adresse de métadonnées de nuage) : Silene ne s'y "
+        "connecte jamais. Corrigez l'adresse."
     ),
     "errors.missing_parameter": "Une valeur obligatoire manque. Renseignez-la, puis réessayez.",
     "errors.unsupported_operation": "Silene ne propose pas cette opération.",
@@ -458,6 +512,21 @@ FR: dict[str, str] = {
         "Silene n'a pas pu joindre la source. Vérifiez qu'elle fonctionne, ainsi que son "
         "adresse et ses identifiants, puis réessayez."
     ),
+    "errors.backend_unavailable.address_class": (
+        "Silene ne s'est pas connecté à cette source : son adresse est réservée (comme une "
+        "adresse de métadonnées de nuage). Vérifiez l'adresse de la source et son serveur "
+        "de noms."
+    ),
+    "errors.backend_unavailable.internal_not_confirmed": (
+        "Silene ne s'est pas connecté à cette source : son nom mène au réseau interne de "
+        "l'établissement, ce que personne n'a confirmé. Si c'est votre serveur, confirmez-le "
+        "(tableau de bord, ou « Serveur du réseau interne (intranet) ») ; sinon "
+        "vérifiez son adresse et son serveur de noms."
+    ),
+    "errors.backend_unavailable.public_not_expected": (
+        "Silene ne s'est pas connecté à cette source : déclarée sur le réseau interne, son nom "
+        "mène maintenant à une adresse publique. Vérifiez son serveur de noms, ou son adresse."
+    ),
     "errors.backend_access_denied": (
         "La source a refusé les identifiants de Silene. Vérifiez-les, ou demandez à son "
         "administrateur un accès en lecture."
@@ -468,6 +537,10 @@ FR: dict[str, str] = {
     ),
     "errors.backend_quota_exceeded": (
         "La source demande à Silene de ralentir. Patientez un instant, puis réessayez."
+    ),
+    "errors.backend_saturated": (
+        "Silene a déjà auprès de la source autant de requêtes qu'il en permet à la fois. "
+        "Patientez un instant, puis réessayez."
     ),
     "errors.bad_gateway": (
         "La source a répondu quelque chose que Silene ne peut pas utiliser. Vérifiez que "

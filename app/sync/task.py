@@ -43,13 +43,12 @@ from dataclasses import dataclass, field
 from itertools import islice
 from typing import Any
 
-import httpx
-
 from app.config.models import AppConfig
 from app.connectors.contracts import ChangeBatch, Generation
 from app.errors import AppError
 from app.jobs.executor import Job, JobContext, discard_staged
 from app.mappers.schema_mapper import SchemaMapper
+from app.network.egress import Perimeter, SourceClient, source_client
 from app.publication.models import SERVING_STATUSES
 from app.runtime_paths import staged_file
 from app.store.mirror import MirrorStore
@@ -184,20 +183,35 @@ class MirrorSyncTask:
         *,
         store: MirrorStore,
         config: Callable[[], AppConfig],
-        client_factory: Callable[[], httpx.Client] | None = None,
+        client_factory: Callable[[], SourceClient] | None = None,
         sleep: Callable[[float], None] | None = None,
     ) -> None:
         self.job = job
         self.store = store
         self.config = config
-        self.client_factory = client_factory or (
-            lambda: httpx.Client(timeout=30.0, follow_redirects=False)
-        )
+        self.client_factory = client_factory or self._source_client
         self.sleep = sleep
         self.params = job.params
         self.mode = str(self.params.get("mode", "full"))
         if self.mode not in SYNC_MODES:
             raise AppError("invalid_parameter", f"Unknown sync mode: {self.mode}", status_code=400)
+
+    def _source_client(self) -> SourceClient:
+        """A client within the perimeter declared for the job's source (I-60).
+
+        Read from the source as it stands when the client opens: a scope
+        confirmed meanwhile applies to the next page's client.
+        """
+        url = self.params.get("url")
+        scope = str(self.params.get("address_scope") or "auto")
+        number = self.job.source_id.removeprefix("source-")
+        if number.isdigit():
+            from app.dependencies import container
+
+            src = container.store.get_import_source(int(number))
+            if src is not None:
+                scope = src.address_scope
+        return source_client(perimeter=Perimeter.of(url, scope), timeout=30.0)
 
     # -- generation --------------------------------------------------------
 

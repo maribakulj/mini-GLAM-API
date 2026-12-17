@@ -11,7 +11,11 @@ Steps, each timed and reported:
 5. *warm*: an open-loop load at ``rate`` requests per second for
    ``duration`` seconds, half simple searches and half searches with
    facets; a request is never held back by a slow previous one;
-6. the server's peak memory (``VmHWM``, Linux).
+6. *overload* (lot L8-b, opt-in): ``overload_clients`` concurrent
+   clients in a closed loop for ``overload_seconds``, past the public
+   quota; every answer must be a 200 or a refusal that says when to come
+   back (:mod:`app.perf.load`), and the server must still answer after;
+7. the server's peak memory (``VmHWM``, Linux).
 
 The targets are those proposed in spec V1 §15.1 for the reference mirror:
 p95 at most 500 ms for a simple search and 1 s with facets, under 1 %
@@ -45,6 +49,7 @@ from app.config.manager import ConfigManager
 from app.config.models import AppConfig
 from app.config.revisions import RevisionNote
 from app.perf.corpus import query_words, records
+from app.perf.load import REFUSALS, closed_loop, summarize
 from app.storage.sqlite_store import SQLiteStore
 from app.store.mirror import MirrorStore
 from app.store.writer import MirrorWriter
@@ -54,6 +59,30 @@ from app.sync.task import index_spec
 SIMPLE_P95_TARGET_MS = 500.0
 FACETED_P95_TARGET_MS = 1000.0
 ERROR_RATE_TARGET = 0.01
+# Budgets derived from the reference machine of spec V1 §15.1 (lot L8-a,
+# decision I-52): 8 GiB of memory and 10 GiB of free SSD. The spec states
+# neither figure: like the targets, they are to be validated with the
+# maintainer on the reference machine (L8-i). The server may take a quarter
+# of the memory (the rest is the system's, the browser's and the source's);
+# the store must fit three times in the free space: the active generation,
+# the one a full resynchronisation builds beside it, and a backup.
+BUDGET_BASIS = "budget derived from the reference machine, to be validated with the targets (L8-i)"
+REFERENCE_MEMORY_KIB = 8 * 1024 * 1024
+MEMORY_BUDGET_KIB = REFERENCE_MEMORY_KIB // 4
+REFERENCE_FREE_DISK_BYTES = 10 * 1024**3
+STORE_BUDGET_BYTES = REFERENCE_FREE_DISK_BYTES // 3
+# Requests the load generator may start late before the rate counts as not held.
+LATE_START_TOLERANCE = 0.01
+# Workers that send the open-loop requests of a phase.
+DRIVE_WORKERS = 32
+# A verdict needs at least this many seconds of warm requests of each kind
+# at the measured rate (review finding F6): at 5 requests/s, 300 a kind.
+WARM_SAMPLE_SECONDS = 60.0
+# The rate of spec V1 §15.1 ("5 req/s"): ``--enforce`` refuses a lower
+# one, and whatever the rate a verdict needs this many warm requests of
+# each kind (second review of L8, F5: a low rate lowered the sample).
+SPEC_RATE_PER_SECOND = 5.0
+MIN_WARM_PER_KIND = 300
 LOAD_BATCH = 1000
 READY_TIMEOUT_SECONDS = 120.0
 CI_LABEL = "GitHub-hosted runner, not the reference workstation (decision I-14)"
@@ -69,6 +98,14 @@ class BenchSettings:
     cold_requests: int = 50
     label: str = CI_LABEL
     drop_caches: bool = False
+    # Public requests a minute; ``None``: well above the measured rate.
+    public_quota: int | None = None
+    # The overload phase (lot L8-b); 0 seconds: not run.
+    overload_seconds: float = 0.0
+    overload_clients: int = 16
+
+    def quota(self) -> int:
+        return self.public_quota or default_quota(self.rate)
 
 
 @dataclass
@@ -76,6 +113,8 @@ class Sample:
     kind: str  # "simple" or "faceted"
     ms: float
     status: int  # 0: no answer (timeout, connection error)
+    # When it was due (``time.perf_counter``): what the limiter's window holds.
+    at: float = 0.0
 
 
 @dataclass
@@ -115,7 +154,22 @@ def _percentile(sorted_ms: list[float], pct: float) -> float | None:
 # ---------------------------------------------------------------------------
 
 
-def bench_config(rate: float) -> dict[str, Any]:
+QUOTA_WINDOW_SECONDS = 60
+
+
+def default_quota(rate: float) -> int:
+    """Four times the measured rate: the warm phase never meets the limit."""
+    return max(60, int(rate * QUOTA_WINDOW_SECONDS * 4))
+
+
+def measured_in_window(settings: BenchSettings) -> int:
+    """The most cold and warm requests one quota window can see."""
+    return settings.cold_requests + math.ceil(
+        settings.rate * min(settings.duration, QUOTA_WINDOW_SECONDS)
+    )
+
+
+def bench_config(rate: float, quota: int | None = None) -> dict[str, Any]:
     """A published catalogue read from the store; public rate limit above the load."""
     return {
         "backend": {"type": "mirror"},
@@ -130,8 +184,13 @@ def bench_config(rate: float) -> dict[str, Any]:
             "subjects": {"source": "subjects"},
         },
         "rate_limit": {
-            "public_max_requests": max(60, int(rate * 60 * 4)),
-            "public_window_seconds": 60,
+            "public_max_requests": quota or default_quota(rate),
+            "public_window_seconds": QUOTA_WINDOW_SECONDS,
+            # Every request of the bench comes from one address: its share
+            # of requests at once (decision I-61) at the bound, so the warm
+            # phase measures the latency, not the share. The quota stays
+            # the limit the overload phase is about.
+            "public_max_inflight": 20,
         },
         "publication": {
             "status": "public",
@@ -179,7 +238,7 @@ def load(settings: BenchSettings) -> dict[str, Any]:
     where = paths(settings.home)
     for path in where.values():
         path.parent.mkdir(parents=True, exist_ok=True)
-    raw = bench_config(settings.rate)
+    raw = bench_config(settings.rate, settings.quota())
     config = AppConfig.model_validate(raw)
     # The active revision is the configuration (decision I-31).
     ConfigManager(settings.home).save(
@@ -302,35 +361,88 @@ def _request(client: httpx.Client, words: list[str], n: int) -> tuple[str, str, 
 
 
 def drive(base: str, *, rate: float, count: int, seed: int) -> Phase:
-    """``count`` requests at ``rate`` per second, open loop."""
+    """``count`` requests at ``rate`` per second, open loop.
+
+    No coordinated omission (review finding F2): a request's latency
+    counts from when it was due, so the time it waited for a free worker
+    is in it, and a request a worker starts more than one interval after
+    it was due is a late start.
+    """
     words = query_words(seed)
     phase = Phase()
     lock = threading.Lock()
     interval = 1.0 / rate if rate > 0 else 0.0
     with httpx.Client(base_url=base, timeout=30.0) as client:
 
-        def one(n: int) -> None:
+        def one(n: int, due: float) -> None:
             kind, path, params = _request(client, words, n)
-            began = time.perf_counter()
+            late = time.perf_counter() - due > interval
             try:
                 status = client.get(path, params=params).status_code
             except httpx.HTTPError:
                 status = 0
-            ms = (time.perf_counter() - began) * 1000
+            ms = (time.perf_counter() - due) * 1000
             with lock:
-                phase.samples.append(Sample(kind, ms, status))
+                phase.samples.append(Sample(kind, ms, status, due))
+                phase.late_starts += int(late)
 
-        with ThreadPoolExecutor(max_workers=32) as pool:
+        with ThreadPoolExecutor(max_workers=DRIVE_WORKERS) as pool:
             t0 = time.perf_counter()
             for n in range(count):
                 due = t0 + n * interval
                 delay = due - time.perf_counter()
                 if delay > 0:
                     time.sleep(delay)
-                elif delay < -interval:
-                    phase.late_starts += 1
-                pool.submit(one, n)
+                pool.submit(one, n, due)
     return phase
+
+
+def overload(
+    base: str, settings: BenchSettings, earlier: list[Sample] | None = None
+) -> dict[str, Any]:
+    """Closed-loop clients past the public quota (lot L8-b).
+
+    ``earlier``: the requests of the measured phases; those still in the
+    limiter's window when the phase ends shrink what may be served (F7).
+    """
+    words = query_words(settings.seed + 2)
+
+    def params(n: int) -> list[tuple[str, str]]:
+        word = words[n % len(words)]
+        if n % 2 == 0:
+            return [("q", word)]
+        return [("q", word), ("facet", "type"), ("facet", "subject")]
+
+    outcomes = closed_loop(
+        base,
+        clients=settings.overload_clients,
+        seconds=settings.overload_seconds,
+        path="/v1/search",
+        params_for=params,
+    )
+    ended = time.perf_counter()
+    # When it was due is at most when the limiter counted it: a request of
+    # the window may be left out, never one outside it counted.
+    prior = sum(
+        1 for s in earlier or [] if s.status not in REFUSALS and s.at > ended - QUOTA_WINDOW_SECONDS
+    )
+    found = summarize(
+        outcomes,
+        seconds=settings.overload_seconds,
+        clients=settings.overload_clients,
+        quota=settings.quota(),
+        window=QUOTA_WINDOW_SECONDS,
+        prior=prior,
+    )
+    try:
+        with httpx.Client(base_url=base, timeout=10.0) as client:
+            alive = client.get("/v1/livez").status_code == 200
+    except httpx.HTTPError:
+        alive = False
+    found["alive_after"] = alive
+    found["checks"]["alive_after"] = alive
+    found["ok"] = found["ok"] and alive
+    return found
 
 
 def peak_memory_kib(pid: int) -> int | None:
@@ -375,8 +487,11 @@ def environment(settings: BenchSettings) -> dict[str, Any]:
         "rate_per_second": settings.rate,
         "duration_seconds": settings.duration,
         "cold_requests": settings.cold_requests,
+        "drop_caches_requested": settings.drop_caches,
         "os_cache_dropped": False,
-        "config": bench_config(settings.rate),
+        "overload_seconds": settings.overload_seconds,
+        "overload_clients": settings.overload_clients,
+        "config": bench_config(settings.rate, settings.quota()),
     }
 
 
@@ -395,6 +510,70 @@ def verdict(warm: dict[str, Any]) -> dict[str, Any]:
 
 def _meets(value: float | None, target: float) -> dict[str, Any]:
     return {"value_ms": value, "target_ms": target, "ok": value is not None and value <= target}
+
+
+def assess(report: dict[str, Any]) -> dict[str, Any]:
+    """Every proposed target of §15.1 and the derived budgets (lot L8-a).
+
+    ``met`` is true only when each check passed: an unknown value (no
+    request in a phase, no peak memory read) is a miss, never a pass.
+    """
+    warm = report["warm"]
+    found = verdict(warm)
+    sent = warm["simple"]["requests"] + warm["faceted"]["requests"]
+    late = int(warm.get("late_starts", 0))
+    found["load_held"] = {
+        "late_starts": late,
+        "requests": sent,
+        "ok": sent > 0 and late <= LATE_START_TOLERANCE * sent,
+    }
+    peak = report.get("server_peak_memory_kib")
+    found["memory"] = {
+        "peak_kib": peak,
+        "budget_kib": MEMORY_BUDGET_KIB,
+        "basis": BUDGET_BASIS,
+        "ok": peak is not None and peak <= MEMORY_BUDGET_KIB,
+    }
+    size = report["load"].get("store_bytes")
+    found["store"] = {
+        "bytes": size,
+        "budget_bytes": STORE_BUDGET_BYTES,
+        "basis": BUDGET_BASIS,
+        "ok": size is not None and size <= STORE_BUDGET_BYTES,
+    }
+    # Enough warm requests of each kind for a p95 (review finding F6).
+    env = report.get("environment", {})
+    rate = env.get("rate_per_second")
+    required = (
+        max(MIN_WARM_PER_KIND, math.ceil(float(rate) * WARM_SAMPLE_SECONDS)) if rate else None
+    )
+    simple_n, faceted_n = warm["simple"]["requests"], warm["faceted"]["requests"]
+    found["scale"] = {
+        "required_per_kind": required,
+        "simple": simple_n,
+        "faceted": faceted_n,
+        "ok": required is not None and min(simple_n, faceted_n) >= required,
+    }
+    # A cold phase asked on a dropped OS cache ran on one (F6).
+    asked = bool(env.get("drop_caches_requested", False))
+    dropped = bool(env.get("os_cache_dropped", False))
+    found["os_cache"] = {"requested": asked, "dropped": dropped, "ok": dropped or not asked}
+    checks = [
+        found["scale"]["ok"],
+        found["os_cache"]["ok"],
+        found["simple_p95"]["ok"],
+        found["faceted_p95"]["ok"],
+        found["error_rate_ok"],
+        found["load_held"]["ok"],
+        found["memory"]["ok"],
+        found["store"]["ok"],
+    ]
+    if "overload" in report:
+        # Only when the phase ran (lot L8-b): the workflows always run it.
+        found["overload"] = {"ok": bool(report["overload"]["ok"])}
+        checks.append(found["overload"]["ok"])
+    found["met"] = all(checks)
+    return found
 
 
 def run(settings: BenchSettings) -> dict[str, Any]:
@@ -418,7 +597,10 @@ def run(settings: BenchSettings) -> dict[str, Any]:
         )
         report["cold"] = {k: cold.summary(k) for k in ("simple", "faceted")}
         report["warm"] = {k: warm.summary(k) for k in ("simple", "faceted")}
+        report["cold"]["late_starts"] = cold.late_starts
         report["warm"]["late_starts"] = warm.late_starts
+        if settings.overload_seconds > 0:
+            report["overload"] = overload(base, settings, cold.samples + warm.samples)
         report["server_peak_memory_kib"] = peak_memory_kib(server.pid)
     finally:
         server.terminate()
@@ -426,7 +608,7 @@ def run(settings: BenchSettings) -> dict[str, Any]:
             server.wait(timeout=15)
         except subprocess.TimeoutExpired:
             server.kill()
-    report["verdict"] = verdict(report["warm"])
+    report["verdict"] = assess(report)
     return report
 
 
@@ -468,18 +650,62 @@ def markdown(report: dict[str, Any]) -> str:
                 f"| {phase} | {kind} | {s['requests']} | {s['errors']} | {s['p50_ms']} |"
                 f" {s['p95_ms']} | {s['p99_ms']} | {s['max_ms']} |"
             )
+    lines += [
+        "",
+        "Latency counts from when each request was due (no coordinated omission);"
+        f" requests started late: cold {report['cold'].get('late_starts')},"
+        f" warm {report['warm'].get('late_starts')}.",
+    ]
     v = report["verdict"]
+
+    def said(ok: bool) -> str:
+        return "met" if ok else "NOT met"
+
     lines += [
         "",
         "## Against the proposed V1 targets (warm)",
         "",
-        f"- Simple search p95 ≤ {SIMPLE_P95_TARGET_MS:.0f} ms:"
-        f" {v['simple_p95']['value_ms']} ms — {'met' if v['simple_p95']['ok'] else 'NOT met'}",
-        f"- Search with facets p95 ≤ {FACETED_P95_TARGET_MS:.0f} ms:"
-        f" {v['faceted_p95']['value_ms']} ms — {'met' if v['faceted_p95']['ok'] else 'NOT met'}",
+        f"- Warm requests of each kind ≥ {v['scale']['required_per_kind']}"
+        f" ({WARM_SAMPLE_SECONDS:.0f} s at the rate): simple {v['scale']['simple']},"
+        f" faceted {v['scale']['faceted']} — {said(v['scale']['ok'])}",
+        f"- OS cache dropped as asked (asked: {v['os_cache']['requested']},"
+        f" dropped: {v['os_cache']['dropped']}) — {said(v['os_cache']['ok'])}",
+        f"- Simple search p95 ≤ {v['simple_p95']['target_ms']:.0f} ms:"
+        f" {v['simple_p95']['value_ms']} ms — {said(v['simple_p95']['ok'])}",
+        f"- Search with facets p95 ≤ {v['faceted_p95']['target_ms']:.0f} ms:"
+        f" {v['faceted_p95']['value_ms']} ms — {said(v['faceted_p95']['ok'])}",
         f"- Unexpected errors < {ERROR_RATE_TARGET:.0%}: {v['error_rate']:.2%} —"
-        f" {'met' if v['error_rate_ok'] else 'NOT met'}",
-        f"- Requests started late (load generator behind): {report['warm']['late_starts']}",
+        f" {said(v['error_rate_ok'])}",
+        f"- Load held (requests started late: {v['load_held']['late_starts']} of"
+        f" {v['load_held']['requests']}, at most {LATE_START_TOLERANCE:.0%}) —"
+        f" {said(v['load_held']['ok'])}",
+        f"- Peak memory ≤ {v['memory']['budget_kib']} KiB (a quarter of the reference"
+        f" machine's 8 GiB; {BUDGET_BASIS}): {v['memory']['peak_kib']} KiB —"
+        f" {said(v['memory']['ok'])}",
+        f"- Store size ≤ {v['store']['budget_bytes']} bytes (three times in the reference"
+        f" machine's 10 GiB free; {BUDGET_BASIS}): {v['store']['bytes']} bytes —"
+        f" {said(v['store']['ok'])}",
+        "",
+    ]
+    if "overload" in report:
+        o = report["overload"]
+        lines += [
+            "## Overload (lot L8-b)",
+            "",
+            f"- {o['clients']} clients in a closed loop for {o['seconds']} s, public quota"
+            f" {o['quota']} per {o['window_seconds']} s, of which {o['prior_in_window']}"
+            " taken by the measured phases still in the window",
+            f"- {o['requests']} answers ({o['answered_per_second']} per second): {o['served']}"
+            f" served, {o['refused']} refused, {o['unexpected']} unexpected;"
+            f" statuses {o['statuses']}",
+            f"- p95 served {o['served_p95_ms']} ms (at most {o['served_p95_target_ms']:.0f}),"
+            f" refused {o['refused_p95_ms']} ms (at most {o['refused_p95_target_ms']:.0f});"
+            f" refusals without Retry-After: {o['refusals_without_retry_after']}",
+            f"- Checks: {o['checks']} — {said(o['ok'])}",
+            "",
+        ]
+    lines += [
+        f"**Verdict: {'all targets met' if v['met'] else 'a target is NOT met'}.**",
         "",
     ]
     return "\n".join(lines)

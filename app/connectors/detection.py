@@ -40,6 +40,7 @@ from defusedxml.ElementTree import fromstring as _safe_fromstring, iterparse as 
 from app.connectors.errors import ConnectorError
 from app.connectors.registry import load_registry, parse_version
 from app.env import env_str
+from app.network.egress import AddressScope, Perimeter, SourceClient, source_client
 
 DetectionClass = Literal[
     "confirmed", "probable", "protocol_recognized", "auth_required", "unsupported", "unknown"
@@ -837,9 +838,10 @@ def detect(
     raw_url: str,
     *,
     budget: ProbeBudget | None = None,
-    client: httpx.Client | None = None,
+    client: SourceClient | None = None,
     clock: Callable[[], float] = time.monotonic,
     products: frozenset[str] | None = None,
+    address_scope: AddressScope = "auto",
 ) -> DetectionResult:
     """Probe ``raw_url`` within ``budget`` and classify what answers.
 
@@ -877,8 +879,10 @@ def detect(
         urls = urls[: budget.max_requests]
 
     own_client = client is None
-    http = client or httpx.Client(
-        timeout=budget.per_request_seconds, follow_redirects=False, headers={"User-Agent": "Silene"}
+    http = client or source_client(
+        perimeter=Perimeter.of(target.url, address_scope),
+        timeout=budget.per_request_seconds,
+        headers={"User-Agent": "Silene"},
     )
     started = clock()
     responses: dict[str, Response | str] = {}

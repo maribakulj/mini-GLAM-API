@@ -404,7 +404,10 @@ def silene(instance: Instance, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     secret = tmp_path / "home" / "secrets" / "sources" / f"source-{src.id}.json"
     assert secret.is_file() and (secret.stat().st_mode & 0o777) == 0o600
     params = pull_params(src)
+    # ``address_scope`` added by L8-p (decision I-60): the declared perimeter
+    # of the source's host goes with its parameters; ``auto`` here.
     assert params == {
+        "address_scope": "auto",
         "url": CA_URL,
         "connector": "collectiveaccess",
         "source": src.id,

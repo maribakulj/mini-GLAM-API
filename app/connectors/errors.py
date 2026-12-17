@@ -1,6 +1,7 @@
 """Closed error taxonomy of the connectors (spec V1 §3.3, lot L2).
 
-Every failure a connector reports is one of seven kinds. A kind fixes
+Every failure a connector reports is one of eight kinds (the seven of
+spec V1 §3.3, plus ``saturated``, decision I-53). A kind fixes
 which public error codes it may carry and its default HTTP status, so a
 route never has to know which engine it talked to: an Elasticsearch
 ``403``, an OAI-PMH ``badArgument`` and an unreachable SRU server all
@@ -25,6 +26,9 @@ ConnectorErrorKind = Literal[
     "invalid_data",
     "quota",
     "security_undetermined",
+    # Silene's own ceiling of concurrent calls to the source is reached
+    # (decision I-53): refused without touching the source.
+    "saturated",
 ]
 
 CONNECTOR_ERROR_KINDS: frozenset[str] = frozenset(get_args(ConnectorErrorKind))
@@ -52,6 +56,9 @@ _TAXONOMY: dict[str, tuple[tuple[str, ...], int]] = {
     "quota": (("backend_quota_exceeded",), 503),
     # Which records are public cannot be established: publication blocked.
     "security_undetermined": (("security_undetermined",), 503),
+    # backend.max_concurrent_requests calls are already at the source and
+    # no place freed within a second (I-53); Retry-After: 1.
+    "saturated": (("backend_saturated",), 503),
 }
 
 
@@ -87,3 +94,6 @@ class ConnectorError(AppError):
             headers=headers,
         )
         self.kind: ConnectorErrorKind = kind
+        # A read or write time-out at the source (decision I-61): for the
+        # circuit breaker only, never in the details nor the answer.
+        self.timed_out = False

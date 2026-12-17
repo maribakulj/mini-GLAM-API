@@ -116,6 +116,11 @@ EN: dict[str, str] = {
         "The source ({interface}) does not answer a search, and has not since Silene "
         "started. Check that it is running and reachable, and its settings."
     ),
+    "dashboard.msg.source.connection.internal_not_confirmed": (
+        "The source's name ({interface}) leads to the institution's internal network, which "
+        "nobody confirmed: Silene does not connect to it. If it is your server, confirm it "
+        "below; otherwise correct its address."
+    ),
     "dashboard.msg.source.connection.store_unreadable": ("Silene's own store could not be read."),
     "dashboard.msg.source.connection.no_source": "No source is declared yet.",
     "dashboard.msg.source.connection.last_failed": (
@@ -433,6 +438,7 @@ EN: dict[str, str] = {
     # Actions
     "dashboard.action.setup": "Open the setup",
     "dashboard.action.check_source": "Check the source",
+    "dashboard.action.confirm_internal": "Confirm it is our internal server",
     "dashboard.action.credentials": "Enter the credentials again",
     "dashboard.action.config": "Open the configuration",
     "dashboard.action.network": "Open the network assistant",
@@ -471,6 +477,13 @@ EN: dict[str, str] = {
     "dashboard.level_c.done": "The level C acknowledgement was recorded.",
     "dashboard.level_c.withdrawn": "The level C acknowledgement was withdrawn.",
     "dashboard.level_c.unconfirmed": "Tick the box to confirm the acknowledgement.",
+    "dashboard.confirm_internal.title": "Is this your internal server?",
+    "dashboard.confirm_internal.lead": (
+        "The source's address leads to a machine of the institution's internal network. "
+        "Confirm only if it is your server: a new revision of the configuration records it."
+    ),
+    "dashboard.confirm_internal.submit": "It is our internal server",
+    "dashboard.confirm_internal.done": "The source was recorded as your internal server.",
     "dashboard.paths.title": "Where the data is",
     "dashboard.paths.home": "Data folder",
     "dashboard.paths.config": "Configuration revisions",
@@ -580,6 +593,11 @@ FR: dict[str, str] = {
         "La source ({interface}) ne répond pas à une recherche, et n'a pas répondu depuis "
         "le démarrage de Silene. Vérifiez qu'elle fonctionne, qu'elle est joignable, et "
         "ses réglages."
+    ),
+    "dashboard.msg.source.connection.internal_not_confirmed": (
+        "Le nom de la source ({interface}) mène au réseau interne de l'établissement, ce que "
+        "personne n'a confirmé : Silene ne s'y connecte pas. Si c'est votre serveur, "
+        "confirmez-le ci-dessous ; sinon corrigez son adresse."
     ),
     "dashboard.msg.source.connection.store_unreadable": (
         "Le magasin de Silene n'a pas pu être lu."
@@ -916,6 +934,7 @@ FR: dict[str, str] = {
     ),
     "dashboard.action.setup": "Ouvrir l'assistant",
     "dashboard.action.check_source": "Vérifier la source",
+    "dashboard.action.confirm_internal": "Confirmer que c'est notre serveur interne",
     "dashboard.action.credentials": "Ressaisir les identifiants",
     "dashboard.action.config": "Ouvrir la configuration",
     "dashboard.action.network": "Ouvrir l'assistant réseau",
@@ -956,6 +975,14 @@ FR: dict[str, str] = {
     "dashboard.level_c.done": "L'acquittement du niveau C a été inscrit.",
     "dashboard.level_c.withdrawn": "L'acquittement du niveau C a été retiré.",
     "dashboard.level_c.unconfirmed": "Cochez la case pour confirmer l'acquittement.",
+    "dashboard.confirm_internal.title": "Est-ce votre serveur interne ?",
+    "dashboard.confirm_internal.lead": (
+        "L'adresse de la source mène à une machine du réseau interne de l'établissement. "
+        "Confirmez seulement si c'est votre serveur : une nouvelle révision de la "
+        "configuration l'inscrit."
+    ),
+    "dashboard.confirm_internal.submit": "C'est notre serveur interne",
+    "dashboard.confirm_internal.done": "La source est inscrite comme votre serveur interne.",
     "dashboard.paths.title": "Où sont les données",
     "dashboard.paths.home": "Dossier des données",
     "dashboard.paths.config": "Révisions de configuration",

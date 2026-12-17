@@ -1,0 +1,134 @@
+name: Performance
+
+# Spec V1 §15.1, decisions I-14 and lot L8-a: the performance of Silene's
+# own store is measured on a synthetic catalogue, and a missed target turns
+# the job red (`--enforce`). Two jobs:
+#
+# - nightly: the reference scale, 250 000 records, 10 minutes at 5
+#   requests/s, OS cache dropped first; never on a pull request (I-14);
+# - gate: a reduced scale, on every pull request to main except one that
+#   changes documentation only (decision I-51), so a regression is seen
+#   before the merge.
+#
+# Both end with the overload phase of lot L8-b: concurrent clients past
+# the public quota, answered only by 200s and refusals with Retry-After.
+#
+# The reports are artifacts labelled as GitHub runner measurements: the
+# reference workstation stays a human step (lot L8-i).
+
+on:
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+    inputs:
+      records:
+        description: "Synthetic records"
+        default: "250000"
+      duration:
+        description: "Warm phase, seconds"
+        default: "600"
+  pull_request:
+    branches: [main]
+    # Decision I-51: every pull request but documentation alone. A list of
+    # read-path files would miss a module the read path imports.
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "LICENSE"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  nightly:
+    name: Own store, 250k records
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          ./scripts/lock-constraints.sh > constraints.txt
+          python -m pip install -c constraints.txt -e .
+
+      - name: Measure and enforce the targets
+        env:
+          RECORDS: ${{ inputs.records || '250000' }}
+          DURATION: ${{ inputs.duration || '600' }}
+        run: |
+          sudo --preserve-env=PATH,RECORDS,DURATION "$(command -v python)" -m app.perf \
+            --records "$RECORDS" --duration "$DURATION" --rate 5 --cold-requests 50 \
+            --overload-seconds 20 --overload-clients 16 \
+            --drop-caches --enforce --out perf-report
+
+      - name: Summary
+        if: always()
+        run: |
+          if [ -d perf-report ]; then
+            sudo chown -R "$(id -u):$(id -g)" perf-report
+            cat perf-report/perf-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: perf-report-nightly
+          path: perf-report/
+          if-no-files-found: error
+          retention-days: 30
+
+  gate:
+    name: Own store, reduced scale (pull request)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          ./scripts/lock-constraints.sh > constraints.txt
+          python -m pip install -c constraints.txt -e .
+
+      - name: Measure and enforce the targets
+        run: |
+          python -m app.perf --records 50000 --duration 120 --rate 5 --cold-requests 20 \
+            --overload-seconds 10 --overload-clients 8 --enforce --out perf-report \
+            --label "GitHub-hosted runner, reduced scale (50 000 records), not the reference workstation"
+
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f perf-report/perf-report.md ]; then
+            cat perf-report/perf-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: perf-report-gate
+          path: perf-report/
+          if-no-files-found: error
+          retention-days: 14

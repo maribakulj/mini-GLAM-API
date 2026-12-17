@@ -48,6 +48,7 @@ from app.connectors.levels import LevelAssessment, LiveChecks, SourceIdentity, s
 from app.connectors.registry import load_registry
 from app.errors import AppError
 from app.importers.oaipmh import _NS, _detect_oaipmh_error, _parse_response, _text
+from app.network.egress import SourceClient
 from app.sync import recheck
 from app.sync.harvest import fetch, parse_page
 from app.sync.recheck import Repository
@@ -422,7 +423,7 @@ def on_interface_path(url: str) -> bool:
 
 
 def recognised(
-    url: str, *, client: httpx.Client, budget: ProbeBudget | None = None
+    url: str, *, client: SourceClient, budget: ProbeBudget | None = None
 ) -> SourceIdentity | None:
     """Koha behind ``url``, as detection proves it, or ``None``.
 
@@ -444,7 +445,7 @@ def assess(
     connector: str,
     url: str,
     *,
-    client: httpx.Client,
+    client: SourceClient,
     variant: str | None = None,
     budget: ProbeBudget | None = None,
 ) -> LevelAssessment:
@@ -495,7 +496,7 @@ def refuse_unreadable(assessment: LevelAssessment) -> None:
         )
 
 
-def check_generic_source(url: str, *, client: httpx.Client) -> None:
+def check_generic_source(url: str, *, client: SourceClient) -> None:
     """A generic OAI-PMH source recognised as a refused Koha is not read (I-42).
 
     Only an address on Koha's interface path is checked (Koha is not

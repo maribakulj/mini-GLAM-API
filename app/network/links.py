@@ -12,6 +12,8 @@ Never an arbitrary ``Host`` header:
 
 from __future__ import annotations
 
+from urllib.parse import unquote, urlsplit, urlunsplit
+
 from starlette.requests import Request
 
 from app.config.models import NetworkConfig
@@ -33,3 +35,39 @@ def public_origin(request: Request, network: NetworkConfig) -> str:
     if port is not None and int(port) != default:
         netloc = f"{netloc}:{int(port)}"
     return f"{scheme}://{netloc}"
+
+
+def public_location(
+    location: str,
+    *,
+    status: int,
+    scheme: str,
+    host_header: str,
+    path: str,
+    query: str,
+    public_base_url: str,
+) -> str:
+    """``location`` moved onto the declared address when it is the slash redirect.
+
+    Starlette's router answers a path with (or without) a trailing slash by
+    a 307 to the same URL with the slash removed (or added), built on the
+    ``Host`` header, and a reverse proxy may pass that header without the
+    port (nginx's ``$host``): that one link is built on
+    ``network.public_base_url`` instead (L8-n, TST-20). Every other
+    ``Location`` is left as it is, even one on the request's host: a
+    record's IIIF manifest may live there, and it is not Silene's to move.
+    """
+    if status != 307:
+        return location
+    parts = urlsplit(location)
+    if parts.scheme != scheme or parts.netloc.lower() != host_header.strip().lower():
+        return location
+    toggled = path.rstrip("/") if path.endswith("/") else path + "/"
+    if (
+        not toggled
+        or unquote(parts.path) != toggled
+        or unquote(parts.query) != unquote(query)
+        or parts.fragment
+    ):
+        return location
+    return public_base_url + urlunsplit(("", "", parts.path, parts.query, ""))

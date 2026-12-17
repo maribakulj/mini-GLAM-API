@@ -50,7 +50,10 @@ def _es(handler: Any, cls: type[ElasticsearchAdapter] = ElasticsearchAdapter) ->
 
 
 def test_taxonomy_has_exactly_the_seven_kinds_of_the_spec() -> None:
+    # The seven of spec V1 §3.3, plus ``saturated`` (decision I-53, lot
+    # L8-l): Silene's own ceiling of calls to the source is reached.
     assert CONNECTOR_ERROR_KINDS == {
+        "saturated",
         "access_denied",
         "unsupported",
         "unavailable",

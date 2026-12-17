@@ -23,7 +23,7 @@ rules make contributions merge smoothly.
 ## Development loop
 
 ```bash
-make setup          # create venv + editable install with dev extras
+make setup          # editable install with the dev and hooks extras: .[dev,hooks]
 make init           # scaffold config + state DB + bootstrap admin key
 make dev            # uvicorn with --reload (development only)
 make test           # pytest with coverage gate (>= 80%)
@@ -36,6 +36,19 @@ ruff check .        # lint
 ruff format .       # format
 mypy app            # type-check (partial strictness)
 pre-commit run -a   # everything above at once
+```
+
+`pre-commit` comes with the `hooks` extra (`pip install -e ".[dev,hooks]"`,
+what `make setup` runs), not with `dev`: it is not locked and no CI job
+runs it. It brings `virtualenv` and `filelock`, whose fixed versions need
+Python 3.11, while CI tests from 3.10 (decision I-54). The `dev` extra
+also brings `pip-audit` on Python 3.11 and later: CI fails on any
+published advisory on `requirements.txt` or `requirements-dev.txt`
+(`.github/workflows/audit.yml`, decision I-55); run the same scan with
+
+```bash
+pip-audit --strict --disable-pip --no-deps -r requirements.txt
+pip-audit --strict --disable-pip --no-deps -r requirements-dev.txt
 ```
 
 ## Pull request checklist

@@ -37,7 +37,12 @@ def _container_guard() -> None:
 
 
 def build_adapter(config: AppConfig) -> BackendAdapter:
-    """Return a fully-configured adapter for the active backend type."""
+    """Return a fully-configured adapter for the active backend type.
+
+    A probe until the container makes it the live one (``go_live``): only
+    the live adapter publishes the gauges of the source (second review of
+    L8, F3).
+    """
     backend = config.backend
     profile = config.profiles[config.security_profile]
     # Explicit kwargs (not **dict-splat): keeps mypy's overload resolution
@@ -52,6 +57,10 @@ def build_adapter(config: AppConfig) -> BackendAdapter:
             retry_backoff_seconds=backend.retry_backoff_seconds,
             retry_backoff_cap_seconds=backend.retry_backoff_cap_seconds,
             retry_deadline_seconds=backend.retry_deadline_seconds,
+            max_concurrent_requests=backend.max_concurrent_requests,
+            failure_threshold=backend.circuit_breaker.failure_threshold,
+            open_seconds=backend.circuit_breaker.open_seconds,
+            address_scope=backend.address_scope,
             max_buckets_per_facet=profile.max_buckets_per_facet,
             auth_config=backend.auth,
             query_fields=config.resolved_query_fields(),
@@ -67,6 +76,10 @@ def build_adapter(config: AppConfig) -> BackendAdapter:
             retry_backoff_seconds=backend.retry_backoff_seconds,
             retry_backoff_cap_seconds=backend.retry_backoff_cap_seconds,
             retry_deadline_seconds=backend.retry_deadline_seconds,
+            max_concurrent_requests=backend.max_concurrent_requests,
+            failure_threshold=backend.circuit_breaker.failure_threshold,
+            open_seconds=backend.circuit_breaker.open_seconds,
+            address_scope=backend.address_scope,
             max_buckets_per_facet=profile.max_buckets_per_facet,
             auth_config=backend.auth,
             query_fields=config.resolved_query_fields(),
@@ -84,6 +97,10 @@ def build_adapter(config: AppConfig) -> BackendAdapter:
             retry_backoff_seconds=backend.retry_backoff_seconds,
             retry_backoff_cap_seconds=backend.retry_backoff_cap_seconds,
             retry_deadline_seconds=backend.retry_deadline_seconds,
+            max_concurrent_requests=backend.max_concurrent_requests,
+            failure_threshold=backend.circuit_breaker.failure_threshold,
+            open_seconds=backend.circuit_breaker.open_seconds,
+            address_scope=backend.address_scope,
             max_buckets_per_facet=profile.max_buckets_per_facet,
             auth_config=backend.auth,
             query_fields=config.resolved_query_fields(),

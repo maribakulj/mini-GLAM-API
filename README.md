@@ -133,7 +133,12 @@ solid, the OAI-PMH provider, OpenAPI public schema, bounded pagination,
 sort / date / include_fields query parameters, and secret redaction
 in admin endpoints all have regression tests. Tracking the real
 feature-by-feature state lives in [CHANGELOG.md](./CHANGELOG.md); read
-that before making purchasing or deployment decisions.
+that before making purchasing or deployment decisions. The delivery
+dossier of spec V1 §18, [docs/livraison-v1.md](./docs/livraison-v1.md)
+(in French), says condition by condition what is proven, what is partial
+and what waits for people (user panel, real corpora, independent
+security audit, signing): V1 is not done, and releases stay
+`1.0.0-rc.N`.
 
 ### Scope boundary: publication, not transformation
 
@@ -154,6 +159,15 @@ moves to the compiler lives in
 [docs/adr-002-compiler-separation.md](./docs/adr-002-compiler-separation.md).
 This is the contract contributors should read before adding semantic
 features to ``app/schemas/``, ``app/mappers/`` or ``app/importers/``.
+
+**Guides in English and French (lot L8-c).** The user-facing guides —
+Silene in ten minutes, operating Silene, using the public API,
+compatibility, troubleshooting, privacy, glossary and error catalogue —
+exist page for page in both languages under
+[docs/guide/README.md](./docs/guide/README.md) (*guides en français et en
+anglais*). The glossary and the error catalogue are generated from the
+console's own catalogue; a test keeps the two languages in step. This
+README, INSTALL and SECURITY stay the English reference.
 
 ---
 
@@ -385,6 +399,47 @@ oai:              # enabled: false — opt-in OAI-PMH provider
 | `opensearch` | the cluster, `https://os.internal:9200` | an index or alias |
 | `solr` | the Solr server **without** `/solr`, `http://localhost:8983` | a core (standalone) or a collection or alias (SolrCloud) |
 | `mirror` | none | none: Silene's own store, filled by imports |
+
+**Load sent to the source** (direct mode: `elasticsearch`, `opensearch`,
+`solr`; decision I-53, spec V1 SEC-13). A `mirror` block refuses these
+settings (no source to protect).
+
+| Setting | Default | Bounds | Meaning |
+| --- | --- | --- | --- |
+| `backend.timeout_seconds` | 15 | > 0, ≤ 600 | Longest one attempt waits, cut to what is left of the deadline |
+| `backend.max_retries` | 2 | 0–10 | Retries of a connection refused or broken, a 5xx or a 429; a read or write time-out is never retried (the source may still be working) |
+| `backend.retry_deadline_seconds` | 30 | > 0, ≤ 600 | Budget of one call, retries included: no attempt starts once it is spent (`503 backend_unavailable`) and no backoff sleeps past it. Within an attempt each wait is cut to what was left when it started: a place in the connection pool; the name's resolution and the connection, all its addresses together; sending; each read. The waits add up, and a source that keeps sending slowly can make a call outlast the budget: the bound is on each wait, not on the transfer. Waiting for a place under `max_concurrent_requests` adds at most one second. `retry_backoff_seconds` (0.2) and `retry_backoff_cap_seconds` (5) are bounded 0–60 |
+| `backend.address_scope` | `auto` | `auto`, `internal` | The network of the source (decision I-60): `auto` takes it from the name (internal for `localhost`, a name without a dot, `.local`, `.internal`, `.home.arpa`; public otherwise), `internal` confirms an intranet server reached by a qualified name. Set by the wizard's question, the console's *Internal network server (intranet)* box or the dashboard; neutral for the widening check |
+| `backend.max_concurrent_requests` | 5 | 1–50 | Calls at the source at once, **per process**; a call that finds no place within 1 s answers `503 backend_saturated` with `Retry-After: 1`, without touching the source. With several workers the effective ceiling is workers × this value: logged at start (`source_concurrency_ceiling`) and shown in `GET /admin/v1/status` (`backend.concurrency`) |
+| `backend.circuit_breaker.failure_threshold` | 5 | 1–100 | Consecutive failures (transport, time-out, 5xx or 429 after retries; never a 4xx) that open the breaker. Read time-outs open it only when the series holds time-outs of two public callers at least, or a hard failure (decision I-61): one caller with a costly search slows itself down, never closes the source to everyone |
+| `backend.circuit_breaker.open_seconds` | 30 | 1–600 | While open, every call answers `503 backend_unavailable` at once with `Retry-After` (the seconds left) and `/v1/readyz` is not ready, without a request to the source; then one trial call: success closes, failure opens again |
+
+Every read goes through the ceiling and the breaker: search, record,
+facets, direct OAI-PMH, `/v1/readyz`, the console's previews. A preview
+that reads the server the public surfaces read (the publication check,
+"check the source now", the wizard's probes of that server) waits for a
+place among the live adapter's: under public load it may get
+`backend_saturated`, the public quota being the first barrier. A probe
+of a candidate on another server keeps its own ceiling. A new
+configuration revision builds a new adapter, its breaker closed.
+Metrics: `silene_backend_inflight`, `silene_backend_circuit_open` (the
+live adapter's only: a probe never moves them),
+`silene_backend_refusals_total{reason}`.
+
+**Share of each public caller** (decision I-61, spec V1 §9.2; direct and
+mirror mode). The subject of a public request is its key
+(`key:<key_id>`, from any address), else its address (`ip:<address>`,
+the one a declared proxy forwarded, IPv6 grouped by /64), else
+`anonymous`: one subject for the quota and the share alike.
+
+| Setting | Default | Bounds | Meaning |
+| --- | --- | --- | --- |
+| `rate_limit.public_max_inflight` | 2 | 1–20 | Public requests one subject has open at once, **per process**; past it, `429 concurrency_exceeded` with `Retry-After: 1` at once, without touching the source (the refusal still counts for the quota). In direct mode at most `max(1, backend.max_concurrent_requests - 1)`: one caller always leaves a place to the others. Covers every gated `/v1/*` route, not `/v1/livez`, `/v1/readyz` nor the console. With several workers the effective share is workers × this value |
+
+Three subjects or more (several IPv4 addresses, several /64) can still
+fill the ceiling, and two can still open the breaker with time-outs: a
+distributed attack is for an application firewall in front of Silene,
+outside V1. Metric: `silene_public_concurrency_refusals_total`.
 
 #### Solr
 
@@ -662,7 +717,8 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 - **Usage log never stores the raw API key.** The audit middleware resolves `x-api-key` to the public `key_id` label; anonymous or invalid-key traffic falls back to the client host.
 - **Admin session cookie** defaults to `Secure=true` + `SameSite=strict` (SEC-14), with a configurable TTL (default 12 h) enforced at the DB level and purged on read. One exception (decision I-28): on the desktop launcher's own loopback server, a request from the machine itself (loopback `Host` and peer, no relay header), with no public address declared and `SameSite` `strict` or `lax`, gets the cookie without `Secure` (still `HttpOnly`), because WebKit may drop a `Secure` cookie on `http://127.0.0.1`. Only the launcher's in-memory flag enables it, never a variable or a configuration key; `silene run`, `silene start`, the server archive and the image always send `Secure`.
 - **Brute-force guard on `/admin/login`** — a dedicated per-IP rate limiter runs **before** credential verification (default 10 attempts / 5 min).
-- **SSRF hardening** — the backend `httpx.Client` is created with `follow_redirects=False`.
+- **SSRF hardening** — every client towards a source (engine, OAI-PMH, SRU, Omeka S, Koha, AtoM, CollectiveAccess; detection and the assistant included) comes from `app.network.egress.source_client` (decision I-58, SEC-11; a static test keeps every other client of `app/` to a closed list of nine functions, none towards a source, and each new source client proves its connections use the guard): redirects are never followed, and at each new connection the host name is resolved, every address checked, and a checked address connected to (no second resolution). Link-local (cloud metadata `169.254.169.254`, `fe80::/10`), other cloud metadata (`100.100.100.200`, `fd00:ec2::254`), the IETF protocol block `192.0.0.0/24`, unspecified, multicast, broadcast and reserved addresses are always refused; an IPv6 address that carries an IPv4 one (mapped, compatible, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4, Teredo) has the strictest class of the addresses it leads to, and the benchmarking range `198.18.0.0/15` is internal; the network of a source is declared, never learned (decision I-60): `localhost`, `*.localhost`, a name without a dot (Docker, Compose, Kubernetes services) and the suffixes `.local`, `.internal`, `.home.arpa` are internal by their name, a literal address by its own class, and any other name is public unless the operator ticks *Internal network server (intranet)* (`backend.address_scope: internal`, or `address_scope` on an import source). A public name that resolves to an internal address is refused (`internal_not_confirmed`: DNS rebinding, or an intranet name not yet confirmed), a confirmed internal name that resolves to a public address too (`public_not_expected`); the guard keeps no state, so the answer is the same in every client and after every restart. The wizard, the assistant and the console ask once when a qualified name resolves internal, before anything is sent; the dashboard offers the confirmation for a live source. A refusal is `503 backend_unavailable` (reason `destination_refused` on admin surfaces only). Source clients connect directly: `HTTP(S)_PROXY` is not used for a source, whose destination could not be checked through a proxy. TLS is verified with the system's trust store (or `SSL_CERT_FILE`): an untrusted certificate fails the handshake before any credential is sent.
+- **Bounded load on the source** (decisions I-53, I-61) — at most `backend.max_concurrent_requests` calls at once per process, at most `rate_limit.public_max_inflight` requests at once per public caller, a circuit breaker after consecutive failures (time-outs of one caller alone never open it), no retry after a read time-out, a global budget per call, and no costly query operator (see *Backend types*).
 - **Security headers** — `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` + CSP on `/admin`, HSTS (`max-age=31536000`) when `network.public_base_url` is https and the request arrived over https (decision I-18).
 - **Host and forwarded headers** — once `network.public_base_url` is declared, any other `Host` (beyond `network.allowed_hosts`) gets `400 invalid_host` and links are built on the declared address, never on `Host`; `localhost`, `127.0.0.1` and `::1` pass only from a loopback TCP peer without any relay header, `Via` included (decision I-17); `X-Forwarded-For`/`-Proto` are believed only from `network.trusted_proxies` (IP addresses or networks), `Forwarded` never. The block was called `proxy` before decision I-16; a `proxy:` key is refused at load.
 - **CORS off by default** (`cors.mode: off`); enable via `allowlist` (explicit origins) or `wide_open` (`*`, credentials disabled).
@@ -682,6 +738,7 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 - **Published links are checked.** Every link slot of a record — each `links.*` value (whether mapped field by field or as a whole `links` object), `rights.uri` and the URL keys of `media` items — keeps only an absolute `http(s)` URL with a host, no credentials (`user@host`), no whitespace or control characters; anything else becomes `null`. `/v1/manifest/{id}` redirects only to such a URL.
 - **CSV export cannot carry formulas.** A cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`.
 - **The backend type is checked.** `detect()` refuses a URL whose root has no version number, and an OpenSearch behind `type: elasticsearch` (or the reverse).
+- **No locked dependency with a published advisory.** `requirements.txt` and `requirements-dev.txt` are scanned by `pip-audit --strict` on every pull request, on `main`, before every release and every night (`.github/workflows/audit.yml`, decision I-55): any advisory fails, whatever its severity; an exception needs a decision naming it (see `SECURITY.md`).
 - **Every `503` carries `Retry-After`.**
 - **One request id per request.** It is generated (or validated from `X-Request-ID`) once, returned in the `X-Request-ID` header, and is the same in error bodies, logs and the usage log. Unhandled errors return a JSON `500 internal_error` with that id and no stack trace.
 
@@ -698,6 +755,10 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 | `silene_requests_total` | Counter | `endpoint`, `method`, `status` | Every HTTP response |
 | `silene_request_duration_seconds` | Histogram | `endpoint`, `method` | Request latency (buckets 5 ms → 10 s) |
 | `silene_backend_errors_total` | Counter | `error_code` | Incremented on every backend failure |
+| `silene_backend_inflight` | Gauge | — | Calls at the source holding a place of `backend.max_concurrent_requests` (per process) |
+| `silene_backend_circuit_open` | Gauge | — | 1 while the breaker towards the source refuses calls, else 0 |
+| `silene_backend_refusals_total` | Counter | `reason` (`saturated`/`circuit_open`) | Calls refused without touching the source |
+| `silene_public_concurrency_refusals_total` | Counter | — | Public requests refused `429 concurrency_exceeded`: their caller held `rate_limit.public_max_inflight` already (no caller label) |
 | `silene_rate_limit_hits_total` | Counter | `scope` (`public`/`admin`) | Incremented on every `429` |
 | `silene_rate_limit_redis_errors_total` | Counter | `scope` | Redis rate-limit backend unreachable: the limiter lets the request through (fails open), so alert on it |
 | `silene_usage_persist_errors_total` | Counter | — | Usage events that could not be written to SQLite |
@@ -732,14 +793,14 @@ All responses are JSON. Errors follow SPECS §19:
 | Method & path | Purpose |
 | --- | --- |
 | `GET /v1/livez` | Liveness: the process answers (no backend call) |
-| `GET /v1/readyz` | Readiness, anonymous: `{"status":"ready"}` or `503` + `Retry-After` while the configured index cannot answer a search (other indices of the cluster do not count; cached 5 s). Detail on `/admin/v1/status` |
+| `GET /v1/readyz` | Readiness, anonymous: `{"status":"ready"}` or `503` + `Retry-After` while the configured index cannot answer a search (other indices of the cluster do not count; cached 5 s) or the publication is not published yet or suspended (decision I-59). Detail on `/admin/v1/status` |
 | `GET /v1/search` | Full-text search with filters, sort, facets, `include_fields` |
 | `GET /v1/records/{id}` | Single record by identifier |
 | `GET /v1/facets` | Facet counts only (aggregations via `size=0`) |
 | `GET /v1/collections` | Collections the service exposes |
 | `GET /v1/schema` | Active public schema + allowlists, minus what the source cannot serve (`unavailable` names the missing capabilities) |
 | `GET /v1/suggest` | Autocomplete over a title-like field (SPECS §12.2) |
-| `GET /v1/openapi.json` | This instance's OpenAPI 3 schema for a caller who passes the publication gate (status, key, `search` capability): the search, facet and suggestion parameters its publication approves; a route or parameter whose capability the source lacks is left out (CON-06) and answers `400 unsupported_operation`. Anyone else gets the generic document, built without calling the backend |
+| `GET /v1/openapi.json` | This instance's OpenAPI 3 schema for a caller who passes the publication gate (status, key, `search` capability): the search, facet and suggestion parameters its publication approves; a route or parameter whose capability the source lacks is left out (CON-06) and answers `400 unsupported_operation`. Anyone else gets the generic document, built without calling the backend. Every public operation declares its errors (`4XX`, `5XX`, and `429` with `Retry-After`) with the error envelope `ErrorResponse`, and the media types it really sends: CSV and JSON-LD for a search, JSON-LD for a record, `text/xml` for `/v1/oai` and its plain-text `503`, a `302` for a manifest; an independent validator checks the document and real answers, media type included, in CI (decision I-57) |
 | `GET /v1/manifest/{id}` | 302 redirect to the record's IIIF manifest (museum profile) |
 | `GET /v1/oai` | OAI-PMH 2.0 provider (Sprint 27) |
 
@@ -816,6 +877,8 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 ### Allowed query parameters
 
 `q`, `page`, `page_size`, `sort`, `facet` (repeatable), `include_fields`, `type`, `collection`, `language`, `institution`, `subject`, `date_from`, `date_to`, `has_digital`, `has_iiif`. Any other key returns `400 invalid_parameter`.
+
+`q` is searched as words. On Elasticsearch and OpenSearch, `+`, `|`, `-`, quotes (phrase) and parentheses keep their meaning; `*` (prefix), `~` (fuzziness, proximity) are text since decision I-61, as on Solr, where every character is text (D-7).
 
 ---
 
@@ -1382,7 +1445,7 @@ silene run
 ## Development
 
 ```bash
-./scripts/setup.sh         # create virtualenv + editable install
+./scripts/setup.sh         # editable install, .[dev,hooks] (pre-commit is in hooks, unlocked)
 make test                  # run the full test suite (pytest)
 pytest tests/security/     # run just the security regression suites
 SILENE_IT_BACKEND_URL=http://localhost:9200 SILENE_IT_BACKEND_TYPE=elasticsearch \
@@ -1543,10 +1606,32 @@ report (`perf-report/perf-report.md` and `.json`) gives the
 configuration, the load time and store size, cold and warm p50/p95/p99,
 the server's peak memory, and compares the warm phase with the targets
 proposed in spec V1 §15.1 (p95 ≤ 500 ms simple, ≤ 1 s with facets,
-< 1 % errors); `--enforce` exits 1 when one is missed. The
-`Performance (nightly)` workflow runs it every night and keeps the report
-as an artifact, labelled as a GitHub runner measurement: the reference
-workstation stays a human step. See `docs/perf/` for a recorded run.
+< 1 % errors), the load actually held (at most 1 % of requests started
+late) and two budgets derived from the reference machine (lot L8-a),
+to be validated with the targets (decision I-52): peak memory at most
+a quarter of its 8 GiB, a store that fits three times in its 10 GiB of
+free disk. Latency counts from when each request was due, so time spent
+waiting for a free client is in it, and a request started more than one
+interval late is a late start (no coordinated omission). The verdict
+also asks a minute's worth of warm requests of each kind at the rate,
+and 300 each at least whatever the rate, and, with `--drop-caches`, an
+OS cache really dropped; `--enforce` refuses a rate under the spec's 5
+requests/s. `--enforce` exits 1 when any of them is missed or unknown. `--overload-seconds N --overload-clients C` adds
+the overload phase of lot L8-b: C clients in a closed loop for N seconds
+(under the one-minute quota window) past the public quota
+(`--public-quota`, four times the rate by default); every answer must be
+a 200 or a 429/503 with `Retry-After`, never more served than the quota
+less the measured phases' requests still in its window, refusals with a
+p95 within 500 ms and served answers within 1 s, and the server must
+still answer after (spec V1 §15.1, "Charge
+source"). A quota the measured phases would reach, or an overload as
+long as the window, is refused before anything runs. The `Performance` workflow (`perf.yml`) runs it
+with `--enforce` every night at the reference scale (250 000 records,
+10 minutes at 5 requests/s, OS cache dropped) and, at a reduced scale
+(50 000 records, 2 minutes), on every pull request to `main` but one
+that changes documentation only (decision I-51); it keeps the report as an artifact, labelled as a
+GitHub runner measurement: the reference workstation stays a human step
+(L8-i). See `docs/perf/` for a recorded run.
 
 `scripts/docker-e2e.sh` runs the whole Docker journey: build the image
 (or take `IMAGE`, already built), start it with its own `silene run`,

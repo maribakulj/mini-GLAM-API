@@ -33,6 +33,12 @@ class Found:
     # Koha: the MARC flavour its first records show, proposed for the
     # operator to confirm (I-46); ``None`` when they do not say.
     flavour: str | None = None
+    # The host is expected on the local network (decision I-60): said, not
+    # asked, for a name that is internal by itself.
+    local_network: bool = False
+    # ``internal`` once the operator confirmed that a qualified name leads
+    # to the institution's network (I-60): the source is declared so.
+    address_scope: str = "auto"
 
 
 @dataclass

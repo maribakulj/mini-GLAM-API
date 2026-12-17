@@ -14,6 +14,7 @@ from starlette.convertors import Convertor, register_url_convertor
 from app.auth.dependencies import (
     authorize_public_caller,
     enforce_public_auth,
+    public_subject,
     require_capability,
 )
 from app.dependencies import container
@@ -22,7 +23,15 @@ from app.http_cache import cacheable_response, json_body
 from app.mappers.schema_mapper import is_safe_public_url
 from app.public_api import instance_contract
 from app.public_api.jsonld import JSONLD_MEDIA_TYPE, record_to_jsonld, search_to_jsonld
+from app.publication.models import SERVING_STATUSES
 from app.query_policy.capabilities import require as require_source_capability
+from app.schemas.error import (
+    ERROR_RESPONSES,
+    MANIFEST_RESPONSES,
+    OAI_RESPONSES,
+    RECORD_RESPONSES,
+    SEARCH_RESPONSES,
+)
 from app.schemas.record import Record, SearchResponse
 
 
@@ -57,7 +66,7 @@ class _RecordIdConvertor(Convertor[str]):
 
 register_url_convertor("recordid", _RecordIdConvertor())
 
-router = APIRouter(prefix="/v1", tags=["public"])
+router = APIRouter(prefix="/v1", tags=["public"], responses=ERROR_RESPONSES)
 
 # Delay suggested to OAI-PMH harvesters when the backend is down.
 OAI_RETRY_AFTER_SECONDS = 60
@@ -151,9 +160,12 @@ def readyz() -> dict[str, str]:
     about the backend beyond ready / not ready (spec V1, OPS-05): 503 when
     the configured index cannot answer a search. The answer is cached
     for a few seconds. Backend detail stays behind the admin API
-    (``/admin/v1/status``).
+    (``/admin/v1/status``). A publication that does not serve (not
+    published yet, or suspended) is not ready either, and the source is
+    not asked (decision I-59, spec V1 OPS-05): its public surfaces answer
+    503 or nothing.
     """
-    if not _backend_ready():
+    if container.config.publication.status not in SERVING_STATUSES or not _backend_ready():
         raise AppError(
             "not_ready",
             "Service not ready",
@@ -162,7 +174,12 @@ def readyz() -> dict[str, str]:
     return {"status": "ready"}
 
 
-@router.get("/search", response_model=SearchResponse, response_model_exclude_none=False)
+@router.get(
+    "/search",
+    response_model=SearchResponse,
+    response_model_exclude_none=False,
+    responses=SEARCH_RESPONSES,
+)
 def search(
     request: Request,
     response: Response,
@@ -256,7 +273,7 @@ def search(
     )
 
 
-@router.get("/records/{record_id:recordid}")
+@router.get("/records/{record_id:recordid}", responses=RECORD_RESPONSES)
 def get_record(
     record_id: str,
     request: Request,
@@ -357,10 +374,10 @@ def whoami(
     identity = authorize_public_caller(request, x_api_key, None)
     publication = container.config.publication
     if identity is None:
-        client_ip = request.client.host if request.client else "anonymous"
         return {
             "authenticated": False,
-            "subject": f"ip:{client_ip}",
+            # The subject of the quota and the share (decision I-61).
+            "subject": public_subject(request, None),
             "capabilities": list(publication.anonymous_capabilities),
             "publication": publication.status,
         }
@@ -395,7 +412,12 @@ def collections(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
     return {"collections": [{"id": c.id, "label": c.label} for c in published]}
 
 
-@router.get("/manifest/{record_id:recordid}")
+@router.get(
+    "/manifest/{record_id:recordid}",
+    responses=MANIFEST_RESPONSES,
+    response_class=RedirectResponse,
+    status_code=302,
+)
 def iiif_manifest_redirect(
     record_id: str,
     _: None = Depends(enforce_public_auth),
@@ -460,7 +482,7 @@ def public_schema(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
 # ---------------------------------------------------------------------------
 
 
-@router.get("/oai")
+@router.get("/oai", responses=OAI_RESPONSES, response_class=Response)
 def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=None)) -> Response:
     """OAI-PMH 2.0 provider at ``/v1/oai``.
 

@@ -51,6 +51,7 @@ from typing import Any
 
 from app.adapters.base import BackendAdapter
 from app.adapters.factory import build_adapter
+from app.adapters.source_load import with_live_ceiling
 from app.config.models import AppConfig
 from app.connectors.errors import ConnectorError
 from app.publication.policy import PublicationPolicy
@@ -317,8 +318,11 @@ def alias_issues(config: AppConfig, adapter: BackendAdapter) -> list[CapabilityI
 
 
 def check_before_publish(config: AppConfig) -> list[CapabilityIssue]:
-    """Run :func:`check_capabilities` with a throwaway adapter for ``config``."""
-    adapter = build_adapter(config)
+    """Run :func:`check_capabilities` with a throwaway adapter for ``config``.
+
+    The adapter shares the live ceiling when it reads the live server (F3).
+    """
+    adapter = with_live_ceiling(build_adapter(config))
     try:
         return check_capabilities(config, adapter)
     finally:

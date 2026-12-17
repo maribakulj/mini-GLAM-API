@@ -726,7 +726,13 @@ def test_an_omeka_source_needs_its_address_and_runs_in_full(
     run = client.post(f"/admin/v1/imports/{sid}/run", headers=admin_headers)
     assert run.status_code == 202
     job = enabled_store.repository.get(run.json()["job_id"])
-    assert job.params == {"mode": "full", "url": BASE, "connector": "omeka_s"}
+    # Decision I-60 (lot L8-p): the job carries the source's declared perimeter.
+    assert job.params == {
+        "mode": "full",
+        "url": BASE,
+        "connector": "omeka_s",
+        "address_scope": "auto",
+    }
 
 
 @pytest.mark.parametrize(

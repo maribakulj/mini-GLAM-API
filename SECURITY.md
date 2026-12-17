@@ -67,6 +67,35 @@ Out of scope:
 - Give us a reasonable window to fix before public disclosure; we are
   happy to coordinate a CVE and a public advisory.
 
+## Dependencies
+
+Every dependency is locked by hash (`requirements.txt` for what Silene
+ships, `requirements-dev.txt` for what CI runs). `pip-audit --strict`
+scans both locks on every pull request, on `main`, before every release
+and once a night (`.github/workflows/audit.yml`, decision I-55): any
+published advisory turns CI red, whatever its severity, and the locked
+package is raised to a fixed version (as decision I-54 did for
+starlette, anyio, idna and certifi). An advisory with no installable fix
+is ignored only by `--ignore-vuln <ID>` in that workflow, cited by a
+decision of `docs/decisions-v1.md` with its reason and a review date at
+most 30 days away. Dependabot proposes the upgrades.
+
+## Outbound connections
+
+Silene connects only to the sources an administrator configured, never
+to an address a public caller gives. Every connection to a source goes
+through a destination guard (decision I-58): link-local, cloud metadata
+and other special addresses are always refused, also when written inside
+an IPv6 address (mapped, NAT64, 6to4, Teredo), and the network of a
+source is declared, never learned (decision I-60): a name is public
+unless its form says internal (`localhost`, a name without a dot,
+`.local`, `.internal`, `.home.arpa`) or an administrator confirmed it
+(`address_scope: internal`). A public name that resolves to the local
+network is refused, in every client and after every restart. A certificate the system does not trust stops the connection
+before any credential is sent. A private CA beside the system's trust
+store (SEC-10) is not configurable yet: `SSL_CERT_FILE` replaces the
+store.
+
 ## Hardening baseline
 
 The current security posture is summarised in the `Security model` section

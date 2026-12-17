@@ -32,6 +32,7 @@ from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.adapters.factory import build_adapter
 from app.adapters.opensearch.adapter import OpenSearchAdapter
 from app.adapters.solr.adapter import SUPPORTED_MAJOR_VERSIONS as SOLR_MAJORS, SolrAdapter
+from app.adapters.source_load import with_live_ceiling
 from app.config.credential_binding import bind_backend_credentials
 from app.config.models import AppConfig, BackendAuthConfig, check_index_name, check_solr_name
 from app.connectors import detection
@@ -39,6 +40,7 @@ from app.env import env_str
 from app.errors import AppError
 from app.logging import get_logger
 from app.mappers.schema_mapper import SchemaMapper
+from app.network.egress import AddressScope, Perimeter, source_client
 from app.publication.models import (
     FIELD_USES,
     FieldUsage,
@@ -382,6 +384,11 @@ def check_source_name(backend_type: str, name: str) -> str:
     return check_solr_name(name) if backend_type == "solr" else check_index_name(name)
 
 
+def draft_address_scope(draft: SetupDraft) -> AddressScope:
+    """What the operator declared for the draft's host (decision I-60)."""
+    return "internal" if (draft.backend or {}).get("address_scope") == "internal" else "auto"
+
+
 def build_probe_adapter(draft: SetupDraft, live: AppConfig) -> BackendAdapter:
     """Instantiate an adapter from the in-progress draft.
 
@@ -427,12 +434,17 @@ def build_probe_adapter(draft: SetupDraft, live: AppConfig) -> BackendAdapter:
     problem = detection.credential_transport_problem(url) if auth_cfg.mode != "none" else None
     if problem is not None:
         raise AppError("invalid_parameter", problem, {"field": "backend.url"}, status_code=400)
-    kwargs: dict[str, Any] = {"auth_config": auth_cfg}
+    kwargs: dict[str, Any] = {
+        "auth_config": auth_cfg,
+        "address_scope": draft_address_scope(draft),
+    }
+    # A probe of the live server waits among its places (second review of
+    # L8, F3); a candidate elsewhere keeps its own ceiling.
     if btype == "solr":
-        return SolrAdapter(url, str(index), **kwargs)
+        return with_live_ceiling(SolrAdapter(url, str(index), **kwargs))
     if btype == "opensearch":
-        return OpenSearchAdapter(url, str(index), **kwargs)
-    return ElasticsearchAdapter(url, str(index), **kwargs)
+        return with_live_ceiling(OpenSearchAdapter(url, str(index), **kwargs))
+    return with_live_ceiling(ElasticsearchAdapter(url, str(index), **kwargs))
 
 
 def build_candidate_adapter(candidate: AppConfig, live: AppConfig) -> BackendAdapter:
@@ -444,7 +456,7 @@ def build_candidate_adapter(candidate: AppConfig, live: AppConfig) -> BackendAda
     test sends what the published API would. Credentials are bound to the
     live origin first, as for a publication.
     """
-    return build_adapter(bind_backend_credentials(live, candidate))
+    return with_live_ceiling(build_adapter(bind_backend_credentials(live, candidate)))
 
 
 def _flatten_es_properties(properties: dict[str, Any], prefix: str = "") -> dict[str, str]:
@@ -523,6 +535,9 @@ def draft_to_config(draft: SetupDraft, *, preserve: AppConfig | None = None) -> 
     # step (a URL was entered); otherwise the live credentials stay.
     if draft_backend.get("url") and draft_backend.get("auth"):
         backend["auth"] = draft_backend["auth"]
+    # The declared perimeter goes with the address the operator answered (I-60).
+    if draft_backend.get("url"):
+        backend["address_scope"] = draft_address_scope(draft)
     payload["schema_profile"] = draft.schema_profile or preserve.schema_profile
     payload["security_profile"] = draft.security_profile or preserve.security_profile
     payload["mapping"] = sorted_mapping
@@ -838,7 +853,8 @@ def _probe_one(
     target = url.rstrip("/") + detection.SOLR_SYSTEM_INFO_PATH if solr else url
     close_after = False
     if client is None:
-        client = httpx.Client(timeout=timeout_seconds, follow_redirects=False)
+        # Well-known local addresses: their perimeter comes from the name (I-60).
+        client = source_client(perimeter=Perimeter.of(url), timeout=timeout_seconds)
         close_after = True
     try:
         resp = client.get(target, timeout=timeout_seconds)

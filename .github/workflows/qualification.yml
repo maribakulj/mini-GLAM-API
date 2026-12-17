@@ -140,8 +140,13 @@ jobs:
             --dataset "$SILENE_QUAL_DATASET" --instance-dir "$SILENE_QUAL_OMEKA_DIR"
           echo "SILENE_QUAL_OMEKA_IDS=$SILENE_QUAL_OMEKA_DIR/omeka-ids.json" >> "$GITHUB_ENV"
 
+      # The runner image lists packages.microsoft.com, which Silene never
+      # installs from and which sometimes refuses apt (403): drop it so
+      # Chromium's system dependencies come from Ubuntu alone.
       - name: Install Chromium (the build the locked playwright expects)
-        run: python -m playwright install --with-deps chromium
+        run: |
+          grep -rl 'packages.microsoft.com' /etc/apt/sources.list.d/ | xargs -r sudo rm -f
+          python -m playwright install --with-deps chromium
 
       # Lot L6-f: an operator's browser takes the simple assistant from
       # screen 0 to the go-live on this instance, before the destructive
@@ -320,8 +325,13 @@ jobs:
           python scripts/qualification/koha/record_fixtures.py \
             --instance-env "$SILENE_QUAL_KOHA_DIR/instance.env" --out "$SILENE_QUAL_KOHA_FIXTURES"
 
+      # The runner image lists packages.microsoft.com, which Silene never
+      # installs from and which sometimes refuses apt (403): drop it so
+      # Chromium's system dependencies come from Ubuntu alone.
       - name: Install Chromium (the build the locked playwright expects)
-        run: python -m playwright install --with-deps chromium
+        run: |
+          grep -rl 'packages.microsoft.com' /etc/apt/sources.list.d/ | xargs -r sudo rm -f
+          python -m playwright install --with-deps chromium
 
       # Lot L5-d: an operator's browser takes the simple assistant from
       # screen 0 to the go-live with the OPAC's address, before any change.

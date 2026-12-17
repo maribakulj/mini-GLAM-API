@@ -159,10 +159,29 @@ def _backend_check(config: AppConfig, now: datetime) -> tuple[Check, str | None]
         ready = bool(container.adapter.ready())
     except Exception as exc:  # any failure is a failed check, never a crash
         logger.info("dashboard_backend_check_failed", extra={"error_type": type(exc).__name__})
-        return Check(at, False, "unavailable"), _last_success_for(config.backend.url)
+        return Check(at, False, _why_not(config, "unavailable")), _last_success_for(
+            config.backend.url
+        )
     if not ready:
-        return Check(at, False, "not_ready"), _last_success_for(config.backend.url)
+        return Check(at, False, _why_not(config, "not_ready")), _last_success_for(
+            config.backend.url
+        )
     return Check(at, True), _remember_success(config.backend.url, at)
+
+
+def _why_not(config: AppConfig, otherwise: str) -> str:
+    """``internal_not_confirmed`` when the source's name needs it (I-60), else ``otherwise``.
+
+    Its name is resolved only, nothing is sent: the dashboard then
+    proposes to confirm that the source is the institution's server.
+    """
+    from app.network.egress import preflight
+
+    try:
+        verdict = preflight(config.backend.url, config.backend.address_scope)
+    except Exception:  # a reading that fails is not measured, never a crash
+        return otherwise
+    return "internal_not_confirmed" if verdict == "needs_confirmation" else otherwise
 
 
 def _revision() -> tuple[Revision | None, bool]:

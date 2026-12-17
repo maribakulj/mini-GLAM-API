@@ -37,6 +37,9 @@ import httpx
 
 from app.adapters.base import AliasLayout
 from app.adapters.http_engine import (
+    _DEFAULT_FAILURE_THRESHOLD,
+    _DEFAULT_MAX_CONCURRENT_REQUESTS,
+    _DEFAULT_OPEN_SECONDS,
     _DEFAULT_RETRY_CAP_SECONDS,
     _DEFAULT_RETRY_DEADLINE_SECONDS,
     HttpEngineAdapter,
@@ -85,6 +88,7 @@ from app.connectors.detection import solr_system_finding
 from app.connectors.errors import ConnectorError
 from app.errors import AppError
 from app.mappers.schema_mapper import source_value
+from app.network.egress import AddressScope, SourceClient
 from app.publication.scope import AuthorizedQuery, AuthorizedSuggestion, PublicationScope
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -144,7 +148,7 @@ class SolrAdapter(HttpEngineAdapter):
         self,
         base_url: str,
         index: str,
-        client: httpx.Client | None = None,
+        client: SourceClient | None = None,
         *,
         timeout_seconds: float = 15.0,
         max_retries: int = 2,
@@ -156,6 +160,11 @@ class SolrAdapter(HttpEngineAdapter):
         query_fields: QueryFieldsConfig | None = None,
         search_fields: list[str] | None = None,
         id_field: str | None = "id",
+        max_concurrent_requests: int = _DEFAULT_MAX_CONCURRENT_REQUESTS,
+        failure_threshold: int = _DEFAULT_FAILURE_THRESHOLD,
+        open_seconds: float = _DEFAULT_OPEN_SECONDS,
+        address_scope: AddressScope = "auto",
+        live: bool = False,
     ) -> None:
         for name, check, value in (
             ("backend.url", check_backend_url, base_url),
@@ -195,6 +204,11 @@ class SolrAdapter(HttpEngineAdapter):
             retry_backoff_cap_seconds=retry_backoff_cap_seconds,
             retry_deadline_seconds=retry_deadline_seconds,
             auth_config=auth_config,
+            max_concurrent_requests=max_concurrent_requests,
+            failure_threshold=failure_threshold,
+            open_seconds=open_seconds,
+            address_scope=address_scope,
+            live=live,
         )
 
     # ------------------------------------------------------------------

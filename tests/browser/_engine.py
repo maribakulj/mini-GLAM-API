@@ -55,10 +55,14 @@ def _answer(path: str, query: dict[str, list[str]]) -> tuple[int, Any]:
 
 
 class _Handler(BaseHTTPRequestHandler):
+    # The paths asked, in order (one list per stand-in, see fake_engine).
+    seen: list[str]
+
     def log_message(self, *_: Any) -> None:
         return
 
     def _reply(self) -> None:
+        type(self).seen.append(self.path)
         length = int(self.headers.get("Content-Length") or 0)
         if length:
             self.rfile.read(length)
@@ -82,9 +86,13 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def fake_engine() -> Iterator[str]:
-    """``http://127.0.0.1:<port>`` of the stand-in, for as long as it runs."""
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+def fake_engine(seen: list[str] | None = None) -> Iterator[str]:
+    """``http://127.0.0.1:<port>`` of the stand-in, for as long as it runs.
+
+    ``seen`` receives the path of every request it answers.
+    """
+    handler = type("Handler", (_Handler,), {"seen": seen if seen is not None else []})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:

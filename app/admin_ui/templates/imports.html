@@ -118,6 +118,12 @@
       </select>
       <p class="help">{{ t('imports.add.schedule_help') }}</p>
     </label>
+    <fieldset id="imports-advanced">
+      <legend>{{ t('imports.add.advanced') }}</legend>
+      <p class="check"><input type="checkbox" id="imports-address-scope" name="address_scope" value="internal" />
+        <label for="imports-address-scope">{{ t('address_scope.label') }}</label></p>
+      <p class="help">{{ t('address_scope.help') }}</p>
+    </fieldset>
     <div class="actions">
       <button type="submit">{{ t('imports.add.submit') }}</button>
     </div>

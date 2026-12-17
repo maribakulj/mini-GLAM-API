@@ -1,5 +1,9 @@
 # Installation and Local Operations
 
+The short guides, in English and in French, start at
+[docs/guide/README.md](./docs/guide/README.md) (*Silene en dix minutes*,
+*Exploiter Silene*). This file is the full reference.
+
 ## Recommended first run (single command)
 
 ```bash
@@ -279,7 +283,7 @@ service that starts with the machine, install the archive as root
 - Emergency stop: *Suspend publication* on the dashboard, or
   `POST /admin/v1/publication/suspend`; resume the same way.
 - Liveness: `GET /v1/livez`
-- Readiness: `GET /v1/readyz` (anonymous; `503` + `Retry-After` while the configured index cannot answer a search; cached 5 s)
+- Readiness: `GET /v1/readyz` (anonymous; `503` + `Retry-After` while the configured index cannot answer a search, cached 5 s, or while the publication is not published yet or suspended)
 
 ## Silene in front of an Omeka S site (local install)
 
@@ -843,6 +847,10 @@ secrets, backups, logs) and the `silene-seed` ConfigMap read-only under
 the root filesystem stays read-only. Updating the ConfigMap is reported,
 then imported from the console or the API. `SILENE_SUPERVISOR=container`:
 the kubelet starts the container again after "restart now".
+The readiness probe follows the publication: a suspension, or a
+publication not published yet, removes the pod from the Service's endpoints,
+so the public address stops answering at once; reach the console with
+`kubectl port-forward pod/<name> 8000` meanwhile (decision I-59).
 
 ## Stop/restart
 
@@ -850,6 +858,22 @@ the kubelet starts the container again after "restart now".
 - Restart: `silene run`
 
 ## Constrained environments
+
+Silene reaches its sources directly: the `HTTP_PROXY` / `HTTPS_PROXY`
+variables are not used for a source (decision I-58: the destination of
+each connection is checked, which a proxy would hide). A source
+reachable only through an HTTP proxy is not supported.
+
+An intranet source reached by a qualified name (split DNS, such as
+`catalogue.museum.org` answering `10.0.0.5` inside the institution) is
+public by its name until an administrator confirms it (decision I-60):
+the wizard and the assistant ask once, the console has the box
+*Internal network server (intranet)* (`backend.address_scope: internal`;
+`address_scope` on an import source), and the dashboard offers the
+confirmation for a live source. Until then the source answers
+`backend_unavailable` (`internal_not_confirmed`) and the start logs
+`source_internal_not_confirmed`. A name without a dot, `localhost` and
+the suffixes `.local`, `.internal`, `.home.arpa` need nothing.
 
 If internet access is restricted, install from internal mirror/wheelhouse:
 
@@ -861,6 +885,11 @@ Then continue with `silene init` and `silene run`.
 
 The `dev` extra includes `playwright` (with `greenlet` and `pyee`) for
 the browser tests: the wheelhouse needs their wheels, not a browser.
+On Python 3.11 and later it also brings `pip-audit` and
+`openapi-spec-validator` (decisions I-55, I-57). `./scripts/setup.sh`
+installs `.[dev,hooks]`: the `hooks` extra is `pre-commit`, for a
+developer's workstation, outside the lock (decision I-54); a wheelhouse
+for `-e .[dev]` does not need it.
 Without a Chromium for Playwright (`python -m playwright install
 chromium`, from a machine that can reach its download host) the
 `tests/browser` suite is skipped; nothing else depends on it.
@@ -1368,7 +1397,8 @@ server {
     listen 80;
     listen [::]:80;
     server_name collections.example.org;
-    return 301 https://$host$request_uri;
+    # The declared origin, never a name the client sent.
+    return 301 https://collections.example.org$request_uri;
 }
 
 server {
@@ -1382,7 +1412,8 @@ server {
 
     location / {
         proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
+        # The Host as the client sent it, port included ($host drops it).
+        proxy_set_header Host $http_host;
         # Replace, never append: what the client sent proves nothing.
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -1391,6 +1422,14 @@ server {
     }
 }
 ```
+
+How far each configuration is proven: CI serves the nginx one for real
+(job `tls-proxy`, decision I-59): a certificate from a throwaway CA, a
+real Silene behind it, links and redirects on the declared address,
+HSTS over HTTPS only, the console answering 404, an unknown `Host`
+refused, `X-Forwarded-*` from the client ignored, `/v1/readyz` following
+the publication, and a client without the CA refused. The Caddy and
+Apache configurations are generated the same way but not run in CI.
 
 ### Example: Apache httpd
 
@@ -1468,6 +1507,23 @@ public rate limit by the worker count. Silene therefore:
 
 Set `SILENE_RATE_LIMIT_REDIS_URL=redis://...` to share state across
 workers, or keep the default single-worker run.
+
+The ceiling of calls to the source is per process too (decision I-53):
+`backend.max_concurrent_requests` (5 by default) bounds what one worker
+sends a search engine at once, so the source receives up to
+`workers × max_concurrent_requests` searches. Silene writes that
+effective value to its log at start (`source_concurrency_ceiling`) and
+shows it in `GET /admin/v1/status` (`backend.concurrency`); lower the
+setting when you add workers in front of a small source. The circuit
+breaker is per process as well: each worker stops calling a failing
+source on its own count.
+
+The share of each public caller is per process too (decision I-61):
+`rate_limit.public_max_inflight` (2 by default) requests at once per
+caller and per worker, so up to `workers × public_max_inflight` with
+several workers. Behind a reverse proxy, declare it in
+`network.trusted_proxies`: otherwise every caller has the proxy's
+address and shares one share.
 
 ### Example: Traefik (static labels)
 

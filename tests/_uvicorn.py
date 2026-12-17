@@ -32,6 +32,23 @@ UVICORN_ADMIN_KEY = "uvicorn-test-admin-key-abcdefgh"
 _HOME_PATH_VARS = ("SILENE_STATE_DB_PATH", "SILENE_MIRROR_DB_PATH", "SILENE_CONFIG_SEED")
 
 
+# Loaded by the server's interpreter at start (``sitecustomize``): the
+# names of the test resolve to the addresses given, every other name as usual.
+_RESOLVER = """import socket
+
+_NAMES = {names!r}
+_system = socket.getaddrinfo
+
+
+def _getaddrinfo(host, *args, **kwargs):
+    name = host.decode() if isinstance(host, bytes) else host
+    return _system(_NAMES.get(name, host), *args, **kwargs)
+
+
+socket.getaddrinfo = _getaddrinfo
+"""
+
+
 def free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -55,10 +72,15 @@ def raw_get(port: int, raw_path: str) -> tuple[int, Any]:
 
 
 @contextmanager
-def running_app(config: AppConfig | None, home: Path) -> Iterator[int]:
+def running_app(
+    config: AppConfig | None, home: Path, *, names: dict[str, str] | None = None
+) -> Iterator[int]:
     """Start ``uvicorn app.main:app`` on ``config``; yield its port.
 
     ``None`` serves the configuration ``home`` already holds (a restart).
+    ``names`` maps host names to the address the server's resolver gives
+    them (``socket.getaddrinfo``, through a ``sitecustomize`` of the test):
+    a qualified name leading to loopback, as an intranet's DNS would.
     """
     home.mkdir(parents=True, exist_ok=True)
     if config is not None:
@@ -73,9 +95,26 @@ def running_app(config: AppConfig | None, home: Path) -> Iterator[int]:
         "NO_PROXY": "127.0.0.1,localhost",
         "no_proxy": "127.0.0.1,localhost",
     }
+    if names:
+        site = home / "sitecustomize"
+        site.mkdir(exist_ok=True)
+        (site / "sitecustomize.py").write_text(_RESOLVER.format(names=names), encoding="utf-8")
+        env["PYTHONPATH"] = os.pathsep.join(p for p in (str(site), env.get("PYTHONPATH")) if p)
     log = (home / "uvicorn.log").open("wb")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port), "--no-access-log"],
+        # ``--no-proxy-headers`` as ``silene run`` (``proxy_headers=False``):
+        # uvicorn would otherwise apply X-Forwarded-For from the loopback
+        # itself, before ``network.trusted_proxies`` decides (decision I-61).
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "app.main:app",
+            "--port",
+            str(port),
+            "--no-access-log",
+            "--no-proxy-headers",
+        ],
         cwd=ROOT,
         env=env,
         stdout=log,

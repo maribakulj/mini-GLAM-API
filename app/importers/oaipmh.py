@@ -44,6 +44,7 @@ import httpx
 from defusedxml.ElementTree import fromstring as _safe_fromstring
 
 from app.errors import AppError
+from app.network.egress import AddressScope, Perimeter, source_client
 
 RecordParser = Callable[
     [ET.Element, "ET.Element | None"],
@@ -245,7 +246,11 @@ def _detect_oaipmh_error(root: ET.Element) -> None:
 
 
 def identify(
-    url: str, *, client: httpx.Client | None = None, timeout: float = 10.0
+    url: str,
+    *,
+    client: httpx.Client | None = None,
+    timeout: float = 10.0,
+    address_scope: AddressScope = "auto",
 ) -> dict[str, str]:
     """Call ``?verb=Identify`` and return a summary dict.
 
@@ -260,7 +265,7 @@ def identify(
         # internal addresses (matches the Elasticsearch adapter's policy).
         # Operators whose endpoint relies on redirects must resolve the
         # final URL in their source config.
-        client = httpx.Client(timeout=timeout, follow_redirects=False)
+        client = source_client(perimeter=Perimeter.of(url, address_scope), timeout=timeout)
         close_after = True
     try:
         body = _fetch(

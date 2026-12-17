@@ -7,7 +7,9 @@ if ! command -v python >/dev/null 2>&1; then
 fi
 
 python -m pip install --upgrade pip
-python -m pip install --no-build-isolation -e ".[dev]"
+# dev: the locked toolchain CI runs; hooks: pre-commit, for this
+# workstation only, outside the lock (decision I-54).
+python -m pip install --no-build-isolation -e ".[dev,hooks]"
 
 echo "Setup complete. Next steps:"
 echo "  silene init"

@@ -364,6 +364,15 @@ NEUTRAL_REVIEWED = frozenset(
         "backend.retry_backoff_seconds",
         "backend.retry_backoff_cap_seconds",
         "backend.retry_deadline_seconds",
+        # Reviewed with decision I-53 (lot L8-l): the load sent to the
+        # source, which publishes nothing.
+        "backend.max_concurrent_requests",
+        "backend.circuit_breaker.failure_threshold",
+        "backend.circuit_breaker.open_seconds",
+        # Reviewed with decision I-60 (lot L8-p): the declared perimeter of
+        # the source, which addresses Silene may connect to; it publishes
+        # nothing.
+        "backend.address_scope",
         "storage.usage_events_retention_days",
         "storage.purge_interval_seconds",
         "mirror.overlap_seconds",
@@ -412,6 +421,8 @@ WIDER_BY_DEFAULT = frozenset(
         "rate_limit.public_window_seconds",
         "rate_limit.admin_login_max_requests",
         "rate_limit.admin_login_window_seconds",
+        # Decision I-61 (lot L8-q): reviewed like the other public limits.
+        "rate_limit.public_max_inflight",
         "mirror.max_records",
         "mirror.visibility_max_age_hours",
         "publication.level_override",

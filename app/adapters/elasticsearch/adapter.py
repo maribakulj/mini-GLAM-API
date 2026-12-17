@@ -14,10 +14,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import httpx
-
 from app.adapters.base import AliasLayout
 from app.adapters.http_engine import (
+    _DEFAULT_FAILURE_THRESHOLD,
+    _DEFAULT_MAX_CONCURRENT_REQUESTS,
+    _DEFAULT_OPEN_SECONDS,
     _DEFAULT_RETRY_CAP_SECONDS,
     _DEFAULT_RETRY_DEADLINE_SECONDS,
     HttpEngineAdapter,
@@ -48,6 +49,7 @@ from app.connectors.errors import ConnectorError
 from app.errors import AppError
 from app.logging import get_logger
 from app.mappers.schema_mapper import source_value
+from app.network.egress import AddressScope, SourceClient
 from app.publication.scope import (
     AuthorizedQuery,
     AuthorizedSuggestion,
@@ -59,6 +61,12 @@ if TYPE_CHECKING:  # pragma: no cover
     from app.config.models import BackendAuthConfig
 
 logger = get_logger("silene.adapter.es")
+
+# The operators of ``simple_query_string`` the public may use (decision
+# I-61): boolean, phrase, grouping and escaping. Not PREFIX, FUZZY, NEAR
+# nor SLOP: the only query costs the public commanded, promised nowhere,
+# absent from Solr.
+QUERY_FLAGS = "AND|OR|NOT|PHRASE|PRECEDENCE|WHITESPACE|ESCAPE"
 
 # Re-exported for callers and tests that import them from here.
 __all__ = [
@@ -120,7 +128,7 @@ class ElasticsearchAdapter(HttpEngineAdapter):
         self,
         base_url: str,
         index: str,
-        client: httpx.Client | None = None,
+        client: SourceClient | None = None,
         *,
         timeout_seconds: float = 15.0,
         max_retries: int = 2,
@@ -132,6 +140,11 @@ class ElasticsearchAdapter(HttpEngineAdapter):
         query_fields: QueryFieldsConfig | None = None,
         search_fields: list[str] | None = None,
         id_field: str | None = "id",
+        max_concurrent_requests: int = _DEFAULT_MAX_CONCURRENT_REQUESTS,
+        failure_threshold: int = _DEFAULT_FAILURE_THRESHOLD,
+        open_seconds: float = _DEFAULT_OPEN_SECONDS,
+        address_scope: AddressScope = "auto",
+        live: bool = False,
     ) -> None:
         # Audit 2026-12 (P3.1): every backend field name comes from config.
         self.query_fields = query_fields or QueryFieldsConfig()
@@ -164,6 +177,11 @@ class ElasticsearchAdapter(HttpEngineAdapter):
             retry_backoff_cap_seconds=retry_backoff_cap_seconds,
             retry_deadline_seconds=retry_deadline_seconds,
             auth_config=auth_config,
+            max_concurrent_requests=max_concurrent_requests,
+            failure_threshold=failure_threshold,
+            open_seconds=open_seconds,
+            address_scope=address_scope,
+            live=live,
         )
 
     _MIN_SUPPORTED_MAJOR_VERSION = 7
@@ -311,7 +329,10 @@ class ElasticsearchAdapter(HttpEngineAdapter):
         # it runs in the backend, before scoring, pagination and aggregation.
         filter_clauses: list[dict[str, Any]] = compile_scope(authorized.scope)
         if query.q:
-            sqs: dict[str, Any] = {"query": query.q, "lenient": True}
+            # No prefix, fuzziness nor proximity (decision I-61): ``*`` and
+            # ``~`` are text, as on Solr, and no public query multiplies
+            # the work of the source.
+            sqs: dict[str, Any] = {"query": query.q, "lenient": True, "flags": QUERY_FLAGS}
             if self.search_fields:
                 sqs["fields"] = list(self.search_fields)
             else:

@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 import app.connectors.registry as connector_registry
 from app import __version__
+from app.adapters.source_load import log_source_ceiling, log_source_perimeter
 from app.admin_api.backups import router as admin_backups_router
 from app.admin_api.config_history import router as admin_config_history_router
 from app.admin_api.dashboard import router as admin_dashboard_router
@@ -36,6 +37,7 @@ from app.admin_ui.network_routes import router as admin_ui_network_router
 from app.admin_ui.retirement_routes import router as admin_ui_retirement_router
 from app.admin_ui.routes import router as admin_ui_router
 from app.admin_ui.setup_service import SetupDraftService
+from app.auth.subject import PublicShareMiddleware
 from app.config.revisions import ServingLock
 from app.dependencies import container
 from app.env import env_str
@@ -219,6 +221,10 @@ async def _serving() -> AsyncIterator[None]:
     # (I-33), then the configuration (I-31).
     await asyncio.to_thread(refuse_unapplied_restore)
     await asyncio.to_thread(prepare_configuration)
+    # The effective ceiling of calls to the source, workers counted (I-53).
+    await asyncio.to_thread(lambda: log_source_ceiling(container.config))
+    # The source's name against its declared perimeter, resolved only (I-60).
+    await asyncio.to_thread(lambda: log_source_perimeter(container.config))
     task = asyncio.create_task(_purge_loop())
     scheduler = build_scheduler()
     scheduler.start()
@@ -555,6 +561,10 @@ def _install_edge_middlewares(app_instance: FastAPI) -> None:
     )
 
 
+# The per-subject share (decision I-61): outside every middleware that
+# answers or buffers, so a place is given back once the whole response,
+# a streamed body included, has been sent.
+app.add_middleware(PublicShareMiddleware, limiter=lambda: container.public_inflight)
 _install_edge_middlewares(app)
 
 

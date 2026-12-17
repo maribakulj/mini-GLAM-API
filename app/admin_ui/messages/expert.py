@@ -90,6 +90,14 @@ EN: dict[str, str] = {
     "expert.backend.token": "Token",
     "expert.backend.token_scope": "(kept apart from the configuration)",
     "expert.backend.test": "Test the connection",
+    "expert.backend.perimeter.question": (
+        "This address leads to a machine of the institution's internal network. Is it your server?"
+    ),
+    "expert.backend.perimeter.yes": "Yes, it is our internal server",
+    "expert.backend.perimeter.no": "No, correct the address",
+    "expert.backend.perimeter.confirmed": (
+        "Confirmed: this address is your server on the internal network (intranet)."
+    ),
     "expert.backend.probe": "Connection test",
     "expert.backend.version": "Version detected:",
     "expert.backend.version.unreadable": (
@@ -414,6 +422,15 @@ FR: dict[str, str] = {
     "expert.backend.token": "Jeton",
     "expert.backend.token_scope": "(gardé à part de la configuration)",
     "expert.backend.test": "Tester la connexion",
+    "expert.backend.perimeter.question": (
+        "Cette adresse mène à une machine du réseau interne de l'établissement. Est-ce bien "
+        "votre serveur ?"
+    ),
+    "expert.backend.perimeter.yes": "Oui, c'est notre serveur interne",
+    "expert.backend.perimeter.no": "Non, corriger l'adresse",
+    "expert.backend.perimeter.confirmed": (
+        "Confirmé : cette adresse est votre serveur du réseau interne (intranet)."
+    ),
     "expert.backend.probe": "Test de connexion",
     "expert.backend.version": "Version détectée :",
     "expert.backend.version.unreadable": (

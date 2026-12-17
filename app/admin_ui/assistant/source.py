@@ -209,12 +209,17 @@ def _declare(
     existing: Any | None,
     key_id: str | None,
     flavour: str | None = None,
+    address_scope: str = "auto",
 ) -> Any:
     """Prepare the configuration (first use) and declare the source; the source."""
     from app.config.revisions import RevisionNote
     from app.publication.service import apply_config
 
     live = container.config_manager.config
+    if existing is not None and url is not None and existing.address_scope != address_scope:
+        # The latest declaration of the host's perimeter holds (I-60).
+        container.store.set_import_source_address_scope(existing.id, address_scope)
+        existing.address_scope = address_scope
     if live.mirror_mode and existing is not None:
         return existing
     if live.publication.status != "unpublished":
@@ -237,6 +242,7 @@ def _declare(
         url=url,
         metadata_prefix={OAI_KIND: "oai_dc", KOHA_KIND: flavour}.get(kind),
         set_spec=None,
+        address_scope=address_scope,
     )
 
 
@@ -314,6 +320,7 @@ def connect(
             existing=existing,
             key_id=key_id,
             flavour=confirmed,
+            address_scope=found.address_scope,
         )
 
 

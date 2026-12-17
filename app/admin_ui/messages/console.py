@@ -47,6 +47,15 @@ EN: dict[str, str] = {
     "config.page_size_default": "Default page size",
     "config.page_size_max": "Largest page size",
     "config.max_depth": "Largest pagination depth",
+    "config.advanced": "Advanced settings",
+    "address_scope.label": "Internal network server (intranet)",
+    "address_scope.help": (
+        "Tick only if this address, a full name such as catalogue.example.org, leads to your "
+        "server on the institution's internal network. Not needed for localhost, an address "
+        "such as 10.0.0.5, a name without a dot, or a name ending in .local, .internal or "
+        ".home.arpa."
+    ),
+    "imports.add.advanced": "Advanced settings",
     "config.submit": "Save the configuration",
     "config.saved": "Configuration saved.",
     "config.error.unsaved": (
@@ -472,6 +481,15 @@ FR: dict[str, str] = {
     "config.page_size_default": "Taille de page par défaut",
     "config.page_size_max": "Taille de page la plus grande",
     "config.max_depth": "Profondeur de pagination la plus grande",
+    "config.advanced": "Réglages avancés",
+    "address_scope.label": "Serveur du réseau interne (intranet)",
+    "address_scope.help": (
+        "Cochez seulement si cette adresse, un nom complet comme catalogue.exemple.fr, mène à "
+        "votre serveur sur le réseau interne de l'établissement. Inutile pour localhost, une "
+        "adresse comme 10.0.0.5, un nom sans point, ou un nom finissant par .local, .internal "
+        "ou .home.arpa."
+    ),
+    "imports.add.advanced": "Réglages avancés",
     "config.submit": "Enregistrer la configuration",
     "config.saved": "Configuration enregistrée.",
     "config.error.unsaved": (

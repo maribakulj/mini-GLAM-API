@@ -48,6 +48,13 @@ NEUTRAL_FIELDS: frozenset[str] = frozenset(
         "backend.retry_backoff_seconds",
         "backend.retry_backoff_cap_seconds",
         "backend.retry_deadline_seconds",
+        # The load sent to the source (decision I-53): publish nothing.
+        "backend.max_concurrent_requests",
+        "backend.circuit_breaker.failure_threshold",
+        "backend.circuit_breaker.open_seconds",
+        # The declared perimeter of the source (decision I-60): which
+        # addresses Silene may connect to, nothing it publishes.
+        "backend.address_scope",
         "storage.usage_events_retention_days",
         "storage.purge_interval_seconds",
         "mirror.overlap_seconds",

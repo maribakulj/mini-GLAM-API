@@ -24,6 +24,7 @@ from app.mappers.schema_mapper import MappingHealthService, SchemaMapper
 from app.publication.policy import PublicationPolicy
 from app.publication.revision import publication_body, with_revision
 from app.query_policy.engine import QueryPolicyEngine
+from app.rate_limit.inflight import InflightLimiter
 from app.rate_limit.limiter import InMemoryRateLimiter
 from app.rate_limit.lockout import PublicAuthLockout
 from app.rate_limit.redis_limiter import RedisRateLimiter, build_rate_limiter
@@ -102,6 +103,14 @@ def _inherit_limiter(new: object, old: object) -> None:
         inherit(old)
 
 
+def _live(adapter: BackendAdapter) -> BackendAdapter:
+    """``adapter`` as the one the public surfaces read: it publishes the gauges (F3)."""
+    go_live = getattr(adapter, "go_live", None)
+    if callable(go_live):
+        go_live()
+    return adapter
+
+
 def _build_state(
     config_manager: ConfigManager,
     *,
@@ -146,7 +155,7 @@ def _build_state(
         mapper=SchemaMapper(config),
         mapping_health=MappingHealthService(),
         policy=QueryPolicyEngine(config),
-        adapter=build_adapter(config),
+        adapter=_live(build_adapter(config)),
         # Reuse the previous purge snapshot across reloads: a config
         # reload is not a reason to pretend no purge ever ran.
         last_purge_state=previous.last_purge_state
@@ -194,6 +203,9 @@ class Container:
         config_manager = ConfigManager(require_existing=False)
         self._state: ContainerState = _build_state(config_manager)
         self._public_lockout = _build_public_lockout(config_manager.config)
+        # Public requests in flight per subject (decision I-61): one for the
+        # process, so a place taken before a reload is given back to it.
+        self.public_inflight = InflightLimiter()
         # Last support-level assessment (decision I-2), for the dashboard;
         # ``None`` until a publication check or "check now" runs.
         self.support_assessment: AssessmentRecord | None = None

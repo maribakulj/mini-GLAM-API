@@ -6,7 +6,10 @@
 # INSTALL.md, "Verifying a release"), and adjust the namespace and replica
 # count for your cluster. The Deployment uses:
 #   - /v1/livez   for liveness (public, constant body)
-#   - /v1/readyz  for readiness (anonymous: 503 while the backend is down or red)
+#   - /v1/readyz  for readiness (anonymous: 503 while the backend is down or
+#                 red, or the publication is not published or suspended; the
+#                 pod then leaves the Service's endpoints: reach the console
+#                 with `kubectl port-forward pod/<name> 8000`)
 #   - non-root `silene` UID 1000 (matches the Dockerfile)
 #   - a PVC for the whole SILENE_HOME (/var/lib/silene): databases,
 #     configuration revisions, secrets, backups and logs survive pod

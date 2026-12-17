@@ -107,7 +107,9 @@ class Omeka:
             headers={"Omeka-S-Version": "4.2.1", "Omeka-S-Total-Results": str(len(pool))},
         )
 
-    def client(self) -> httpx.Client:
+    def client(self, *_params: Any) -> httpx.Client:
+        # Decision I-60 (lot L8-p): the sample's client factory takes the
+        # source's parameters (its declared perimeter); a fake ignores them.
         return httpx.Client(transport=httpx.MockTransport(self.handler))
 
 
@@ -145,7 +147,9 @@ class Repository:
         self.requests.append(params)
         return httpx.Response(200, content=self.pages[params.get("resumptionToken")])
 
-    def client(self) -> httpx.Client:
+    def client(self, *_params: Any) -> httpx.Client:
+        # Decision I-60 (lot L8-p): the sample's client factory takes the
+        # source's parameters (its declared perimeter); a fake ignores them.
         return httpx.Client(transport=httpx.MockTransport(self.handler))
 
 
@@ -643,7 +647,10 @@ def test_a_network_failure_is_an_explicit_error(
         raise httpx.ConnectError("refused")
 
     monkeypatch.setattr(
-        sampling, "default_client", lambda: httpx.Client(transport=httpx.MockTransport(down))
+        # Decision I-60 (lot L8-p): the factory takes the source's parameters.
+        sampling,
+        "default_client",
+        lambda *_params: httpx.Client(transport=httpx.MockTransport(down)),
     )
     sid = _source(client, admin_headers)
     response = client.post(f"/admin/v1/imports/{sid}/proposal", headers=admin_headers)

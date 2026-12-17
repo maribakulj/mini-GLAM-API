@@ -583,7 +583,7 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
   - Preuve CI : job `CollectiveAccess 2.0.12`.
   - **BLOQUÉ (humain)** après deux échecs : une instance CA. Effet : générique B, profil C.
   - Résultat : job vert à la première tentative réelle (le job CollectiveAccess du run 49796496632, run en échec sur Omeka S 4.2.1 ; puis le run 49800893608, entièrement vert ; le run 49796145754 n'a fait qu'afficher le SHA-256 de l'archive, que le harnais ne pouvait lire hors de la CI). Instance peuplée, 88 canaris présents. Points d'écriture du compte dédié : `Edit` **accepte** ses écritures (le rôle n'est pas en lecture seule en 2.0.12), `MetadataImport` n'a pas de mutation, `Config` le refuse. Version (I-43) : aucune réponse lisible par le compte ne la nomme (`Status` donne l'API 1.0, `Identify` la boîte à outils 2.0, le contrôle de santé rien sans sa clé ; seul le `README.md` statique nomme 2.0.12, une chaîne de page). Effet prévu par I-45 : profil C, sans bascule vers l'OAI de CA ; le fournisseur OAI de CA passe la suite `oai_generic` (deux écarts au protocole déclarés et prouvés) et ajoute sa ligne au générique (run 49800893608).
-- [ ] **L5-i** Profil CollectiveAccess au niveau A (GraphQL, D-5). Décisions : I-45, I-43.
+- [ ] **L5-i** Profil CollectiveAccess au niveau A (GraphQL, D-5). Décisions : I-45, I-43. **BLOQUÉ (humain)** : révision d'I-45 (voir ci-dessous) ; livré au niveau C.
   - Identifiants du compte dédié en HTTPS ou en boucle locale (CON-05).
   - `checkAccess` toujours envoyé par Silene, puis `access` relu sur chaque objet, relation et représentation : une absence vaut privé (défense en profondeur, comme `o:is_public` pour Omeka S).
   - Codes publics : `access = 1` par défaut ; un autre code est un élargissement (I-32, I-45). Une relation vers un objet non public est retirée entière.
@@ -607,7 +607,7 @@ Sous-lots (D-5, I-1 à I-8, I-40 à I-49 ; chacun avec sa preuve CI, aucun ne co
   - Livré, tentative réussie : harnais sans conteneur ni image tierce (PHP 8.3, `mariadb:11.4`, installateur et administration de PMB par leurs formulaires, projection UNIMARC, set des notices publiques, connecteur sortant OAI) ; job `PMB 8.1`, suite `oai_generic` verte au run 49831788948 (7 sur 7, instance peuplée en 24 s) ; les runs 49824578313 et 49837594292 n'ont pas joint forge.sigb.net (délais de connexion en 443 et en 80, GitHub joignable), pannes d'infrastructure qui ne comptent pas (I-48). Ligne du dépôt PMB 8.1.1.8 ajoutée au générique OAI-PMH (I-48) ; écart `window_to_the_minute` (`from` et `until` lus à la minute) déclaré et prouvé, appris par la suite générique.
   - Forge pas toujours joignable depuis les runners de GitHub (deux runs sur quatre) : archive épinglée mise en cache, clé SHA-256, revérifiée par `pmb.sh` (I-50) ; un miroir seulement si deux runs de nuit consécutifs finissent « non exécuté » cache vide.
   - Reste au mainteneur : le profil PMB lui-même (signature, preuve de version, A possible, I-43), qu'aucun lot ne porte ; l'URL de base par défaut de PMB (`ws/connector_out.php?source_id=N`), avec requête, que Silene refuse (le harnais sert `ws/oai/N`, comme une règle de réécriture).
-- [ ] **L5-j** PMB : profil C d'après la documentation (D-5, I-2), si L5-j0 n'aboutit pas. Décision : I-47.
+- [ ] **L5-j** PMB : profil C d'après la documentation (D-5, I-2), si L5-j0 n'aboutit pas. Décision : I-47. **Sans objet** : L5-j0 a abouti.
   - Signature de l'entrepôt OAI sortant, si la documentation en donne une, et repli générique B.
   - Fiche d'assistance pour activer le connecteur sortant OAI.
   - Spec : §2.2 (PMB).
@@ -892,6 +892,109 @@ Contenu :
 
 **Bloqué** sans ressources externes (panel, instances, auditeur).
 
+État au départ (audit du code sur `dbb64b7`, L0-bis à L7 fusionnés) :
+- **Performance (§15.1).** Le banc `python -m app.perf` (L3-f, I-14) charge 250 000 notices synthétiques dans le magasin, sert par `uvicorn` et mesure à froid et à chaud, mémoire comprise. Le job de nuit `perf-nightly.yml` ne l'appelle pas avec `--enforce` : un objectif manqué reste vert. Ses actions ne sont pas épinglées par empreinte. Le rapport enregistré vient d'un conteneur, 2 min de charge au lieu de 10.
+- **Charge (§15.1 « Charge source », TST-18, SPECS §36.4).** Les quotas sont testés par `TestClient`, une requête à la fois. Aucun test de clients concurrents sur un vrai serveur, aucune source lente sous charge, aucun surcoût de Silene mesuré à part de la source en mode direct.
+- **Documentation (§14, §18).** README, INSTALL, SECURITY, `docs/first-launch.md` et `docs/compatibility.md` sont en anglais seulement. Le catalogue d'erreurs FR/EN existe dans la console (L6-e), pas dans la documentation. Il manque un guide en dix minutes, un guide de l'API, un dépannage, un glossaire et une politique de confidentialité dans chaque langue.
+- **Dossier de livraison (§18).** Aucun : les preuves sont dispersées dans le plan, les décisions et les runs CI.
+
+Sous-lots (I-9, I-14 ; chacun avec sa preuve CI, les parties humaines à part) :
+- [x] **L8-a** (3e25634) Performance du magasin, objectifs appliqués (§15.1, I-14).
+  - Contenu :
+    - verdict étendu : p95 simple et à facettes, erreurs, plus mémoire de pointe du serveur et taille du magasin rapportées au poste de référence ;
+    - `--enforce` dans la CI : un objectif manqué rend le job rouge ;
+    - rapport JSON et Markdown en artefact, étiqueté « runner GitHub » ;
+    - workflow `perf.yml` (remplace `perf-nightly.yml`) : nuit à 250 000 notices, 10 min à 5 req/s, cache système vidé ; porte de PR limitée aux chemins de lecture du magasin, à échelle réduite ; actions épinglées par empreinte.
+  - Acceptation : seuils de la spec sans relâchement (p95 ≤ 500 ms simple, ≤ 1 s avec facettes, erreurs < 1 %) ; un rapport qui manque un objectif, une mémoire ou un magasin hors budget, ou une phase sans requête, fait sortir le banc en 1.
+  - Preuve CI : pytest (`tests/security/test_v1_l8a_perf.py` ; `tests/unit/test_perf.py` garde les tests du banc de L3-f) ; job `gate` de `perf.yml` sur la PR, job `nightly` après fusion.
+- [x] **L8-b** (7addf20) Charge et dégradation contrôlée (§15.1 « Charge source », TST-18, SPECS §36.4).
+  - Contenu :
+    - phase de surcharge du banc : clients concurrents en boucle fermée sur le vrai serveur, au-delà du quota public ;
+    - mode direct contre un moteur de substitution sur socket réel, lent à volonté : ce que la source reçoit, comparé aux plafonds configurés ; surcoût de Silene mesuré à part du temps de la source.
+  - Acceptation :
+    - sous surcharge, seulement 200, 429 ou 503, chaque refus avec `Retry-After` ; jamais plus de réponses servies que le quota sur la fenêtre ; serveur vivant après ;
+    - la source ne reçoit aucune requête pour un appel refusé (quota, profondeur), jamais `from + size` au-delà de `max_depth`, jamais plus de `max_retries + 1` tentatives ;
+    - source plus lente que `timeout_seconds` : 503 avec `Retry-After`, dans le délai borné ;
+    - surcoût p95 de Silene sous le budget de la recherche simple.
+  - Preuve CI : pytest (`tests/security/test_v1_l8b_load.py`, jobs `test` 3.10 à 3.13) ; phase de surcharge dans les deux jobs de `perf.yml`.
+- [x] **L8-c** (a329674) Documentation FR/EN (§14 « Documentation », §18 « guides FR/EN »).
+  - Contenu : `docs/guide/en/` et `docs/guide/fr/`, mêmes fichiers : guide en dix minutes, guide d'exploitation, guide de l'API publique, dépannage, glossaire, confidentialité, catalogue d'erreurs généré depuis le catalogue de la console (`python -m app.admin_ui.messages.catalogue_doc`) ; index bilingue ; liens depuis README et INSTALL.
+  - Acceptation : chaque page existe dans les deux langues avec la même structure de titres ; chaque lien relatif se résout ; chaque code d'erreur de `app/` figure dans les deux catalogues, identiques au catalogue de la console.
+  - Preuve CI : pytest (`tests/security/test_v1_l8c_docs.py`).
+- [x] **L8-d** (d871944) Dossier de livraison (§18).
+  - Contenu : `docs/livraison-v1.md` : chaque condition de terminé et chaque livrable de §18 avec sa preuve (fichiers, tests, runs CI vérifiés, décisions) ou son blocage, dit tel quel.
+  - Acceptation : chaque condition et chaque livrable de §18 a sa ligne ; chaque fichier cité existe ; chaque run cité a un identifiant numérique.
+  - Preuve CI : pytest (`tests/security/test_v1_l8d_livraison.py`).
+- [ ] **L8-e** Panel d'utilisateurs (§15.1 « UX », TST-06). **BLOQUÉ (humain)** : un panel d'au moins dix personnes non développeuses, diverses en métiers, langues et systèmes, observées sur les parcours FR et EN ; chronométrage de l'installation (≤ 5 min) et de la première API (≤ 15 min) ; « 0 commande ni YAML » observé. Effet : critère UX et TST-06 non prouvés ; l'assistant n'est vérifié que par les tests navigateur (L6-f).
+- [ ] **L8-f** Corpus réel par profil (§15.2). **BLOQUÉ (humain)** : des jeux d'institutions réelles, légalement réutilisables, par profil. Effet : la qualification repose sur le jeu synthétique `silene-synthetic-v1` (D-5) ; détection et mapping ne sont mesurés que sur lui.
+- [ ] **L8-g** Audit de sécurité indépendant (§18). **BLOQUÉ (humain)** : un auditeur externe. Effet : seules des revues internes par agent existent ; la condition « audités indépendamment » de §18 n'est pas remplie.
+- [ ] **L8-h** Lecteurs d'écran (§14, I-9). **BLOQUÉ (humain)** : NVDA et VoiceOver sur le parcours critique, par une personne. Effet : accessibilité prouvée par axe et par les tests clavier seulement (L6-a).
+- [ ] **L8-i** Poste de référence (§15.1, I-14). **BLOQUÉ (humain)** : le poste de référence (4 cœurs, 8 Gio, SSD) sous Windows, macOS et Linux, et la validation des cibles par le mainteneur (« proposition à confirmer avant campagne »). Effet : performance prouvée sur runner GitHub seulement (L8-a).
+- [x] **L8-j** (8c64b2c) Clôture : README, INSTALL, CHANGELOG, SPECS à jour ; bilan.
+- [x] **L8-k** (2d09a95) Dépendances sans avis publié (décisions I-54, I-55 ; §18, C7 ; SEC-19).
+  - Contenu :
+    - starlette 1.3.1, anyio 4.14.2, idna 3.15, certifi 2026.10.18 dans les deux verrous, régénérés par les commandes d'I-54 (Python 3.11, `filelock==4.3.0` dans le verrou de développement) ;
+    - `pre-commit` quitte `dev` pour un extra `hooks` non verrouillé (`scripts/setup.sh` installe `.[dev,hooks]`, `CONTRIBUTING.md`) ;
+    - `pip-audit` et `openapi-spec-validator` (I-57) dans `dev`, derrière `python_version >= '3.11'` : le `filelock` corrigé exige 3.11 et la matrice de tests commence à 3.10 ;
+    - `.github/workflows/audit.yml` : `pip-audit --strict` sur les deux verrous, bloquant, sans filtre de gravité ; appelé par `ci.yml` (PR, `main`, release) et chaque nuit.
+  - Acceptation : aucun avis sur `requirements.txt` ni `requirements-dev.txt` ; job « Lockfiles in sync » vert ; installation 3.10 par les contraintes du verrou ; une exception seulement par `--ignore-vuln` cité par une décision.
+  - Preuve CI : pytest (`tests/security/test_v1_l8k_audit.py`) ; jobs `audit` et `lockfile` de `ci.yml`, tests 3.10 à 3.13, suite navigateur et moteurs réels.
+- [x] **L8-l** (9c3ddb1) Charge vers la source (décision I-53 ; SEC-13, §15.1 « Charge source », P-3 tranchée).
+  - Contenu :
+    - `backend.max_concurrent_requests` (5) : sémaphore par adaptateur dans `HttpEngineAdapter._request`, tenu tout l'appel ; place attendue 1 s au plus, puis `503 backend_saturated` (genre `saturated`), `Retry-After: 1`, sans toucher la source ;
+    - disjoncteur `backend.circuit_breaker` (`app/adapters/circuit.py`) : seuil d'échecs `unavailable` consécutifs (5), ouvert `open_seconds` (30 s) avec `503 backend_unavailable` et `Retry-After`, `/v1/readyz` non prêt sans appel, puis un seul essai ;
+    - plus de nouvelle tentative après un délai de lecture ou d'écriture dépassé ; chaque tentative reçoit le reste du budget global ;
+    - plafond effectif (workers × réglage) au journal de démarrage et dans `/admin/v1/status` ; métriques `silene_backend_inflight`, `silene_backend_circuit_open`, `silene_backend_refusals_total` ; code dans les deux catalogues.
+  - Acceptation : jamais plus de recherches ouvertes à la source que le plafond (source qui abandonne) ni que plafond + seuil (source qui n'abandonne pas) ; aucune requête pendant l'ouverture ; un seul essai ; une 4xx ne compte pas ; un appel dure au plus `retry_deadline_seconds` + 1 s (revu par F11 de la seconde revue : la borne vaut pour chaque attente d'une tentative, voir le bilan).
+  - Preuve CI : pytest (`tests/security/test_v1_l8l_source_load.py`, test de L8-b à une tentative) ; suite sur moteurs réels (ES, OS, Solr).
+- [x] **L8-m** (a43bfee) Sortie réseau vers les sources (décision I-58 ; SEC-11, TST-10).
+  - Contenu :
+    - `app/network/egress.py` : fabrique `source_client()`, transport dont le « network backend » résout le nom à chaque connexion neuve, vérifie chaque adresse et se connecte à une adresse vérifiée ; TLS garde le nom ;
+    - toujours refusées : non spécifiées, lien local (métadonnées de nuage), multidiffusion, diffusion, réservées, `fd00:ec2::254`, formes IPv4 dans IPv6 ; classe interne ou publique fixée à la première résolution, public puis interne refusé ;
+    - les huit clients de source passent par la fabrique ; test statique (AST) sur `httpx.Client(` dans `app/` ; refus `503 backend_unavailable`, raison `destination_refused` côté administration, texte au catalogue ; « source sur le réseau local » dans l'assistant ;
+    - choix nouveau : les clients de source n'utilisent plus `HTTP(S)_PROXY` (un proxy cacherait la destination).
+  - Acceptation : public puis `127.0.0.1` refusé sans connexion ; `169.254.169.254` et `[fe80::1]` refusés dès la première résolution ; `localhost` et un nom en `10.0.0.5` admis ; certificat auto-signé : refus, aucun en-tête `Authorization` reçu, diagnostic sans secret ni URL.
+  - Preuve CI : pytest (`tests/security/test_v1_l8m_egress.py`) ; suites sur moteurs réels, navigateur et qualification.
+- [x] **L8-n** (909388f) TLS réel derrière un proxy inverse (décision I-59 ; TST-20).
+  - Contenu :
+    - `tests/integration/test_tls_reverse_proxy.py` : CA jetable et certificat `silene.test` par `openssl`, gabarit `snippets.nginx` servi par un nginx sans privilège devant un uvicorn publié (miroir), client vers 127.0.0.1 avec SNI `silene.test` ;
+    - job `tls-proxy` de `ci.yml` (`SILENE_TEST_TLS_PROXY=required`) ; sauté en local sans nginx ou openssl ;
+    - choix nouveau : outre les deux chemins `ssl_certificate*`, les ports 443 et 80 du gabarit sont remplacés (un test sans privilège ne peut pas les ouvrir), chaque remplacement vérifié présent ; le cookie de session est vérifié sur la boucle locale (tunnel SSH), puisque le gabarit ferme `/admin` (404 vérifié) ;
+    - deux défauts trouvés et corrigés : redirection bâtie sur `Host` sans le port déclaré (déplacée sur `network.public_base_url`) ; `/v1/readyz` prêt pendant une suspension (désormais 503).
+  - Acceptation : `baseURL` OAI et `Location` en `https://silene.test:<port>` ; HSTS seulement en HTTPS ; console 404 par le proxy, cookie `Secure`, `HttpOnly`, `SameSite` ; `Host` inconnu refusé ; `X-Forwarded-*` du client ignorés (sujet enregistré : 127.0.0.1) ; `readyz` 200 publié, 503 suspendu ; client sans la CA, ou autre nom, refusé.
+  - Preuve CI : job `tls-proxy` ; pytest (`tests/security/test_v1_l7b_network.py`, `tests/security/test_v1_l0bis.py`).
+- [x] **L8-o** (afb922b) OpenAPI validé, porte de performance, budgets et limites (décisions I-51, I-52, I-56, I-57 ; TST-24).
+  - Contenu :
+    - `tests/contract/test_openapi_validator.py` : document validé en mode direct et miroir, réponses réelles validées (recherche 200 et 400, notice 200 et 404, facettes, 503) ;
+    - changement de contrat : erreurs `4XX` et `5XX` déclarées avec l'enveloppe `ErrorResponse` sur chaque opération publique (le `422` déclaré était `HTTPValidationError`, forme jamais envoyée) ;
+    - `perf.yml` : porte des PR en `paths-ignore` (`docs/**`, `**/*.md`, `LICENSE`) ;
+    - budgets mémoire et magasin libellés « dérivés du poste de référence, à valider avec les cibles (L8-i) » ; guides : trois fois la taille du magasin, premières recherches lentes après redémarrage.
+  - Acceptation : un écart entre réponse et schéma fait échouer le test ; le déclencheur `pull_request` n'a plus de `paths`.
+  - Preuve CI : pytest (Python 3.11 à 3.13 pour le validateur) ; `tests/security/test_v1_l8a_perf.py`.
+- [x] **L8-p** (51b5d2f) Périmètre de sortie déclaré, plus appris (décision I-60 ; SEC-11, TST-10 ; précise I-58).
+  - Contenu :
+    - `app/network/egress.py` : `expected_class()` pure, sans DNS (nom sans point, `localhost`, `.local`, `.internal`, `.home.arpa` et adresses internes : internes ; tout autre nom : public sauf `address_scope: internal`) ; garde sans état ; `source_client(perimeter=...)` obligatoire dans les huit appelants ; `preflight()` qui résout sans rien envoyer ;
+    - `backend.address_scope` (`auto`, `internal` ; refusé en miroir, neutre pour l'élargissement) et `import_sources.address_scope` (migration 20) ;
+    - question posée une fois, avant tout envoi, par l'assistant technique et l'assistant ; case « Serveur du réseau interne (intranet) » dans la console (configuration, imports) ; incident et action de confirmation au tableau de bord ; journal `source_internal_not_confirmed` au démarrage ;
+    - choix nouveaux : refus à l'enregistrement en `400 invalid_parameter` avec `why` ; un échec DNS du contrôle préalable laisse la connexion décider ; un nom absolu (point final) n'est pas un nom sans point.
+  - Acceptation : un nom qualifié résolu interne est refusé dans chaque client neuf, avant tout en-tête, jusqu'à confirmation ; confirmé, seules ses adresses internes sont essayées, une réponse publique est refusée ; la question précède tout envoi ; un appel sans `perimeter` ne passe pas mypy.
+  - Preuve CI : pytest (`tests/security/test_v1_l8p_perimeter.py`, tests d'I-58 adaptés) ; suite navigateur (`tests/browser/test_l8p_perimeter.py`) ; suites sur moteurs réels.
+- [x] **L8-q** (96ff497) Part de chaque appelant public vers la source (décision I-61 ; SEC-13, §9.2 ; précise I-53).
+  - Contenu :
+    - sujet unique du quota et de la part (`public_subject` : clé, sinon adresse avec IPv6 par /64, sinon `anonymous`), posé dans une `ContextVar` (`app/auth/subject.py`), `system` hors appel public ;
+    - `rate_limit.public_max_inflight` (2, 1 à 20 ; en direct au plus `max(1, max_concurrent_requests - 1)`) : `app/rate_limit/inflight.py`, place prise après le quota, rendue par un middleware ASGI une fois la réponse envoyée ; refus 429 `concurrency_exceeded`, `Retry-After: 1`, compteur `silene_public_concurrency_refusals_total` ;
+    - disjoncteur : issues `success`, `neutral`, `failure`, `timeout` ; une série n'ouvre qu'avec un échec franc ou des délais dépassés de deux sujets ;
+    - Elasticsearch et OpenSearch : `simple_query_string` sans `PREFIX`, `FUZZY`, `NEAR`, `SLOP` ;
+    - choix nouveaux : une adresse IPv4 vue en IPv6 (`::ffff:a.b.c.d`) est son IPv4 ; le serveur de test tourne en `--no-proxy-headers` comme `silene run` ; le banc fixe `public_max_inflight: 20` ; la part est revue comme les autres limites publiques (élargissement par défaut).
+  - Acceptation : un sujet, six recherches lentes : deux à la source, quatre 429, un autre sujet servi ; délais dépassés d'un seul sujet : disjoncteur fermé ; de deux sujets, ou connexions refusées d'un seul : ouvert ; un /64 et une clé sont un sujet ; place rendue après une réponse OAI et une erreur ; `atl*` et `atlsa~` ne trouvent rien sur ES et OS.
+  - Preuve CI : pytest (`tests/security/test_v1_l8q_fair_share.py`, tests de L8-l à sujets distincts) ; suite sur moteurs réels (`tests/real_backend/test_real_backend.py`).
+- **Bilan L8.** Sous-lots automatisables faits : découpage (495dbdb), L8-a performance appliquée (3e25634), L8-b charge par le vrai serveur (7addf20), L8-c guides FR/EN (a329674), L8-d dossier de livraison (d871944), L8-j clôture (8c64b2c), puis, sur les décisions I-51 à I-59 : L8-k dépendances sans avis et analyse en CI (2d09a95), L8-l plafond de concurrence et disjoncteur vers la source (9c3ddb1), L8-m garde de destination des clients de source (a43bfee), L8-n TLS réel derrière nginx (909388f), L8-o OpenAPI validé, porte de performance, budgets et limites (afb922b), puis, sur les décisions I-60 et I-61 : L8-p périmètre de sortie déclaré (51b5d2f), L8-q part de chaque appelant public vers la source (96ff497). Revue de L8, chaque constat corrigé avec un test qui échouait avant : F1 et F3 par I-51 et I-52 (L8-o) ; F2 omission coordonnée du banc (dce04f0) ; F4 et F5 dossier (ccd8080) ; F6 échantillon minimal et cache vidé exigés par `--enforce` (d43bd82) ; F7 contrôle de surcharge (e51811a) ; F8 pages des guides (32cdd24) ; F9 surcoût par requête (0768dc3) ; F10 preuves du plan et indicateurs (199ce73). Seconde revue de L8 (621cef4..400b614), même règle (`tests/security/test_v1_l8_second_review.py`) : F1 et F2 par I-60 et I-61 (L8-p, L8-q) ; F3 seul l'adaptateur en service publie les jauges, les aperçus de la source en service partagent son plafond (3a5e307) ; F4 un délai épuisé avant une tentative est `unavailable`, réglages de temps bornés (f8d7035) ; F5 `--enforce` juge 300 requêtes à chaud par type au moins et refuse moins de 5 req/s (68849bd) ; F6 OpenAPI de `/v1/oai` (XML, 503 en texte avec `Retry-After`) et type de média de chaque réponse vérifié (76cb925) ; F7 seule la redirection de barre oblique est déplacée sur l'adresse déclarée, nginx en `Host $http_host` et redirection HTTP vers l'origine déclarée (bfbb755) ; F8 IPv4 portée par NAT64, 6to4 et Teredo classée, `100.100.100.200` et `192.0.0.0/24` refusées, `198.18.0.0/15` interne (919dfe1) ; F9 analyse statique des sorties resserrée à neuf fonctions, `SourceClient` typé, garde prouvée installée (d8f0a2d) ; F10 `/v1/readyz` 503 hors publication servie (b879f13) ; F11 résolution et adresses d'un nom partagent le délai de connexion, borne du budget reformulée (58880fd). Restent **BLOQUÉ (humain)** : L8-e panel, L8-f corpus réels, L8-g audit indépendant, L8-h lecteurs d'écran, L8-i poste de référence. Verdict du [dossier](./livraison-v1.md) : la V1 n'est pas terminée au sens du §18 (C6 remplie, quatre conditions partielles, C7 non prouvée, C3 et C8 humaines) ; les livraisons restent des `1.0.0-rc.N`. Vérifications locales sur la tête de la branche : `check.sh` (ruff, format, mypy sans erreur ; pytest 3861 réussis et 184 sautés, couverture 90,57 %) ; suite navigateur 209 réussis, 4 sautés ; moteurs réels Elasticsearch 8.15 et OpenSearch 2.19 87 réussis, 20 sautés chacun (après F11), Solr 9.11 93 réussis, 10 sautés (L8-l, L8-m ; non rejoué depuis, son adaptateur n'a changé que d'annotation de type) ; TLS réel derrière nginx 10 réussis (après F7) ; actionlint sur `ci.yml`, `release.yml`, `perf.yml`, `audit.yml`. Banc de la porte de PR en local (50 000 notices, 120 s, `--enforce`) : verdict rempli, surcharge 950 servies = 1 200 − 250 encore dans la fenêtre, p95 des refus 43,8 ms et des servies 81,9 ms. CI sur la branche : run 49945442181 (16 jobs réussis, dont `tls-proxy` et `audit`) et porte de performance 49945442042 ; après la seconde revue, sur `b27b6c2` : CI 49975058546 (16 réussis), porte de performance 49975058548 (verdict rempli), qualification 49975058521 (8 réussis, après l'ajout d'`address_scope` aux paramètres attendus par ses fixtures, b27b6c2, oubli de L8-p), archive serveur 49975058524, paquets de bureau 49975058523 et release à blanc 49975058627 réussis. Décisions P-1 à P-3 tranchées : I-51 (porte sur toute PR sauf documentation), I-52 (budgets confirmés, dits dérivés), I-53 (plafond et disjoncteur). Écarts assumés :
+  - à froid, cache système vidé, le p95 à 250 000 notices est de 10 à 20 s, chiffre sous-estimé (mesuré avant la correction de l'omission coordonnée, revue F2 : l'attente d'un client libre n'était pas comptée), à remesurer par le job de nuit : les cibles du §15.1 sont lues en régime établi, sans cible à froid (I-56) ;
+  - le job de nuit n'a pas tourné sur `main` depuis `--enforce` : ses chiffres (run 49810860971) sont une mesure, pas un verdict ;
+  - TST-18 partiel : redémarrage sous charge non couvert ; TST-12 partiel : pas de banc de gros volumes adversariaux ; gabarits Caddy et Apache générés mais non exécutés ; CA privée à côté du magasin système non configurable (SEC-10) ;
+  - choix nouveaux, faute de décision et dans le sens le plus sûr : `WriteError` n'est pas rejoué (I-53 ne le cite pas) ; un 4xx de la source compte comme succès du disjoncteur ; les clients de source ignorent `HTTP(S)_PROXY` ; la classe d'un nom est fixée par client et une réponse mixte compte comme interne ; le plafond effectif est affiché dans `/admin/v1/status` ; L8-n remplace aussi les ports 443 et 80 du gabarit et vérifie le cookie de session sur la boucle locale ; la redirection bâtie sur `Host` est déplacée sur `network.public_base_url` ; `/v1/readyz` est 503 pendant une suspension ; erreurs `4XX` et `5XX` déclarées dans l'OpenAPI public ; le test du déclencheur d'I-51 est dans `tests/security/test_v1_l8a_perf.py` (la décision cite `tests/unit/test_perf.py`) ; bornes de surcharge : p95 des refus ≤ 500 ms, des servies ≤ 1 s ; seconde revue : le partage de plafond se reconnaît à la même `base_url`, les refus des sondes restent comptés ; bornes `timeout_seconds` et `retry_deadline_seconds` dans ]0, 600], `max_retries` 0 à 10, attentes entre essais 0 à 60 ; CSV, JSON-LD et la 302 du manifeste déclarés dans l'OpenAPI ; NAT64 `64:ff9b:1::/48` lu dans sa disposition /96 seulement ; l'analyse statique refuse aussi `requests`, `urllib3`, `aiohttp` et le module httpx passé comme valeur ; la résolution tourne sur 16 fils au plus ; la console atteint un pod non prêt par `kubectl port-forward pod/...` ;
+  - `ci.yml` ne tourne que sur `main` et les PR : la CI de ce lot se vérifie sur la PR.
+
 ## Ordre proposé
 
 1. **L0-bis** : immédiat.
@@ -914,3 +1017,19 @@ Mandat du mainteneur : avancer jusqu'à la réalisation complète du plan, hors 
 5. Un arbitrage nouveau : un agent d'analyse (modèle Opus) tranche et l'ajoute à `decisions-v1.md`.
 6. Ce qui exige un humain (instances réelles fournies par des tiers, budget de signature, panel d'utilisateurs, audit externe) est marqué **BLOQUÉ (humain)** avec la raison, et la boucle passe au suivant.
 7. La boucle s'arrête quand toutes les cases sont cochées ou BLOQUÉ ; le bilan final est écrit ici.
+
+### Bilan final de la boucle (17 décembre 2026)
+
+Toutes les cases sont cochées, BLOQUÉ (humain) ou sans objet ; la boucle s'arrête.
+
+- **Lots fusionnés dans `main`** (commit de fusion, CI verte) : L0-bis (#37), L1 (#38), L2 (#39), L3 (#40), L4 (#41), L2-S (#42), L7 (#43), L6 (#44), L5 (#45), L8 (#46).
+- **Décisions** : D-1 à D-9 et I-1 à I-61 dans [decisions-v1.md](./decisions-v1.md), chacune tranchée par un agent d'analyse distinct ; chaque lot a eu sa revue indépendante, L8 deux, et chaque constat a été corrigé avec un test.
+- **Produit** : API publique normalisée et en lecture seule devant Elasticsearch, OpenSearch et Solr (direct) et devant le miroir SQLite FTS5 que Silene possède (Omeka S, OAI-PMH, Koha, AtoM, CollectiveAccess, SRU, fichiers) ; politique de publication et de requêtes ; assistant FR/EN ; exploitation (sauvegarde, retour arrière, tableau de bord) ; distribution serveur, OCI et bureau ; recette automatisée (performance, charge, TLS derrière nginx, OpenAPI, sorties réseau, audit des dépendances).
+- **Vérifications sur f17c671** (tête de L8) : `check.sh` sortie 0, pytest 3861 réussis et 184 sautés, couverture 90,57 % ; suite navigateur 209 réussis ; ES 8.15 et OS 2.19 réels 87 réussis chacun ; CI 49979483265, Qualification 49979483129 (8 jobs), Performance 49979483105, archive serveur, release et paquets de bureau verts.
+- **Verdict honnête** ([livraison-v1.md](./livraison-v1.md)) : la V1 n'est pas « terminée » au sens du §18 ; les livraisons restent des `1.0.0-rc.N` (D-5).
+- **Ce qui attend le mainteneur** (table « Ce qui reste bloqué sur un humain » de decisions-v1.md) :
+  - valider la spec V1 (`docs/specs/silene-v1.md`) et ses écarts consignés ;
+  - réviser I-45 (rôle en lecture seule de CollectiveAccess), sans quoi CA reste en C ;
+  - environnement `release`, règles de tags, protection de `main`, releases immuables, paquet GHCR public ; certificats SignPath et Apple ; confirmer Apache-2.0 ;
+  - L8-e à L8-i : panel d'utilisateurs, corpus réels, audit de sécurité externe, lecteurs d'écran, poste de référence ;
+  - profil PMB propre (TODO) ; un miroir de l'archive PMB seulement si le cache ne suffit pas (I-50).

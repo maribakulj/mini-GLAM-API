@@ -49,6 +49,7 @@ from app.dependencies import container
 from app.errors import AppError
 from app.i18n import EN, resolve_lang, translator
 from app.logging import get_logger
+from app.network.egress import AddressScope, scope_of
 from app.network.links import public_origin
 from app.user_errors import error_text
 
@@ -229,6 +230,7 @@ async def _connect_page(
     address: str = "",
     found: states.Found | None = None,
     error: AppError | None = None,
+    confirm_internal: bool = False,
 ) -> HTMLResponse:
     context = await _attempt("assistant_connect_state", _connect_context)
     if isinstance(context, AppError):
@@ -240,6 +242,7 @@ async def _connect_page(
         error=error,
         address=address,
         found=found,
+        confirm_internal=confirm_internal,
         **context,
     )
 
@@ -252,10 +255,13 @@ async def connect_page(request: Request) -> Response:
     return await _connect_page(request)
 
 
-def _detect(address: str) -> states.Found:
-    found = detect.find_source(address)
+def _detect(address: str, address_scope: AddressScope) -> states.Found | None:
+    """What answers at ``address``; ``None``: the operator is asked first (I-60)."""
+    if detect.needs_confirmation(address, address_scope):
+        return None
+    found = detect.find_source(address, address_scope=address_scope)
     if found.route == "koha":
-        found.flavour = detect.propose_flavour(found.address)
+        found.flavour = detect.propose_flavour(found.address, address_scope=address_scope)
     state = states.load()
     state.found = found
     states.save(state)
@@ -267,20 +273,32 @@ async def connect_detect(request: Request) -> Response:
     refused = await _checked(request)
     if refused is not None:
         return refused
-    address = (await _form(request)).get("address", "").strip()
-    found = await _attempt("assistant_detect", _detect, address)
+    data = await _form(request)
+    address = data.get("address", "").strip()
+    scope = scope_of(data.get("address_scope"))
+    found = await _attempt("assistant_detect", _detect, address, scope)
     if isinstance(found, AppError):
         # An invalid address may hold a password: it is not shown back.
         shown = "" if found.code == "invalid_parameter" else address
         return await _connect_page(request, address=shown, error=found)
+    if found is None:
+        # A qualified name leading to the internal network: asked once,
+        # before any request leaves (decision I-60).
+        logger.info("assistant_perimeter_question")
+        return await _connect_page(request, address=address, confirm_internal=True)
     logger.info("assistant_detected", route=found.route, detection_class=found.detection_class)
     return await _connect_page(request, address=found.address, found=found)
 
 
 def _connect(
-    address: str, route: str, acknowledged: bool, key_id: str | None, flavour: str | None
+    address: str,
+    route: str,
+    acknowledged: bool,
+    key_id: str | None,
+    flavour: str | None,
+    address_scope: AddressScope,
 ) -> int:
-    found = detect.find_source(address)
+    found = detect.find_source(address, address_scope=address_scope)
     detect.require_route(found, route)
     src = source.connect(found, acknowledged=acknowledged, key_id=key_id, flavour=flavour)
     state = states.load()
@@ -311,6 +329,7 @@ async def connect_source(request: Request) -> Response:
         acknowledged,
         get_ui_key_id(request),
         flavour,
+        scope_of(data.get("address_scope")),
     )
     if isinstance(result, AppError):
         kept = result.code == "acknowledgement_required" or (

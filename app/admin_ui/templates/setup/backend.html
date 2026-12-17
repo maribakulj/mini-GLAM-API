@@ -62,7 +62,7 @@
 
     <label>
       {{ t('expert.backend.url') }}
-      <input name="backend_url" value="{{ draft.backend.url }}" placeholder="https://elasticsearch.internal:9200" required />
+      <input id="backend-url" name="backend_url" value="{{ draft.backend.url }}" placeholder="https://elasticsearch.internal:9200" required />
       <p class="help">{{ t('expert.backend.url_help') }}</p>
       <p class="help">{{ t('expert.backend.url_solr') }}</p>
     </label>
@@ -106,6 +106,19 @@
       <button type="submit" name="action" value="test">{{ t('expert.backend.test') }}</button>
       <button type="submit" name="action" value="next">{{ t('expert.save_next') }}</button>
     </div>
+
+    {% if confirm_internal %}
+    <div class="panel" id="perimeter-question" role="group" aria-labelledby="perimeter-question-title">
+      <p id="perimeter-question-title" class="warning" role="status">{{ t('expert.backend.perimeter.question') }}</p>
+      <input type="hidden" name="pending_action" value="{{ pending_action }}" />
+      <div class="actions">
+        <button type="submit" name="action" value="confirm_internal">{{ t('expert.backend.perimeter.yes') }}</button>
+        <a href="#backend-url">{{ t('expert.backend.perimeter.no') }}</a>
+      </div>
+    </div>
+    {% elif draft.backend.address_scope == 'internal' %}
+    <p class="help" id="perimeter-confirmed">{{ t('expert.backend.perimeter.confirmed') }}</p>
+    {% endif %}
   </form>
 </div>
 

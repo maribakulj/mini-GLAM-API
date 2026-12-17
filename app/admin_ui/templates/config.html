@@ -36,6 +36,14 @@
   <label>{{ t('config.page_size_default') }} <input name="page_size_default" type="number" min="1" value="{{ profile.page_size_default }}" required /></label>
   <label>{{ t('config.page_size_max') }} <input name="page_size_max" type="number" min="1" value="{{ profile.page_size_max }}" required /></label>
   <label>{{ t('config.max_depth') }} <input name="max_depth" type="number" min="1" value="{{ profile.max_depth }}" required /></label>
+  {% if not cfg.mirror_mode %}
+  <fieldset id="config-advanced">
+    <legend>{{ t('config.advanced') }}</legend>
+    <p class="check"><input type="checkbox" id="config-address-scope" name="address_scope" value="internal"{% if cfg.backend.address_scope == 'internal' %} checked{% endif %} />
+      <label for="config-address-scope">{{ t('address_scope.label') }}</label></p>
+    <p class="help">{{ t('address_scope.help') }}</p>
+  </fieldset>
+  {% endif %}
   <button type="submit">{{ t('config.submit') }}</button>
 </form>
 {% endblock %}

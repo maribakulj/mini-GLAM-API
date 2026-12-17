@@ -398,6 +398,21 @@ def _m019_jobs_halt(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m020_import_sources_address_scope(conn: sqlite3.Connection) -> None:
+    """Decision I-60 (lot L8-p): the declared perimeter of each source.
+
+    ``auto``: the class of the source's host comes from its name;
+    ``internal``: the administrator confirmed that its qualified name leads
+    to the institution's network. Existing rows take ``auto`` (never
+    deployed: nothing to carry over).
+    """
+    existing = {row["name"] for row in conn.execute("PRAGMA table_info(import_sources)")}
+    if "address_scope" not in existing:
+        conn.execute(
+            "ALTER TABLE import_sources ADD COLUMN address_scope TEXT NOT NULL DEFAULT 'auto'"
+        )
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline", _m001_baseline),
     Migration(2, "ui_sessions_expires_at", _m002_ui_sessions_expires_at),
@@ -422,6 +437,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(17, "jobs_config_revision", _m017_jobs_config_revision),
     Migration(18, "assistant_state", _m018_assistant_state),
     Migration(19, "jobs_halt", _m019_jobs_halt),
+    Migration(20, "import_sources_address_scope", _m020_import_sources_address_scope),
 )
 
 

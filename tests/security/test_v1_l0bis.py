@@ -515,6 +515,24 @@ class _CountingAdapter(FakeAdapter):
         raise AssertionError("readyz must not read cluster-wide health")
 
 
+def test_readyz_is_not_ready_while_the_publication_is_suspended(
+    client: TestClient, admin_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Decision I-59, spec V1 OPS-05: readiness reflects the publication
+    # service, not only the backend. Found by the TLS proxy test (L8-n).
+    from app.public_api import routes as public_routes
+
+    # The backend answers: only the publication decides here.
+    monkeypatch.setattr(public_routes, "_backend_ready", lambda: True)
+    assert client.get("/v1/readyz").status_code == 200
+    assert client.post("/admin/v1/publication/suspend", headers=admin_headers).status_code == 200
+    suspended = client.get("/v1/readyz")
+    assert suspended.status_code == 503
+    assert suspended.json()["error"]["code"] == "not_ready"
+    assert suspended.headers["retry-after"]
+    assert "suspend" not in suspended.text
+
+
 def test_review_readyz_checks_the_index_and_caches(client: TestClient) -> None:
     adapter = _CountingAdapter()
     container.adapter = adapter

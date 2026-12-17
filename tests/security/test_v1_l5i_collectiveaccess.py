@@ -614,6 +614,9 @@ def test_the_api_declares_a_collectiveaccess_source(
         "source": src.id,
         "source_created_at": src.created_at,
         "public_codes": [1],
+        # Decision I-60 (lot L8-p): how a source is read carries its declared
+        # perimeter.
+        "address_scope": "auto",
     }
     assert "Reader-pass-1" not in json.dumps(pull_params(src))
     assert "Reader-pass-1" not in client.get("/admin/v1/imports", headers=admin_headers).text

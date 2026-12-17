@@ -8,6 +8,13 @@ backend:
   timeout_seconds: 15.0
   max_retries: 2
   retry_backoff_seconds: 0.2
+  # Load sent to the source in direct mode (decision I-53): calls at once
+  # per process (effective ceiling: workers x this value), and the circuit
+  # breaker. Refused in a mirror block.
+  max_concurrent_requests: 5
+  circuit_breaker:
+    failure_threshold: 5
+    open_seconds: 30
   # Authenticate to the search backend. Mode "none" (the default) means
   # no credentials. For ES 8+ with security enabled, pick one of:
   #   mode: basic         (username + password or password_env)

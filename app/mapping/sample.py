@@ -37,10 +37,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-import httpx
-
 from app.errors import AppError
 from app.importers import OAIPMH_KINDS
+from app.network.egress import Perimeter, SourceClient, source_client
 
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
@@ -49,9 +48,13 @@ MAX_PAGES = 50
 MAX_SECONDS = 120.0
 
 
-def default_client() -> httpx.Client:
-    """An anonymous client, as a synchronisation job uses (no redirects)."""
-    return httpx.Client(timeout=30.0, follow_redirects=False)
+def default_client(params: dict[str, Any]) -> SourceClient:
+    """An anonymous client, as a synchronisation job uses (no redirects).
+
+    Within the source's declared perimeter, which ``params`` carry (I-60).
+    """
+    perimeter = Perimeter.of(params.get("url"), str(params.get("address_scope") or "auto"))
+    return source_client(perimeter=perimeter, timeout=30.0)
 
 
 @dataclass(frozen=True)
@@ -72,7 +75,7 @@ def _unavailable(kind: str) -> AppError:
 
 
 def _oai(
-    client: httpx.Client,
+    client: SourceClient,
     params: dict[str, Any],
     limit: int,
     sleep: Callable[[float], None],
@@ -106,7 +109,7 @@ def _oai(
 
 
 def _collectiveaccess(
-    client: httpx.Client,
+    client: SourceClient,
     params: dict[str, Any],
     limit: int,
     sleep: Callable[[float], None],
@@ -140,7 +143,7 @@ def _collectiveaccess(
 
 
 def _atom(
-    client: httpx.Client,
+    client: SourceClient,
     params: dict[str, Any],
     limit: int,
     sleep: Callable[[float], None],
@@ -175,7 +178,7 @@ def _atom(
 
 
 def _koha(
-    client: httpx.Client,
+    client: SourceClient,
     params: dict[str, Any],
     limit: int,
     sleep: Callable[[float], None],
@@ -218,7 +221,7 @@ def _koha(
 
 
 def _omeka(
-    client: httpx.Client,
+    client: SourceClient,
     params: dict[str, Any],
     limit: int,
     sleep: Callable[[float], None],
@@ -242,7 +245,7 @@ def _omeka(
 
 
 def _sru(
-    client: httpx.Client,
+    client: SourceClient,
     params: dict[str, Any],
     limit: int,
     sleep: Callable[[float], None],
@@ -294,7 +297,7 @@ def sample_source(
     params: dict[str, Any],
     limit: int = DEFAULT_LIMIT,
     *,
-    client_factory: Callable[[], httpx.Client] | None = None,
+    client_factory: Callable[[], SourceClient] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> Sample:
@@ -324,7 +327,7 @@ def sample_source(
         raise _unavailable(kind)
     if not params.get("url"):
         raise _unavailable(kind)
-    factory = client_factory or default_client
+    factory = client_factory or (lambda: default_client(params))
     deadline = clock() + MAX_SECONDS
     with factory() as client:
         return Sample(kind, reader(client, params, limit, sleep, deadline, clock))

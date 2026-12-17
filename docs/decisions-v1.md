@@ -66,6 +66,17 @@ réviser. La [spécification V1](./specs/silene-v1.md) reste une proposition
 | I-48 | Deux tentatives de harnais pour Koha aussi (KTD, puis KTD corrigé ou `koha-common` à la version exacte) ; OAI générique certifié par tout dépôt OAI réel de la CI | L5-b, L5-c, L5-f, L5-h | Instance Koha après deux échecs |
 | I-49 | Images tierces par digest, trois tentatives, `docker login` seulement si un jeton existe ; limite de tirage ≠ échec de harnais | L5-b, L5-f, L5-h | Jeton Docker Hub en lecture seule, si la limite est constatée |
 | I-50 | Archive PMB épinglée gardée dans le cache de GitHub, clé = son SHA-256, vérifiée par `pmb.sh` comme un téléchargement ; reprises actuelles inchangées ; sortie 75 reste rouge | L5-j0 | — (miroir seulement si le cache froid bute encore sur la forge, voir « Réviser si ») |
+| I-51 | Porte de performance des PR gardée (P-1), élargie à toute PR vers `main` qui touche autre chose que la documentation ; nuit à 250 000 notices inchangée | L8-o | — |
+| I-52 | Budgets mémoire (¼ de 8 Gio) et magasin (⅓ de 10 Gio) confirmés (P-2) comme budgets dérivés, pas comme chiffres de la spec ; règle « trois fois le magasin » documentée | L8-o | Validation avec les cibles du poste de référence (L8-i) |
+| I-53 | Vers la source (P-3) : plafond de concurrence (5 par défaut), disjoncteur simple, aucune nouvelle tentative après un délai de lecture dépassé, budget global plafond réel | L8-l | — |
+| I-54 | Montée de version tout de suite : starlette 1.3.1, anyio 4.14.2, idna 3.15, certifi 2026.10.18 ; `pre-commit` sort de `dev` vers l'extra non verrouillé `hooks` | L8-k | — |
+| I-55 | `pip-audit` bloquant sur les deux verrous : PR, `main`, nuit et release ; une exception n'existe que par une décision datée | L8-k | — |
+| I-56 | p95 à froid (10 à 20 s sur runner, cache vidé) accepté sans cible, rapporté et documenté comme limite | L8-o | Mesure à froid sur le poste de référence (L8-i) |
+| I-57 | OpenAPI validé par `openapi-spec-validator` (dev, Python 3.11 et plus) ; réponses réelles validées contre leurs schémas | L8-o | — |
+| I-58 | Garde de destination à chaque connexion sortante vers une source (TST-10, SEC-11) ; certificat invalide testé | L8-m | — |
+| I-59 | TLS réel derrière nginx en CI, avec le gabarit que Silene génère (TST-20) | L8-n | — |
+| I-60 | Périmètre de sortie déclaré, plus appris : classe attendue tirée du nom (adresse littérale, `localhost`, nom sans point, `.local`, `.internal`, `.home.arpa` : interne) ou de `address_scope: internal` confirmé par l'administrateur, gardé dans la révision ou la fiche de source ; tout écart refusé dans les deux sens (précise I-58) | L8-p | — |
+| I-61 | Part de chaque appelant public : 2 appels en cours au plus par sujet (`rate_limit.public_max_inflight`, IPv6 par /64), 429 `concurrency_exceeded` ; un délai de lecture dépassé n'ouvre le disjoncteur que si la série vient d'au moins deux sujets ou contient un échec franc ; opérateurs flous, de proximité et de troncature retirés d'Elasticsearch et OpenSearch (précise I-53) | L8-q | — |
 
 ---
 
@@ -3751,6 +3762,1110 @@ cache froid (nouvel épinglage, éviction) pendant une coupure de la forge.
 cache froid (un miroir devient nécessaire, au mainteneur), ou si
 l'éditeur retire l'archive de la forge.
 
+### Arbitrages de clôture de L8 (I-51 à I-59)
+
+Arbitrage : agent d'analyse mandaté, 16 décembre 2026, sur les
+propositions et écarts ouverts du « Bilan L8 » du
+[plan](./plan-v1.md) (P-1 à P-3, avis de dépendances, p95 à froid,
+OpenAPI, TST-10, TST-20). Aucun ne demande d'humain : la boucle les
+applique en sous-lots L8-k à L8-o, dans cet ordre (sécurité d'abord) :
+
+| Sous-lot | Décisions | Contenu |
+|---|---|---|
+| L8-k | I-54, I-55 | Verrous montés, `pre-commit` hors de `dev`, `pip-audit` en CI |
+| L8-l | I-53 | Plafond de concurrence, disjoncteur, nouvelles tentatives, budget |
+| L8-m | I-58 | Garde de destination, certificat invalide |
+| L8-n | I-59 | TLS réel derrière nginx |
+| L8-o | I-51, I-52, I-56, I-57 | Porte de performance, guides (limites), OpenAPI |
+
+Chaque sous-lot suit le protocole de la boucle (test d'abord, ruff,
+format, mypy, pytest ; suite sur moteurs réels pour L8-k et L8-l, qui
+touchent le chemin HTTP des adaptateurs ; suite navigateur pour L8-k,
+qui change starlette). Le dossier de livraison est mis à jour à la fin.
+
+### I-51 — Porte de performance sur les PR (L8-a, L8-o ; P-1 ; précise I-14)
+
+**Question.** L8-a a ajouté au job de nuit d'I-14 un job `gate` dans
+`perf.yml` : 50 000 notices, 120 s, `--enforce`, sur les seules PR dont
+les chemins touchent la lecture du magasin. Le garder, changer sa
+portée, ou le retirer ?
+
+**Analyse.**
+- I-14 exclut des PR la mesure de référence (250 000 notices, 10 min) ;
+  la porte est une autre mesure, réduite. Elle ne contredit pas I-14.
+- Marge : en local, p95 à chaud 28 ms (simple) et 50 ms (facettes) pour
+  des cibles de 500 ms et 1 s ; mémoire 111 Mo pour un budget de 2 Gio.
+  Un facteur 10 à 20 : le bruit d'un runner partagé ne la rend pas
+  rouge, une régression d'ordre de grandeur (comme le `bm25` corrélé de
+  L3-f, p95 > 27 s) si.
+- La liste de chemins est tenue à la main et incomplète : le chemin de
+  lecture importe aussi `app/sync/projection.py`, `app/sync/task.py`
+  (`index_spec`), `app/adapters/base.py`, `app/config/`,
+  `app/connectors/`, `app/schemas/`, `app/storage/` ; le banc installe
+  depuis `requirements-dev.txt` (`lock-constraints.sh`), absent de la
+  liste. Une PR qui ralentit la lecture par un de ces modules passe sans
+  mesure, en silence : c'est le repli silencieux qu'AGENTS.md proscrit.
+- Coût : un runner, moins de 10 min, en parallèle de la CI existante.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder tel quel | Trous de couverture silencieux, liste à entretenir |
+| **(b) Garder, sur toute PR vers `main` sauf documentation seule** | Plus de trou ; quelques minutes de runner de plus par PR |
+| (c) Liste calculée par un test (clôture des imports) | Juste, mais `app.public_api` importe presque tout : revient à (b), en plus complexe |
+| (d) Retirer, nuit seule | Régression vue après fusion seulement |
+
+**Retenu : (b).**
+- `perf.yml`, déclencheur `pull_request` : `paths` remplacé par
+  `paths-ignore` : `docs/**`, `**/*.md`, `LICENSE`. Le reste du job
+  `gate` est inchangé (échelle, `--enforce`, surcharge, étiquette).
+- Le job `nightly` reste hors PR (I-14).
+- Test (dans `tests/unit/test_perf.py`) : le déclencheur `pull_request`
+  n'a pas de `paths`, et `paths-ignore` ne contient que des chemins de
+  documentation.
+
+**Raisons.** Une porte qui saute en silence ne prouve rien ; la marge
+mesurée la rend sûre à lancer souvent.
+
+**Conséquences.** `perf.yml`, son en-tête ; plan (Bilan L8, P-1 tranchée).
+
+**Réviser si** la porte échoue deux fois sans régression réelle (bruit
+du runner) : ramener l'échelle ou la durée, jamais relâcher les cibles.
+
+### I-52 — Budgets mémoire et magasin (L8-a, L8-o ; P-2)
+
+**Question.** `app/perf/bench.py` fixe la mémoire de pointe du serveur
+à ¼ des 8 Gio du poste de référence (2 Gio) et la taille du magasin à
+⅓ des 10 Gio libres (3,33 Gio). Ces budgets sont-ils justes au regard
+de la spec ?
+
+**Analyse.**
+- La spec (§15.1) ne chiffre ni mémoire ni disque : elle demande un
+  « rapport cache chaud/froid et mémoire » et décrit le poste (8 Gio,
+  10 Gio libres). Les budgets sont donc dérivés, pas lus ; ils ont le
+  statut des cibles du §15.1, « propositions de recette à valider avec
+  le mainteneur ».
+- Magasin : un seul fichier `mirror.sqlite3` ; une synchronisation
+  complète construit la génération nouvelle à côté de l'active, dans le
+  même fichier (`app/store/mirror.py`), puis purge l'ancienne : le
+  fichier double. Une sauvegarde en fait une copie de plus. Trois fois
+  la taille au repos est le bon multiplicateur ; le banc mesure bien la
+  taille au repos d'une génération.
+- Mémoire : ¼ laisse au système, au navigateur de l'interface et à une
+  source locale (Omeka S, Koha sur le même poste) le reste. La mesure
+  porte sur le processus serveur (`VmHWM`), pas sur le lanceur de
+  bureau : c'est le bon périmètre pour un budget de Silene.
+- Mesures de nuit (run 49810860971, 250 000 notices) : 234 Mio, soit
+  11 % du budget ; magasin 755 Mo, 22 %. Ni trop serrés (faux rouge), ni
+  inatteignables.
+- La porte des PR (50 000 notices) garde les budgets absolus : elle ne
+  les prouve pas à l'échelle, la nuit le fait. Extrapoler la taille par
+  règle de trois serait une approximation de plus ; inutile.
+- Les guides ne disent nulle part qu'il faut trois fois la taille du
+  magasin sur le disque (vérifié : `docs/guide/*/operations.md`,
+  `quickstart.md`) : la limite existe sans être documentée (C6).
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| **(a) Confirmer les deux budgets, déclarés dérivés, et documenter la règle de place** | Rien à recoder ; la règle devient visible |
+| (b) Les resserrer près des mesures | Détecte des régressions, mais fixe un chiffre que la spec ne demande pas |
+| (c) Les retirer du verdict | Plus de garde sur un poste à 8 Gio |
+
+**Retenu : (a).**
+- Constantes inchangées. Le commentaire de `bench.py` et le rapport
+  disent « budget dérivé du poste de référence, à valider avec les
+  cibles (L8-i) ».
+- Guides FR et EN (`operations.md`, section des limites ; `quickstart.md`,
+  prérequis) : prévoir sur le disque de `SILENE_HOME` trois fois la
+  taille du magasin (génération reconstruite à côté de l'active, plus
+  une sauvegarde) ; ordre de grandeur mesuré : 755 Mo pour 250 000
+  notices synthétiques.
+
+**Raisons.** Les deux budgets découlent de l'environnement que la spec
+décrit, avec un multiplicateur que le code justifie ; les resserrer
+inventerait une exigence.
+
+**Conséquences.** `app/perf/bench.py` (commentaire, libellé du
+rapport), guides FR/EN (le test de structure de L8-c reste vert : même
+titres dans les deux langues), plan (P-2 tranchée).
+
+**Réviser si** le mainteneur change le poste de référence (L8-i) ; si
+la reconstruction passe dans un fichier séparé ou si les sauvegardes
+sont compressées ou chiffrées (le multiplicateur change) ; si une
+mesure sur le poste de référence dépasse la moitié d'un budget.
+
+### I-53 — Charge vers la source : plafond de concurrence et disjoncteur (L8-l ; P-3 ; SEC-13)
+
+**Question.** Aucun plafond de concurrence ni disjoncteur n'existe vers
+la source en mode direct. « Pas plus de recherches à la source que
+d'appelants » (L8-b) n'est vrai que pour une source qui abandonne une
+recherche quand Silene ferme la connexion : Elasticsearch et OpenSearch
+le font, Solr peut-être pas. Faut-il les construire en V1, ou documenter
+la limite avec un TODO ?
+
+**Analyse.**
+- La spec en fait une exigence, pas une option : SEC-13 (« exigence
+  obligatoire ») nomme « concurrence, budget global, circuit breaker et
+  retries bornés » ; §9.2 donne en exemple « 5 requêtes concurrentes
+  vers la source, timeout 5 s et budget global 10 s » ; §15.1 « Charge
+  source » : « jamais au-delà des plafonds configurés de concurrence ».
+  Sans plafond, cette ligne est invérifiable : il n'y a rien à ne pas
+  dépasser. SPECS §30.1 recommande aussi un disjoncteur simple.
+- AGENTS.md : « backend safety » d'abord ; l'actif protégé est la
+  disponibilité du catalogue de l'institution (§9.1).
+- Le code (`app/adapters/http_engine.py`) borne les tentatives
+  (`max_retries`) et leur durée (`retry_deadline_seconds`), mais :
+  1. rien ne borne les appels simultanés, sinon le pool de fils d'anyio
+     (40) et le pool de `httpx` (100) ;
+  2. un délai de lecture dépassé est retenté (`httpx.TimeoutException`
+     est « transitoire ») : contre une source qui n'abandonne pas, chaque
+     appelant laisse jusqu'à `max_retries + 1` recherches en cours ;
+  3. la limite de durée n'est vérifiée qu'entre deux tentatives : une
+     tentative commencée juste avant l'échéance dure encore
+     `timeout_seconds` (pire cas 30 + 15 s par défaut) ;
+  4. une source en panne reçoit, de chaque appelant, toutes ses
+     tentatives, sans pause.
+- Le quota public borne le débit, pas la concurrence (tout le quota
+  d'une fenêtre peut arriver dans la même seconde), et rien ne borne les
+  clés partenaires ni l'administration.
+- Seul le mode direct (Elasticsearch, OpenSearch, Solr, tous par
+  `HttpEngineAdapter`) est concerné. Le moissonnage du miroir lit chaque
+  source par un seul job à la fois (`409 source_busy`), page après page,
+  avec des reprises bornées (`app/sync/harvest.py`) ; les sondes de
+  l'assistant ont le budget de CON-03 (4 simultanées).
+- Une limite de temps côté moteur (`timeAllowed` de Solr, `timeout`
+  d'Elasticsearch) renvoie des résultats partiels avec un drapeau :
+  le contrat (total exact) obligerait à les traiter en erreur, et la
+  limite reste indicative côté moteur. Le disjoncteur et l'absence de
+  nouvelle tentative suffisent à borner le travail abandonné.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Documenter la limite, TODO après V1 | SEC-13 et « Charge source » non remplies ; une V1 qui peut saturer le catalogue qu'elle protège |
+| (b) Plafond de concurrence seul | Borne Silene, pas la source qui n'abandonne pas : chaque délai dépassé libère une place pendant que la recherche continue |
+| **(c) Plafond, disjoncteur simple, pas de nouvelle tentative après un délai de lecture, budget global plafond réel** | Travail en cours à la source borné, même sans abandon ; échec explicite 503 |
+| (d) (c) plus limite de temps côté moteur | Résultats partiels à rejeter ; requêtes changées pour un gain marginal |
+
+**Retenu : (c).**
+- **Configuration** (`BackendConfig`, mode expert ; un bloc `mirror`
+  refuse une valeur autre que la valeur par défaut, comme `url` et
+  `index`, I-15) :
+  - `max_concurrent_requests: int = 5` (1 à 50) ;
+  - `circuit_breaker.failure_threshold: int = 5` (1 à 100) ;
+  - `circuit_breaker.open_seconds: float = 30` (1 à 600).
+  `timeout_seconds` (15) et `retry_deadline_seconds` (30) gardent leurs
+  valeurs : la spec donne 5 s et 10 s en exemple « à ajuster aux tests
+  de capacité » ; les changer est hors de cette décision.
+- **Plafond.** Un sémaphore par adaptateur (donc par source et par
+  révision active) dans `HttpEngineAdapter._request`, tenu pendant tout
+  l'appel, tentatives et attentes comprises. Une place s'attend au plus
+  1 s (constante), puis l'appel échoue sans toucher la source :
+  `ConnectorError` de genre nouveau `saturated`, 503
+  `backend_saturated` avec `Retry-After: 1`. Toutes les lectures
+  passent par là : recherche, notice, facettes, OAI direct, `readyz`,
+  aperçu de l'administration. Un aperçu qui lit le serveur de la source
+  servie attend une place parmi celles de l'adaptateur servi ; la sonde
+  d'un candidat sur un autre serveur garde son propre plafond (précisé
+  par la seconde revue de L8, constat F3).
+- **Disjoncteur** (même adaptateur ; fermé, ouvert, mi-ouvert) :
+  - compte les échecs consécutifs de genre `unavailable` (transport,
+    délai, 5xx et 429 après tentatives) ; ni les 4xx
+    (`backend_rejected_request`), ni les refus `saturated` ;
+  - au seuil, il s'ouvre : chaque appel échoue aussitôt en 503
+    `backend_unavailable`, `Retry-After` = secondes d'ouverture
+    restantes (arrondies au-dessus), sans requête à la source ;
+    `/v1/readyz` répond non prêt sans appeler la source ;
+  - après `open_seconds`, un seul appel d'essai passe (les autres sont
+    refusés comme ouvert) : réussi, il referme et remet le compte à
+    zéro ; échoué, il rouvre ;
+  - l'échec est compté avant que la place du plafond soit rendue.
+- **Nouvelles tentatives.** `httpx.ReadTimeout` et `httpx.WriteTimeout`
+  ne sont plus retentés (la requête a pu atteindre la source, qui peut
+  continuer) ; restent retentés : `ConnectTimeout`, `ConnectError`,
+  `PoolTimeout`, `RemoteProtocolError`, `ReadError`, et les réponses 429
+  et 5xx transitoires.
+- **Budget global.** Chaque tentative reçoit le délai
+  `min(timeout_seconds, temps restant de retry_deadline_seconds)` ;
+  aucune ne commence le budget épuisé. Pire cas d'un appel :
+  `retry_deadline_seconds` plus 1 s d'attente de place. *Revu (seconde
+  revue de L8, F11)* : la borne vaut pour chaque attente d'une tentative
+  (place dans le pool, résolution du nom et connexion, toutes ses
+  adresses ensemble, envoi, chaque lecture), coupée à ce qui reste du
+  budget à son début ; les attentes s'additionnent, et une source qui
+  envoie lentement mais sans s'arrêter peut faire durer un appel
+  au-delà du budget. La résolution (`getaddrinfo`) est bornée par le
+  délai de connexion.
+- **Plusieurs workers.** Plafond par processus : le plafond effectif
+  vers la source est `workers × max_concurrent_requests`. Il est écrit
+  au journal au démarrage et affiché à côté du réglage (« valeur
+  effective », §9.2) ; README et INSTALL le disent.
+- **Observabilité** (SEC-13, « coût source observable ») : jauges
+  `silene_backend_inflight` et `silene_backend_circuit_open` (0 ou 1),
+  publiées par le seul adaptateur servi, jamais par une sonde de la
+  console (seconde revue de L8, F3) ; compteur
+  `silene_backend_refusals_total{reason="saturated"|"circuit_open"}`.
+- **Erreurs.** `backend_saturated` entre dans le catalogue de la
+  console et dans les deux catalogues des guides (test de L8-c).
+- **Tests** (`tests/security/test_v1_l8l_source_load.py`, vrai uvicorn
+  et moteur de substitution de L8-b, auquel on ajoute un mode qui
+  n'abandonne pas, à la manière de Solr) :
+  1. 16 clients, moteur lent qui abandonne : jamais plus de
+     `max_concurrent_requests` recherches ouvertes à la source ; les
+     appels en trop reçoivent 503 `backend_saturated` avec
+     `Retry-After` et n'atteignent pas la source ;
+  2. moteur qui n'abandonne pas et plus lent que le délai : jamais plus
+     de `max_concurrent_requests + failure_threshold` recherches
+     ouvertes à la source ; puis aucune requête pendant
+     `open_seconds` ; puis un seul essai ; un essai réussi referme ;
+  3. un délai de lecture dépassé donne une seule tentative (le test
+     `test_a_source_slower_than_the_timeout_gives_a_bounded_503` de
+     L8-b passe à `len(attempts) == 1`) ; une connexion refusée est
+     retentée ;
+  4. une réponse 4xx ne compte pas pour le disjoncteur ;
+  5. durée d'un appel au plus `retry_deadline_seconds + 1` s ;
+  6. configuration : bornes, refus dans un bloc `mirror` ;
+  plus des tests unitaires de l'automate du disjoncteur à horloge
+  simulée. Suite sur moteurs réels (ES 8.15, OS 2.19, Solr 9.11 et
+  10.1) : l'adaptateur change.
+
+**Raisons.** SEC-13 est obligatoire et « Charge source » n'est
+vérifiable qu'avec un plafond configuré. Le plafond seul ne protège pas
+une source qui n'abandonne pas ; le disjoncteur et l'arrêt des
+nouvelles tentatives après un délai bornent le travail abandonné sans
+toucher aux requêtes envoyées.
+
+**Conséquences.** `app/adapters/http_engine.py`, `app/config/models.py`,
+`app/connectors/errors.py` (genre `saturated`), `app/metrics/`,
+`app/publication/widening.py` (les trois champs sont neutres : ils ne
+publient rien), catalogue d'erreurs, README (table de configuration),
+INSTALL (plusieurs workers), guides FR/EN (limites, dépannage),
+CHANGELOG, `app/TODO.md`, dossier (ligne « Charge source », SEC-13).
+Un appel de l'administration partage le plafond de la source : sous
+charge publique, un aperçu peut recevoir `backend_saturated` ; le quota
+public reste la première barrière. Une nouvelle révision crée un
+adaptateur neuf : le disjoncteur repart fermé.
+
+**Réviser si** les mesures du poste de référence (L8-i) montrent des
+refus `backend_saturated` sous la charge de recette (5 req/s) : relever
+la valeur par défaut, pas retirer le plafond ; ou si un moteur réel de
+la CI ne libère pas sa recherche à la déconnexion au point de dépasser
+la borne du test 2.
+
+### I-54 — Avis de sécurité des dépendances verrouillées : montée de version (L8-k)
+
+**Question.** `pip-audit` signale neuf avis sur les versions
+verrouillées : starlette 1.0.0 (cinq, corrigés en 1.3.1), anyio 4.13.0
+(deux), idna 3.13 et certifi 2026.4.22. La PR Dependabot n° 34 ne couvre
+que starlette et idna. L8 a laissé la montée au mainteneur. La boucle
+la fait-elle ?
+
+**Analyse.**
+- Rien ici n'exige un humain : ni coût, ni compte, ni décision de
+  contrat. Monter des dépendances épinglées vers des versions corrigées
+  est un travail de boucle, prouvé par la CI.
+- Vérifié le 16 décembre 2026 dans un environnement jetable (Python
+  3.11, pip-tools, `pip-audit` 2.10.1, base PyPI ; même résultat avec
+  OSV) :
+  - les neuf avis sont confirmés sur `requirements.txt` :
+    PYSEC-2026-161, -2280, -2281, -248, -249 (starlette),
+    PYSEC-2026-4024 et -4025 (anyio), PYSEC-2026-215 (idna),
+    PYSEC-2026-4320 (certifi) ;
+  - `pip-compile --upgrade-package` sur les quatre ne change que ces
+    quatre lignes de `requirements.txt` ; fastapi 0.136.1 accepte
+    starlette 1.3.1 (`starlette>=0.46.0`) ; `pip check` propre ;
+  - avec ces versions, `pytest` hors navigateur, moteurs réels et
+    qualification : 3365 réussis, 4 sautés ; `pip-audit` : aucun avis
+    sur `requirements.txt` ;
+  - `requirements-dev.txt` porte en plus 55 avis sur deux paquets que
+    seul `pre-commit` amène : `virtualenv` 21.2.4 (19 avis ; sans avis à
+    partir de 21.14.13) et `filelock` 3.29.0 (36 avis ; sans avis à
+    partir de 4.3.0). Or `filelock` 4.3.0 exige
+    Python 3.11 : le verrou, compilé en 3.11, ferait échouer
+    l'installation du job de tests 3.10 (`lock-constraints.sh`).
+    `pre-commit` ne sert pas en CI (aucun workflow ne l'appelle) ; seul
+    `CONTRIBUTING.md` le cite, pour le poste du développeur.
+- starlette 1.3.1 émet un `StarletteDeprecationWarning` (le
+  `TestClient` sur `httpx` est déprécié au profit de `httpx2`) :
+  avertissement de test seulement, sans effet sur l'application.
+- Corriger tout de suite plutôt qu'attendre la PR n° 34 : elle laisse
+  anyio (4.14.1) et certifi (2026.6.17) sous les versions corrigées.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Laisser au mainteneur | C7 reste ouverte sur un point que la boucle sait fermer |
+| (b) Fusionner la PR n° 34 | Deux avis d'anyio et celui de certifi restent ouverts |
+| **(c) La boucle monte les quatre paquets aux plus petites versions corrigées ; `pre-commit` sort de `dev`** | Verrous sans avis, 3.10 compris ; preuve par la CI complète |
+| (d) Monter tout aux dernières versions | Changement plus large que le besoin ; Dependabot s'en charge ensuite |
+
+**Retenu : (c).**
+- **Versions exactes** (plus petites versions corrigées, vérifiées) :
+  starlette 1.0.0 → **1.3.1** ; anyio 4.13.0 → **4.14.2** ; idna 3.13
+  → **3.15** ; certifi 2026.4.22 → **2026.10.18**.
+- **`pyproject.toml`** : `pre-commit>=3.8.0` quitte `dev` pour un extra
+  `hooks` (non verrouillé, comme `otel`, `redis`, `desktop`) ;
+  `scripts/setup.sh` (cible `make setup`) installe `.[dev,hooks]` ;
+  `CONTRIBUTING.md` le dit. Sortent ainsi du verrou de
+  développement : cfgv, distlib, identify, nodeenv, pre-commit,
+  python-discovery, virtualenv.
+- **Verrous**, avec Python 3.11 et pip-tools (en-tête inchangé) :
+  ```
+  pip-compile --generate-hashes --strip-extras --output-file=requirements.txt pyproject.toml \
+    --upgrade-package starlette==1.3.1 --upgrade-package anyio==4.14.2 \
+    --upgrade-package idna==3.15 --upgrade-package certifi==2026.10.18
+  pip-compile --extra=dev --generate-hashes --strip-extras --output-file=requirements-dev.txt pyproject.toml \
+    --upgrade-package starlette==1.3.1 --upgrade-package anyio==4.14.2 \
+    --upgrade-package idna==3.15 --upgrade-package certifi==2026.10.18 \
+    --upgrade-package filelock==4.3.0
+  ```
+  Le verrou de développement est régénéré une fois, après l'ajout des
+  dépendances d'I-55 et d'I-57 ; `filelock` y revient par `pip-audit`
+  (`cachecontrol`), à 4.3.0, seulement en Python 3.11 et plus (marqueur
+  d'I-55). Résultat vérifié : aucun avis sur les deux verrous ; la
+  résolution Python 3.10 du verrou (sans les paquets à marqueur)
+  aboutit.
+- **Preuve** : ruff, format, mypy, pytest 3.10 à 3.13, suite
+  navigateur (formulaires et `Host` touchés par les correctifs de
+  starlette), suite sur moteurs réels (chemin HTTP), docker-e2e,
+  `check-lockfiles.sh`. Le Dockerfile et l'archive serveur installent
+  `requirements.txt` par empreinte : rien d'autre à changer.
+- La PR Dependabot n° 34 devient caduque ; Dependabot la ferme ou la
+  rebase de lui-même. Les montées suivantes restent à Dependabot, sous
+  la porte d'I-55.
+
+**Raisons.** Les correctifs existent, s'installent avec la version de
+FastAPI en place et passent la suite : les garder ouverts laisserait C7
+en défaut sans raison. Sortir `pre-commit` du verrou retire 55 avis
+qu'aucun job ne justifie et que Python 3.10 ne peut pas corriger.
+
+**Conséquences.** `pyproject.toml`, `requirements.txt`,
+`requirements-dev.txt`, `scripts/setup.sh`, `CONTRIBUTING.md`, CHANGELOG, dossier de
+livraison (section « Vulnérabilités connues des dépendances » : avis
+corrigés, versions ; C7 reste « non prouvé » tant que l'audit externe,
+L8-g, manque).
+
+**Réviser si** un correctif de starlette casse le contrat
+(`tests/snapshots/openapi_paths.json`) ou la suite navigateur : épingler
+la plus haute version qui passe et consigner l'avis restant par une
+exception d'I-55 ; ou si l'avertissement `httpx2` devient une erreur
+dans une version suivante.
+
+### I-55 — Analyse des avis de dépendances en CI (L8-k)
+
+**Question.** Aucun job ne vérifie les avis publiés sur les
+dépendances verrouillées. Faut-il une étape `pip-audit`, et avec quelle
+politique d'échec ?
+
+**Analyse.**
+- §18 : « pas de vulnérabilité critique/élevée non traitée affectant la
+  promesse de sécurité ». Sans analyse en CI, C7 ne se prouve qu'à la
+  main, une fois.
+- Les gravités publiées sont souvent absentes ou tardives ; un filtre
+  par gravité ferait passer un avis non noté. Le verrou d'exécution est
+  petit (une trentaine de paquets) : tout avis y est traitable.
+- Un avis publié rend la CI rouge sans changement du dépôt ; c'est le
+  but, mais il faut un chemin quand aucun correctif n'existe.
+- `pip-audit` amène `filelock` (≥ 4.3.0 sans avis, Python 3.11 et plus)
+  : l'ajouter à `dev` sans marqueur casserait le job 3.10.
+- `ci.yml` ne tourne que sur PR et `main`, mais `release.yml` l'appelle
+  (`workflow_call`) et en fait une porte (`gates`) : un job dans
+  `ci.yml` garde aussi la release. Pour la nuit, un workflow appelable
+  séparé évite de relancer toute la CI.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Pas d'analyse, Dependabot seul | Dependabot n'empêche aucune fusion ni release |
+| (b) Analyse informative (`continue-on-error`) | Vert malgré un avis : repli silencieux |
+| (c) Bloquant sur gravité haute ou critique seulement | Un avis sans gravité publiée passe |
+| **(d) Bloquant sur tout avis, deux verrous, exception par décision seulement** | C7 vérifiée à chaque PR et release ; un chemin explicite sans correctif |
+
+**Retenu : (d).**
+- **Outil.** `pip-audit>=2.10.1; python_version >= '3.11'` dans `dev`
+  (verrou : 2.10.1). Sur 3.10 il n'est pas installé ; le job d'analyse
+  tourne en 3.12.
+- **Workflow** `.github/workflows/audit.yml` : `workflow_call`,
+  `schedule` (une fois par nuit, minute non ronde), `workflow_dispatch` ;
+  permissions `contents: read` ; actions épinglées par SHA. Un job
+  « Dependency advisories » : installation par `lock-constraints.sh`
+  comme les autres jobs, puis
+  ```
+  pip-audit --strict --disable-pip --no-deps --progress-spinner off -r requirements.txt
+  pip-audit --strict --disable-pip --no-deps --progress-spinner off -r requirements-dev.txt
+  ```
+  sans `continue-on-error`. `ci.yml` l'appelle par un job `audit`
+  (`uses: ./.github/workflows/audit.yml`) : PR, `main` et, par
+  `release.yml`, chaque release.
+- **Exceptions.** Seulement par `--ignore-vuln <ID>` dans `audit.yml`,
+  et seulement si l'avis n'a pas de version corrigée installable ; chaque
+  identifiant ignoré est cité par une décision de ce fichier avec sa
+  raison et une date de réexamen d'au plus 30 jours. La boucle ne
+  l'ajoute pas d'elle-même : un arbitrage le tranche (protocole, point 5).
+- **Test** (`tests/security/test_v1_l8k_audit.py`) : `audit.yml` lance
+  les deux commandes avec `--strict`, sans `continue-on-error` ;
+  `ci.yml` l'appelle ; chaque `--ignore-vuln` est cité dans
+  `docs/decisions-v1.md`.
+- Dependabot reste en place pour proposer les montées.
+
+**Raisons.** La promesse de sécurité ne vaut que si une release ne peut
+pas partir avec un avis connu ; un échec explicite vaut mieux qu'un vert
+trompeur.
+
+**Conséquences.** `audit.yml`, `ci.yml`, `pyproject.toml`, verrou de
+développement (I-54), README et SECURITY.md (politique), CHANGELOG,
+dossier (C7 : « analyse des dépendances en CI » retiré de ce qui manque).
+Une PR sans rapport peut devenir rouge le jour où un avis paraît : la
+boucle monte alors le paquet (comme I-54) avant de poursuivre.
+
+**Réviser si** les avis sur le verrou de développement bloquent la
+boucle plus d'une fois par mois sans correctif disponible : passer ce
+verrou en informatif sur les PR, bloquant la nuit et en release.
+
+### I-56 — p95 à froid sur 250 000 notices (L8-a, L8-o)
+
+**Question.** Cache système vidé, les 50 premières requêtes du job de
+nuit ont un p95 de 9,9 s (simple) et 20,6 s (facettes). Faut-il agir,
+ou accepter ?
+
+**Analyse.**
+- La cible du §15.1 porte sur le régime établi : « p95 ≤ 500 ms […] à
+  5 requêtes/s sur 10 min » ; pour le froid, la spec demande un
+  rapport, pas une cible. Le banc le rapporte à part.
+- La mesure vient d'un runner GitHub, cache vidé par `drop_caches`, sur
+  un disque de nuage ; le poste de référence a un SSD local. Elle
+  surestime le cas visé, sans qu'on sache de combien.
+- Le coût est la lecture initiale du fichier (755 Mo) : il touche la
+  première recherche après un redémarrage de la machine, pas le service
+  courant. Un préchauffage (lecture du fichier au démarrage) déplacerait
+  ce coût sans preuve qu'il manque sur un SSD.
+- La limite n'est écrite dans aucun guide (C6 : « limites »).
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| **(a) Accepter sans cible ; rapporter ; documenter la limite** | Rien à recoder ; la limite est dite |
+| (b) Préchauffer le magasin au démarrage | Code de plus pour un problème non mesuré sur SSD |
+| (c) Cible à froid dans `--enforce` | Exigence absente de la spec ; rouge sur runner par construction |
+
+**Retenu : (a).**
+- Le banc garde la phase à froid, rapportée, hors verdict.
+- Guides FR et EN (`operations.md`, limites ; `troubleshooting.md`) :
+  après un redémarrage de la machine, les premières recherches lisent
+  le magasin sur le disque et peuvent prendre plusieurs secondes sur un
+  grand catalogue ; le régime normal revient ensuite.
+- La campagne du poste de référence (L8-i) mesure aussi le froid.
+
+**Raisons.** La spec ne fixe pas de cible à froid ; agir sur une mesure
+de disque de nuage serait optimiser le mauvais environnement.
+
+**Conséquences.** Guides FR/EN, dossier (ligne « Performance » : renvoi
+à cette décision). Aucun code.
+
+**Réviser si** la mesure à froid sur le poste de référence (L8-i)
+dépasse 5 s au p95 avec facettes, ou si le panel (L8-e) bute sur la
+première recherche : ouvrir un sous-lot de préchauffage.
+
+### I-57 — OpenAPI validé par un validateur indépendant (L8-o ; TST-24)
+
+**Question.** §15.1 « Conformité » demande un « OpenAPI validé » et
+§15.4 « au moins une suite de référence indépendante de
+l'implémentation ». Le document n'est vérifié que par l'instantané de
+ses chemins. L8 n'a pas ajouté de validateur, faute de décision sur une
+dépendance de développement nouvelle. Ajouter, ou accepter l'écart ?
+
+**Analyse.**
+- Une dépendance de développement n'entre ni dans l'image, ni dans
+  l'archive, ni dans les installateurs ; §16 vise les « dépendances
+  lourdes » du produit.
+- Vérifié le 16 décembre 2026 : `openapi-spec-validator` 0.9.0 valide
+  sans erreur le document `/v1/openapi.json` (OpenAPI 3.1.0) d'une
+  instance ; ses dépendances sont sans avis (`pip-audit`). Plusieurs
+  (`lazy-object-proxy` 1.13.1, `rpds-py`, `pydantic-settings`) exigent
+  Python 3.11 aux versions que le verrou retient : même marqueur qu'I-55.
+- Valider le document seul ne dit pas que le service s'y conforme ;
+  `openapi-schema-validator`, amené par le même paquet, valide des
+  réponses réelles contre leurs schémas.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Accepter l'écart | TST-24 et « Conformité » restent partiels pour une ligne de test |
+| **(b) `openapi-spec-validator` en dev (Python 3.11 et plus) ; document et réponses validés** | Preuve indépendante ; saut explicite en 3.10 seulement |
+| (c) Banc par propriétés (schemathesis) | Plus large, bien plus lourd ; hors besoin |
+
+**Retenu : (b).**
+- `pyproject.toml`, `dev` : `openapi-spec-validator>=0.9.0;
+  python_version >= '3.11'` (verrou : 0.9.0, régénéré avec I-54 et
+  I-55).
+- `tests/contract/test_openapi_validator.py` :
+  `pytest.importorskip("openapi_spec_validator", reason="Python 3.11+")` ;
+  - `validate()` sur `/v1/openapi.json` en mode direct (Elasticsearch
+    de substitution) et en mode miroir ;
+  - réponses réelles validées contre le schéma de leur opération et de
+    leur code : `GET /v1/search` (200 et une 400), `GET
+    /v1/records/{id}` (200 et 404), facettes, une erreur 503 ; un
+    écart fait échouer le test.
+- Le saut n'a lieu qu'en 3.10 ; les jobs 3.11 à 3.13 l'exécutent.
+
+**Raisons.** Une ligne de dépendance de développement ferme un critère
+de conformité et un scénario bloquant ; rien ne justifie de l'accepter
+ouvert.
+
+**Conséquences.** `pyproject.toml`, verrou de développement, test,
+dossier (TST-24 et ligne « Conformité » : « fait »), CHANGELOG. Si un
+schéma réel diverge, le corriger est un changement de contrat : il
+entre au CHANGELOG et dans l'instantané.
+
+**Réviser si** le validateur cesse de suivre OpenAPI 3.1, ou si une
+version de FastAPI produit un document qu'il refuse à tort.
+
+### I-58 — Sortie réseau vers les sources : garde de destination et certificat invalide (L8-m ; TST-10, SEC-11)
+
+**Question.** TST-10 est partiel : les redirections ne sont jamais
+suivies et les secrets sont liés à l'origine, mais aucune adresse n'est
+filtrée et aucun certificat invalide n'est testé. Agir en V1, ou
+accepter ?
+
+**Analyse.**
+- SEC-11 est une exigence obligatoire : « résolution DNS et validation
+  de destination à chaque nouvelle connexion/redirection ; adresses
+  internes permises seulement dans le périmètre explicitement configuré
+  par l'admin ». TST-10 est un scénario bloquant (« SSRF, redirections,
+  DNS, cert invalide »).
+- Aucune URL publique n'est suivie ; les URL viennent de
+  l'administrateur (moteur, sources, assistant). Le risque restant est
+  qu'un nom de source qui résolvait vers une adresse publique résolve
+  plus tard vers une adresse interne (DNS rebinding) ou vers une adresse
+  de métadonnées de nuage, et que Silene y envoie ses requêtes et ses
+  identifiants.
+- Les sources légitimes sont souvent internes : poste local (Omeka S sur
+  `localhost`), Docker (`http://elasticsearch:9200`), intranet à DNS
+  séparé (un nom public qui résout en `10.x`). Une liste d'interdits
+  sur les adresses privées casserait ces cas ; un réglage de plus
+  casserait le parcours sans YAML.
+- Saisir l'URL est l'acte explicite de l'administrateur ; la classe
+  d'adresse de sa première résolution en est le périmètre. Les adresses
+  de lien local (dont 169.254.169.254) ne sont jamais une source
+  légitime.
+- Huit endroits créent un `httpx.Client` vers une source
+  (`http_engine.py`, `connectors/detection.py`,
+  `admin_ui/setup_service.py`, `admin_ui/assistant/detect.py`,
+  `admin_ui/assistant/collections.py`, `importers/oaipmh.py`,
+  `mapping/sample.py`, `sync/task.py`) ; les autres visent Silene
+  lui-même (`network/probe.py`, `perf/`), GitHub
+  (`admin_api/releases.py`) ou la boucle locale (`update/install.py`).
+- Un certificat invalide fait échouer la poignée de main TLS avant tout
+  en-tête : aucun identifiant ne part ; reste à le prouver et à vérifier
+  que le diagnostic est expurgé.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Accepter TST-10 partiel | SEC-11 obligatoire non remplie |
+| (b) Interdire les adresses privées sauf réglage explicite | Casse le poste local, Docker et les intranets ; un réglage de plus dans le parcours simple |
+| **(c) Garde à chaque connexion : lien local et adresses spéciales toujours refusés ; classe interne ou publique fixée à la première résolution, passage du public à l'interne refusé** | SEC-11 remplie sans toucher au parcours ; DNS rebinding bloqué |
+
+**Retenu : (c).**
+- **Module** `app/network/egress.py` : une fabrique `source_client(...)`
+  qui rend un `httpx.Client` (`follow_redirects=False`, comme
+  aujourd'hui) dont le transport `httpcore` a un « network backend »
+  enveloppé : à chaque connexion TCP neuve, il résout le nom
+  (`getaddrinfo`), vérifie chaque adresse, et se connecte à l'adresse
+  vérifiée (pas de seconde résolution, donc pas d'écart entre contrôle
+  et usage) ; TLS garde le nom d'origine (SNI, vérification).
+- **Toujours refusé** : adresses non spécifiées, lien local
+  (169.254.0.0/16, fe80::/10), multidiffusion, diffusion, réservées
+  (240.0.0.0/4), `fd00:ec2::254`, et leurs formes IPv4 dans IPv6.
+- **Classe interne** (boucle locale, RFC 1918, 100.64.0.0/10,
+  fc00::/7) ou publique : fixée à la première résolution réussie de
+  chaque client (un adaptateur vit une révision ; un client de job vit
+  un job). Ensuite, une résolution publique → interne est refusée ;
+  l'inverse est admis.
+- **Refus** : `ConnectorError` `unavailable` de raison
+  `destination_refused` ; public : 503 `backend_unavailable` sans
+  détail (règle existante des 5xx) ; administration : la raison et la
+  classe, sans identifiant ni corps. L'assistant dit « source sur le
+  réseau local » quand la première résolution est interne (information,
+  pas question).
+- **Les huit clients de source** passent par la fabrique ; un test
+  statique (AST) refuse tout `httpx.Client(` de `app/` hors de la
+  fabrique et d'une liste fermée : `network/probe.py`, `perf/`,
+  `admin_api/releases.py`, `update/install.py`.
+- **Tests** (`tests/security/test_v1_l8m_egress.py`) : résolveur
+  simulé public puis `127.0.0.1` → refus, aucune connexion ouverte ;
+  `169.254.169.254` et `[fe80::1]` → refus même en première résolution ;
+  `localhost` et un nom résolvant `10.0.0.5` dès la première fois →
+  admis ; serveur TLS local à certificat auto-signé avec authentification
+  `basic` configurée → refus, le serveur ne reçoit aucun en-tête
+  `Authorization`, diagnostic sans secret ni URL complète ; redirection
+  toujours non suivie (test existant gardé).
+- Suite sur moteurs réels (le transport des adaptateurs change) et
+  qualification (sources en conteneurs : classe interne dès la
+  première résolution).
+
+**Raisons.** C'est la lecture littérale de SEC-11 : la destination est
+validée à chaque connexion, et l'interne n'est admis que dans le
+périmètre que l'administrateur a saisi, sans réglage de plus.
+
+**Conséquences.** `app/network/egress.py`, les huit fabriques de
+clients, catalogue d'erreurs (raison `destination_refused`), README
+(sécurité), SECURITY.md, guides (dépannage), CHANGELOG, dossier (TST-10
+« fait »). Reste hors de cette décision : une CA privée configurable
+(SEC-10) ; aujourd'hui `SSL_CERT_FILE` remplace le magasin de
+certificats par défaut.
+
+**Réviser si** une installation légitime voit sa source passer d'une
+adresse publique à une adresse interne (migration vers l'intranet) :
+une nouvelle révision refixe la classe ; si cela ne suffit pas, ajouter
+une action « reconnaître la source comme interne » dans l'interface.
+
+### I-59 — TLS réel derrière un proxy inverse en CI (L8-n ; TST-20)
+
+**Question.** TST-20 (« publication serveur TLS derrière reverse
+proxy : URL correcte, HTTPS vérifié, sécurité admin, readiness réelle »)
+est partiel : aucun TLS réel en CI. Agir, ou accepter ?
+
+**Analyse.**
+- Tout se fait sur un runner, sans tiers : nginx s'installe par apt,
+  une CA jetable et un certificat se créent par `openssl` dans le test.
+- Silene génère déjà les gabarits nginx, Caddy et Apache
+  (`app/network/snippets.py`) : les faire servir pour de vrai prouve à
+  la fois TST-20 et le gabarit donné à l'utilisateur.
+- Le motif d'un test obligatoire en CI et sautable en local existe
+  (`SILENE_TEST_BROWSER=required`, `tests/browser/conftest.py`) : pas
+  de saut masqué (§15.4).
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Accepter TST-20 partiel | Scénario bloquant sans preuve alors qu'elle ne coûte qu'un job |
+| **(b) nginx réel en CI, gabarit généré, CA jetable** | TST-20 prouvé ; gabarit nginx vérifié |
+| (c) nginx, Caddy et Apache | Trois fois le coût ; nginx suffit à TST-20 |
+
+**Retenu : (b).**
+- `tests/integration/test_tls_reverse_proxy.py`, marqué par
+  `SILENE_TEST_TLS_PROXY` : sauté en local si nginx ou openssl manque,
+  échec si la variable vaut `required`.
+- Le test crée une CA et un certificat pour `silene.test` (SAN DNS),
+  rend le gabarit `snippets.nginx(base_url, upstream)`, n'y remplace
+  que les deux chemins `ssl_certificate*` (après avoir vérifié qu'ils y
+  sont), lance nginx sans privilège sur un port haut (`-p`, `-c`) devant
+  un uvicorn de Silene publié (`trusted_proxies` = 127.0.0.1, URL
+  publique `https://silene.test:<port>`). Le client se connecte à
+  127.0.0.1 avec `sni_hostname` `silene.test`, CA jetable vérifiée.
+- Vérifie : liens absolus, `Location` et `baseURL` OAI en
+  `https://silene.test:<port>` ; HSTS sur HTTPS seulement (I-18) ;
+  cookie de session admin `Secure`, `HttpOnly`, `SameSite` ; `Host`
+  inconnu refusé à travers le proxy ; `X-Forwarded-*` d'un pair non
+  fiable ignorés ; `/v1/readyz` 200 publié, 503 quand la publication
+  est suspendue ; un client sans la CA échoue (TLS vraiment vérifié).
+- `ci.yml` : job `tls-proxy` (ubuntu-24.04, `sudo apt-get install -y
+  nginx`, `SILENE_TEST_TLS_PROXY=required`, seulement ce fichier).
+
+**Raisons.** Le scénario est automatisable entièrement ; le laisser
+partiel serait un écart choisi, pas subi.
+
+**Conséquences.** Test, `ci.yml`, CHANGELOG, dossier (TST-20 « fait »
+pour nginx ; Caddy et Apache restent des gabarits non exécutés, dit tel
+quel dans INSTALL).
+
+**Réviser si** un utilisateur signale un gabarit Caddy ou Apache faux :
+étendre le job au serveur en cause.
+
+### Arbitrages de la revue de L8 (I-60, I-61)
+
+Arbitrage : agent d'analyse mandaté, 17 décembre 2026, sur deux
+questions de conception soulevées par la revue indépendante de L8 (garde
+de destination de L8-m, charge vers la source de L8-l). Aucune ne demande
+d'humain : la boucle les applique en deux sous-lots, dans cet ordre
+(sécurité d'abord) :
+
+| Sous-lot | Décisions | Contenu |
+|---|---|---|
+| L8-p | I-60 | Périmètre de sortie déclaré, refus dans les deux sens |
+| L8-q | I-61 | Part par sujet, disjoncteur et délais de lecture, coût des requêtes ES et OS |
+
+Chaque sous-lot suit le protocole de la boucle (test d'abord, ruff,
+format, mypy, pytest ; suite sur moteurs réels pour les deux, qui
+touchent le transport ou les requêtes des adaptateurs ; suite navigateur
+pour L8-p, qui ajoute une question à l'assistant).
+
+### I-60 — Périmètre de sortie déclaré, plus appris par client (L8-p ; SEC-11 ; précise I-58)
+
+**Question.** La garde d'I-58 fixe la classe d'un nom (interne ou
+publique) à sa première résolution *dans chaque client*
+(`DestinationGuard._classes.setdefault`, `app/network/egress.py`), et
+chaque `source_client()` crée une garde neuve. Or un client se recrée à
+chaque démarrage, révision de configuration, job de synchronisation et
+détection. Qui tient la zone DNS d'une source publique peut répondre une
+adresse interne à la première résolution d'un client neuf : le nom est
+fixé « interne », admis, et les identifiants de la source partent vers
+l'hôte interne. Comment le périmètre doit-il être déclaré et gardé, sans
+compliquer le cas courant (moteur local en boucle locale ou nom
+d'intranet) ?
+
+**Analyse.**
+- SEC-11 : « adresses internes permises seulement dans le périmètre
+  explicitement configuré par l'admin ». Une classe apprise de la
+  première réponse DNS n'est pas configurée par l'administrateur : elle
+  l'est par qui répond au DNS à ce moment. I-58 la tenait pour l'acte
+  explicite ; le constat montre que ce n'est vrai qu'une fois par client,
+  et les clients sont nombreux et éphémères. Le défaut est réel, pas
+  théorique : une révision ou un redémarrage suffit à le rejouer.
+- Une classe apprise puis gardée sur disque (révision, fiche de source)
+  déplace le problème sans le résoudre : la première résolution de la
+  détection reste celle de l'attaquant.
+- La plupart des sources internes se reconnaissent **au nom tapé**, sans
+  DNS public : adresse littérale (`127.0.0.1`, `10.0.0.5`, `[::1]`),
+  `localhost` et `*.localhost`, nom sans point (service Docker ou
+  Compose : `elasticsearch`, `solr` ; poste Windows), noms réservés à
+  l'usage privé et jamais délégués dans le DNS public : `.local`
+  (RFC 6762), `.internal` (réservé par l'ICANN en 2024), `.home.arpa`
+  (RFC 8375). Un nom sans point passe par les domaines de recherche de la
+  machine, que l'établissement tient. Les tests de qualification et les
+  installations Docker de la documentation entrent tous dans ce cas.
+- Reste un seul cas qui demande l'administrateur : un nom pleinement
+  qualifié, d'apparence publique, qui résout vers une adresse interne
+  (intranet à DNS séparé : `catalogue.bib-ville.fr` → `10.1.2.3`, ou
+  `.lan`, `.corp`, qui ne sont pas réservés). C'est exactement la forme
+  de l'attaque : Silene ne peut pas les distinguer, seul l'administrateur
+  le peut.
+- Le sens interne → public, admis par I-58, n'est pas sans risque pour un
+  nom confirmé interne : une réponse publique enverrait les identifiants
+  hors de l'établissement (DNS interne détourné, poste portable hors du
+  réseau qui interroge un DNS public). Refuser l'écart dans les deux sens
+  est la lecture prudente. Un intranet à double pile répond souvent une
+  adresse IPv4 privée et une IPv6 globale pour le même hôte : refuser
+  toute la réponse le casserait ; ne garder que les adresses internes
+  suffit.
+- Une classe tirée de la configuration ne dépend plus de l'histoire du
+  client : démarrage, révision, job et détection donnent la même
+  réponse, et l'état mutable de la garde (`_classes`, verrou) disparaît.
+- Les sources sont gardées à deux endroits : le moteur direct dans
+  `backend` (révision de configuration, `app/config/revisions.py`) ; les
+  sources d'import et de miroir dans la table `import_sources` (état,
+  `app/storage/sqlite_store.py`), lue par les importeurs et par
+  `MirrorSyncTask` (`app/sync/task.py:194`, qui ouvre aujourd'hui son
+  client sans rien savoir de la source).
+- Le projet n'a jamais été déployé (AGENTS.md) : aucune configuration
+  réelle à reprendre ; la cohérence prime.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder I-58, documenter | SEC-11 non remplie : périmètre fixé par le DNS, rejouable à chaque client neuf |
+| (b) Proposition de la revue : classe de la première résolution enregistrée à la validation, imposée ensuite | Refus dans les deux sens, mais la première résolution (détection) reste celle de l'attaquant ; une question à chaque source, même `localhost` |
+| **(c) Classe attendue tirée du nom tapé ; seul un nom qualifié qui mène à une adresse interne demande une confirmation, gardée avec la source ; tout écart refusé dans les deux sens** | SEC-11 littérale ; aucune question pour la boucle locale, Docker et les noms réservés ; une question, une fois, pour l'intranet à DNS séparé |
+| (d) Liste d'hôtes ou de réseaux internes autorisés, saisie à part | Un réglage de plus, en CIDR ; contraire au parcours sans YAML |
+
+**Retenu : (c).**
+- **Classe attendue** (fonction pure `expected_class(host, address_scope)`
+  dans `app/network/egress.py`, sans DNS) :
+  - adresse littérale : sa classe (`refused` : refusée dès la
+    validation de la configuration) ;
+  - `localhost`, `*.localhost`, nom sans point, suffixes `.local`,
+    `.internal`, `.home.arpa` (liste fermée, en constante) : `internal` ;
+  - tout autre nom : `internal` si l'administrateur l'a confirmé
+    (`address_scope: internal`), sinon `public`.
+- **Garde sans état** (`DestinationGuard`, plus de `setdefault` ni de
+  `_classes`), à chaque connexion TCP neuve, comme I-58 :
+  - une adresse de classe `refused` dans la réponse : refus
+    (`why: special_address`), même sous `internal` ;
+  - attendu `public`, une adresse interne dans la réponse : refus
+    (`why: internal_not_confirmed`) ; cela couvre la première résolution
+    comme le rebinding ;
+  - attendu `internal` : seules les adresses internes de la réponse sont
+    essayées, dans l'ordre du résolveur ; aucune : refus
+    (`why: public_not_expected`).
+  Le refus reste `DestinationRefused` (`unavailable`, raison
+  `destination_refused`) : public 503 `backend_unavailable` sans détail ;
+  administration : la raison `why` et la classe, sans identifiant ni
+  corps (I-58).
+- **Fabrique** : `source_client(*, perimeter: Perimeter, ...)`,
+  `perimeter` **obligatoire** (pas de valeur par défaut : aucun appelant
+  ne peut l'oublier). `Perimeter` est l'ensemble figé des noms confirmés
+  internes ; `Perimeter.of(url, address_scope)` le construit (le nom de
+  l'URL si `internal`, sinon vide). Un autre hôte que celui de la source
+  (lien absolu renvoyé par une source) a sa classe tirée du nom seul.
+  `address_class(client, host)` rend la classe attendue (l'assistant dit
+  toujours « source sur le réseau local », information, pas question).
+- **Où c'est gardé** :
+  - moteur direct : `BackendConfig.address_scope: Literal["auto",
+    "internal"] = "auto"` (mode expert), dans la révision. Refusé hors
+    `auto` dans un bloc `mirror` (même règle que `url`, I-15) ; refusé
+    avec une adresse littérale publique (contradiction) ; neutre pour
+    `app/publication/widening.py` (ne publie rien) ; changer
+    `address_scope` sans changer l'origine ne demande pas de nouveaux
+    identifiants (`credential_binding.py` inchangé) ;
+  - sources d'import et de miroir : colonne `address_scope TEXT NOT NULL
+    DEFAULT 'auto'` de `import_sources` (migration nouvelle),
+    champ de `ImportSource`, de l'API d'administration des sources et du
+    formulaire ; `MirrorSyncTask`, `importers/oaipmh.py` et les
+    connecteurs de miroir construisent le client avec
+    `Perimeter.of(source.url, source.address_scope)` ; la fabrique par
+    défaut de `MirrorSyncTask` lit la source du job.
+- **Ce que demande l'interface.** Rien au départ. Avant tout contact
+  avec la source (test de connexion de l'assistant, détection, aperçu,
+  enregistrement d'une source), Silene résout le nom seulement
+  (`egress.preflight(url, address_scope)` → `ok`, `needs_confirmation`
+  ou `refused`, sans connexion TCP). Sur `needs_confirmation` (nom
+  qualifié, `auto`, réponse interne), l'assistant pose une question, une
+  seule fois : « Cette adresse mène à une machine du réseau interne de
+  l'établissement. Est-ce bien votre serveur ? » — « Oui, c'est notre
+  serveur interne » (le brouillon prend `address_scope: internal`,
+  enregistré avec la révision ou la source) ou « Non, corriger
+  l'adresse ». Aucune requête, donc aucun identifiant, ne part avant la
+  réponse. La console (page du moteur, formulaire de source) montre une
+  case « Serveur du réseau interne (intranet) » dans les réglages
+  avancés, avec le même contrôle à l'enregistrement.
+- **Détection avant qu'une source existe** : même règle, avec le
+  `address_scope` du brouillon (`auto` au départ) ; la question ci-dessus
+  la précède.
+- **Configurations existantes** : aucune reprise de valeur (jamais
+  déployé). `auto` couvre la boucle locale, les adresses littérales,
+  Docker et les noms réservés. Une configuration dont le nom qualifié
+  résout en interne est refusée avec `internal_not_confirmed` :
+  `/v1/readyz` non prêt, journal `source_internal_not_confirmed` au
+  démarrage (pré-vol), et le tableau de bord de la console propose
+  l'action « C'est notre serveur interne », qui enregistre une révision
+  avec `address_scope: internal`. CHANGELOG : rupture signalée.
+- **Tests** (`tests/security/test_v1_l8p_perimeter.py`, résolveur
+  simulé et serveur local qui note chaque connexion et chaque en-tête) :
+  1. nom qualifié `auto` dont la *première* résolution est `10.0.0.5` :
+     refus, aucune connexion, aucun `Authorization` reçu ; rejoué avec un
+     client neuf à chaque fois (démarrage, révision, job, détection) ;
+  2. même nom avec `internal` : admis ; réponse `10.0.0.5` et
+     `203.0.113.5` : seule `10.0.0.5` est contactée ; réponse publique
+     seule : refus `public_not_expected`, aucun en-tête reçu ;
+  3. `auto` admis sans question : `localhost`, `elasticsearch`,
+     `es.internal`, `nas.local`, `x.home.arpa`, `10.0.0.5`, `[::1]` ;
+  4. nom public, puis résolution interne : refus (rebinding, gardé) ;
+  5. `169.254.169.254`, `[fe80::1]`, `fd00:ec2::254` refusés même sous
+     `internal` ;
+  6. configuration : `address_scope` hors `auto` refusé dans un bloc
+     `mirror` et avec une adresse littérale publique ;
+  7. migration de `import_sources` ; `MirrorSyncTask` et l'importeur
+     OAI construisent leur client avec le périmètre de la source ;
+  8. assistant : `needs_confirmation` affiche la question, le moteur de
+     substitution ne reçoit rien avant la réponse ; après « Oui », la
+     révision porte `address_scope: internal` (suite navigateur) ;
+  9. le test statique (AST) d'I-58 est gardé ; un appel à
+     `source_client` sans `perimeter` ne passe pas mypy.
+  Les tests d'I-58 qui supposaient la fixation par première résolution
+  (« `10.0.0.5` dès la première fois → admis » pour un nom qualifié)
+  passent à la règle nouvelle. Suite sur moteurs réels (transport des
+  adaptateurs) et qualification (sources en conteneurs : noms sans
+  point, donc `internal` sans question).
+
+**Raisons.** Le périmètre devient ce que l'administrateur a tapé ou
+confirmé, pas ce que le DNS a répondu le premier ; c'est la lecture
+littérale de SEC-11. Le cas courant (boucle locale, Docker) ne voit
+aucune question ; le seul cas ambigu en voit une, une fois, avant
+qu'aucun identifiant ne parte.
+
+**Conséquences.** `app/network/egress.py` (classe attendue, garde sans
+état, `Perimeter`, `preflight`), les huit appels à `source_client`,
+`app/config/models.py`, `app/storage/migrations.py` et
+`sqlite_store.py`, `app/sync/task.py`, `app/importers/oaipmh.py`,
+assistant et console (question, case, action du tableau de bord),
+messages FR/EN (`internal_not_confirmed`, `public_not_expected`),
+catalogue d'erreurs, README (table de configuration, sécurité), INSTALL
+(intranet à DNS séparé), SECURITY.md, guides FR/EN (dépannage),
+CHANGELOG, dossier (TST-10, SEC-11). I-58 reste en vigueur pour tout le
+reste (fabrique unique, adresses spéciales, connexion à l'adresse
+vérifiée, certificat invalide).
+
+**Réviser si** un réseau légitime répond, pour un nom confirmé interne,
+uniquement des adresses IPv6 globales (intranet IPv6 seul) : ajouter une
+déclaration de préfixe, pas lever le refus ; ou si un suffixe d'usage
+privé est réservé à son tour (l'ajouter à la liste fermée).
+
+### I-61 — Part de chaque appelant public vers la source (L8-q ; SEC-13, §9.2 ; précise I-53)
+
+**Question.** Le plafond d'I-53 (5 appels par défaut) est global par
+adaptateur, sans part par appelant (`app/adapters/http_engine.py`,
+`_guarded`). Cinq recherches lentes simultanées d'une seule adresse le
+remplissent : tous les autres reçoivent `503 backend_saturated`. Et un
+délai de lecture dépassé compte comme échec du disjoncteur : cinq
+recherches qui dépassent `timeout_seconds` l'ouvrent 30 s pour tous. Le
+quota public limite un débit, pas une concurrence : l'attaque se rejoue
+bien en dessous de 60 requêtes par minute. Faut-il une part par sujet,
+changer ce que compte le disjoncteur, ou les deux ?
+
+**Analyse.**
+- §9.2 : « Les limites s'appliquent globalement et par sujet, y compris
+  derrière proxy. » I-53 n'a posé que la limite globale ; la limite par
+  sujet manque, et c'est elle qui manque à l'attaque.
+- Le sujet existe déjà : `key:<key_id>` pour une clé, sinon
+  `ip:<adresse du client>` (`app/auth/dependencies.py`), l'adresse étant
+  celle que donne `X-Forwarded-For` seulement depuis un proxy déclaré
+  dans `network.trusted_proxies` (`app/network/middleware.py`). Il est
+  fiable derrière proxy. Faiblesse : une adresse IPv6 complète est un
+  sujet ; qui tient un /64 en a 2^64. Regrouper l'IPv6 par /64 vaut pour
+  la part comme pour le quota.
+- Une part de 2 par sujet sous un plafond de 5 : un sujet seul ne remplit
+  plus le plafond ; il en faut trois. Une page publique peut lancer une
+  recherche et des facettes en parallèle : 2 suffit ; au-delà, un refus
+  immédiat est un signal clair (429, pas 503 : c'est la limite du sujet,
+  pas la saturation de la source).
+- Ne plus compter les délais de lecture ôterait au disjoncteur le seul
+  frein au travail abandonné d'une source qui ne lâche pas (Solr, I-53,
+  test 2). Ce serait céder la sûreté de la source (AGENTS.md) à la
+  disponibilité. Mais un délai dépassé par un seul sujet dit surtout
+  « cette requête coûte cher », pas « la source va mal » ; une source en
+  détresse fait dépasser les délais de plusieurs sujets, ou échoue
+  franchement (transport, 5xx). Le compte « consécutif » d'I-53 est déjà
+  remis à zéro par tout succès : l'attaque ne marche que sur une
+  instance peu fréquentée, où aucun succès ne s'intercale, mais elle y
+  marche avec une seule adresse.
+- Exiger au moins deux sujets dans la série pour qu'un délai de lecture
+  ouvre le disjoncteur : un sujet seul ne l'ouvre plus. Son travail
+  abandonné reste borné par sa part (2 appels en cours, au plus 2
+  recherches abandonnées par `timeout_seconds`), du même ordre que le
+  cycle d'I-53 (5 recherches puis 30 s fermé). Les échecs francs ouvrent
+  comme avant, d'un seul sujet.
+- Le coût des requêtes : Solr reçoit le texte échappé mot à mot (ni
+  joker, ni flou, ni proximité). Elasticsearch et OpenSearch reçoivent
+  `simple_query_string` avec ses drapeaux par défaut (`ALL`) : `a*`,
+  `mot~2`, `"a b"~10` y sont des opérateurs, multipliés par 512
+  caractères. Ce sont les seuls amplificateurs de coût que le public
+  commande ; ils ne sont promis nulle part et Solr ne les a pas : les
+  retirer borne le coût et rend la grammaire publique identique d'un
+  moteur à l'autre (« backend-agnostic »). Cela ne rend pas les délais
+  rares sur une source sous-dimensionnée (facettes à froid) : c'est un
+  complément, pas un substitut à la part par sujet.
+- Le plafond, la part et le disjoncteur sont par processus, sans Redis
+  (§9.2 : « pas de dépendance Redis obligatoire en instance simple ») ;
+  avec plusieurs workers, la part effective est `workers ×
+  public_max_inflight`, comme le plafond d'I-53.
+
+**Options.**
+
+| Option | Conséquence |
+|---|---|
+| (a) Garder I-53 | Un client anonyme refuse le service à tous, rejouable sous le quota |
+| (b) Ne plus compter les délais de lecture | Disponibilité gagnée, travail abandonné d'une source qui ne lâche pas sans frein : sûreté cédée |
+| (c) Part par sujet seule | Le plafond n'est plus remplissable d'un sujet, mais deux appels lents d'un sujet ouvrent encore le disjoncteur sur une instance calme |
+| **(d) Part par sujet, délais de lecture d'un seul sujet sans effet sur l'ouverture, opérateurs coûteux retirés d'ES et OS** | Un sujet seul ne refuse plus le service ; la source reste protégée des échecs francs et des délais venus de plusieurs sujets |
+
+**Retenu : (d).**
+- **Sujet** : une fonction `public_subject(request, identity)` (dans
+  `app/auth/dependencies.py`), seule source du sujet pour le quota et la
+  part : `key:<key_id>`, sinon `ip:<adresse>` (IPv4 entière, IPv6
+  ramenée à son /64 : `ip:2001:db8:1:2::/64`), sinon `anonymous`. Le
+  sujet est aussi posé dans une `ContextVar` (`app/auth/subject.py`)
+  pour que l'adaptateur le lise ; un appel sans sujet public
+  (administration, jobs, `/v1/readyz`) a le sujet `system`.
+- **Part par sujet** : `RateLimitConfig.public_max_inflight: int = 2`
+  (1 à 20). Refus de configuration en mode direct si
+  `public_max_inflight > max(1, backend.max_concurrent_requests - 1)` :
+  la part laisse toujours une place aux autres (sauf plafond de 1).
+  Limiteur en mémoire `app/rate_limit/inflight.py`
+  (`InflightLimiter.acquire(subject) -> bool`, `release(subject)`,
+  entrée supprimée à zéro, verrou). Pris dans
+  `authorize_public_caller` après le quota (un refus compte au quota),
+  sans attente ; rendu par le middleware public de `app/main.py` une
+  fois la réponse entièrement envoyée, corps en flux compris, dans un
+  `finally`. Vaut pour toutes les routes `/v1/*` qui passent par
+  `authorize_public_caller` (recherche, notice, facettes, suggestions,
+  OAI), en direct comme en miroir ; ni `/v1/livez`, ni `/v1/readyz`, ni
+  l'administration. Refus : 429 `concurrency_exceeded`,
+  `Retry-After: 1`, aucune requête à la source ; compteur
+  `silene_public_concurrency_refusals_total` (sans étiquette de sujet).
+  Le quota (`InMemoryRateLimiter` et Redis) prend le même sujet (IPv6
+  par /64).
+- **Disjoncteur** (`app/adapters/circuit.py`) : l'issue d'un appel
+  devient `success`, `neutral`, `failure` (transport, connexion, 5xx et
+  429 après tentatives) ou `timeout` (délai de lecture ou d'écriture
+  dépassé, non retenté depuis I-53). `record(ticket, outcome, subject)` ;
+  la série en cours garde son compte, un drapeau « échec franc » et
+  l'ensemble des sujets de ses `timeout`. Elle ouvre quand
+  `compte >= failure_threshold` **et** (échec franc dans la série **ou**
+  au moins deux sujets distincts parmi ses `timeout`). Un succès remet
+  tout à zéro. L'appel d'essai (mi-ouvert) rouvre sur `failure` comme
+  sur `timeout`, quel qu'en soit le sujet (inchangé). `_counted` lit le
+  sujet dans la `ContextVar` et distingue `timeout` par le type de
+  l'exception (`httpx.ReadTimeout`, `httpx.WriteTimeout`), porté par la
+  `ConnectorError` comme attribut interne, jamais sérialisé.
+- **Coût des requêtes** : Elasticsearch et OpenSearch envoient
+  `simple_query_string` avec `"flags": "AND|OR|NOT|PHRASE|PRECEDENCE|WHITESPACE|ESCAPE"`
+  (plus de `PREFIX`, `FUZZY`, `NEAR`, `SLOP`) : `*` et `~` y deviennent du
+  texte, comme dans Solr. Les suggestions (`match_phrase_prefix`) ne
+  changent pas. `timeout_seconds` et `retry_deadline_seconds` gardent
+  leurs valeurs (I-53).
+- **Erreurs** : `concurrency_exceeded` (429) entre dans le catalogue de
+  la console, les deux catalogues des guides (test de L8-c) et
+  l'OpenAPI des routes publiques.
+- **Tests** (`tests/security/test_v1_l8q_fair_share.py`, vrai uvicorn et
+  moteur de substitution de L8-b, sujets distincts par clés ou par
+  `X-Forwarded-For` depuis un proxy déclaré) :
+  1. un sujet, 6 recherches lentes simultanées : au plus 2 atteignent la
+     source, les autres reçoivent 429 `concurrency_exceeded` avec
+     `Retry-After: 1` ; un autre sujet reçoit 200 pendant ce temps ;
+  2. un sujet, recherches plus lentes que le délai, au-delà de
+     `failure_threshold` : le disjoncteur reste fermé, un autre sujet
+     reçoit 200 (moteur lent pour un seul `q`) ;
+  3. délais dépassés venus de deux sujets jusqu'au seuil : ouverture
+     (comportement d'I-53) ; connexions refusées d'un seul sujet :
+     ouverture ;
+  4. deux adresses du même /64 partagent la part et le quota ; deux
+     adresses avec la même clé aussi ; un `X-Forwarded-For` d'un pair non
+     déclaré est ignoré ;
+  5. la place est rendue après une réponse en flux (OAI) et après une
+     erreur ;
+  6. configuration : bornes, refus de la part qui égale le plafond ;
+  7. Elasticsearch et OpenSearch : `q=mot~2` et `q=a*` cherchent le
+     texte littéral (test de compilation, et suite sur moteurs réels) ;
+  plus des tests unitaires de l'automate (sujets, échec franc, remise à
+  zéro) à horloge simulée. Les tests d'I-53 (16 clients d'une même
+  adresse) passent à des sujets distincts : leur borne
+  (`max_concurrent_requests + failure_threshold` recherches ouvertes)
+  reste vraie. Suite sur moteurs réels (requêtes ES et OS changées).
+
+**Raisons.** §9.2 demande la limite par sujet, qui manquait. Garder les
+délais de lecture dans le disjoncteur dès que plusieurs sujets les
+subissent conserve la protection de la source qui ne lâche pas (sûreté
+d'abord), tandis qu'un sujet seul ne peut plus que se ralentir lui-même.
+Retirer les opérateurs coûteux d'ES et OS borne le coût sans rien
+retirer de promis, et aligne les trois moteurs.
+
+**Conséquences.** `app/auth/dependencies.py`, `app/auth/subject.py`,
+`app/rate_limit/inflight.py`, `app/rate_limit/limiter.py` et
+`redis_limiter.py` (sujet IPv6 /64), `app/main.py` (rendu de la place),
+`app/adapters/circuit.py`, `app/adapters/http_engine.py`,
+`app/adapters/elasticsearch/adapter.py` (OpenSearch hérite ou suit),
+`app/config/models.py`, `app/metrics/`, catalogue d'erreurs, OpenAPI,
+README (table de configuration, grammaire de `q`), INSTALL (part
+effective avec plusieurs workers), guides FR/EN (429
+`concurrency_exceeded`, opérateurs), CHANGELOG (rupture : `*` et `~`
+littéraux sur ES et OS), `app/TODO.md`, dossier (SEC-13, « Charge
+source »). Risque restant, écrit dans les guides et le TODO : trois
+sujets ou plus (plusieurs adresses IPv4, plusieurs /64) remplissent
+encore le plafond, et deux sujets peuvent encore ouvrir le disjoncteur
+par des délais dépassés ; une attaque distribuée relève d'un pare-feu
+applicatif devant Silene, hors V1.
+
+**Réviser si** un partenaire légitime, servant beaucoup d'usagers par
+une seule clé, bute sur `concurrency_exceeded` : ajouter une part par
+clé (comme le quota par clé), pas relever la valeur anonyme ; ou si les
+mesures du poste de référence (L8-i) montrent des 429
+`concurrency_exceeded` sous la charge de recette ; ou si un utilisateur
+réclame la troncature (`*`) sur ES ou OS : la rendre par une grammaire
+publique bornée commune aux trois moteurs (longueur minimale du
+préfixe), pas en rouvrant les drapeaux.
+
 ---
 
 ## Ce qui reste bloqué sur un humain
@@ -3768,5 +4883,5 @@ l'éditeur retire l'archive de la forge.
 | Révision d'I-45 pour CollectiveAccess 2.0.12 : aucun rôle en lecture seule n'est prouvable (le point GraphQL d'édition accepte le compte) et le compte ne lit aucune version (I-43) ; Koha, AtoM et CA ont leur instance en CI, AtoM sa preuve de version (L5-f à L5-i) | L5-i | CollectiveAccess au niveau C ; pas de 1.0 (D-5) |
 | Jeton Docker Hub en lecture seule (secret `DOCKERHUB_TOKEN`), seulement si deux runs de nuit consécutifs finissent « non lancé (limite de tirage) » (I-49) | L5 | Jobs Koha et AtoM non lancés ; aucune version inscrite |
 | Utilisateur non technique observé (critère L4), panel d'au moins 10 personnes, lecteur d'écran | L4, L6, L8 | Critères marqués BLOQUÉ (humain) ; le reste du lot avance |
-| Corpus réel par profil, poste de référence, audit de sécurité indépendant | L8 | Recette incomplète ; releases `1.0.0-rc.N` seulement |
+| Corpus réel par profil, poste de référence (dont la validation des budgets d'I-52 et la mesure à froid d'I-56), audit de sécurité indépendant | L8 | Recette incomplète ; releases `1.0.0-rc.N` seulement |
 | Tags de release, validation de la spec V1 (dont l'écart du poste Linux sans démarrage en un clic, I-26, la lecture de « rétention bornée », I-34, et la réécriture de SPECS §26, I-36) et du libellé AGENTS.md sur le chemin d'écriture | tous | La boucle fusionne les PR dont la CI est verte (consigne du mainteneur, commit de fusion), ne publie pas |

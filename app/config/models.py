@@ -236,6 +236,20 @@ def check_backend_url(value: str) -> str:
     return value
 
 
+class CircuitBreakerConfig(BaseModel):
+    """The breaker towards the source in direct mode (decision I-53, SEC-13).
+
+    Opens after ``failure_threshold`` consecutive unavailable outcomes
+    (transport, time-out, 5xx and 429 after retries); refuses every call
+    for ``open_seconds``, then lets one trial through.
+    """
+
+    model_config = _StrictModel
+
+    failure_threshold: int = Field(default=5, ge=1, le=100)
+    open_seconds: float = Field(default=30.0, ge=1, le=600)
+
+
 class BackendConfig(BaseModel):
     model_config = _StrictModel
 
@@ -246,16 +260,28 @@ class BackendConfig(BaseModel):
     # Elasticsearch/OpenSearch: index, alias or pattern. Solr: the core
     # (standalone) or collection or alias (SolrCloud).
     index: str = "records"
-    timeout_seconds: float = 15.0
-    max_retries: int = 2
-    retry_backoff_seconds: float = 0.2
-    retry_backoff_cap_seconds: float = 5.0
-    retry_deadline_seconds: float = 30.0
+    # Bounded (second review of L8, F4): a zero or negative time-out or
+    # deadline would reach the socket as an error, never as a time-out.
+    timeout_seconds: float = Field(default=15.0, gt=0, le=600)
+    max_retries: int = Field(default=2, ge=0, le=10)
+    retry_backoff_seconds: float = Field(default=0.2, ge=0, le=60)
+    retry_backoff_cap_seconds: float = Field(default=5.0, ge=0, le=60)
+    retry_deadline_seconds: float = Field(default=30.0, gt=0, le=600)
+    # Direct mode (decision I-53): calls at the source at once, per process
+    # (the effective ceiling is workers x this value), and the breaker.
+    max_concurrent_requests: int = Field(default=5, ge=1, le=50)
+    circuit_breaker: CircuitBreakerConfig = Field(default_factory=CircuitBreakerConfig)
+    # Decision I-60: ``internal`` once the administrator confirmed that a
+    # qualified name of the source leads to the institution's network
+    # (intranet with split DNS). ``auto``: the class comes from the name
+    # (literal address, localhost, no dot, .local, .internal, .home.arpa:
+    # internal; any other name: public).
+    address_scope: Literal["auto", "internal"] = "auto"
     auth: BackendAuthConfig = Field(default_factory=BackendAuthConfig)
 
     @model_validator(mode="after")
     def _mirror_reads_no_engine(self) -> BackendConfig:
-        """``mirror`` has no URL, index or credentials: refuse them (I-15).
+        """``mirror`` has no URL, index, credentials nor source load: refuse them (I-15, I-53).
 
         Compared with the defaults, not with the keys given: a saved
         configuration writes every field back.
@@ -263,9 +289,12 @@ class BackendConfig(BaseModel):
         if self.type == "mirror":
             given = [
                 name
-                for name in ("url", "index")
+                for name in ("url", "index", "max_concurrent_requests", "address_scope")
                 if getattr(self, name) != type(self).model_fields[name].default
             ]
+            # The store is local: no source to protect (I-53).
+            if self.circuit_breaker != CircuitBreakerConfig():
+                given.append("circuit_breaker")
             if self.auth.mode != "none":
                 given.append("auth")
             if given:
@@ -273,6 +302,34 @@ class BackendConfig(BaseModel):
                     "backend.type 'mirror' reads Silene's own store: remove backend."
                     + ", backend.".join(given)
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _declared_perimeter(self) -> BackendConfig:
+        """A literal address is its own class (decision I-60).
+
+        A reserved one (cloud metadata, link-local...) is refused here,
+        before any connection; ``internal`` with a public literal address
+        contradicts itself.
+        """
+        if self.type == "mirror":
+            return self
+        from app.network.egress import classify, host_of, literal_address
+
+        literal = literal_address(host_of(self.url))
+        if literal is None:
+            return self
+        found = classify(literal)
+        if found == "refused":
+            raise ValueError(
+                "backend.url is a reserved address (link-local, cloud metadata, "
+                "multicast...): Silene never connects to it"
+            )
+        if self.address_scope == "internal" and found == "public":
+            raise ValueError(
+                "backend.address_scope 'internal' contradicts backend.url, a public "
+                "address: remove address_scope or correct the address"
+            )
         return self
 
     @model_validator(mode="after")
@@ -322,6 +379,11 @@ class RateLimitConfig(BaseModel):
 
     public_max_requests: int = 60
     public_window_seconds: int = 60
+    # Public requests one subject may have open at once (decision I-61,
+    # spec V1 §9.2): past it, 429 concurrency_exceeded at once. Per
+    # process, like the ceiling of calls to the source; in direct mode it
+    # leaves at least one place of that ceiling to the others.
+    public_max_inflight: int = Field(default=2, ge=1, le=20)
     admin_login_max_requests: int = 10
     admin_login_window_seconds: int = 300
 
@@ -705,6 +767,21 @@ class AppConfig(BaseModel):
             "creators": FieldMapping(source="creator_csv", mode="split_list", separator=";"),
         }
     )
+
+    @model_validator(mode="after")
+    def _share_leaves_a_place(self) -> AppConfig:
+        # Decision I-61: one subject alone never fills the ceiling of calls
+        # to the source, save a ceiling of one.
+        if self.backend.type != "mirror":
+            ceiling = self.backend.max_concurrent_requests
+            bound = max(1, ceiling - 1)
+            if self.rate_limit.public_max_inflight > bound:
+                raise ValueError(
+                    f"rate_limit.public_max_inflight ({self.rate_limit.public_max_inflight}) "
+                    f"must stay at most {bound}: one caller must leave a place of "
+                    f"backend.max_concurrent_requests ({ceiling}) to the others"
+                )
+        return self
 
     @property
     def mirror_mode(self) -> bool:

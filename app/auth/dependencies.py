@@ -2,9 +2,15 @@ from __future__ import annotations
 
 from fastapi import Header, Request
 
+from app.auth.subject import ANONYMOUS, set_public_subject, subject_of_address
 from app.dependencies import container
 from app.errors import AppError
+from app.metrics import public_concurrency_refusals
 from app.storage.sqlite_store import ApiKeyRecord
+
+# What a caller past its share waits for: a public request is short, and
+# Retry-After counts whole seconds (decision I-61).
+CONCURRENCY_RETRY_AFTER_SECONDS = 1
 
 
 def require_admin_key(x_api_key: str | None = Header(default=None)) -> str:
@@ -17,6 +23,22 @@ def require_admin_key(x_api_key: str | None = Header(default=None)) -> str:
     return x_api_key or ""
 
 
+def public_subject(request: Request, identity: ApiKeyRecord | None) -> str:
+    """Who a public request counts for: quota and share alike (decision I-61).
+
+    ``key:<key_id>`` for a key, from any address; else ``ip:<address>``,
+    the address a declared proxy forwarded (``network.trusted_proxies``),
+    IPv6 reduced to its /64; else ``anonymous``. Never the raw API key:
+    it would keep the secret in the limiters' memory and let a caller
+    cycle keys to dodge the quota.
+    """
+    if identity is not None:
+        return f"key:{identity.key_id}"
+    if request.client is not None:
+        return subject_of_address(request.client.host)
+    return ANONYMOUS
+
+
 def authorize_public_caller(
     request: Request, x_api_key: str | None, capability: str | None = "search"
 ) -> ApiKeyRecord | None:
@@ -24,9 +46,13 @@ def authorize_public_caller(
 
     Order: the key (an unknown key is a 401, never silently anonymous),
     the admin-key refusal, the publication gate (status, capability),
-    then the rate limit (per-key quota when the key has one). Returns
-    the caller's identity, ``None`` for an anonymous caller, and keeps
-    it on ``request.state`` for handlers that need a second capability.
+    the rate limit (per-key quota when the key has one), then the
+    subject's share of calls at once (decision I-61): a place taken
+    without waiting, given back by
+    :class:`~app.auth.subject.PublicShareMiddleware` once the response is
+    sent. Returns the caller's identity, ``None`` for an anonymous
+    caller, and keeps it on ``request.state`` for handlers that need a
+    second capability.
     """
     identity = container.api_keys.get_identity(x_api_key) if x_api_key else None
     if x_api_key and identity is None:
@@ -40,17 +66,8 @@ def authorize_public_caller(
         )
     container.publication.gate(identity, capability)
 
-    # Never use the raw API key as the rate-limit bucket subject: it would
-    # persist the secret in the limiter's in-memory structures and let an
-    # attacker cycle keys to dodge the quota. Prefer the resolved key_id,
-    # fall back to the client IP, and only use "anonymous" when we have
-    # neither.
-    if identity is not None:
-        subject: str = f"key:{identity.key_id}"
-    elif request.client is not None:
-        subject = f"ip:{request.client.host}"
-    else:
-        subject = "anonymous"
+    subject = public_subject(request, identity)
+    cell = set_public_subject(subject)
 
     quota = identity.quota if identity is not None else None
     if not container.rate_limiter.allow(subject, quota):
@@ -64,6 +81,19 @@ def authorize_public_caller(
             status_code=429,
             headers={"Retry-After": str(max(1, int(window)))},
         )
+    # One place per request, however many times it is authorised.
+    if cell.place is None:
+        share = container.config.rate_limit.public_max_inflight
+        if not container.public_inflight.acquire(subject, share):
+            public_concurrency_refusals.inc()
+            raise AppError(
+                "concurrency_exceeded",
+                "Too many requests at once from this caller",
+                {"public_max_inflight": share},
+                status_code=429,
+                headers={"Retry-After": str(CONCURRENCY_RETRY_AFTER_SECONDS)},
+            )
+        cell.place = subject
     request.state.public_identity = identity
     return identity
 
