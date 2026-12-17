@@ -248,6 +248,13 @@ marked BLOQUÉ (humain) in the plan.
     now cite its own test file, and every file the L8 section cites must
     exist. The "Indicateurs de recette" table is held to the same honest
     state words as the other tables.
+  - F4 and F5, the delivery dossier (`docs/livraison-v1.md`): TST-18 is
+    partial (restart under load is not covered) while "Charge source"
+    is proven by L8-l and L8-b, with the gate's overload run 49932044625;
+    the nightly run 49810860971 is said to predate `--enforce` (reported,
+    not judged). The dossier now cites decisions I-1 to I-59 and marks
+    TST-10, TST-20 (nginx), TST-24 and "Conformité" as done, each with
+    its proof and run.
   - F9: L8-b's direct-mode test measured Silene's overhead as the p95 of
     the answers less the median of the searches, two populations; each
     search is now paired with its answer by request id (`X-Opaque-Id` at
