@@ -199,3 +199,69 @@ def test_the_container_makes_its_adapter_the_live_one() -> None:
     assert isinstance(probe, http_engine.HttpEngineAdapter)
     assert probe.live is False
     probe.client.close()
+
+
+# ---------------------------------------------------------------------------
+# F4. A spent deadline is an explicit "unavailable", never a negative
+# time-out handed to the socket (a 500).
+# ---------------------------------------------------------------------------
+
+
+class _Calls(httpx.BaseTransport):
+    def __init__(self) -> None:
+        self.timeouts: list[dict[str, Any]] = []
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        self.timeouts.append(dict(request.extensions.get("timeout") or {}))
+        return httpx.Response(200, json={"hits": {"total": {"value": 0}, "hits": []}})
+
+
+def test_an_attempt_never_gets_a_negative_time_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    transport = _Calls()
+    adapter = ElasticsearchAdapter(
+        "http://es.local",
+        "records",
+        client=httpx.Client(transport=transport),
+        retry_deadline_seconds=1.0,
+    )
+    # The deadline is spent between its computation and the first attempt
+    # (a slow wait for a place, a pause of the process).
+    ticks = iter([1000.0])
+    monkeypatch.setattr(http_engine.time, "monotonic", lambda: next(ticks, 2000.0))
+    with pytest.raises(ConnectorError) as spent:
+        adapter._request_with_retries("POST", "http://es.local/records/_search", json={})
+    assert spent.value.kind == "unavailable"
+    assert spent.value.status_code == 503
+    assert transport.timeouts == []
+
+
+def test_each_time_out_handed_to_an_attempt_is_positive(monkeypatch: pytest.MonkeyPatch) -> None:
+    transport = _Calls()
+    adapter = ElasticsearchAdapter(
+        "http://es.local",
+        "records",
+        client=httpx.Client(transport=transport),
+        retry_deadline_seconds=1.0,
+    )
+    adapter._request_with_retries("POST", "http://es.local/records/_search", json={})
+    (timeout,) = transport.timeouts
+    assert all(value is not None and 0 < value <= 1.0 for value in timeout.values()), timeout
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("timeout_seconds", 0),
+        ("timeout_seconds", -1),
+        ("retry_deadline_seconds", 0),
+        ("retry_deadline_seconds", -5),
+        ("max_retries", -1),
+        ("retry_backoff_seconds", -0.1),
+        ("retry_backoff_cap_seconds", -1),
+    ],
+)
+def test_the_time_settings_of_the_source_are_bounded(field: str, value: float) -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match=field):
+        AppConfig.model_validate({"backend": {field: value}})

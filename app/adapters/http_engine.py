@@ -414,10 +414,21 @@ class HttpEngineAdapter:
             self.breaker.record(ticket, outcome, current_subject())
 
     def _attempt_timeout(self, deadline: float | None) -> httpx.Timeout | None:
-        """The client's time-outs, each cut to what is left of the deadline."""
+        """The client's time-outs, each cut to what is left of the deadline.
+
+        What is left is read once: a deadline spent before the attempt
+        (a long wait for a place, a pause of the process) is an explicit
+        ``unavailable``, never a zero or negative time-out handed to the
+        socket, which would fail as a 500 (second review of L8, F4).
+        """
         if deadline is None:
             return None
         left = deadline - time.monotonic()
+        if left <= 0:
+            _record_backend_error("backend_unavailable")
+            raise ConnectorError(
+                "unavailable", "Backend is unavailable", {"reason": "deadline_spent"}
+            )
         base = self.client.timeout
 
         def cut(value: float | None) -> float:

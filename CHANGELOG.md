@@ -337,6 +337,12 @@ marked BLOQUÉ (humain) in the plan.
     publishes the gauges now; a preview of the live server shares its
     ceiling (`app.adapters.source_load.with_live_ceiling`); a candidate
     on another server keeps its own.
+  - F4, a spent deadline: an attempt that started with no time left
+    handed a zero or negative time-out to the socket (`ValueError`, a
+    500). What is left is read once, and nothing left is
+    `503 backend_unavailable` without an attempt. `backend.timeout_seconds`
+    and `retry_deadline_seconds` must be above 0 and at most 600,
+    `max_retries` 0 to 10, the two backoffs 0 to 60.
 
 ### V1 conformity, lot L5: remaining profiles
 

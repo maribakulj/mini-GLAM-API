@@ -406,9 +406,9 @@ settings (no source to protect).
 
 | Setting | Default | Bounds | Meaning |
 | --- | --- | --- | --- |
-| `backend.timeout_seconds` | 15 | — | Longest one attempt waits, cut to what is left of the deadline |
-| `backend.max_retries` | 2 | — | Retries of a connection refused or broken, a 5xx or a 429; a read or write time-out is never retried (the source may still be working) |
-| `backend.retry_deadline_seconds` | 30 | — | Budget of one call, retries included: a call lasts at most this plus one second of waiting for a place |
+| `backend.timeout_seconds` | 15 | > 0, ≤ 600 | Longest one attempt waits, cut to what is left of the deadline |
+| `backend.max_retries` | 2 | 0–10 | Retries of a connection refused or broken, a 5xx or a 429; a read or write time-out is never retried (the source may still be working) |
+| `backend.retry_deadline_seconds` | 30 | > 0, ≤ 600 | Budget of one call, retries included: a call lasts at most this plus one second of waiting for a place; a budget spent before an attempt answers `503 backend_unavailable`. `retry_backoff_seconds` (0.2) and `retry_backoff_cap_seconds` (5) are bounded 0–60 |
 | `backend.address_scope` | `auto` | `auto`, `internal` | The network of the source (decision I-60): `auto` takes it from the name (internal for `localhost`, a name without a dot, `.local`, `.internal`, `.home.arpa`; public otherwise), `internal` confirms an intranet server reached by a qualified name. Set by the wizard's question, the console's *Internal network server (intranet)* box or the dashboard; neutral for the widening check |
 | `backend.max_concurrent_requests` | 5 | 1–50 | Calls at the source at once, **per process**; a call that finds no place within 1 s answers `503 backend_saturated` with `Retry-After: 1`, without touching the source. With several workers the effective ceiling is workers × this value: logged at start (`source_concurrency_ceiling`) and shown in `GET /admin/v1/status` (`backend.concurrency`) |
 | `backend.circuit_breaker.failure_threshold` | 5 | 1–100 | Consecutive failures (transport, time-out, 5xx or 429 after retries; never a 4xx) that open the breaker. Read time-outs open it only when the series holds time-outs of two public callers at least, or a hard failure (decision I-61): one caller with a costly search slows itself down, never closes the source to everyone |

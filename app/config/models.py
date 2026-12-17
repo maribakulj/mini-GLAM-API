@@ -260,11 +260,13 @@ class BackendConfig(BaseModel):
     # Elasticsearch/OpenSearch: index, alias or pattern. Solr: the core
     # (standalone) or collection or alias (SolrCloud).
     index: str = "records"
-    timeout_seconds: float = 15.0
-    max_retries: int = 2
-    retry_backoff_seconds: float = 0.2
-    retry_backoff_cap_seconds: float = 5.0
-    retry_deadline_seconds: float = 30.0
+    # Bounded (second review of L8, F4): a zero or negative time-out or
+    # deadline would reach the socket as an error, never as a time-out.
+    timeout_seconds: float = Field(default=15.0, gt=0, le=600)
+    max_retries: int = Field(default=2, ge=0, le=10)
+    retry_backoff_seconds: float = Field(default=0.2, ge=0, le=60)
+    retry_backoff_cap_seconds: float = Field(default=5.0, ge=0, le=60)
+    retry_deadline_seconds: float = Field(default=30.0, gt=0, le=600)
     # Direct mode (decision I-53): calls at the source at once, per process
     # (the effective ceiling is workers x this value), and the breaker.
     max_concurrent_requests: int = Field(default=5, ge=1, le=50)
