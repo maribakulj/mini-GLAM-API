@@ -382,6 +382,11 @@ marked BLOQUÉ (humain) in the plan.
     `detection.detect` and the readers that hand them a client take a
     `SourceClient`. Each new source client proves its connections use
     the guarded backend, and stops with an error if httpcore moved it.
+  - F10, readiness: `/v1/readyz` answered ready for a publication not
+    published yet. It is `503 not_ready` whenever the publication does
+    not serve (not published, or suspended), without asking the source.
+    `deploy/k8s/silene.yaml` and INSTALL say that the pod then leaves
+    the Service's endpoints, and how to reach the console meanwhile.
 
 ### V1 conformity, lot L5: remaining profiles
 

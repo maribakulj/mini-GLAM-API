@@ -793,7 +793,7 @@ All responses are JSON. Errors follow SPECS §19:
 | Method & path | Purpose |
 | --- | --- |
 | `GET /v1/livez` | Liveness: the process answers (no backend call) |
-| `GET /v1/readyz` | Readiness, anonymous: `{"status":"ready"}` or `503` + `Retry-After` while the configured index cannot answer a search (other indices of the cluster do not count; cached 5 s) or the publication is suspended (decision I-59). Detail on `/admin/v1/status` |
+| `GET /v1/readyz` | Readiness, anonymous: `{"status":"ready"}` or `503` + `Retry-After` while the configured index cannot answer a search (other indices of the cluster do not count; cached 5 s) or the publication is not published yet or suspended (decision I-59). Detail on `/admin/v1/status` |
 | `GET /v1/search` | Full-text search with filters, sort, facets, `include_fields` |
 | `GET /v1/records/{id}` | Single record by identifier |
 | `GET /v1/facets` | Facet counts only (aggregations via `size=0`) |

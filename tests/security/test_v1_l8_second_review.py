@@ -616,3 +616,54 @@ def test_a_source_client_really_connects_through_the_guard() -> None:
         assert isinstance(made._network_backend, egress.GuardedBackend)
     finally:
         client.close()
+
+
+# ---------------------------------------------------------------------------
+# F10. Ready only while the publication serves (decision I-59, OPS-05).
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("status", "ready"),
+    [
+        ("unpublished", False),
+        ("suspended", False),
+        ("private", True),
+        ("partners", True),
+        ("public", True),
+    ],
+)
+def test_readyz_is_ready_only_while_the_publication_serves(
+    monkeypatch: pytest.MonkeyPatch, status: str, ready: bool
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.public_api import routes
+
+    asked: list[bool] = []
+
+    def backend_ready() -> bool:
+        asked.append(True)
+        return True
+
+    monkeypatch.setattr(routes, "_backend_ready", backend_ready)
+    publication = container.config.publication.model_copy(update={"status": status})
+    monkeypatch.setattr(container.config, "publication", publication)
+    answer = TestClient(app).get("/v1/readyz")
+    assert answer.status_code == (200 if ready else 503), status
+    if not ready:
+        assert answer.json()["error"]["code"] == "not_ready"
+        assert status not in answer.text
+        # Nothing is asked of the source for a publication that does not serve.
+        assert asked == []
+
+
+def test_the_kubernetes_example_says_what_readiness_follows() -> None:
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    manifest = (root / "deploy/k8s/silene.yaml").read_text(encoding="utf-8")
+    assert "not published or suspended" in manifest
+    install = (root / "INSTALL.md").read_text(encoding="utf-8")
+    assert "removes the pod from the Service's endpoints" in install

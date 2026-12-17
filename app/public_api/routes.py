@@ -23,6 +23,7 @@ from app.http_cache import cacheable_response, json_body
 from app.mappers.schema_mapper import is_safe_public_url
 from app.public_api import instance_contract
 from app.public_api.jsonld import JSONLD_MEDIA_TYPE, record_to_jsonld, search_to_jsonld
+from app.publication.models import SERVING_STATUSES
 from app.query_policy.capabilities import require as require_source_capability
 from app.schemas.error import (
     ERROR_RESPONSES,
@@ -159,10 +160,12 @@ def readyz() -> dict[str, str]:
     about the backend beyond ready / not ready (spec V1, OPS-05): 503 when
     the configured index cannot answer a search. The answer is cached
     for a few seconds. Backend detail stays behind the admin API
-    (``/admin/v1/status``). A suspended publication is not ready either
-    (decision I-59, spec V1 OPS-05): every public surface answers 503.
+    (``/admin/v1/status``). A publication that does not serve (not
+    published yet, or suspended) is not ready either, and the source is
+    not asked (decision I-59, spec V1 OPS-05): its public surfaces answer
+    503 or nothing.
     """
-    if container.config.publication.status == "suspended" or not _backend_ready():
+    if container.config.publication.status not in SERVING_STATUSES or not _backend_ready():
         raise AppError(
             "not_ready",
             "Service not ready",

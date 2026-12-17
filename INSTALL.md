@@ -283,7 +283,7 @@ service that starts with the machine, install the archive as root
 - Emergency stop: *Suspend publication* on the dashboard, or
   `POST /admin/v1/publication/suspend`; resume the same way.
 - Liveness: `GET /v1/livez`
-- Readiness: `GET /v1/readyz` (anonymous; `503` + `Retry-After` while the configured index cannot answer a search; cached 5 s)
+- Readiness: `GET /v1/readyz` (anonymous; `503` + `Retry-After` while the configured index cannot answer a search, cached 5 s, or while the publication is not published yet or suspended)
 
 ## Silene in front of an Omeka S site (local install)
 
@@ -847,6 +847,10 @@ secrets, backups, logs) and the `silene-seed` ConfigMap read-only under
 the root filesystem stays read-only. Updating the ConfigMap is reported,
 then imported from the console or the API. `SILENE_SUPERVISOR=container`:
 the kubelet starts the container again after "restart now".
+The readiness probe follows the publication: a suspension, or a
+publication not published yet, removes the pod from the Service's endpoints,
+so the public address stops answering at once; reach the console with
+`kubectl port-forward pod/<name> 8000` meanwhile (decision I-59).
 
 ## Stop/restart
 
