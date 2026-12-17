@@ -6,8 +6,9 @@ name: Performance
 #
 # - nightly: the reference scale, 250 000 records, 10 minutes at 5
 #   requests/s, OS cache dropped first; never on a pull request (I-14);
-# - gate: a reduced scale, only on the pull requests that touch the read
-#   path of the store, so a regression is seen before the merge.
+# - gate: a reduced scale, on every pull request to main except one that
+#   changes documentation only (decision I-51), so a regression is seen
+#   before the merge.
 #
 # Both end with the overload phase of lot L8-b: concurrent clients past
 # the public quota, answered only by 200s and refusals with Retry-After.
@@ -28,21 +29,12 @@ on:
         default: "600"
   pull_request:
     branches: [main]
-    paths:
-      - "app/store/**"
-      - "app/adapters/mirror/**"
-      - "app/public_api/**"
-      - "app/query_policy/**"
-      - "app/publication/**"
-      - "app/rate_limit/**"
-      - "app/cache/**"
-      - "app/perf/**"
-      - "app/main.py"
-      - "app/dependencies.py"
-      - "app/http_cache.py"
-      - "pyproject.toml"
-      - "requirements.txt"
-      - ".github/workflows/perf.yml"
+    # Decision I-51: every pull request but documentation alone. A list of
+    # read-path files would miss a module the read path imports.
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "LICENSE"
 
 permissions:
   contents: read

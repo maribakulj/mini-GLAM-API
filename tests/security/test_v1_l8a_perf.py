@@ -135,6 +135,10 @@ def test_a_run_within_the_targets_exits_0_and_records_the_verdict(tmp_path: Path
     assert verdict["store"]["budget_bytes"] == bench.STORE_BUDGET_BYTES
     markdown = (tmp_path / "report" / "perf-report.md").read_text(encoding="utf-8")
     assert "Peak memory" in markdown and "Store size" in markdown
+    # Decision I-52: both budgets are derived, not read in the spec.
+    assert verdict["memory"]["basis"] == verdict["store"]["basis"] == bench.BUDGET_BASIS
+    assert "to be validated with the targets (L8-i)" in bench.BUDGET_BASIS
+    assert markdown.count(bench.BUDGET_BASIS) == 2
 
 
 # ---------------------------------------------------------------------------
@@ -180,18 +184,16 @@ def test_the_nightly_job_enforces_the_targets_at_the_reference_scale() -> None:
         assert flag in run, flag
 
 
-def test_the_pull_request_gate_runs_only_for_the_read_path_of_the_store() -> None:
+def test_the_pull_request_gate_runs_on_every_pull_request_but_documentation() -> None:
+    # Changed by decision I-51 (review finding F3): the hand-kept list of
+    # read-path files missed modules the read path imports, so a pull
+    # request slowing it through them passed without a measure. Only
+    # documentation is left out now.
     workflow = _perf_workflow()
-    paths = workflow[True]["pull_request"]["paths"]
-    for path in (
-        "app/store/**",
-        "app/adapters/mirror/**",
-        "app/public_api/**",
-        "app/perf/**",
-        "app/rate_limit/**",
-        ".github/workflows/perf.yml",
-    ):
-        assert path in paths, path
+    pull_request = workflow[True]["pull_request"]
+    assert pull_request["branches"] == ["main"]
+    assert "paths" not in pull_request
+    assert sorted(pull_request["paths-ignore"]) == sorted(["docs/**", "**/*.md", "LICENSE"])
     job = workflow["jobs"]["gate"]
     assert job["if"] == "github.event_name == 'pull_request'"
     run = _bench_step(job)

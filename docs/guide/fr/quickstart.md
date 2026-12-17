@@ -16,6 +16,11 @@ Il vous faut l'une de ces sources :
 Ce pour quoi chaque logiciel et chaque version est qualifié figure dans
 [Compatibilité](compatibility.md).
 
+Prévoyez sur le disque trois fois la taille de la copie de votre
+catalogue que garde Silene (755 Mo pour 250 000 notices, mesuré) : une
+synchronisation complète construit la nouvelle copie à côté de
+l'actuelle, et une sauvegarde en fait une de plus.
+
 ## 1. Installer
 
 Choisissez le paquet de votre machine (environ deux minutes une fois

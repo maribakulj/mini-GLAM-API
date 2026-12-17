@@ -59,11 +59,14 @@ from app.sync.task import index_spec
 SIMPLE_P95_TARGET_MS = 500.0
 FACETED_P95_TARGET_MS = 1000.0
 ERROR_RATE_TARGET = 0.01
-# Budgets derived from the reference machine of spec V1 §15.1 (lot L8-a):
-# 8 GiB of memory and 10 GiB of free SSD. The server may take a quarter of
-# the memory (the rest is the system's, the browser's and the source's);
+# Budgets derived from the reference machine of spec V1 §15.1 (lot L8-a,
+# decision I-52): 8 GiB of memory and 10 GiB of free SSD. The spec states
+# neither figure: like the targets, they are to be validated with the
+# maintainer on the reference machine (L8-i). The server may take a quarter
+# of the memory (the rest is the system's, the browser's and the source's);
 # the store must fit three times in the free space: the active generation,
 # the one a full resynchronisation builds beside it, and a backup.
+BUDGET_BASIS = "budget derived from the reference machine, to be validated with the targets (L8-i)"
 REFERENCE_MEMORY_KIB = 8 * 1024 * 1024
 MEMORY_BUDGET_KIB = REFERENCE_MEMORY_KIB // 4
 REFERENCE_FREE_DISK_BYTES = 10 * 1024**3
@@ -492,12 +495,14 @@ def assess(report: dict[str, Any]) -> dict[str, Any]:
     found["memory"] = {
         "peak_kib": peak,
         "budget_kib": MEMORY_BUDGET_KIB,
+        "basis": BUDGET_BASIS,
         "ok": peak is not None and peak <= MEMORY_BUDGET_KIB,
     }
     size = report["load"].get("store_bytes")
     found["store"] = {
         "bytes": size,
         "budget_bytes": STORE_BUDGET_BYTES,
+        "basis": BUDGET_BASIS,
         "ok": size is not None and size <= STORE_BUDGET_BYTES,
     }
     checks = [
@@ -608,9 +613,11 @@ def markdown(report: dict[str, Any]) -> str:
         f" {v['load_held']['requests']}, at most {LATE_START_TOLERANCE:.0%}) —"
         f" {said(v['load_held']['ok'])}",
         f"- Peak memory ≤ {v['memory']['budget_kib']} KiB (a quarter of the reference"
-        f" machine's 8 GiB): {v['memory']['peak_kib']} KiB — {said(v['memory']['ok'])}",
+        f" machine's 8 GiB; {BUDGET_BASIS}): {v['memory']['peak_kib']} KiB —"
+        f" {said(v['memory']['ok'])}",
         f"- Store size ≤ {v['store']['budget_bytes']} bytes (three times in the reference"
-        f" machine's 10 GiB free): {v['store']['bytes']} bytes — {said(v['store']['ok'])}",
+        f" machine's 10 GiB free; {BUDGET_BASIS}): {v['store']['bytes']} bytes —"
+        f" {said(v['store']['ok'])}",
         "",
     ]
     if "overload" in report:

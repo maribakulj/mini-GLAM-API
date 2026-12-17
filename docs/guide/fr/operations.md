@@ -101,6 +101,13 @@ agrégateurs) et exporte vos données. Voir
 - La performance est mesurée sur 250 000 notices synthétiques sur un
   runner de CI, pas sur le poste de référence : voir
   [docs/perf](../../perf/mirror-250k-2026-12.md).
+- Disque : prévoyez sur le disque de `SILENE_HOME` trois fois la taille
+  de la copie (une synchronisation complète construit la génération
+  nouvelle à côté de l'active, et une sauvegarde en fait une copie de
+  plus). Mesuré : 755 Mo pour 250 000 notices synthétiques.
+- Après un redémarrage de la machine, les premières recherches lisent la
+  copie sur le disque et peuvent prendre plusieurs secondes sur un grand
+  catalogue ; la vitesse habituelle revient ensuite.
 - En lecture directe d'un moteur de recherche, Silene lui envoie au plus
   `backend.max_concurrent_requests` recherches à la fois (5 par défaut,
   configuration experte), par processus Silene : avec plusieurs workers,

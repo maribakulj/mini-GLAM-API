@@ -61,6 +61,10 @@ what each one means and what to do. The most frequent cases follow.
   return to a version that worked.
 - **Windows or macOS warn about the installer.** The previews are not
   signed yet: see [first launch](../../first-launch.md).
+- **The first searches are slow after a restart.** After the machine
+  restarts, the first searches read Silene's copy from the disk and can
+  take several seconds on a large catalogue; the usual speed comes back
+  after them. Nothing to do.
 - **The disk is full.** The dashboard's maintenance zone shows the free
   space and the backups; Silene refuses a backup or an update that
   would not fit, before writing anything.

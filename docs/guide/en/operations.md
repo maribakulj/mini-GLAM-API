@@ -92,6 +92,13 @@ to aggregators) and exports your data. See
   by default); OAI-PMH is the way to harvest everything.
 - Performance is measured on 250 000 synthetic records on a CI runner,
   not on the reference workstation: see [docs/perf](../../perf/mirror-250k-2026-12.md).
+- Disk: plan three times the size of the copy on the disk of
+  `SILENE_HOME` (a full synchronisation builds the new generation beside
+  the active one, and a backup is one more copy). Measured: 755 MB for
+  250 000 synthetic records.
+- After the machine restarts, the first searches read the copy from the
+  disk and can take several seconds on a large catalogue; the usual speed
+  comes back after them.
 - Reading a search engine live, Silene sends it at most
   `backend.max_concurrent_requests` searches at once (5 by default,
   expert configuration), per Silene process: with several workers, the

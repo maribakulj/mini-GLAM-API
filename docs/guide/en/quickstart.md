@@ -15,6 +15,11 @@ You need one of these sources:
 What each software and version is qualified for is in
 [Compatibility](compatibility.md).
 
+Plan disk space for three times the size of Silene's copy of your
+catalogue (755 MB for 250 000 records, measured): a full
+synchronisation builds the new copy beside the current one, and a
+backup is one more.
+
 ## 1. Install
 
 Choose the package for your machine (about two minutes once it is

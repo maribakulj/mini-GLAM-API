@@ -201,6 +201,24 @@ marked BLOQUÉ (humain) in the plan.
     `network.public_base_url` (`app/network/links.py`); `/v1/readyz`
     answered ready while the publication was suspended, and is now
     `503 not_ready` (spec V1 OPS-05).
+- **OpenAPI checked independently, performance gate and limits (L8-o).**
+  Decisions I-51, I-52, I-56, I-57; spec V1 TST-24, §15.1.
+  - `tests/contract/test_openapi_validator.py`: `openapi-spec-validator`
+    validates `/v1/openapi.json` in direct and mirror mode, and
+    `openapi-schema-validator` real answers (search 200 and 400, record
+    200 and 404, facets, 503). Skipped on Python 3.10 only.
+  - Contract change it required: the public operations declared no error
+    answer, and a `422` as FastAPI's `HTTPValidationError`, a shape
+    Silene never sends. Every public operation now declares `4XX` and
+    `5XX` with the envelope `ErrorResponse` (`app/schemas/error.py`).
+    Paths unchanged (snapshot unchanged).
+  - `perf.yml`: the pull-request gate runs on every pull request to
+    `main` except documentation alone (`paths-ignore`), not on a list of
+    read-path files (I-51, review finding F3).
+  - Memory and store budgets kept, labelled in the bench and its report
+    as derived from the reference machine, to be validated with the
+    targets (I-52). Guides: three times the copy's size on disk, and
+    slow first searches after a machine restart (I-56).
 - **Review of L8.** An independent review found these, each fixed with a
   test that failed before the fix:
   - F9: L8-b's direct-mode test measured Silene's overhead as the p95 of

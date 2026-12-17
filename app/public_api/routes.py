@@ -23,6 +23,7 @@ from app.mappers.schema_mapper import is_safe_public_url
 from app.public_api import instance_contract
 from app.public_api.jsonld import JSONLD_MEDIA_TYPE, record_to_jsonld, search_to_jsonld
 from app.query_policy.capabilities import require as require_source_capability
+from app.schemas.error import ERROR_RESPONSES
 from app.schemas.record import Record, SearchResponse
 
 
@@ -57,7 +58,7 @@ class _RecordIdConvertor(Convertor[str]):
 
 register_url_convertor("recordid", _RecordIdConvertor())
 
-router = APIRouter(prefix="/v1", tags=["public"])
+router = APIRouter(prefix="/v1", tags=["public"], responses=ERROR_RESPONSES)
 
 # Delay suggested to OAI-PMH harvesters when the backend is down.
 OAI_RETRY_AFTER_SECONDS = 60

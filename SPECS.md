@@ -428,6 +428,8 @@ Clé transmise par défaut dans :
 }
 ```
 
+Le document OpenAPI public déclare cette enveloppe (`ErrorResponse`) pour les réponses `4XX` et `5XX` de chaque opération publique, y compris le `422` d'un paramètre invalide ; un validateur indépendant (`openapi-spec-validator`) vérifie en CI le document et des réponses réelles (décision I-57).
+
 ---
 
 ## 11. Endpoints publics obligatoires

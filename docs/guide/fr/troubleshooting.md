@@ -65,6 +65,10 @@ suivent.
   reviennent à une version qui fonctionnait.
 - **Windows ou macOS avertissent sur l'installateur.** Les aperçus ne
   sont pas encore signés : voir le [premier lancement](../../first-launch.md).
+- **Les premières recherches sont lentes après un redémarrage.** Après
+  un redémarrage de la machine, les premières recherches lisent la copie
+  de Silene sur le disque et peuvent prendre plusieurs secondes sur un
+  grand catalogue ; la vitesse habituelle revient ensuite. Rien à faire.
 - **Le disque est plein.** La zone maintenance du tableau de bord montre
   la place libre et les sauvegardes ; Silene refuse une sauvegarde ou une
   mise à jour qui ne tiendrait pas, avant d'écrire quoi que ce soit.

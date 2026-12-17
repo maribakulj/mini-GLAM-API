@@ -778,7 +778,7 @@ All responses are JSON. Errors follow SPECS §19:
 | `GET /v1/collections` | Collections the service exposes |
 | `GET /v1/schema` | Active public schema + allowlists, minus what the source cannot serve (`unavailable` names the missing capabilities) |
 | `GET /v1/suggest` | Autocomplete over a title-like field (SPECS §12.2) |
-| `GET /v1/openapi.json` | This instance's OpenAPI 3 schema for a caller who passes the publication gate (status, key, `search` capability): the search, facet and suggestion parameters its publication approves; a route or parameter whose capability the source lacks is left out (CON-06) and answers `400 unsupported_operation`. Anyone else gets the generic document, built without calling the backend |
+| `GET /v1/openapi.json` | This instance's OpenAPI 3 schema for a caller who passes the publication gate (status, key, `search` capability): the search, facet and suggestion parameters its publication approves; a route or parameter whose capability the source lacks is left out (CON-06) and answers `400 unsupported_operation`. Anyone else gets the generic document, built without calling the backend. Every public operation declares its errors (`4XX`, `5XX`) with the error envelope `ErrorResponse`; an independent validator checks the document and real answers in CI (decision I-57) |
 | `GET /v1/manifest/{id}` | 302 redirect to the record's IIIF manifest (museum profile) |
 | `GET /v1/oai` | OAI-PMH 2.0 provider (Sprint 27) |
 
