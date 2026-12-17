@@ -221,6 +221,8 @@ marked BLOQUÉ (humain) in the plan.
     slow first searches after a machine restart (I-56).
 - **Review of L8.** An independent review found these, each fixed with a
   test that failed before the fix:
+  - F1 and F3, the PR performance gate and the derived budgets: settled
+    by decisions I-51 and I-52 (L8-o above).
   - F2, coordinated omission in the bench (`app/perf/bench.py`
     `drive()`): a request's latency now counts from when it was due, so
     the time it waited for a free worker is in it; a late start is a
