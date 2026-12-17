@@ -1,7 +1,6 @@
 # Silene — Spécifications fonctionnelles et techniques V1
 
 Cahier des charges produit, architecture et recette  
-**Nom :** rédigé sous le nom EGG-API (Easy GLAM Gateway API), renommé Silene le 14 décembre 2026 ; seul le nom a changé dans ce texte.  
 **Statut :** proposition normative à valider par le mainteneur  
 **Date :** 14 décembre 2026  
 **Référence :** `maribakulj/mini-GLAM-API` ; nouvelle V1 produit, distincte de la version logicielle déjà publiée.  

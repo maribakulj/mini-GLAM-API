@@ -133,7 +133,7 @@ publiques ; routes fines, logique dans des services.
   `imports.enabled` (défaut `false`) ; désactivé → routes d'import admin
   et UI renvoient une erreur explicite, planificateur non démarré. Le
   planificateur ne démarre que si `imports.enabled` et
-  `EGG_SCHEDULER != off`. AGENTS.md et README précisés.
+  `SILENE_SCHEDULER != off`. AGENTS.md et README précisés.
   *Accepté si* : config par défaut → aucun `bulk_index` possible.
 - [x] **P2.9 Pagination par curseur.** Décision D3 = (c), réalisée par
   R2.1 (phase 2). Options :
@@ -185,7 +185,7 @@ publiques ; routes fines, logique dans des services.
 - [x] **P3.11 Contrats d'import.** ✅ `1724513` Préfixe par défaut correct pour
   LIDO/EAD via l'API REST ; statut `failed`/`partial` si des documents
   échouent ; pas de retry de `_bulk` pour des documents sans id.
-- [x] **P3.12 Fichiers d'état.** ✅ `fac8380` Base SQLite résolue sous `EGG_HOME`,
+- [x] **P3.12 Fichiers d'état.** ✅ `fac8380` Base SQLite résolue sous `SILENE_HOME`,
   créée en 0600 (avec `-wal`/`-shm`) ; fichiers de clé créés directement
   en 0600.
 - [x] **P3.13 Assistant.** ✅ `89fbe78` Décocher toutes les facettes/tris est
@@ -212,24 +212,24 @@ publiques ; routes fines, logique dans des services.
 - [x] **D-2 Aller-retour du masque `***`.** Un PUT de la config lue via
   `GET /admin/v1/config` enregistrait `***` comme mot de passe. Corrigé
   dans C4 (restauration à origine identique). ✅ `8b2f8ad`
-- [x] **D-3 `*_env` arbitraires.** ✅ `2fe84ba` (préfixe `EGG_BACKEND_` ou
-  `EGG_SECRET_ENV_ALLOWLIST`). Un admin peut nommer n'importe quelle
+- [x] **D-3 `*_env` arbitraires.** ✅ `2fe84ba` (préfixe `SILENE_BACKEND_` ou
+  `SILENE_SECRET_ENV_ALLOWLIST`). Un admin peut nommer n'importe quelle
   variable d'environnement du processus dans `password_env`/`token_env`.
-  Restreindre aux noms préfixés (`EGG_` ou liste configurable au
+  Restreindre aux noms préfixés (`SILENE_` ou liste configurable au
   démarrage) ou documenter explicitement le modèle de confiance admin.
 - [x] **D-4 Lockfile périmé.** ✅ `14331bb` (`scripts/check-lockfiles.sh`, job CI). `requirements*.txt` ne contenait pas
   `defusedxml` (corrigé dans P0.1). Ajouter un contrôle CI
   `pip-compile --dry-run` / diff pour qu'il ne dérive plus.
 
 - [x] **D-5 Secrets inline non redémarrables.** ✅ `7e54c8d` (`password_file`/
-  `token_file` 0600 sous `EGG_HOME/secrets`, écrits à la sauvegarde). `ConfigManager.save`
+  `token_file` 0600 sous `SILENE_HOME/secrets`, écrits à la sauvegarde). `ConfigManager.save`
   retire `password`/`token` inline du YAML : après redémarrage, une
   config `basic`/`bearer` saisie dans l'assistant ne se charge plus
   (le service ne démarre pas). Choisir : fichier de secret 0600 référencé
   (`password_file`) écrit par l'assistant, ou refus explicite des secrets
   inline persistés avec message vers `*_env`.
 - [x] **D-6 Base d'état dans le répertoire courant.** ✅ `fac8380` (P3.12) Les tests et le
-  CLI créent `./data/egg_state.sqlite3` dans le dépôt ; sous xdist les
+  CLI créent `./data/silene_state.sqlite3` dans le dépôt ; sous xdist les
   workers partagent ce fichier (instabilité). Traité par P3.12.
 
 ## Bilan
@@ -245,7 +245,7 @@ Boucle terminée le 2026-12-14 : **34 tâches cochées, 1 bloquée** (P2.9).
 - **Découvertes (D-1–D-6)** : toutes traitées.
   - D-1 : les configs d'exemple ne se chargeaient pas.
   - D-2 : masque `***` ; D-3 : `*_env` ; D-4 : lockfile ; D-5 : secrets
-    persistés ; D-6 : base d'état sous `EGG_HOME`.
+    persistés ; D-6 : base d'état sous `SILENE_HOME`.
 - **Validation (P4.1)** : une suite contre un vrai Elasticsearch 8.15
   (`tests/es8`, job CI `integration`) a révélé deux défauts que les mocks
   masquaient :
@@ -254,7 +254,7 @@ Boucle terminée le 2026-12-14 : **34 tâches cochées, 1 bloquée** (P2.9).
 - **Documentation (P4.2)** : le CHANGELOG liste les ruptures de contrat :
   - écritures et OAI désactivés par défaut ;
   - rôles de clé ;
-  - préfixe `EGG_BACKEND_` ;
+  - préfixe `SILENE_BACKEND_` ;
   - tie-breaker ;
   - `query_fields` ;
   - ETags ;
@@ -262,7 +262,7 @@ Boucle terminée le 2026-12-14 : **34 tâches cochées, 1 bloquée** (P2.9).
   - `/v1/collections`.
 - **État final** :
   - ruff, ruff format et mypy (69 fichiers) verts ;
-  - 826 tests passés, 13 ignorés (ES réel, hors `EGG_IT_ES_URL`) ;
+  - 826 tests passés, 13 ignorés (ES réel, hors `SILENE_IT_ES_URL`) ;
   - couverture 87,2 % ;
   - 13/13 tests d'intégration verts contre ES 8.15.3.
 
@@ -302,7 +302,7 @@ l'option recommandée et le note, l'utilisateur peut la renverser.
   publique ni `/v1/openapi.json` ne contient `cursor` ; `max_depth`
   s'applique sans exception.
 - [x] **R2.2 resumptionToken signé.** ✅ `a39ce79` Jeton versionné (`v1`), signé
-  HMAC-SHA256 avec une clé persistée 0600 sous `EGG_HOME`, avec date
+  HMAC-SHA256 avec une clé persistée 0600 sous `SILENE_HOME`, avec date
   d'expiration (`expirationDate` publié), lié au dépôt (`repositoryIdentifier`),
   au verbe, à `metadataPrefix`, à `from`/`until`, au tri (champ de
   datestamp + tie-breaker) et à l'empreinte de config.
@@ -354,7 +354,7 @@ l'option recommandée et le note, l'utilisateur peut la renverser.
 - [x] **R2.11 ETag sûr pour les index externes.** ✅ `73451b8` ETag calculé sur la
   représentation réellement renvoyée (DP-3) : une revalidation
   interroge toujours le backend, le 304 ne fait qu'économiser la bande
-  passante. *Accepté si* : un test modifie l'index hors d'EGG et un
+  passante. *Accepté si* : un test modifie l'index hors d'Silene et un
   client utilisant `If-None-Match` reçoit 200 avec la nouvelle donnée
   (test unitaire + test sur vrai ES).
 

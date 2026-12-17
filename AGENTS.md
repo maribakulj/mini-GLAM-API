@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Project
-Silene (formerly EGG-API) is a plug-and-play API layer for GLAM collections.
+Silene is a plug-and-play API layer for GLAM collections.
 
 ## Current repository state
 A working service: public API, admin API and web UI, setup wizard,

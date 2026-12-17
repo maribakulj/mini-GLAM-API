@@ -245,9 +245,9 @@ elif [ -n "$PREVIOUS_REF" ]; then
   git -C "$ROOT" worktree add --detach "$WORK/previous" "$PREVIOUS_REF" >/dev/null 2>&1 \
     || fail "cannot check out $PREVIOUS_REF"
   if [ ! -f "$WORK/previous/app/env.py" ]; then
-    # A ref from before the rename to Silene: it had no installation to
-    # carry over (EGG-API was never deployed), so there is nothing to migrate.
-    log "skipped: $PREVIOUS_REF predates the Silene rename"
+    # A ref older than app/env.py had no installation to carry over (the
+    # project was never deployed then), so there is nothing to migrate.
+    log "skipped: $PREVIOUS_REF predates app/env.py"
     PREVIOUS_REF=""
   else
     build "$WORK/previous" silene:e2e-previous

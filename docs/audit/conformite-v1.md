@@ -2,7 +2,7 @@
 
 **Objet :** état du dépôt face à [docs/specs/silene-v1.md](../specs/silene-v1.md), exigence par exigence, comme le demande son annexe A. Cet audit ne modifie pas le code ; le plan qui en découle est dans [docs/plan-v1.md](../plan-v1.md).
 
-**État audité :** branche `claude/silene-rename`, commit `5aac359` (renommage Silene, au-dessus de la remédiation de phase 2). Date : 14 décembre 2026.
+**État audité :** commit `5aac359`, au-dessus de la remédiation de phase 2. Date : 14 décembre 2026.
 
 ## Méthode
 
@@ -369,7 +369,7 @@ Les importeurs et le planificateur ne sont testés qu'avec des adaptateurs facti
 | §12.1 audit | Toute action mutante authentifiée et auditée | partiel | `require_admin_key` ; `usage_events` | Pas de journal d'audit dédié ; sessions UI sans `key_id` | L6 | moyen |
 | OPS-01 | Config versionnée, brouillon/actif, révisions, pointeur atomique, rollback | partiel | `FileTransaction`, nettoyage des orphelins ; tests `test_r2_12_*`, `test_r2_13_*` | Ni version de schéma de config, ni historique, ni pointeur atomique ; secrets à nom fixe (`backend_password`) | L0, L6 | élevé |
 | OPS-02 | Instantané cohérent par requête ; jobs liés à une révision | partiel | Échange atomique de `ContainerState` ; retrait de l'adaptateur avec délai de grâce ; test `test_r2_14_*` | Routes relisent `container.policy`/`adapter`/`mapper` séparément (DP-12) ; le planificateur garde le `store` du démarrage | L0, L3 | moyen |
-| OPS-03 | Migration : sauvegarde, rapport, rollback testé | partiel | Migrations SQLite versionnées ; étape de migration de `docker-e2e.sh` | Ni rapport ni rollback ; **l'étape de migration de docker-e2e est sautée tant que `main` précède le renommage** | L7 | moyen |
+| OPS-03 | Migration : sauvegarde, rapport, rollback testé | partiel | Migrations SQLite versionnées ; étape de migration de `docker-e2e.sh` | Ni rapport ni rollback ; **l'étape de migration de docker-e2e est sautée tant que `main` précède `app/env.py`** | L7 | moyen |
 
 ## §13 Exploitation
 
@@ -449,7 +449,7 @@ Les importeurs et le planificateur ne sont testés qu'avec des adaptateurs facti
 | TST-16 | Sync interrompue, reprise, doublons, tombstones | absent | — | — | L3 | élevé |
 | TST-17 | Panne pendant l'écriture de config ou de secrets | partiel | Injection de pannes (`test_audit_2026_12_phase2.py:577,611`) | Pas de processus tué ; DP-12 ouvert | L0, L6 | moyen |
 | TST-18 | Quota, source lente, redémarrage | partiel | Retries bornés ; redémarrage réel | Ni source lente ni charge | L2, L8 | élevé |
-| TST-19 | Migration config et clés, mise à jour, sauvegarde/restauration | partiel | Migrations unitaires ; version de schéma vérifiée en docker-e2e | Étape de migration sautée tant que `main` précède le renommage ; sauvegarde absente | L6, L7 | élevé |
+| TST-19 | Migration config et clés, mise à jour, sauvegarde/restauration | partiel | Migrations unitaires ; version de schéma vérifiée en docker-e2e | Étape de migration sautée tant que `main` précède `app/env.py` ; sauvegarde absente | L6, L7 | élevé |
 | TST-20 | TLS derrière reverse proxy, readiness réelle | partiel | En-têtes forwarded via TestClient ; exemples nginx/Traefik | Aucun TLS réel ; readiness non conforme | L7 | élevé |
 | TST-21 | Changement de schéma : pas de publication automatique | partiel | Mapping explicite, raw fields interdits par défaut | `allow_raw_fields=True` publierait les nouveaux champs | L1, L4, L5 | moyen |
 | TST-22 | Dépublication et désinstallation | absent | — | — | L6, L7 | élevé |

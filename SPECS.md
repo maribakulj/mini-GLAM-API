@@ -2,7 +2,7 @@
 
 ## 1. Objet du document
 
-Ce document définit la spécification précise d’un logiciel nommé **Silene** (anciennement EGG API), dont le but est de publier rapidement une **API patrimoniale standardisée** au-dessus d’un backend documentaire ou de recherche existant, sans réécriture du système source.
+Ce document définit la spécification précise d’un logiciel nommé **Silene**, dont le but est de publier rapidement une **API patrimoniale standardisée** au-dessus d’un backend documentaire ou de recherche existant, sans réécriture du système source.
 
 Le document est écrit pour pouvoir servir directement de base de génération de code par un LLM ou de travail pour une équipe de développement.
 

@@ -1,22 +1,13 @@
 # Changelog
 
-All notable changes to Silene (named EGG-API until December 2026) are
-documented in this file.
+All notable changes to Silene are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Renamed: EGG-API becomes Silene
-
-The project, its CLI (`silene`, `silene-desktop`), Docker image
-(`ghcr.io/<owner>/silene`, home `/var/lib/silene`), Python distribution
-(`silene-api`), environment variables (`SILENE_*`), files
-(`config/silene.yaml`, `data/silene_state.sqlite3`), metrics
-(`silene_*`), alerts, cookies, loggers and JSON-LD prefix are now named
-Silene. EGG-API was never deployed, so no compatibility layer is kept:
-the old names are simply gone.
+### V1 product specification
 
 `docs/specs/silene-v1.md` adds the V1 product specification as a
 proposal under review; `SPECS.md` stays the specification in force.
@@ -2777,7 +2768,7 @@ Every item below has a regression test in
   after 24 h and are bound to verb, list and sort: tokens issued before
   the upgrade are rejected with `badResumptionToken`. Enabling OAI also
   requires `oai.repository_identifier` and `oai.admin_email` (Identify no
-  longer publishes `egg-api` / `admin@localhost`), and local identifiers
+  longer publishes `silene` / `admin@localhost`), and local identifiers
   are %-encoded per the oai-identifier scheme.
 
 - **Backend writes are off by default.** New `imports.enabled: false`.
@@ -2791,7 +2782,7 @@ Every item below has a regression test in
   other than the bootstrap `admin` key become `public` and lose access to
   `/admin/*`, the admin UI, `/metrics` and `/v1/readyz`.
 - **`password_env` / `token_env`** must name a variable starting with
-  `EGG_BACKEND_`, or one listed in `EGG_SECRET_ENV_ALLOWLIST`.
+  `SILENE_BACKEND_`, or one listed in `SILENE_SECRET_ENV_ALLOWLIST`.
 - **Sorts end with a keyword tiebreaker, not `_id`** (Elasticsearch 8
   rejects `_id` sorts, so every search failed with 502). It defaults to
   the backend field mapped to `id`; set `query_fields.tiebreaker` if that
@@ -2823,7 +2814,7 @@ Every item below has a regression test in
   longer the raw index name.
 - **ETags** are now `W/"<kind>-<hash>"`, a digest of the representation
   actually sent: every revalidation queries the backend, so writes made
-  outside EGG are visible (the former write counter only saw EGG's own
+  outside Silene are visible (the former write counter only saw Silene's own
   imports and could answer `304` forever). `If-None-Match: *` never
   yields `304`.
 - **REST imports**: `metadata_prefix` defaults per importer kind and is
@@ -2837,7 +2828,7 @@ Every item below has a regression test in
 - Stored backend credentials are dropped when `backend.url` moves to a new
   origin; the `***` mask round-trip no longer saves `***` as a password.
 - Wizard-entered backend secrets survive a restart through `0600` files in
-  `EGG_HOME/secrets/` (`password_file` / `token_file`).
+  `SILENE_HOME/secrets/` (`password_file` / `token_file`).
 - The wizard's first API key secret is shown once and never stored in the
   draft; drafts expire after 24 h; wizard steps cannot be skipped.
 - Setup OTPs are redeemed atomically; reload and wizard publish are
@@ -2846,7 +2837,7 @@ Every item below has a regression test in
 - Public errors no longer describe the backend; the landing page no longer
   shows its flavour or version.
 - URL credentials and secret-looking fields are scrubbed from all logs.
-- State DB, journals and key files are created `0600` under `EGG_HOME`.
+- State DB, journals and key files are created `0600` under `SILENE_HOME`.
 - Unknown routes share the `unmatched` metrics label; idle rate-limit and
   lockout buckets are evicted, and survive a config reload.
 - One request id per request, in the `X-Request-ID` header, error bodies,
@@ -2862,7 +2853,7 @@ Every item below has a regression test in
   credentials, query or fragment. `https://user:pass@host` used to be
   exported by `GET /admin/v1/export-config` and stored in wizard drafts;
   credentials belong in `backend.auth`.
-- Changing `EGG_BOOTSTRAP_ADMIN_KEY` (or the sidecar file) and restarting
+- Changing `SILENE_BOOTSTRAP_ADMIN_KEY` (or the sidecar file) and restarting
   now replaces the stored `admin` key; the old value used to stay valid
   forever. An unchanged value still never undoes a rotation or revocation
   made through the API (state schema migration 13). The production start
@@ -2935,8 +2926,8 @@ Every item below has a regression test in
 - New `tests/real_backend` suite (formerly `tests/es8`) against a real
   backend (marker `integration`). The CI `integration` job is a matrix:
   Elasticsearch 7.17 and 8.15, OpenSearch 1.3 and 2.19, each checked to
-  be the announced version. `EGG_IT_ES_URL` becomes `EGG_IT_BACKEND_URL`
-  (old name still read) plus `EGG_IT_BACKEND_TYPE`. Only these versions
+  be the announced version. `SILENE_IT_ES_URL` becomes `SILENE_IT_BACKEND_URL`
+  (old name still read) plus `SILENE_IT_BACKEND_TYPE`. Only these versions
   are announced as supported (DP-5).
 - Heritage corpus (`tests/fixtures/corpus/heritage.json`: library,
   museum and archive records with diacritics, non-Latin scripts,
@@ -2952,9 +2943,9 @@ Every item below has a regression test in
 
 ### Architecture
 
-- **ADR 002 — Separation between EGG-API runtime and document
+- **ADR 002 — Separation between Silene runtime and document
   compiler** ([docs/adr-002-compiler-separation.md](./docs/adr-002-compiler-separation.md)).
-  EGG-API is scoped as a publication runtime; advanced semantic
+  Silene is scoped as a publication runtime; advanced semantic
   transformation (rich LIDO / EAD / MARC mapping, Linked Art, CIDOC
   CRM, patrimonial date normalisation, agent fusion) is delegated
   to an optional external document compiler. The built-in
@@ -3067,7 +3058,7 @@ Every item below has a regression test in
   - Wizard landing page (``/admin/ui/setup``) now renders a two-button
     language picker (English / Français) right at the top. Submitting
     to ``/admin/ui/setup/language`` writes ``config.default_language``
-    *and* sets the operator's ``egg_lang`` cookie so they carry the
+    *and* sets the operator's ``silene_lang`` cookie so they carry the
     pick through the rest of the wizard without re-selecting.
   - ``/admin/ui/config`` gets a "Default interface language" dropdown
     (Auto / English / Français). Empty selection clears the preference
@@ -3079,7 +3070,7 @@ Every item below has a regression test in
     options all flip between English and French.
   - The i18n resolver priority chain grows a fifth step:
     query → cookie → ``Accept-Language`` → **``config.default_language``**
-    → ``EGG_DEFAULT_LANG`` → English.
+    → ``SILENE_DEFAULT_LANG`` → English.
   - Coverage gate tightened back from 77 % to **78 %** now that the
     importer + i18n surface has stabilised.
   - README gains a dedicated "But I don't have anything yet" note
@@ -3107,8 +3098,8 @@ Every item below has a regression test in
   - New ``app/i18n.py`` — stdlib-only translation registry with two
     catalogues (``en`` default, ``fr``) held as plain dicts so
     operators can read and extend them without learning gettext.
-    Resolver priority is ``?lang=`` query param → ``egg_lang`` cookie
-    → ``Accept-Language`` header → ``EGG_DEFAULT_LANG`` env → English
+    Resolver priority is ``?lang=`` query param → ``silene_lang`` cookie
+    → ``Accept-Language`` header → ``SILENE_DEFAULT_LANG`` env → English
     fallback; unknown keys degrade to the English text or the raw
     key (never to a crash).
   - Landing page (``/``) and about page (``/about``) now render fully
@@ -3116,9 +3107,9 @@ Every item below has a regression test in
     status tile, cards, the "who is it for", "profiles", "nine
     importers", "what it is not" and "next steps" sections. The
     header nav grows a language switcher ("English · Français") and
-    selecting a language via ``?lang=`` writes an ``egg_lang`` cookie
+    selecting a language via ``?lang=`` writes an ``silene_lang`` cookie
     so the preference follows the operator across pages.
-  - ``EGG_DEFAULT_LANG=fr`` lets deployments boot the landing page
+  - ``SILENE_DEFAULT_LANG=fr`` lets deployments boot the landing page
     in French out of the box.
   - 19 new tests split across two modules:
     - ``tests/security/test_sprint29_i18n.py`` (13 cases) — resolver
@@ -3140,7 +3131,7 @@ Every item below has a regression test in
       next run was rolled forward.
 
 - **Sprint 28 — Public landing page + positioning** gives
-  non-technical visitors a first page that explains what EGG-API is,
+  non-technical visitors a first page that explains what Silene is,
   who it is for, and how to get started — without assuming they
   speak FastAPI, OpenSearch or OAI-PMH.
   - New ``app/landing/`` module with:
@@ -3149,7 +3140,7 @@ Every item below has a regression test in
       outbound OAI provider; carries a live **Status** tile that
       degrades gracefully when the backend is unreachable.
     - ``GET /about`` — design principles, product positioning,
-      "what EGG-API is *not*", and links back to the wizard /
+      "what Silene is *not*", and links back to the wizard /
       admin console / OAI / OpenAPI.
     - ``/landing-static/landing.css`` — tiny dedicated stylesheet
       (no CDN, no JS) with a warm archivist-friendly palette.
@@ -3163,10 +3154,10 @@ Every item below has a regression test in
     asset being served under ``/landing-static``, and the OpenAPI
     exclusion.
 
-- **Sprint 27 — Scheduler + outbound OAI-PMH provider** turns EGG-API
+- **Sprint 27 — Scheduler + outbound OAI-PMH provider** turns Silene
   into a fully autonomous GLAM publication node: catalogues refresh
   themselves on a cadence, and aggregators (Europeana, Gallica,
-  Isidore, BASE, OpenAIRE, CollEx) can harvest EGG's indexed content
+  Isidore, BASE, OpenAIRE, CollEx) can harvest Silene's indexed content
   over the same OAI-PMH protocol it already consumes.
   - **Import scheduler** (`app/scheduler.py`): a single background
     daemon thread polls ``import_sources`` every tick (default 60 s)
@@ -3181,8 +3172,8 @@ Every item below has a regression test in
     constant-time. ``SQLiteStore`` gains
     ``list_due_import_sources`` and ``set_import_source_schedule``.
   - FastAPI lifespan starts / stops the scheduler automatically.
-    ``EGG_SCHEDULER=off`` disables it per deployment (useful for
-    read-only replicas) and ``EGG_SCHEDULER_TICK_SECONDS`` tunes
+    ``SILENE_SCHEDULER=off`` disables it per deployment (useful for
+    read-only replicas) and ``SILENE_SCHEDULER_TICK_SECONDS`` tunes
     the poll cadence for local development.
   - Admin REST payload: ``CreateImportSourceRequest.schedule``
     accepts the four allowed cadence values or ``null``.
@@ -3208,7 +3199,7 @@ Every item below has a regression test in
     key is ever required and no admin state is touched. OAI
     identifiers follow the spec syntax ``oai:<repository-id>:<local>``
     — the repository id is derived from ``AppConfig.repository_id``
-    or ``public_base_url`` host, defaulting to ``egg-api``.
+    or ``public_base_url`` host, defaulting to ``silene``.
   - OpenAPI snapshot grows ``/v1/oai``.
   - 24 new tests in ``tests/security/test_sprint27_scheduler_oai.py``
     cover: cadence math for all four values + the invalid case;
@@ -3225,7 +3216,7 @@ Every item below has a regression test in
 - **Sprint 26 — EAD importer (archive finding aids)** closes the
   last big gap in the GLAM publication story. Archives that run
   AtoM, Mnesys, Ligeo, ArchivesSpace, Calames, PLEADE or Pict'oOpen
-  either expose EAD over OAI-PMH or ship flat EAD XML dumps — EGG
+  either expose EAD over OAI-PMH or ship flat EAD XML dumps — Silene
   now consumes both:
   - New `app/importers/ead.py` — stdlib-only parser that handles
     both **EAD 2002** (no namespace) and **EAD3**
@@ -3331,7 +3322,7 @@ Every item below has a regression test in
 - **Sprint 24 — LIDO importer (OAI-PMH + flat-file)**: pairs the
   Sprint 23 museum profile with a real way to load content. Museum
   DAMS (Axiell, Micromusée, TMS, Mobydoc, …) either expose LIDO over
-  OAI-PMH or ship flat XML dumps — EGG now consumes both without a
+  OAI-PMH or ship flat XML dumps — Silene now consumes both without a
   heavy dependency:
   - New `app/importers/lido.py` — stdlib-only LIDO parser that turns
     a `<lido:lido>` element into a museum-profile backend document
@@ -3373,7 +3364,7 @@ Every item below has a regression test in
     source with empty prefix, and UI `/add` rejecting unknown kinds.
 
 - **Sprint 23 — Museum schema profile + IIIF passthrough**
-  (turns EGG-API into a credible publication layer for DAMS / museum
+  (turns Silene into a credible publication layer for DAMS / museum
   collection systems, not just libraries):
   - `AppConfig.schema_profile: Literal["library", "museum", "archive",
     "custom"]` defaults to `library` (no behaviour change for existing
@@ -3392,7 +3383,7 @@ Every item below has a regression test in
     fields without code changes.
   - `/v1/manifest/{record_id}` is **restored as a 302 redirect** to
     the record's `links.iiif_manifest` value (and 404 when the
-    record is missing or has no manifest URL). EGG stays out of the
+    record is missing or has no manifest URL). Silene stays out of the
     IIIF hosting business — it just points clients at the upstream
     manifest the cultural institution already serves.
   - Setup wizard step 3 ("Map your fields") gets a *Collection type*
@@ -3416,7 +3407,7 @@ Every item below has a regression test in
     push it back above 80 %.
 
 - **Sprint 22 — OAI-PMH Dublin Core import** (first importer in the
-  series that turns EGG-API into a GLAM publication layer rather
+  series that turns Silene into a GLAM publication layer rather
   than a raw ES façade):
   - New `app/importers/oaipmh.py` — minimal OAI-PMH 2.0 client built
     on `httpx` + stdlib `xml.etree` (no `sickle` / `lxml` added).
@@ -3450,9 +3441,9 @@ Every item below has a regression test in
 
 - **Sprint 21 — Windows/Mac polish without signing**:
   - `app/desktop.py` now redirects stdout, stderr and the Python
-    logging tree to `EGG_HOME/logs/launcher.log` at the very top
+    logging tree to `SILENE_HOME/logs/launcher.log` at the very top
     of `main()`. Keeps the magic URL readable even in a windowed
-    (non-console) Briefcase build. `EGG_DESKTOP_CONSOLE=1` disables
+    (non-console) Briefcase build. `SILENE_DESKTOP_CONSOLE=1` disables
     the redirect for local dev.
   - New `show_native_dialog()` helper: Windows uses `user32.MessageBoxW`
     via `ctypes`, macOS uses `osascript`, Linux falls back to
@@ -3479,7 +3470,7 @@ Every item below has a regression test in
   OpenSearch with their version; those that answer 401 are flagged
   *needs auth* so the operator still sees the URL. No credentials
   are ever sent on discovery. Operators can extend the allowlist via
-  `EGG_DISCOVERY_HOSTS=host[:port],host[:port]` (useful for
+  `SILENE_DISCOVERY_HOSTS=host[:port],host[:port]` (useful for
   `es-staging.internal:9200` inside corporate networks).
 
 ## [2.0.0] — 2026-04-22
@@ -3491,14 +3482,14 @@ something a non-technical archivist can actually install and run.
 ### Breaking
 
 - `app` package version bumped to `2.0.0`; Briefcase bundle likewise.
-- Briefcase desktop entry point (`egg-api-desktop`) now pins
-  `EGG_HOME` to the OS-native user directory instead of the process
+- Briefcase desktop entry point (`silene-desktop`) now pins
+  `SILENE_HOME` to the OS-native user directory instead of the process
   cwd. Operators upgrading from 1.x without the desktop bundle are
-  unaffected (the CLI flow still honours `$EGG_HOME` / `./config`).
+  unaffected (the CLI flow still honours `$SILENE_HOME` / `./config`).
 - Public API default changed: every `AppConfig` sub-model now uses
-  Pydantic `extra="forbid"`. Unknown keys in `config/egg.yaml` fail
-  `egg-api check-config` rather than being silently ignored.
-- `ConfigManager.save()` now chmods `config/egg.yaml` to `0600` on
+  Pydantic `extra="forbid"`. Unknown keys in `config/silene.yaml` fail
+  `silene check-config` rather than being silently ignored.
+- `ConfigManager.save()` now chmods `config/silene.yaml` to `0600` on
   POSIX, matching the bootstrap key sidecar.
 - `backend.auth` block is mandatory for authenticated Elasticsearch /
   OpenSearch clusters (Basic / Bearer / ApiKey). Legacy deployments
@@ -3528,13 +3519,13 @@ something a non-technical archivist can actually install and run.
   `setup_drafts` migration, `ApiKeyService` reuse, `draft_to_config`
   helper that preserves operator-only fields (cors/proxy/bootstrap).
   Glossary page at `/admin/ui/help`.
-- **Sprint 16 — first-run UX**: `egg-api start` (one-command
+- **Sprint 16 — first-run UX**: `silene start` (one-command
   launcher), `/admin/setup-otp/{token}` magic link (hashed, 5-min
   TTL, single-use), plain-language error translation in
   `app.user_errors`.
 - **Sprint 17 — desktop packaging**: `app/desktop.py` entry point,
   Briefcase bundle metadata for macOS `.pkg` / Windows `.msi` /
-  Linux AppImage, OS-native `EGG_HOME` resolution, matrix-build
+  Linux AppImage, OS-native `SILENE_HOME` resolution, matrix-build
   GitHub Actions workflow.
 - **Sprint 18 — hardening + ops endpoints**: admin session idle
   timeout (migration 8), public 401 lockout per IP, template mapper
@@ -3542,7 +3533,7 @@ something a non-technical archivist can actually install and run.
   `GET /admin/v1/export-config` + `POST /admin/v1/import-config`.
 - **Sprint 19 — release 2.0**: `GET /admin/v1/releases` (admin-gated
   version + update check against GitHub Releases, 10-min cache,
-  opt-out via `EGG_DISABLE_RELEASE_CHECK=1`), tag-driven
+  opt-out via `SILENE_DISABLE_RELEASE_CHECK=1`), tag-driven
   `release.yml` now builds + attaches the three desktop installers
   alongside the wheel/sdist + SHA256SUMS, static landing page under
   `docs/site/`, signing + auto-update playbook in `docs/signing.md`.
@@ -3588,8 +3579,8 @@ First stable release after a full audit-driven sprint series (S0 → S8).
 
 - **Sprint 0 — tooling**: ruff (lint + format), mypy, pytest-cov
   (80% gate), GitHub Actions CI (lint + 3.10/3.11/3.12 matrix),
-  multi-stage Dockerfile (non-root `egg` user), docker-compose stack
-  (ES 8 + EGG), pip-compile lock files.
+  multi-stage Dockerfile (non-root `silene` user), docker-compose stack
+  (ES 8 + Silene), pip-compile lock files.
 - **Sprint 1 — critical security** (S1.1 – S1.11):
   - Rate-limit buckets key on `key_id` or IP, never the raw secret.
   - Prometheus `endpoint` label uses the route template
@@ -3609,7 +3600,7 @@ First stable release after a full audit-driven sprint series (S0 → S8).
   - `/v1/health` split into `/v1/livez` (public) and `/v1/readyz`
     (admin).
   - `/docs`, `/redoc`, `/openapi.json` hidden in production.
-  - `/metrics` requires admin `X-API-Key` or `EGG_METRICS_TOKEN`
+  - `/metrics` requires admin `X-API-Key` or `SILENE_METRICS_TOKEN`
     bearer in production.
 - **Sprint 2 — CSRF + UI hardening** (S2.1 – S2.10):
   - Double-submit CSRF on every admin UI POST (HMAC of
@@ -3642,7 +3633,7 @@ First stable release after a full audit-driven sprint series (S0 → S8).
 - **Sprint 4 — persistence + migrations + pepper** (S4.1 – S4.9):
   - Versioned migration runner (`app/storage/migrations.py`) with
     5 baseline migrations and a legacy-DB baseline heuristic.
-  - `egg-api migrate` CLI reports before/after version + applied
+  - `silene migrate` CLI reports before/after version + applied
     list.
   - Background purge task (FastAPI `lifespan`): evicts expired UI
     sessions + `usage_events` older than
@@ -3650,7 +3641,7 @@ First stable release after a full audit-driven sprint series (S0 → S8).
   - `GET /admin/v1/storage/stats` exposes row counts, on-disk size,
     schema version, last purge snapshot.
   - Opt-in HMAC-SHA256 pepper for API keys
-    (`EGG_API_KEY_PEPPER`). Legacy SHA-256 keys still validate;
+    (`SILENE_API_KEY_PEPPER`). Legacy SHA-256 keys still validate;
     `rotate_api_key` upgrades them in place.
   - Removed the never-wired `quota_counters` / `quota_config`
     tables.
@@ -3666,13 +3657,13 @@ First stable release after a full audit-driven sprint series (S0 → S8).
     CSV export.
   - OpenAPI path snapshot test locks the public contract.
 - **Sprint 6 — observability + ops pack** (S6.1 – S6.9):
-  - Opt-in OpenTelemetry (via `EGG_OTEL_ENDPOINT`) — FastAPI +
+  - Opt-in OpenTelemetry (via `SILENE_OTEL_ENDPOINT`) — FastAPI +
     httpx auto-instrumented, `traceparent` propagated. Structlog
     processor injects `trace_id` / `span_id` into every event.
   - `GET /admin/v1/debug/translate` returns normalized query,
     cache key and backend DSL without touching the backend.
-  - `ops/prometheus/alerts.yml`, `ops/grafana/egg-api-overview.json`,
-    `ops/RUNBOOK.md`, `deploy/k8s/egg-api.yaml`,
+  - `ops/prometheus/alerts.yml`, `ops/grafana/silene-overview.json`,
+    `ops/RUNBOOK.md`, `deploy/k8s/silene.yaml`,
     `scripts/locustfile.py`.
 - **Sprint 7 — architecture + extensibility** (S7.1 – S7.7):
   - `BackendAdapter` runtime-checkable Protocol.
@@ -3693,7 +3684,7 @@ First stable release after a full audit-driven sprint series (S0 → S8).
   - JSON-LD response flavor on `/v1/records/{id}` (Accept header)
     and `/v1/search?format=jsonld`.
   - Opt-in Redis rate limiter
-    (`EGG_RATE_LIMIT_REDIS_URL`, `[redis]` extra) with fail-open
+    (`SILENE_RATE_LIMIT_REDIS_URL`, `[redis]` extra) with fail-open
     semantics.
 
 ### Changed
@@ -3725,8 +3716,8 @@ detail.
 ### Added
 
 - **Observability** — Prometheus metrics on `GET /metrics`
-  (`egg_requests_total`, `egg_request_duration_seconds`,
-  `egg_backend_errors_total`, `egg_rate_limit_hits_total`).
+  (`silene_requests_total`, `silene_request_duration_seconds`,
+  `silene_backend_errors_total`, `silene_rate_limit_hits_total`).
   Structured JSON logs via `structlog`, with `request_id` /
   `key_id` / `latency_ms` bound per request.
 - **Caching** — `Cache-Control` + strong `ETag` on `/v1/search`,
