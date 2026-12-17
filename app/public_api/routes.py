@@ -24,7 +24,13 @@ from app.mappers.schema_mapper import is_safe_public_url
 from app.public_api import instance_contract
 from app.public_api.jsonld import JSONLD_MEDIA_TYPE, record_to_jsonld, search_to_jsonld
 from app.query_policy.capabilities import require as require_source_capability
-from app.schemas.error import ERROR_RESPONSES
+from app.schemas.error import (
+    ERROR_RESPONSES,
+    MANIFEST_RESPONSES,
+    OAI_RESPONSES,
+    RECORD_RESPONSES,
+    SEARCH_RESPONSES,
+)
 from app.schemas.record import Record, SearchResponse
 
 
@@ -165,7 +171,12 @@ def readyz() -> dict[str, str]:
     return {"status": "ready"}
 
 
-@router.get("/search", response_model=SearchResponse, response_model_exclude_none=False)
+@router.get(
+    "/search",
+    response_model=SearchResponse,
+    response_model_exclude_none=False,
+    responses=SEARCH_RESPONSES,
+)
 def search(
     request: Request,
     response: Response,
@@ -259,7 +270,7 @@ def search(
     )
 
 
-@router.get("/records/{record_id:recordid}")
+@router.get("/records/{record_id:recordid}", responses=RECORD_RESPONSES)
 def get_record(
     record_id: str,
     request: Request,
@@ -398,7 +409,12 @@ def collections(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
     return {"collections": [{"id": c.id, "label": c.label} for c in published]}
 
 
-@router.get("/manifest/{record_id:recordid}")
+@router.get(
+    "/manifest/{record_id:recordid}",
+    responses=MANIFEST_RESPONSES,
+    response_class=RedirectResponse,
+    status_code=302,
+)
 def iiif_manifest_redirect(
     record_id: str,
     _: None = Depends(enforce_public_auth),
@@ -463,7 +479,7 @@ def public_schema(_: None = Depends(enforce_public_auth)) -> dict[str, object]:
 # ---------------------------------------------------------------------------
 
 
-@router.get("/oai")
+@router.get("/oai", responses=OAI_RESPONSES, response_class=Response)
 def oai_pmh_endpoint(request: Request, x_api_key: str | None = Header(default=None)) -> Response:
     """OAI-PMH 2.0 provider at ``/v1/oai``.
 

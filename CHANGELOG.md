@@ -348,6 +348,15 @@ marked BLOQUÉ (humain) in the plan.
     now 300 a kind at least whatever the rate, and `--enforce` refuses a
     rate under 5 requests/s (spec V1 §15.1). Both jobs of `perf.yml` are
     checked to meet it (the gate sends exactly 300 a kind).
+  - F6, the OpenAPI document and `/v1/oai`: its `200` is `text/xml` and
+    its `503` on an outage of the source plain text with `Retry-After`,
+    while the document declared JSON. `/v1/oai` now declares both; the
+    search declares its CSV and JSON-LD forms, a record its JSON-LD form,
+    a manifest its `302`. `tests/contract/test_openapi_validator.py`
+    checks the media type of each answer against the document, declared
+    headers included, on every public operation (`/v1/oai` among them);
+    on Python 3.11 or later a missing validator fails instead of
+    skipping.
 
 ### V1 conformity, lot L5: remaining profiles
 

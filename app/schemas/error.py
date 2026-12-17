@@ -50,3 +50,50 @@ ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     "4XX": {"model": ErrorResponse, "description": "Request refused (error envelope)"},
     "5XX": {"model": ErrorResponse, "description": "Service error (error envelope)"},
 }
+
+
+_RETRY_AFTER = {
+    "Retry-After": {
+        "description": "Seconds to wait before trying again",
+        "schema": {"type": "integer"},
+    }
+}
+_TEXT = {"schema": {"type": "string"}}
+
+# What the operations that do not always answer JSON declare besides the
+# envelope (second review of L8, F6): the media types they really send.
+SEARCH_RESPONSES: dict[int | str, dict[str, Any]] = {
+    200: {
+        "description": "A page of results (JSON), its JSON-LD form, or a CSV export",
+        "content": {"application/ld+json": {"schema": {"type": "object"}}, "text/csv": _TEXT},
+    }
+}
+RECORD_RESPONSES: dict[int | str, dict[str, Any]] = {
+    200: {
+        "description": "A record (JSON) or its JSON-LD form",
+        "content": {"application/ld+json": {"schema": {"type": "object"}}},
+    }
+}
+OAI_RESPONSES: dict[int | str, dict[str, Any]] = {
+    200: {
+        "description": "An OAI-PMH 2.0 answer, an OAI error included",
+        "content": {"text/xml": _TEXT},
+    },
+    503: {
+        "description": (
+            "Not published (error envelope), or the source is unavailable: plain text, "
+            "so a harvester keeps its resumption token (OAI-PMH flow control)"
+        ),
+        "content": {
+            "application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}},
+            "text/plain": _TEXT,
+        },
+        "headers": _RETRY_AFTER,
+    },
+}
+MANIFEST_RESPONSES: dict[int | str, dict[str, Any]] = {
+    302: {
+        "description": "Redirect to the record's IIIF manifest",
+        "headers": {"Location": {"description": "The manifest", "schema": {"type": "string"}}},
+    }
+}
