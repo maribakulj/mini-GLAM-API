@@ -398,6 +398,10 @@ marked BLOQUÉ (humain) in the plan.
     (pool, resolution and connection, sending, each read) is cut to what
     was left; a source that keeps sending slowly can still make a call
     outlast it.
+  - F12, the dossier: its Performance row cites the gate run made after
+    these fixes (run 49975058548 on `b27b6c2`, the last commit before
+    it; the same verdict on `58880fd`, the last change to code), and it
+    now covers decisions I-1 to I-61.
 
 ### V1 conformity, lot L5: remaining profiles
 
