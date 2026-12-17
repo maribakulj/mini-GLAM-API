@@ -1583,10 +1583,15 @@ configuration, the load time and store size, cold and warm p50/p95/p99,
 the server's peak memory, and compares the warm phase with the targets
 proposed in spec V1 §15.1 (p95 ≤ 500 ms simple, ≤ 1 s with facets,
 < 1 % errors), the load actually held (at most 1 % of requests started
-late) and two budgets derived from the reference machine (lot L8-a):
-peak memory at most a quarter of its 8 GiB, a store that fits three
-times in its 10 GiB of free disk. `--enforce` exits 1 when any of them
-is missed or unknown. `--overload-seconds N --overload-clients C` adds
+late) and two budgets derived from the reference machine (lot L8-a),
+to be validated with the targets (decision I-52): peak memory at most
+a quarter of its 8 GiB, a store that fits three times in its 10 GiB of
+free disk. Latency counts from when each request was due, so time spent
+waiting for a free client is in it, and a request started more than one
+interval late is a late start (no coordinated omission). The verdict
+also asks a minute's worth of warm requests of each kind at the rate
+(300 each at 5 requests/s) and, with `--drop-caches`, an OS cache really
+dropped. `--enforce` exits 1 when any of them is missed or unknown. `--overload-seconds N --overload-clients C` adds
 the overload phase of lot L8-b: C clients in a closed loop for N seconds
 (under the one-minute quota window) past the public quota
 (`--public-quota`, four times the rate by default); every answer must be
@@ -1596,8 +1601,8 @@ source"). A quota the measured phases would reach, or an overload as
 long as the window, is refused before anything runs. The `Performance` workflow (`perf.yml`) runs it
 with `--enforce` every night at the reference scale (250 000 records,
 10 minutes at 5 requests/s, OS cache dropped) and, at a reduced scale
-(50 000 records, 2 minutes), on every pull request that touches the read
-path of the store; it keeps the report as an artifact, labelled as a
+(50 000 records, 2 minutes), on every pull request to `main` but one
+that changes documentation only (decision I-51); it keeps the report as an artifact, labelled as a
 GitHub runner measurement: the reference workstation stays a human step
 (L8-i). See `docs/perf/` for a recorded run.
 

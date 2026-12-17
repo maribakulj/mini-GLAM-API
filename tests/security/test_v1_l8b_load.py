@@ -107,7 +107,12 @@ def _bench(tmp_path: Path, *extra: str) -> tuple[int, dict[str, Any]]:
     return code, json.loads((out / "perf-report.json").read_text(encoding="utf-8"))
 
 
-def test_the_overload_phase_stays_controlled_and_enters_the_verdict(tmp_path: Path) -> None:
+def test_the_overload_phase_stays_controlled_and_enters_the_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Review finding F6 asks a minute's worth of warm requests a kind; this
+    # one-second run alternates the two kinds: half a second's worth.
+    monkeypatch.setattr(bench, "WARM_SAMPLE_SECONDS", 0.5)
     code, report = _bench(tmp_path, "--enforce")
     overload = report["overload"]
     assert code == 0, (overload, report["verdict"])

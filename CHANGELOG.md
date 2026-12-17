@@ -228,6 +228,11 @@ marked BLOQUÉ (humain) in the plan.
     the cold phase reports its late starts too. The cold p95 figures of
     the nightly run 49810860971 predate it and are marked understated in
     the plan and the dossier, pending the next nightly run.
+  - F6, a verdict on too small a sample: `--enforce` now also asks a
+    minute's worth of warm requests of each kind at the rate (300 each
+    at 5 requests/s; the PR gate's 120 s sends exactly that), and, when
+    `--drop-caches` was asked, a cache really dropped (`verdict.scale`,
+    `verdict.os_cache`, both in the report).
   - F9: L8-b's direct-mode test measured Silene's overhead as the p95 of
     the answers less the median of the searches, two populations; each
     search is now paired with its answer by request id (`X-Opaque-Id` at

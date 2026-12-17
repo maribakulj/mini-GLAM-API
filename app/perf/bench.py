@@ -75,6 +75,9 @@ STORE_BUDGET_BYTES = REFERENCE_FREE_DISK_BYTES // 3
 LATE_START_TOLERANCE = 0.01
 # Workers that send the open-loop requests of a phase.
 DRIVE_WORKERS = 32
+# A verdict needs at least this many seconds of warm requests of each kind
+# at the measured rate (review finding F6): at 5 requests/s, 300 a kind.
+WARM_SAMPLE_SECONDS = 60.0
 LOAD_BATCH = 1000
 READY_TIMEOUT_SECONDS = 120.0
 CI_LABEL = "GitHub-hosted runner, not the reference workstation (decision I-14)"
@@ -459,6 +462,7 @@ def environment(settings: BenchSettings) -> dict[str, Any]:
         "rate_per_second": settings.rate,
         "duration_seconds": settings.duration,
         "cold_requests": settings.cold_requests,
+        "drop_caches_requested": settings.drop_caches,
         "os_cache_dropped": False,
         "overload_seconds": settings.overload_seconds,
         "overload_clients": settings.overload_clients,
@@ -512,7 +516,24 @@ def assess(report: dict[str, Any]) -> dict[str, Any]:
         "basis": BUDGET_BASIS,
         "ok": size is not None and size <= STORE_BUDGET_BYTES,
     }
+    # Enough warm requests of each kind for a p95 (review finding F6).
+    env = report.get("environment", {})
+    rate = env.get("rate_per_second")
+    required = math.ceil(float(rate) * WARM_SAMPLE_SECONDS) if rate else None
+    simple_n, faceted_n = warm["simple"]["requests"], warm["faceted"]["requests"]
+    found["scale"] = {
+        "required_per_kind": required,
+        "simple": simple_n,
+        "faceted": faceted_n,
+        "ok": required is not None and min(simple_n, faceted_n) >= required,
+    }
+    # A cold phase asked on a dropped OS cache ran on one (F6).
+    asked = bool(env.get("drop_caches_requested", False))
+    dropped = bool(env.get("os_cache_dropped", False))
+    found["os_cache"] = {"requested": asked, "dropped": dropped, "ok": dropped or not asked}
     checks = [
+        found["scale"]["ok"],
+        found["os_cache"]["ok"],
         found["simple_p95"]["ok"],
         found["faceted_p95"]["ok"],
         found["error_rate_ok"],
@@ -617,6 +638,11 @@ def markdown(report: dict[str, Any]) -> str:
         "",
         "## Against the proposed V1 targets (warm)",
         "",
+        f"- Warm requests of each kind ≥ {v['scale']['required_per_kind']}"
+        f" ({WARM_SAMPLE_SECONDS:.0f} s at the rate): simple {v['scale']['simple']},"
+        f" faceted {v['scale']['faceted']} — {said(v['scale']['ok'])}",
+        f"- OS cache dropped as asked (asked: {v['os_cache']['requested']},"
+        f" dropped: {v['os_cache']['dropped']}) — {said(v['os_cache']['ok'])}",
         f"- Simple search p95 ≤ {v['simple_p95']['target_ms']:.0f} ms:"
         f" {v['simple_p95']['value_ms']} ms — {said(v['simple_p95']['ok'])}",
         f"- Search with facets p95 ≤ {v['faceted_p95']['target_ms']:.0f} ms:"

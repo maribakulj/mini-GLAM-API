@@ -45,6 +45,13 @@ def _report(**over: Any) -> dict[str, Any]:
         },
         "server_peak_memory_kib": 120_000,
         "load": {"store_bytes": 800_000_000, "records": 250_000},
+        # Review finding F6: the verdict reads the rate (minimum sample)
+        # and whether dropping the OS cache was asked and done.
+        "environment": {
+            "rate_per_second": 5.0,
+            "drop_caches_requested": False,
+            "os_cache_dropped": False,
+        },
     }
     report.update(over)
     return report
@@ -78,6 +85,38 @@ def test_each_missed_target_fails_the_verdict(change: dict[str, Any], failing: s
     assert found["met"] is False
     entry = found[failing]
     assert (entry is False) if isinstance(entry, bool) else (entry["ok"] is False)
+
+
+def test_too_few_warm_requests_per_kind_fail_the_verdict() -> None:
+    # Review finding F6: a p95 of a handful of requests proves nothing.
+    # At 5 requests/s a minute is 300 requests; one kind sent 299.
+    report = _report()
+    report["warm"]["simple"] = _phase(299, 0, 90.0)
+    found = bench.assess(report)
+    assert found["scale"] == {
+        "required_per_kind": 300,
+        "simple": 299,
+        "faceted": 1500,
+        "ok": False,
+    }
+    assert found["met"] is False
+    # The gate's scale (120 s at 5 requests/s: 300 a kind) is enough.
+    report["warm"]["simple"] = _phase(300, 0, 90.0)
+    assert bench.assess(report)["met"] is True
+    # No rate known: not a pass.
+    del report["environment"]["rate_per_second"]
+    assert bench.assess(report)["scale"]["ok"] is False
+
+
+def test_a_cache_drop_asked_but_not_done_fails_the_verdict() -> None:
+    # Review finding F6: a cold phase on a warm cache is not what was asked.
+    report = _report()
+    report["environment"]["drop_caches_requested"] = True
+    found = bench.assess(report)
+    assert found["os_cache"] == {"requested": True, "dropped": False, "ok": False}
+    assert found["met"] is False
+    report["environment"]["os_cache_dropped"] = True
+    assert bench.assess(report)["met"] is True
 
 
 def test_latency_counts_from_when_a_request_was_due(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -173,6 +212,10 @@ def test_enforce_turns_a_missed_target_into_exit_1(
 def test_a_run_within_the_targets_exits_0_and_records_the_verdict(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Review finding F6 asks a minute's worth of warm requests a kind; this
+    # run lasts one second, alternating the two kinds, so its minimum is
+    # half a second's worth: the check still runs and must pass.
+    monkeypatch.setattr(bench, "WARM_SAMPLE_SECONDS", 0.5)
     code, report = _small_run(tmp_path, "--enforce")
     assert code == 0, report["verdict"]
     verdict = report["verdict"]
