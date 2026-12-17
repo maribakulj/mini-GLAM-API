@@ -217,4 +217,4 @@ aussi que `ContainerState` porte sa propre copie de la configuration au
 lieu du `ConfigManager` partagé. C'est un refactor transversal de toutes
 les routes publiques et du module OAI, hors du périmètre de
 consolidation. **Recommandé** : le faire dans le lot qui touchera ces
-routes (renommage Silene ou lot L1).
+routes (lot L1).

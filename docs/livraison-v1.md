@@ -47,7 +47,7 @@ seule ne vaut pas recette (§18) : ce dossier ne la remplace pas.
 | rapports de tests/UX/performance/sécurité | partiel | Tests : runs CI ; performance : [docs/perf/mirror-250k-2026-12.md](./perf/mirror-250k-2026-12.md) et artefacts de `.github/workflows/perf.yml` ; sécurité : revues internes (bilans du [plan](./plan-v1.md)) | UX : BLOQUÉ (L8-e) ; sécurité indépendante : BLOQUÉ (L8-g) ; performance sur le poste de référence : BLOQUÉ (L8-i) |
 | ADR | livré | [docs/adr-001-async-io-strategy.md](./adr-001-async-io-strategy.md), [docs/adr-002-compiler-separation.md](./adr-002-compiler-separation.md), [docs/decisions-phase2.md](./decisions-phase2.md), [docs/decisions-v1.md](./decisions-v1.md) | — |
 | CHANGELOG | livré | [CHANGELOG.md](../CHANGELOG.md) | — |
-| guide de migration | livré | [INSTALL.md](../INSTALL.md) (mise à jour et retour arrière, I-12), [CHANGELOG.md](../CHANGELOG.md) (renommages), guides `operations.md` | `tests/security/test_v1_l7b_update.py` |
+| guide de migration | livré | [INSTALL.md](../INSTALL.md) (mise à jour et retour arrière, I-12), [CHANGELOG.md](../CHANGELOG.md) (variables et fichiers renommés), guides `operations.md` | `tests/security/test_v1_l7b_update.py` |
 | procédure sauvegarde/restauration | livré | [README.md](../README.md) (commandes `silene backup`), [INSTALL.md](../INSTALL.md), [guide d'exploitation](./guide/fr/operations.md) | `tests/security/test_v1_l6c_backup.py`, `scripts/docker-e2e.sh` |
 | SECURITY.md | livré | [SECURITY.md](../SECURITY.md) | — |
 | liste des limitations et roadmap post-V1 | livré | [app/TODO.md](../app/TODO.md), [README.md](../README.md) (*Scope & roadmap*), [guide d'exploitation, limites](./guide/fr/operations.md) | — |
