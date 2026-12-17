@@ -73,6 +73,8 @@ REFERENCE_FREE_DISK_BYTES = 10 * 1024**3
 STORE_BUDGET_BYTES = REFERENCE_FREE_DISK_BYTES // 3
 # Requests the load generator may start late before the rate counts as not held.
 LATE_START_TOLERANCE = 0.01
+# Workers that send the open-loop requests of a phase.
+DRIVE_WORKERS = 32
 LOAD_BATCH = 1000
 READY_TIMEOUT_SECONDS = 120.0
 CI_LABEL = "GitHub-hosted runner, not the reference workstation (decision I-14)"
@@ -344,34 +346,39 @@ def _request(client: httpx.Client, words: list[str], n: int) -> tuple[str, str, 
 
 
 def drive(base: str, *, rate: float, count: int, seed: int) -> Phase:
-    """``count`` requests at ``rate`` per second, open loop."""
+    """``count`` requests at ``rate`` per second, open loop.
+
+    No coordinated omission (review finding F2): a request's latency
+    counts from when it was due, so the time it waited for a free worker
+    is in it, and a request a worker starts more than one interval after
+    it was due is a late start.
+    """
     words = query_words(seed)
     phase = Phase()
     lock = threading.Lock()
     interval = 1.0 / rate if rate > 0 else 0.0
     with httpx.Client(base_url=base, timeout=30.0) as client:
 
-        def one(n: int) -> None:
+        def one(n: int, due: float) -> None:
             kind, path, params = _request(client, words, n)
-            began = time.perf_counter()
+            late = time.perf_counter() - due > interval
             try:
                 status = client.get(path, params=params).status_code
             except httpx.HTTPError:
                 status = 0
-            ms = (time.perf_counter() - began) * 1000
+            ms = (time.perf_counter() - due) * 1000
             with lock:
                 phase.samples.append(Sample(kind, ms, status))
+                phase.late_starts += int(late)
 
-        with ThreadPoolExecutor(max_workers=32) as pool:
+        with ThreadPoolExecutor(max_workers=DRIVE_WORKERS) as pool:
             t0 = time.perf_counter()
             for n in range(count):
                 due = t0 + n * interval
                 delay = due - time.perf_counter()
                 if delay > 0:
                     time.sleep(delay)
-                elif delay < -interval:
-                    phase.late_starts += 1
-                pool.submit(one, n)
+                pool.submit(one, n, due)
     return phase
 
 
@@ -542,6 +549,7 @@ def run(settings: BenchSettings) -> dict[str, Any]:
         )
         report["cold"] = {k: cold.summary(k) for k in ("simple", "faceted")}
         report["warm"] = {k: warm.summary(k) for k in ("simple", "faceted")}
+        report["cold"]["late_starts"] = cold.late_starts
         report["warm"]["late_starts"] = warm.late_starts
         if settings.overload_seconds > 0:
             report["overload"] = overload(base, settings)
@@ -594,6 +602,12 @@ def markdown(report: dict[str, Any]) -> str:
                 f"| {phase} | {kind} | {s['requests']} | {s['errors']} | {s['p50_ms']} |"
                 f" {s['p95_ms']} | {s['p99_ms']} | {s['max_ms']} |"
             )
+    lines += [
+        "",
+        "Latency counts from when each request was due (no coordinated omission);"
+        f" requests started late: cold {report['cold'].get('late_starts')},"
+        f" warm {report['warm'].get('late_starts')}.",
+    ]
     v = report["verdict"]
 
     def said(ok: bool) -> str:

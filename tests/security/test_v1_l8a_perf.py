@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -79,6 +80,49 @@ def test_each_missed_target_fails_the_verdict(change: dict[str, Any], failing: s
     assert (entry is False) if isinstance(entry, bool) else (entry["ok"] is False)
 
 
+def test_latency_counts_from_when_a_request_was_due(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Review finding F2 (coordinated omission): a request that waits for a
+    # free worker waited for Silene. Its latency starts when it was due,
+    # and a worker starting it more than one interval late counts as late.
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Slow(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            time.sleep(0.2)
+            body = b"{}"
+            self.send_response(200)
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_: Any) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(bench, "DRIVE_WORKERS", 1)
+    try:
+        # One worker, 0.2 s a request, one due every 0.05 s: the sixth is
+        # due at 0.25 s and starts at about 1.0 s.
+        phase = bench.drive(
+            f"http://127.0.0.1:{server.server_address[1]}", rate=20, count=6, seed=1
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+    slowest = max(sample.ms for sample in phase.samples)
+    assert slowest >= 700, [round(s.ms) for s in phase.samples]
+    assert phase.late_starts >= 4
+
+
+def test_the_cold_phase_reports_its_late_starts(tmp_path: Path) -> None:
+    code, report = _small_run(tmp_path)
+    assert code == 0
+    assert isinstance(report["cold"]["late_starts"], int)
+    assert isinstance(report["warm"]["late_starts"], int)
+
+
 def test_a_load_generator_that_fell_behind_fails_the_verdict() -> None:
     report = _report()
     # More than 1 % of the requests left late: the rate was not held.
@@ -126,7 +170,9 @@ def test_enforce_turns_a_missed_target_into_exit_1(
     assert report["verdict"]["simple_p95"]["target_ms"] == 0.0
 
 
-def test_a_run_within_the_targets_exits_0_and_records_the_verdict(tmp_path: Path) -> None:
+def test_a_run_within_the_targets_exits_0_and_records_the_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     code, report = _small_run(tmp_path, "--enforce")
     assert code == 0, report["verdict"]
     verdict = report["verdict"]

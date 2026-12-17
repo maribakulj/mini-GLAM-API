@@ -221,6 +221,13 @@ marked BLOQUÉ (humain) in the plan.
     slow first searches after a machine restart (I-56).
 - **Review of L8.** An independent review found these, each fixed with a
   test that failed before the fix:
+  - F2, coordinated omission in the bench (`app/perf/bench.py`
+    `drive()`): a request's latency now counts from when it was due, so
+    the time it waited for a free worker is in it; a late start is a
+    worker starting a request more than one interval after it was due;
+    the cold phase reports its late starts too. The cold p95 figures of
+    the nightly run 49810860971 predate it and are marked understated in
+    the plan and the dossier, pending the next nightly run.
   - F9: L8-b's direct-mode test measured Silene's overhead as the p95 of
     the answers less the median of the searches, two populations; each
     search is now paired with its answer by request id (`X-Opaque-Id` at
