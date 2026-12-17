@@ -280,7 +280,9 @@ def test_a_call_past_the_ceiling_waits_one_second_then_is_refused() -> None:
         release.wait(10)
         return httpx.Response(200, json=_HITS)
 
-    adapter, transport = _adapter(held, max_concurrent_requests=2)
+    # Second review of L8, F3: only the live adapter publishes the gauges
+    # read below, so this one is built live.
+    adapter, transport = _adapter(held, max_concurrent_requests=2, live=True)
     workers = [threading.Thread(target=_search, args=(adapter,)) for _ in range(2)]
     for worker in workers:
         worker.start()
@@ -315,7 +317,8 @@ def _gauge(name: str) -> float:
 
 
 def test_the_metrics_follow_the_breaker() -> None:
-    adapter, _ = _adapter(lambda r: httpx.Response(502, json={}), failure_threshold=1)
+    # Second review of L8, F3: only the live adapter publishes the gauges.
+    adapter, _ = _adapter(lambda r: httpx.Response(502, json={}), failure_threshold=1, live=True)
     assert _gauge("silene_backend_circuit_open") == 0
     with pytest.raises(ConnectorError):
         _search(adapter)

@@ -1,0 +1,201 @@
+"""The second review of lot L8 (621cef4..400b614): findings F3 to F11.
+
+Findings F1 and F2 are settled by decisions I-60 and I-61 (lots L8-p,
+L8-q). Each test below failed before its fix.
+"""
+
+from __future__ import annotations
+
+import contextlib
+from collections.abc import Iterator
+from typing import Any
+
+import httpx
+import pytest
+
+from app.adapters import http_engine
+from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
+from app.adapters.factory import build_adapter
+from app.config.models import AppConfig
+from app.connectors.errors import ConnectorError
+from app.dependencies import container
+from app.errors import AppError
+from app.metrics import registry
+from app.schemas.query import NormalizedQuery
+from tests._publication import authorized, published
+
+# ---------------------------------------------------------------------------
+# F3. Only the live adapter publishes the gauges; previews of the live
+# source share its ceiling.
+# ---------------------------------------------------------------------------
+
+LIVE_URL = "http://es.live.internal:9200"
+
+
+def _gauge(name: str) -> float:
+    return float(registry.get_sample_value(name) or 0.0)
+
+
+def _config(url: str = LIVE_URL, **backend: Any) -> AppConfig:
+    return published({"backend": {"type": "elasticsearch", "url": url, **backend}})
+
+
+@pytest.fixture()
+def live() -> Iterator[http_engine.HttpEngineAdapter]:
+    adapter = build_adapter(_config())
+    assert isinstance(adapter, http_engine.HttpEngineAdapter)
+    adapter.go_live()
+    previous = container.adapter
+    container.adapter = adapter
+    try:
+        yield adapter
+    finally:
+        container.adapter = previous
+        adapter.client.close()
+
+
+def _open(adapter: http_engine.HttpEngineAdapter) -> None:
+    for _ in range(adapter.breaker.failure_threshold):
+        adapter.breaker.record(adapter.breaker.admit(), "failure", "system")
+    assert adapter.breaker.state == "open"
+
+
+def test_a_probe_adapter_never_touches_the_gauges(live: http_engine.HttpEngineAdapter) -> None:
+    _open(live)
+    assert _gauge("silene_backend_circuit_open") == 1.0
+    probe = build_adapter(_config("http://candidate.internal:9200"))
+    assert isinstance(probe, http_engine.HttpEngineAdapter)
+    # Built: the live breaker is still open, and the gauge says so.
+    assert _gauge("silene_backend_circuit_open") == 1.0
+    _open(probe)
+    probe.breaker.record(probe.breaker.admit(), "success", "system")
+    assert _gauge("silene_backend_circuit_open") == 1.0
+    seen: list[float] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(_gauge("silene_backend_inflight"))
+        return httpx.Response(200, json={"hits": {"total": {"value": 0}, "hits": []}})
+
+    other = build_adapter(_config("http://candidate.internal:9200"))
+    assert isinstance(other, ElasticsearchAdapter)
+    other.client = httpx.Client(transport=httpx.MockTransport(answer))
+    before = _gauge("silene_backend_inflight")
+    other.search(authorized(NormalizedQuery(q="x")))
+    assert seen == [before]
+    probe.client.close()
+
+
+def test_the_live_adapter_publishes_the_gauges(live: http_engine.HttpEngineAdapter) -> None:
+    assert _gauge("silene_backend_circuit_open") == 0.0
+    _open(live)
+    assert _gauge("silene_backend_circuit_open") == 1.0
+    seen: list[float] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(_gauge("silene_backend_inflight"))
+        return httpx.Response(200, json={"hits": {"total": {"value": 0}, "hits": []}})
+
+    fresh = build_adapter(_config())
+    assert isinstance(fresh, ElasticsearchAdapter)
+    fresh.go_live()
+    # A new live adapter (a new revision): its breaker closed, and said so.
+    assert _gauge("silene_backend_circuit_open") == 0.0
+    fresh.client = httpx.Client(transport=httpx.MockTransport(answer))
+    before = _gauge("silene_backend_inflight")
+    fresh.search(authorized(NormalizedQuery(q="x")))
+    assert seen == [before + 1]
+
+
+def _exhaust(adapter: http_engine.HttpEngineAdapter) -> int:
+    taken = 0
+    while adapter._places.acquire(blocking=False):
+        taken += 1
+    return taken
+
+
+def _give_back(adapter: http_engine.HttpEngineAdapter, taken: int) -> None:
+    for _ in range(taken):
+        adapter._places.release()
+
+
+def test_a_preview_of_the_live_source_shares_its_ceiling(
+    live: http_engine.HttpEngineAdapter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.adapters.source_load import with_live_ceiling
+
+    monkeypatch.setattr(http_engine, "SLOT_WAIT_SECONDS", 0.05)
+    calls: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(200, json={"hits": {"total": {"value": 0}, "hits": []}})
+
+    preview = with_live_ceiling(build_adapter(_config(index="other")))
+    assert isinstance(preview, ElasticsearchAdapter)
+    preview.client = httpx.Client(transport=httpx.MockTransport(answer))
+    taken = _exhaust(live)
+    try:
+        with pytest.raises(ConnectorError) as refused:
+            preview.search(authorized(NormalizedQuery(q="x")))
+        assert refused.value.code == "backend_saturated"
+        assert calls == []
+    finally:
+        _give_back(live, taken)
+    preview.search(authorized(NormalizedQuery(q="x")))
+    assert len(calls) == 1
+    # A candidate on another server keeps its own ceiling.
+    candidate = with_live_ceiling(build_adapter(_config("http://candidate.internal:9200")))
+    assert isinstance(candidate, http_engine.HttpEngineAdapter)
+    assert candidate._places is not live._places
+
+
+def test_each_preview_of_the_console_goes_through_the_live_ceiling(
+    live: http_engine.HttpEngineAdapter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.adapters import factory
+    from app.admin_ui import capability_check, setup_service
+    from app.admin_ui.setup_service import SetupDraft
+    from app.publication import level_check
+
+    # conftest stands a permissive adapter in for the publication check.
+    monkeypatch.setattr(capability_check, "build_adapter", factory.build_adapter)
+    built: list[http_engine.HttpEngineAdapter] = []
+    real = http_engine.HttpEngineAdapter.__init__
+
+    def spy(self: http_engine.HttpEngineAdapter, *args: Any, **kwargs: Any) -> None:
+        real(self, *args, **kwargs)
+        built.append(self)
+
+    monkeypatch.setattr(http_engine.HttpEngineAdapter, "__init__", spy)
+    monkeypatch.setattr(http_engine, "SLOT_WAIT_SECONDS", 0.01)
+    taken = _exhaust(live)
+    try:
+        # The source is full: what each preview says is not the point here.
+        with contextlib.suppress(AppError):
+            capability_check.check_before_publish(_config())
+        with contextlib.suppress(AppError):
+            level_check.assess_with_new_adapter(_config())
+        draft = SetupDraft(
+            backend={"type": "elasticsearch", "url": LIVE_URL, "auth": {"mode": "none"}},
+            source={"index": "records"},
+        )
+        setup_service.build_probe_adapter(draft, container.config_manager.config)
+        setup_service.build_candidate_adapter(_config(), container.config_manager.config)
+    finally:
+        _give_back(live, taken)
+    assert len(built) == 4
+    assert all(adapter._places is live._places for adapter in built)
+
+
+def test_the_container_makes_its_adapter_the_live_one() -> None:
+    from app import dependencies
+
+    state = dependencies._build_state(container.config_manager, config=_config())
+    assert isinstance(state.adapter, http_engine.HttpEngineAdapter)
+    assert state.adapter.live is True
+    state.adapter.client.close()
+    # Every other adapter is a probe until then.
+    probe = build_adapter(_config())
+    assert isinstance(probe, http_engine.HttpEngineAdapter)
+    assert probe.live is False
+    probe.client.close()

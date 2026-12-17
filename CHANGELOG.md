@@ -326,6 +326,17 @@ marked BLOQUÉ (humain) in the plan.
     the source, `X-Request-ID` at the caller; `app.perf.load.Outcome`
     carries it) and the p95 is taken over the per-request differences.
     The slow-source load test asserts it got answers at all.
+- **Second review of L8** (621cef4..400b614). F1 and F2 are settled by
+  decisions I-60 and I-61 (L8-p, L8-q); the others are fixed, each with a
+  test that failed before (`tests/security/test_v1_l8_second_review.py`):
+  - F3, probes and the gauges: an adapter built for the console (the
+    publication check, "check the source now", the wizard's probes) set
+    the process-wide `silene_backend_circuit_open` to 0 and counted in
+    `silene_backend_inflight`, and had a ceiling of its own beside the
+    live one. Only the live adapter (the container calls `go_live()` on it)
+    publishes the gauges now; a preview of the live server shares its
+    ceiling (`app.adapters.source_load.with_live_ceiling`); a candidate
+    on another server keeps its own.
 
 ### V1 conformity, lot L5: remaining profiles
 

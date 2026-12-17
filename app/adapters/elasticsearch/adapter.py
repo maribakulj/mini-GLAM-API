@@ -146,6 +146,7 @@ class ElasticsearchAdapter(HttpEngineAdapter):
         failure_threshold: int = _DEFAULT_FAILURE_THRESHOLD,
         open_seconds: float = _DEFAULT_OPEN_SECONDS,
         address_scope: AddressScope = "auto",
+        live: bool = False,
     ) -> None:
         # Audit 2026-12 (P3.1): every backend field name comes from config.
         self.query_fields = query_fields or QueryFieldsConfig()
@@ -182,6 +183,7 @@ class ElasticsearchAdapter(HttpEngineAdapter):
             failure_threshold=failure_threshold,
             open_seconds=open_seconds,
             address_scope=address_scope,
+            live=live,
         )
 
     _MIN_SUPPORTED_MAJOR_VERSION = 7

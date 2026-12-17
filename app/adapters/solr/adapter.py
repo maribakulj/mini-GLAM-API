@@ -164,6 +164,7 @@ class SolrAdapter(HttpEngineAdapter):
         failure_threshold: int = _DEFAULT_FAILURE_THRESHOLD,
         open_seconds: float = _DEFAULT_OPEN_SECONDS,
         address_scope: AddressScope = "auto",
+        live: bool = False,
     ) -> None:
         for name, check, value in (
             ("backend.url", check_backend_url, base_url),
@@ -207,6 +208,7 @@ class SolrAdapter(HttpEngineAdapter):
             failure_threshold=failure_threshold,
             open_seconds=open_seconds,
             address_scope=address_scope,
+            live=live,
         )
 
     # ------------------------------------------------------------------

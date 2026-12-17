@@ -415,11 +415,16 @@ settings (no source to protect).
 | `backend.circuit_breaker.open_seconds` | 30 | 1–600 | While open, every call answers `503 backend_unavailable` at once with `Retry-After` (the seconds left) and `/v1/readyz` is not ready, without a request to the source; then one trial call: success closes, failure opens again |
 
 Every read goes through the ceiling and the breaker: search, record,
-facets, direct OAI-PMH, `/v1/readyz`, the console's previews (under
-public load a preview may get `backend_saturated`; the public quota is
-the first barrier). A new configuration revision builds a new adapter,
-its breaker closed. Metrics: `silene_backend_inflight`,
-`silene_backend_circuit_open`, `silene_backend_refusals_total{reason}`.
+facets, direct OAI-PMH, `/v1/readyz`, the console's previews. A preview
+that reads the server the public surfaces read (the publication check,
+"check the source now", the wizard's probes of that server) waits for a
+place among the live adapter's: under public load it may get
+`backend_saturated`, the public quota being the first barrier. A probe
+of a candidate on another server keeps its own ceiling. A new
+configuration revision builds a new adapter, its breaker closed.
+Metrics: `silene_backend_inflight`, `silene_backend_circuit_open` (the
+live adapter's only: a probe never moves them),
+`silene_backend_refusals_total{reason}`.
 
 **Share of each public caller** (decision I-61, spec V1 §9.2; direct and
 mirror mode). The subject of a public request is its key

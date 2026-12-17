@@ -10,7 +10,7 @@ valeur effective").
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 from app.logging import get_logger
 from app.runtime_paths import declared_worker_count
@@ -19,6 +19,8 @@ if TYPE_CHECKING:  # pragma: no cover
     from app.config.models import AppConfig
 
 logger = get_logger("silene.adapter")
+
+BackendAdapterT = TypeVar("BackendAdapterT")
 
 
 def source_ceiling(config: AppConfig) -> dict[str, int] | None:
@@ -55,3 +57,20 @@ def log_source_perimeter(config: AppConfig) -> str | None:
     elif verdict == "refused":
         logger.warning("source_perimeter_refused", host=host, scope=config.backend.address_scope)
     return verdict
+
+
+def with_live_ceiling(adapter: BackendAdapterT) -> BackendAdapterT:
+    """``adapter`` waiting for its places among the live adapter's, same server.
+
+    A preview of the console (publication check, "check the source now",
+    the wizard's probes) that reads the server the public surfaces read
+    shares their ceiling (second review of L8, F3): together they never
+    send it more than ``backend.max_concurrent_requests`` calls at once.
+    A candidate on another server keeps its own ceiling.
+    """
+    from app.adapters.http_engine import HttpEngineAdapter
+    from app.dependencies import container
+
+    if isinstance(adapter, HttpEngineAdapter):
+        adapter.share_ceiling(container.adapter)
+    return adapter

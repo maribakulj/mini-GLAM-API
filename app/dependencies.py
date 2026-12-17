@@ -103,6 +103,14 @@ def _inherit_limiter(new: object, old: object) -> None:
         inherit(old)
 
 
+def _live(adapter: BackendAdapter) -> BackendAdapter:
+    """``adapter`` as the one the public surfaces read: it publishes the gauges (F3)."""
+    go_live = getattr(adapter, "go_live", None)
+    if callable(go_live):
+        go_live()
+    return adapter
+
+
 def _build_state(
     config_manager: ConfigManager,
     *,
@@ -147,7 +155,7 @@ def _build_state(
         mapper=SchemaMapper(config),
         mapping_health=MappingHealthService(),
         policy=QueryPolicyEngine(config),
-        adapter=build_adapter(config),
+        adapter=_live(build_adapter(config)),
         # Reuse the previous purge snapshot across reloads: a config
         # reload is not a reason to pretend no purge ever ran.
         last_purge_state=previous.last_purge_state

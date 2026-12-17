@@ -32,6 +32,7 @@ from app.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from app.adapters.factory import build_adapter
 from app.adapters.opensearch.adapter import OpenSearchAdapter
 from app.adapters.solr.adapter import SUPPORTED_MAJOR_VERSIONS as SOLR_MAJORS, SolrAdapter
+from app.adapters.source_load import with_live_ceiling
 from app.config.credential_binding import bind_backend_credentials
 from app.config.models import AppConfig, BackendAuthConfig, check_index_name, check_solr_name
 from app.connectors import detection
@@ -437,11 +438,13 @@ def build_probe_adapter(draft: SetupDraft, live: AppConfig) -> BackendAdapter:
         "auth_config": auth_cfg,
         "address_scope": draft_address_scope(draft),
     }
+    # A probe of the live server waits among its places (second review of
+    # L8, F3); a candidate elsewhere keeps its own ceiling.
     if btype == "solr":
-        return SolrAdapter(url, str(index), **kwargs)
+        return with_live_ceiling(SolrAdapter(url, str(index), **kwargs))
     if btype == "opensearch":
-        return OpenSearchAdapter(url, str(index), **kwargs)
-    return ElasticsearchAdapter(url, str(index), **kwargs)
+        return with_live_ceiling(OpenSearchAdapter(url, str(index), **kwargs))
+    return with_live_ceiling(ElasticsearchAdapter(url, str(index), **kwargs))
 
 
 def build_candidate_adapter(candidate: AppConfig, live: AppConfig) -> BackendAdapter:
@@ -453,7 +456,7 @@ def build_candidate_adapter(candidate: AppConfig, live: AppConfig) -> BackendAda
     test sends what the published API would. Credentials are bound to the
     live origin first, as for a publication.
     """
-    return build_adapter(bind_backend_credentials(live, candidate))
+    return with_live_ceiling(build_adapter(bind_backend_credentials(live, candidate)))
 
 
 def _flatten_es_properties(properties: dict[str, Any], prefix: str = "") -> dict[str, str]:

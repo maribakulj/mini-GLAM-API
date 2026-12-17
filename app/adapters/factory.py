@@ -37,7 +37,12 @@ def _container_guard() -> None:
 
 
 def build_adapter(config: AppConfig) -> BackendAdapter:
-    """Return a fully-configured adapter for the active backend type."""
+    """Return a fully-configured adapter for the active backend type.
+
+    A probe until the container makes it the live one (``go_live``): only
+    the live adapter publishes the gauges of the source (second review of
+    L8, F3).
+    """
     backend = config.backend
     profile = config.profiles[config.security_profile]
     # Explicit kwargs (not **dict-splat): keeps mypy's overload resolution

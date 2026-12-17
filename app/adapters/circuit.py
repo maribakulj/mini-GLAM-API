@@ -65,7 +65,8 @@ class CircuitBreaker:
         self.failure_threshold = max(1, int(failure_threshold))
         self.open_seconds = max(0.0, float(open_seconds))
         self._clock = clock
-        self._on_change = on_change
+        # Who hears of a change of state (the live adapter's gauge).
+        self.on_change = on_change
         self._lock = threading.Lock()
         self._state: State = "closed"
         # The current series of failures: its length, whether it holds a
@@ -85,8 +86,8 @@ class CircuitBreaker:
         # Under the lock.
         if state != self._state:
             self._state = state
-            if self._on_change is not None:
-                self._on_change(state)
+            if self.on_change is not None:
+                self.on_change(state)
 
     def _left(self) -> float:
         return max(0.0, self._opened_at + self.open_seconds - self._clock())

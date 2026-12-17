@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from app.adapters.base import BackendAdapter
+from app.adapters.source_load import with_live_ceiling
 from app.admin_ui import capability_check
 from app.admin_ui.capability_check import CapabilityIssue, check_capabilities
 from app.config.models import AppConfig
@@ -151,7 +152,8 @@ def assess_with_new_adapter(
     config: AppConfig, issues: list[CapabilityIssue] | None = None
 ) -> LevelAssessment:
     """:func:`assess` through a throwaway adapter for ``config``'s backend."""
-    adapter = capability_check.build_adapter(config)
+    # The live ceiling when it reads the live server (second review of L8, F3).
+    adapter = with_live_ceiling(capability_check.build_adapter(config))
     try:
         return assess(config, adapter, issues)
     finally:

@@ -3968,7 +3968,10 @@ la limite avec un TODO ?
   `ConnectorError` de genre nouveau `saturated`, 503
   `backend_saturated` avec `Retry-After: 1`. Toutes les lectures
   passent par là : recherche, notice, facettes, OAI direct, `readyz`,
-  aperçu de l'administration.
+  aperçu de l'administration. Un aperçu qui lit le serveur de la source
+  servie attend une place parmi celles de l'adaptateur servi ; la sonde
+  d'un candidat sur un autre serveur garde son propre plafond (précisé
+  par la seconde revue de L8, constat F3).
 - **Disjoncteur** (même adaptateur ; fermé, ouvert, mi-ouvert) :
   - compte les échecs consécutifs de genre `unavailable` (transport,
     délai, 5xx et 429 après tentatives) ; ni les 4xx
@@ -3996,7 +3999,9 @@ la limite avec un TODO ?
   effective », §9.2) ; README et INSTALL le disent.
 - **Observabilité** (SEC-13, « coût source observable ») : jauges
   `silene_backend_inflight` et `silene_backend_circuit_open` (0 ou 1),
-  compteur `silene_backend_refusals_total{reason="saturated"|"circuit_open"}`.
+  publiées par le seul adaptateur servi, jamais par une sonde de la
+  console (seconde revue de L8, F3) ; compteur
+  `silene_backend_refusals_total{reason="saturated"|"circuit_open"}`.
 - **Erreurs.** `backend_saturated` entre dans le catalogue de la
   console et dans les deux catalogues des guides (test de L8-c).
 - **Tests** (`tests/security/test_v1_l8l_source_load.py`, vrai uvicorn

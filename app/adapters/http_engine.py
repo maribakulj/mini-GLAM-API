@@ -122,9 +122,14 @@ _DEFAULT_OPEN_SECONDS = 30.0
 SLOT_WAIT_SECONDS = 1.0
 
 
-def _breaker_moved(state: State) -> None:
+def _live_breaker_moved(state: State) -> None:
     backend_circuit_open.set(0 if state == "closed" else 1)
     logger.warning("backend_circuit_breaker", state=state)
+
+
+def _probe_breaker_moved(state: State) -> None:
+    # A probe's breaker is its own: the gauge belongs to the live source.
+    logger.warning("backend_circuit_breaker", state=state, probe=True)
 
 
 def _build_auth_headers_and_basic(
@@ -192,6 +197,7 @@ class HttpEngineAdapter:
         failure_threshold: int = _DEFAULT_FAILURE_THRESHOLD,
         open_seconds: float = _DEFAULT_OPEN_SECONDS,
         address_scope: AddressScope = "auto",
+        live: bool = False,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.max_retries = max(0, int(max_retries))
@@ -209,15 +215,46 @@ class HttpEngineAdapter:
         )
         # The load sent to the source (decision I-53): one ceiling and one
         # breaker per adapter, so per source and active revision; a new
-        # revision builds a new adapter, its breaker closed.
+        # revision builds a new adapter, its breaker closed. Only the live
+        # adapter (``live``) publishes the gauges: a probe of the console
+        # never says the live source is open, closed or busy (second
+        # review of L8, F3). A preview of the live source shares its
+        # ceiling (:meth:`share_ceiling`).
+        self.live = live
         self.max_concurrent_requests = max(1, int(max_concurrent_requests))
         self._places = threading.BoundedSemaphore(self.max_concurrent_requests)
-        self.breaker = CircuitBreaker(failure_threshold, open_seconds, on_change=_breaker_moved)
-        backend_circuit_open.set(0)
+        self.breaker = CircuitBreaker(
+            failure_threshold,
+            open_seconds,
+            on_change=_live_breaker_moved if live else _probe_breaker_moved,
+        )
+        if live:
+            backend_circuit_open.set(0)
         # In-flight accounting for retire() (phase 2, R2.14).
         self._inflight = 0
         self._inflight_lock = threading.Lock()
         self._retired_at: float | None = None
+
+    def go_live(self) -> None:
+        """Become the adapter the public surfaces read: publish the gauges (F3)."""
+        self.live = True
+        self.breaker.on_change = _live_breaker_moved
+        backend_circuit_open.set(0 if self.breaker.state == "closed" else 1)
+
+    def share_ceiling(self, other: object) -> bool:
+        """Take the places of ``other`` when it reads the same server.
+
+        The ceiling protects a source server: a console preview of the
+        live source waits for a place among the live adapter's, never
+        beside them (second review of L8, F3). ``True`` when shared.
+        """
+        if not isinstance(other, HttpEngineAdapter) or other is self:
+            return False
+        if other.base_url != self.base_url:
+            return False
+        self._places = other._places
+        self.max_concurrent_requests = other.max_concurrent_requests
+        return True
 
     def lease(self) -> None:
         """A request holds this adapter for its whole duration (DP-12)."""
@@ -342,14 +379,16 @@ class HttpEngineAdapter:
                 {"max_concurrent_requests": self.max_concurrent_requests},
                 headers={"Retry-After": "1"},
             )
-        backend_inflight.inc()
+        if self.live:
+            backend_inflight.inc()
         try:
             ticket = self.breaker.admit()
             if not ticket.allowed:
                 raise self._circuit_open(ticket.retry_after)
             return self._counted(ticket, method, url, **kwargs)
         finally:
-            backend_inflight.dec()
+            if self.live:
+                backend_inflight.dec()
             self._places.release()
 
     def _counted(self, ticket: Ticket, method: str, url: str, **kwargs: Any) -> httpx.Response:
