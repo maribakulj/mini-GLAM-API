@@ -29,6 +29,14 @@ suivent.
   Après plusieurs échecs de suite, Silene cesse d'appeler la source un
   moment (30 s par défaut) et le dit dans `Retry-After` : le premier
   appel suivant dit si elle est revenue.
+- **Silene refuse exprès de joindre une source.** Une adresse réservée
+  (comme l'adresse de métadonnées de nuage `169.254.169.254`) n'est
+  jamais jointe, et une source dont le nom désignait une adresse
+  publique ne peut pas désigner ensuite le réseau local : vérifiez
+  l'adresse et le serveur de noms. Une nouvelle version de la
+  configuration refixe le réseau de la source. Un certificat auquel le
+  système ne fait pas confiance arrête la connexion avant l'envoi de
+  tout mot de passe.
 - **`backend_saturated`.** Silene a déjà auprès de la source autant de
   recherches que `backend.max_concurrent_requests` le permet (5 par
   défaut) : la source est lente, ou la charge forte. Les appelants

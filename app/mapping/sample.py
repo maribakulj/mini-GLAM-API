@@ -41,6 +41,7 @@ import httpx
 
 from app.errors import AppError
 from app.importers import OAIPMH_KINDS
+from app.network.egress import source_client
 
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
@@ -51,7 +52,7 @@ MAX_SECONDS = 120.0
 
 def default_client() -> httpx.Client:
     """An anonymous client, as a synchronisation job uses (no redirects)."""
-    return httpx.Client(timeout=30.0, follow_redirects=False)
+    return source_client(timeout=30.0)
 
 
 @dataclass(frozen=True)

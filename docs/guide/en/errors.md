@@ -27,6 +27,7 @@ The console shows, for the same code, the explanation below in the operator's la
 | `backend_rejected_request` | The source refused what Silene asked. Check that the configuration matches the source. |
 | `backend_saturated` | Silene already has as many requests at the source as it allows at once. Wait a moment, then try again. |
 | `backend_unavailable` | Silene could not reach the source. Check that it is running, and its address and credentials, then try again. |
+| `backend_unavailable` (`address_class`) | Silene did not connect to this source: its address is a reserved one (such as a cloud metadata address), or a public name now points to the local network. Check the source's address and its name server. |
 | `backup_config_invalid` | The configuration in this backup is not valid for this version of Silene. |
 | `backup_in_use` | This backup is the way back of the prepared restore. Cancel the restore first. |
 | `backup_insufficient_space` | Not enough free disk space for this backup. Free some space, then try again. |

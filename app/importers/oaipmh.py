@@ -44,6 +44,7 @@ import httpx
 from defusedxml.ElementTree import fromstring as _safe_fromstring
 
 from app.errors import AppError
+from app.network.egress import source_client
 
 RecordParser = Callable[
     [ET.Element, "ET.Element | None"],
@@ -260,7 +261,7 @@ def identify(
         # internal addresses (matches the Elasticsearch adapter's policy).
         # Operators whose endpoint relies on redirects must resolve the
         # final URL in their source config.
-        client = httpx.Client(timeout=timeout, follow_redirects=False)
+        client = source_client(timeout=timeout)
         close_after = True
     try:
         body = _fetch(

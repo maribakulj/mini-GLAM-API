@@ -855,6 +855,11 @@ the kubelet starts the container again after "restart now".
 
 ## Constrained environments
 
+Silene reaches its sources directly: the `HTTP_PROXY` / `HTTPS_PROXY`
+variables are not used for a source (decision I-58: the destination of
+each connection is checked, which a proxy would hide). A source
+reachable only through an HTTP proxy is not supported.
+
 If internet access is restricted, install from internal mirror/wheelhouse:
 
 ```bash

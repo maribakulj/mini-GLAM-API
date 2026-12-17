@@ -40,6 +40,7 @@ from app.admin_ui.assistant.state import AssistantState, Listed
 from app.config.models import AppConfig
 from app.dependencies import container
 from app.errors import AppError
+from app.network.egress import source_client
 from app.sync.harvest import NO_SET, SETS_FIELD
 
 # Collections listed at most (the scope holds 100, "without collection" included).
@@ -56,7 +57,7 @@ _ID_CHARS = re.compile(r"[^A-Za-z0-9_.-]")
 
 def default_client() -> httpx.Client:
     """An anonymous client, as a synchronisation reads the source (no redirects)."""
-    return httpx.Client(timeout=15.0, follow_redirects=False, headers={"User-Agent": "Silene"})
+    return source_client(timeout=15.0, headers={"User-Agent": "Silene"})
 
 
 def collection_id(spec: str) -> str:

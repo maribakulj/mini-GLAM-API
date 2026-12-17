@@ -39,6 +39,7 @@ from app.adapters.circuit import CircuitBreaker, Outcome, State, Ticket
 from app.connectors.errors import ConnectorError
 from app.logging import get_logger
 from app.metrics import backend_circuit_open, backend_errors, backend_inflight, backend_refusals
+from app.network.egress import source_client
 
 if TYPE_CHECKING:  # pragma: no cover
     from app.config.models import BackendAuthConfig
@@ -194,12 +195,9 @@ class HttpEngineAdapter:
         self.retry_backoff_cap_seconds = max(0.0, float(retry_backoff_cap_seconds))
         self.retry_deadline_seconds = max(0.0, float(retry_deadline_seconds))
         self._auth_headers, basic_auth = _build_auth_headers_and_basic(auth_config)
-        # follow_redirects=False blocks SSRF via backend redirects to untrusted hosts.
-        self.client = client or httpx.Client(
-            timeout=float(timeout_seconds),
-            follow_redirects=False,
-            auth=basic_auth,
-        )
+        # follow_redirects=False blocks SSRF via backend redirects to untrusted
+        # hosts; the destination is checked at each connection (I-58).
+        self.client = client or source_client(timeout=float(timeout_seconds), auth=basic_auth)
         # The load sent to the source (decision I-53): one ceiling and one
         # breaker per adapter, so per source and active revision; a new
         # revision builds a new adapter, its breaker closed.

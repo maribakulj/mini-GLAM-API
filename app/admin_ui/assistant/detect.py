@@ -35,6 +35,7 @@ import httpx
 from app.admin_ui.assistant.state import Found
 from app.connectors import detection
 from app.errors import AppError
+from app.network.egress import address_class, source_client
 
 OMEKA = "omeka-s"
 KOHA = "koha"
@@ -46,13 +47,9 @@ _RANK = {"confirmed": 5, "unsupported": 4, "probable": 3, "protocol_recognized":
 
 
 def probe_client() -> httpx.Client:
-    """The anonymous client detection uses: bounded, no redirects (CON-03)."""
+    """The anonymous client detection uses: bounded, no redirects (CON-03, I-58)."""
     budget = detection.ProbeBudget.from_env()
-    return httpx.Client(
-        timeout=budget.per_request_seconds,
-        follow_redirects=False,
-        headers={"User-Agent": "Silene"},
-    )
+    return source_client(timeout=budget.per_request_seconds, headers={"User-Agent": "Silene"})
 
 
 def _invalid(message: str) -> AppError:
@@ -165,9 +162,12 @@ def find_source(
                     )
             if best is not None and best[2] == "confirmed":
                 break
+        # The class the destination guard fixed for the host (I-58).
+        host = urlsplit(addresses[0]).hostname or ""
+        local = address_class(client, host) == "internal"
     if best is None:
         why = "auth_required" if auth_required else "unknown"
-        return Found(address=addresses[0], route="sheet", reason=why)
+        return Found(address=addresses[0], route="sheet", reason=why, local_network=local)
     _rank, product, detection_class, version, url = best
     route, reason = _route(product, detection_class, version)
     if product == KOHA:
@@ -185,6 +185,7 @@ def find_source(
         detection_class=detection_class,
         version=version,
         reason=reason,
+        local_network=local,
     )
 
 

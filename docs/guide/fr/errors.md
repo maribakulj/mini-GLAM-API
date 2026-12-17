@@ -27,6 +27,7 @@ La console affiche, pour le même code, l'explication ci-dessous dans la langue 
 | `backend_rejected_request` | La source a refusé ce que Silene lui demandait. Vérifiez que la configuration correspond à la source. |
 | `backend_saturated` | Silene a déjà auprès de la source autant de requêtes qu'il en permet à la fois. Patientez un instant, puis réessayez. |
 | `backend_unavailable` | Silene n'a pas pu joindre la source. Vérifiez qu'elle fonctionne, ainsi que son adresse et ses identifiants, puis réessayez. |
+| `backend_unavailable` (`address_class`) | Silene ne s'est pas connecté à cette source : son adresse est réservée (comme une adresse de métadonnées de nuage), ou un nom public désigne maintenant le réseau local. Vérifiez l'adresse de la source et son serveur de noms. |
 | `backup_config_invalid` | La configuration de cette sauvegarde n'est pas valide pour cette version de Silene. |
 | `backup_in_use` | Cette sauvegarde est le retour en arrière de la restauration préparée. Annulez d'abord la restauration. |
 | `backup_insufficient_space` | Pas assez de place libre sur le disque pour cette sauvegarde. Libérez de la place, puis réessayez. |

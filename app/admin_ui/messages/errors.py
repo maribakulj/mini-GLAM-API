@@ -75,6 +75,11 @@ EN: dict[str, str] = {
         "Silene could not reach the source. Check that it is running, and its address and "
         "credentials, then try again."
     ),
+    "errors.backend_unavailable.address_class": (
+        "Silene did not connect to this source: its address is a reserved one (such as a "
+        "cloud metadata address), or a public name now points to the local network. Check "
+        "the source's address and its name server."
+    ),
     "errors.backend_access_denied": (
         "The source refused Silene's credentials. Check them, or ask its administrator for "
         "read access."
@@ -461,6 +466,11 @@ FR: dict[str, str] = {
     "errors.backend_unavailable": (
         "Silene n'a pas pu joindre la source. Vérifiez qu'elle fonctionne, ainsi que son "
         "adresse et ses identifiants, puis réessayez."
+    ),
+    "errors.backend_unavailable.address_class": (
+        "Silene ne s'est pas connecté à cette source : son adresse est réservée (comme une "
+        "adresse de métadonnées de nuage), ou un nom public désigne maintenant le réseau "
+        "local. Vérifiez l'adresse de la source et son serveur de noms."
     ),
     "errors.backend_access_denied": (
         "La source a refusé les identifiants de Silene. Vérifiez-les, ou demandez à son "

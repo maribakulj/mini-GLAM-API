@@ -39,6 +39,7 @@ from app.env import env_str
 from app.errors import AppError
 from app.logging import get_logger
 from app.mappers.schema_mapper import SchemaMapper
+from app.network.egress import source_client
 from app.publication.models import (
     FIELD_USES,
     FieldUsage,
@@ -838,7 +839,7 @@ def _probe_one(
     target = url.rstrip("/") + detection.SOLR_SYSTEM_INFO_PATH if solr else url
     close_after = False
     if client is None:
-        client = httpx.Client(timeout=timeout_seconds, follow_redirects=False)
+        client = source_client(timeout=timeout_seconds)
         close_after = True
     try:
         resp = client.get(target, timeout=timeout_seconds)

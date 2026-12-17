@@ -40,6 +40,8 @@ ERROR_SUBJECTS: dict[tuple[str, str], str] = {
     ("invalid_parameter", "parameter"): "errors.invalid_parameter.parameter",
     ("not_found", "key_id"): "errors.not_found.key_id",
     ("conflict", "key_id"): "errors.conflict.key_id",
+    # The destination guard refused the source's address (decision I-58).
+    ("backend_unavailable", "address_class"): "errors.backend_unavailable.address_class",
 }
 
 # Codes a job ends with that are not raised as an AppError: the job

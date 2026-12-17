@@ -40,6 +40,7 @@ from defusedxml.ElementTree import fromstring as _safe_fromstring, iterparse as 
 from app.connectors.errors import ConnectorError
 from app.connectors.registry import load_registry, parse_version
 from app.env import env_str
+from app.network.egress import source_client
 
 DetectionClass = Literal[
     "confirmed", "probable", "protocol_recognized", "auth_required", "unsupported", "unknown"
@@ -877,8 +878,8 @@ def detect(
         urls = urls[: budget.max_requests]
 
     own_client = client is None
-    http = client or httpx.Client(
-        timeout=budget.per_request_seconds, follow_redirects=False, headers={"User-Agent": "Silene"}
+    http = client or source_client(
+        timeout=budget.per_request_seconds, headers={"User-Agent": "Silene"}
     )
     started = clock()
     responses: dict[str, Response | str] = {}

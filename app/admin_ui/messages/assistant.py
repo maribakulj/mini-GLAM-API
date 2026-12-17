@@ -105,6 +105,7 @@ EN: dict[str, str] = {
     "assistant.connect.file.submit": "Send this file",
     "assistant.connect.withdraw": "Start again with another source",
     "assistant.found.address": "Address read:",
+    "assistant.found.local_network": "Source on the local network.",
     "assistant.found.omeka": "We recognised Omeka S {version}.",
     "assistant.found.omeka.reads": (
         "Silene will read its public items and their public values only: never a private "
@@ -566,6 +567,7 @@ FR: dict[str, str] = {
     "assistant.connect.file.submit": "Envoyer ce fichier",
     "assistant.connect.withdraw": "Recommencer avec une autre source",
     "assistant.found.address": "Adresse lue :",
+    "assistant.found.local_network": "Source sur le réseau local.",
     "assistant.found.omeka": "Nous avons reconnu Omeka S {version}.",
     "assistant.found.omeka.reads": (
         "Silene ne lira que ses contenus publics et leurs valeurs publiques : jamais un "

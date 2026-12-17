@@ -50,6 +50,7 @@ from app.connectors.contracts import ChangeBatch, Generation
 from app.errors import AppError
 from app.jobs.executor import Job, JobContext, discard_staged
 from app.mappers.schema_mapper import SchemaMapper
+from app.network.egress import source_client
 from app.publication.models import SERVING_STATUSES
 from app.runtime_paths import staged_file
 from app.store.mirror import MirrorStore
@@ -190,9 +191,7 @@ class MirrorSyncTask:
         self.job = job
         self.store = store
         self.config = config
-        self.client_factory = client_factory or (
-            lambda: httpx.Client(timeout=30.0, follow_redirects=False)
-        )
+        self.client_factory = client_factory or (lambda: source_client(timeout=30.0))
         self.sleep = sleep
         self.params = job.params
         self.mode = str(self.params.get("mode", "full"))

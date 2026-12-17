@@ -156,6 +156,31 @@ marked BLOQUÉ (humain) in the plan.
     neutral for the widening check (they publish nothing) and refused
     in a `mirror` block. L8-b's slow-source test now expects one
     attempt, not `max_retries + 1`.
+- **Outbound connections to a source (L8-m).** Decision I-58; spec V1
+  SEC-11, TST-10. Tests: `tests/security/test_v1_l8m_egress.py`.
+  - `app/network/egress.py`: `source_client()` is the only factory of a
+    client towards a source; the eight that existed (engine adapters,
+    detection, discovery, the assistant's detection and collections,
+    the OAI-PMH importer, the mapping sample, synchronisation jobs) use
+    it, and a static test refuses any other `httpx.Client(` in `app/`
+    outside a closed list (Silene's own probe, `app/perf/`, the release
+    check, the update's loopback).
+  - Its transport resolves the host at each new connection, checks every
+    address and connects to a checked one; TLS keeps the name. Always
+    refused: unspecified, link-local (cloud metadata), multicast,
+    broadcast, reserved, `fd00:ec2::254`, and their IPv4-in-IPv6 forms.
+    The class of a name (internal or public) is fixed by its first
+    resolution in a client: public then internal is refused (DNS
+    rebinding), internal from the start (`localhost`, Docker, intranet)
+    is admitted without a setting.
+  - A refusal is `503 backend_unavailable` with reason
+    `destination_refused` (on admin surfaces only), explained in the
+    console's catalogue (`errors.backend_unavailable.address_class`).
+    The assistant says "Source on the local network" when the first
+    resolution is internal.
+  - Source clients no longer use `HTTP(S)_PROXY` (a proxy would hide the
+    destination). A self-signed certificate is shown to fail the
+    handshake before any `Authorization` header leaves.
 - **Review of L8.** An independent review found these, each fixed with a
   test that failed before the fix:
   - F9: L8-b's direct-mode test measured Silene's overhead as the p95 of

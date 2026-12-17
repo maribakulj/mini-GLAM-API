@@ -27,6 +27,13 @@ what each one means and what to do. The most frequent cases follow.
   failures in a row, Silene stops calling the source for a while (30 s
   by default) and says so in `Retry-After`: the first call after that
   tells whether it is back.
+- **Silene does not connect to a source on purpose.** A reserved
+  address (such as the cloud metadata address `169.254.169.254`) is
+  never reached, and a source whose name pointed to a public address
+  cannot later point to the local network: check the address and the
+  name server. A new configuration version fixes the source's network
+  again. A certificate the system does not trust stops the connection
+  before any password is sent.
 - **`backend_saturated`.** Silene already has as many searches at the
   source as `backend.max_concurrent_requests` allows (5 by default):
   the source is slow, or the load high. Callers retry after

@@ -68,6 +68,9 @@
   <p><a href="{{ prefix }}/support-sheet">{{ t('assistant.found.sheet.link') }}</a></p>
   {% endif %}
   <p class="help">{{ t('assistant.found.address') }} <code class="muted">{{ found.address }}</code></p>
+  {% if found.local_network %}
+  <p class="help" id="assistant-local-network">{{ t('assistant.found.local_network') }}</p>
+  {% endif %}
   {% if found.route in ['omeka', 'oai', 'koha'] %}
   <form class="stack" method="post" action="{{ prefix }}/connect/source">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />

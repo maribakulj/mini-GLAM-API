@@ -33,6 +33,9 @@ class Found:
     # Koha: the MARC flavour its first records show, proposed for the
     # operator to confirm (I-46); ``None`` when they do not say.
     flavour: str | None = None
+    # The address resolved to the local network at its first resolution
+    # (decision I-58): said, not asked; it fixes the source's perimeter.
+    local_network: bool = False
 
 
 @dataclass
