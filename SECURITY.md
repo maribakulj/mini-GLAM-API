@@ -85,7 +85,8 @@ most 30 days away. Dependabot proposes the upgrades.
 Silene connects only to the sources an administrator configured, never
 to an address a public caller gives. Every connection to a source goes
 through a destination guard (decision I-58): link-local, cloud metadata
-and other special addresses are always refused, and the network of a
+and other special addresses are always refused, also when written inside
+an IPv6 address (mapped, NAT64, 6to4, Teredo), and the network of a
 source is declared, never learned (decision I-60): a name is public
 unless its form says internal (`localhost`, a name without a dot,
 `.local`, `.internal`, `.home.arpa`) or an administrator confirmed it

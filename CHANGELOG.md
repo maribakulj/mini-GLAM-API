@@ -366,6 +366,12 @@ marked BLOQUÉ (humain) in the plan.
     redirect, like Apache's, names the declared origin instead of the
     client's `$host`; the real nginx test checks both on a non-default
     port.
+  - F8, addresses: an IPv4 address carried by NAT64 (`64:ff9b::/96`,
+    `64:ff9b:1::/48`), 6to4 or Teredo was classified as the public IPv6
+    address around it. Every IPv4 an address leads to is classified now,
+    and the strictest class wins. `100.100.100.200` (Alibaba Cloud's
+    metadata) and `192.0.0.0/24` are refused, `198.18.0.0/15`
+    (benchmarking) is internal.
 
 ### V1 conformity, lot L5: remaining profiles
 

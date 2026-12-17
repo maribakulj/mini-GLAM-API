@@ -25,9 +25,12 @@ confirmed, never from a DNS answer (:func:`expected_class`, no DNS):
 The guard keeps no state. At each new connection:
 
 * an address of class ``refused`` (unspecified, link-local so the cloud
-  metadata address 169.254.169.254, multicast, broadcast, reserved,
-  ``fd00:ec2::254``, their IPv4 forms inside IPv6) refuses the whole
-  answer, even for a host confirmed internal (``special_address``);
+  metadata address 169.254.169.254, ``100.100.100.200``,
+  ``192.0.0.0/24``, multicast, broadcast, reserved, ``fd00:ec2::254``)
+  refuses the whole answer, even for a host confirmed internal
+  (``special_address``). An IPv6 address carrying an IPv4 one (mapped,
+  compatible, NAT64 ``64:ff9b::/96`` and ``64:ff9b:1::/48``, 6to4,
+  Teredo) has the strictest class of the addresses it leads to;
 * expected public, an internal address in the answer refuses it
   (``internal_not_confirmed``): the first resolution of a new client is
   checked as strictly as a later one (DNS rebinding);
@@ -82,6 +85,8 @@ _REFUSED_NETWORKS = tuple(
     for n in (
         "0.0.0.0/8",  # unspecified, "this network"
         "169.254.0.0/16",  # link-local, cloud metadata
+        "100.100.100.200/32",  # cloud metadata (Alibaba Cloud)
+        "192.0.0.0/24",  # IETF protocol assignments (RFC 6890)
         "224.0.0.0/4",  # multicast
         "240.0.0.0/4",  # reserved
         "255.255.255.255/32",  # broadcast
@@ -99,12 +104,17 @@ _INTERNAL_NETWORKS = tuple(
         "172.16.0.0/12",
         "192.168.0.0/16",
         "100.64.0.0/10",  # carrier-grade NAT
+        "198.18.0.0/15",  # benchmarking (RFC 2544), never on the internet
         "::1/128",
         "fc00::/7",  # unique local
     )
 )
 # IPv4 written inside IPv6: mapped (::ffff:a.b.c.d) and compatible (::a.b.c.d).
 _IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
+# NAT64: the well-known prefix (RFC 6052) and the local-use one (RFC 8215),
+# the IPv4 in the last 32 bits (the /96 layout both are deployed with).
+_NAT64_NETWORKS = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("64:ff9b:1::/48"))
+_RANK: dict[Classification, int] = {"public": 0, "internal": 1, "refused": 2}
 
 
 class DestinationRefused(ConnectorError):
@@ -124,27 +134,42 @@ class DestinationRefused(ConnectorError):
         )
 
 
-def _embedded_ipv4(address: IPAddress) -> ipaddress.IPv4Address | None:
+def _embedded_ipv4(address: IPAddress) -> list[ipaddress.IPv4Address]:
+    """The IPv4 addresses ``address`` leads to: mapped, compatible, NAT64, 6to4, Teredo."""
     if not isinstance(address, ipaddress.IPv6Address):
-        return None
+        return []
+    found: list[ipaddress.IPv4Address] = []
     if address.ipv4_mapped is not None:
-        return address.ipv4_mapped
-    if address in _IPV4_COMPATIBLE and int(address) > 1:
-        return ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
-    return None
+        found.append(address.ipv4_mapped)
+    elif address in _IPV4_COMPATIBLE and int(address) > 1:
+        found.append(ipaddress.IPv4Address(int(address) & 0xFFFFFFFF))
+    if any(address in network for network in _NAT64_NETWORKS):
+        found.append(ipaddress.IPv4Address(int(address) & 0xFFFFFFFF))
+    if address.sixtofour is not None:
+        found.append(address.sixtofour)
+    if address.teredo is not None:
+        # The relay (server) and the client the packets reach.
+        found.extend(address.teredo)
+    return found
 
 
-def classify(address: str) -> Classification:
-    """``refused``, ``internal`` or ``public`` for one address."""
-    ip: IPAddress = ipaddress.ip_address(address.split("%", 1)[0])
-    inner = _embedded_ipv4(ip)
-    if inner is not None:
-        ip = inner
+def _classify_one(ip: IPAddress) -> Classification:
     if any(ip in network for network in _REFUSED_NETWORKS):
         return "refused"
     if any(ip in network for network in _INTERNAL_NETWORKS):
         return "internal"
     return "public"
+
+
+def classify(address: str) -> Classification:
+    """``refused``, ``internal`` or ``public`` for one address.
+
+    An IPv6 address that carries an IPv4 one (mapped, compatible, NAT64,
+    6to4, Teredo) has the strictest class of the addresses it leads to.
+    """
+    ip: IPAddress = ipaddress.ip_address(address.split("%", 1)[0])
+    classes = [_classify_one(ip), *(_classify_one(inner) for inner in _embedded_ipv4(ip))]
+    return max(classes, key=_RANK.__getitem__)
 
 
 def _host_key(host: str) -> str:

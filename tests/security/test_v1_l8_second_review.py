@@ -405,3 +405,82 @@ def test_the_nginx_configuration_keeps_the_declared_port() -> None:
     # Plain HTTP goes to the declared origin, never to a name the client sent.
     assert "return 301 https://silene.test:8443$request_uri;" in nginx
     assert "Redirect permanent / https://silene.test:8443/" in rendered["apache"]
+
+
+# ---------------------------------------------------------------------------
+# F8. IPv4 inside IPv6 (NAT64, 6to4, Teredo) is classified as its IPv4;
+# more metadata and special-purpose ranges.
+# ---------------------------------------------------------------------------
+
+
+def _teredo(server: str, client: str, port: int = 40000) -> str:
+    import ipaddress
+
+    value = (
+        (0x20010000 << 96)
+        | (int(ipaddress.IPv4Address(server)) << 64)
+        | ((port ^ 0xFFFF) << 32)
+        | (int(ipaddress.IPv4Address(client)) ^ 0xFFFFFFFF)
+    )
+    return str(ipaddress.IPv6Address(value))
+
+
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        # NAT64, the well-known prefix (RFC 6052) and the local-use one (RFC 8215).
+        ("64:ff9b::a9fe:a9fe", "refused"),
+        ("64:ff9b::a00:1", "internal"),
+        ("64:ff9b::7f00:1", "internal"),
+        ("64:ff9b::5db8:d822", "public"),
+        ("64:ff9b:1::a9fe:a9fe", "refused"),
+        ("64:ff9b:1::c0a8:101", "internal"),
+        ("64:ff9b:1::5db8:d822", "public"),
+        # 6to4 (RFC 3056): the IPv4 follows 2002::/16.
+        ("2002:a9fe:a9fe::1", "refused"),
+        ("2002:a00:1::1", "internal"),
+        ("2002:5db8:d822::1", "public"),
+        # Teredo (RFC 4380): the server, and the client, obfuscated.
+        (_teredo("93.184.216.34", "169.254.169.254"), "refused"),
+        (_teredo("93.184.216.34", "10.1.2.3"), "internal"),
+        (_teredo("10.0.0.1", "93.184.216.34"), "internal"),
+        (_teredo("93.184.216.34", "198.51.100.7"), "public"),
+        # Alibaba Cloud's metadata, inside the carrier-grade NAT range.
+        ("100.100.100.200", "refused"),
+        ("100.100.100.199", "internal"),
+        # IETF protocol assignments (RFC 6890), 192.0.0.192 among them.
+        ("192.0.0.1", "refused"),
+        ("192.0.0.192", "refused"),
+        ("::ffff:192.0.0.170", "refused"),
+        # Benchmarking (RFC 2544): never on the internet.
+        ("198.18.0.1", "internal"),
+        ("198.19.255.254", "internal"),
+        ("198.20.0.1", "public"),
+    ],
+)
+def test_addresses_are_classified_by_the_ipv4_they_carry(address: str, expected: str) -> None:
+    from app.network import egress
+
+    assert egress.classify(address) == expected
+
+
+def test_a_public_name_answering_a_nat64_metadata_address_is_refused() -> None:
+    from app.network import egress
+
+    def resolver(_host: str, _port: int) -> list[str]:
+        return ["64:ff9b::a9fe:a9fe"]
+
+    guard = egress.DestinationGuard(egress.Perimeter(), resolver)
+    with pytest.raises(egress.DestinationRefused) as refused:
+        guard.checked("source.example.org", 443)
+    assert refused.value.details["why"] == "special_address"
+
+    def rebinding(_host: str, _port: int) -> list[str]:
+        return ["2002:a00:1::1"]
+
+    with pytest.raises(egress.DestinationRefused) as internal:
+        egress.DestinationGuard(egress.Perimeter(), rebinding).checked("source.example.org", 443)
+    assert internal.value.details["why"] == "internal_not_confirmed"
+    assert egress.preflight("https://source.example.org", resolver=rebinding) == (
+        "needs_confirmation"
+    )
