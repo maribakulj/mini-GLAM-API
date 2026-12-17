@@ -71,6 +71,14 @@ def _guide_files() -> list[Path]:
     return sorted(GUIDE.rglob("*.md"))
 
 
+def test_both_languages_hold_exactly_the_listed_pages() -> None:
+    # Review finding F8: a page added in one language, or not listed in
+    # PAGES, escaped every check of this module.
+    en = {p.name for p in (GUIDE / "en").glob("*.md")}
+    fr = {p.name for p in (GUIDE / "fr").glob("*.md")}
+    assert en == fr == set(PAGES), (en ^ set(PAGES), fr ^ set(PAGES))
+
+
 @pytest.mark.parametrize("page", PAGES)
 def test_every_page_exists_in_both_languages_with_the_same_structure(page: str) -> None:
     en, fr = GUIDE / "en" / page, GUIDE / "fr" / page

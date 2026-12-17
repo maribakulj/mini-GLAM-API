@@ -239,6 +239,9 @@ marked BLOQUÉ (humain) in the plan.
     the bench from when each was due); the p95 of the refusals must stay
     within 500 ms and that of the served answers within 1 s (the simple
     and faceted targets of §15.1).
+  - F8, the guides' checks only looked at the pages listed in the test:
+    the pages of `docs/guide/en/`, of `docs/guide/fr/` and the list are
+    now required to be the same set.
   - F9: L8-b's direct-mode test measured Silene's overhead as the p95 of
     the answers less the median of the searches, two populations; each
     search is now paired with its answer by request id (`X-Opaque-Id` at
