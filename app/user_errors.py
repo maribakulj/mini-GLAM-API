@@ -44,6 +44,24 @@ ERROR_SUBJECTS: dict[tuple[str, str], str] = {
     ("backend_unavailable", "address_class"): "errors.backend_unavailable.address_class",
 }
 
+# (code, value of ``details["why"]``) -> catalogue key: the declared
+# perimeter of a source (decision I-60) told apart by why it refused,
+# before any subject.
+ERROR_REASONS: dict[tuple[str, str], str] = {
+    ("backend_unavailable", "internal_not_confirmed"): (
+        "errors.backend_unavailable.internal_not_confirmed"
+    ),
+    (
+        "backend_unavailable",
+        "public_not_expected",
+    ): "errors.backend_unavailable.public_not_expected",
+    ("invalid_parameter", "internal_not_confirmed"): (
+        "errors.invalid_parameter.internal_not_confirmed"
+    ),
+    ("invalid_parameter", "public_not_expected"): "errors.invalid_parameter.public_not_expected",
+    ("invalid_parameter", "special_address"): "errors.invalid_parameter.special_address",
+}
+
 # Codes a job ends with that are not raised as an AppError: the job
 # executor's own (``app.jobs.executor``), shown on the imports and
 # dashboard pages beside the codes of the errors a job raised.
@@ -63,6 +81,11 @@ def _catalogue() -> Mapping[str, str]:
 def catalogue_key(code: str, details: Mapping[str, object] | None = None) -> str | None:
     """The catalogue key of ``code`` (and its subject), ``None`` when it has none."""
     known = _catalogue()
+    why = (details or {}).get("why")
+    if isinstance(why, str):
+        key = ERROR_REASONS.get((code, why))
+        if key is not None and key in known:
+            return key
     for subject in details or {}:
         key = ERROR_SUBJECTS.get((code, subject))
         if key is not None and key in known:

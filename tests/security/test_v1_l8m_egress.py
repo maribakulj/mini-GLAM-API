@@ -7,9 +7,11 @@ checked one:
 
 * link-local (cloud metadata), unspecified, multicast, broadcast and
   reserved addresses are always refused, IPv4 inside IPv6 too;
-* the class of a host name (internal or public) is fixed by its first
-  resolution; a public name that later resolves to an internal address
-  is refused (DNS rebinding), with no connection opened;
+* the class of a host is declared, never learned (decision I-60, lot
+  L8-p, which rewrote the tests below that assumed the class of the
+  first resolution): a public name that resolves to an internal address
+  is refused, at the first resolution as at a later one (DNS rebinding),
+  with no connection opened;
 * a certificate the system does not trust fails the TLS handshake
   before any header: the source's credentials never leave;
 * a static test keeps every ``httpx.Client(`` of ``app/`` inside the
@@ -39,7 +41,13 @@ from app.admin_ui.assistant.state import Found
 from app.config.models import BackendAuthConfig
 from app.connectors.errors import ConnectorError
 from app.network import egress
-from app.network.egress import DestinationRefused, GuardedBackend, classify, source_client
+from app.network.egress import (
+    DestinationRefused,
+    GuardedBackend,
+    Perimeter,
+    classify,
+    source_client,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "app"
@@ -107,10 +115,13 @@ class _Backend(httpcore.NetworkBackend):
         return httpcore.MockStream([])
 
 
-def _guarded(*answers: list[str]) -> tuple[GuardedBackend, _Backend, _Resolver]:
+def _guarded(
+    *answers: list[str], perimeter: Perimeter | None = None
+) -> tuple[GuardedBackend, _Backend, _Resolver]:
     resolver = _Resolver(*answers)
     inner = _Backend()
-    return GuardedBackend(egress.DestinationGuard(resolver), inner), inner, resolver
+    guard = egress.DestinationGuard(perimeter or Perimeter(), resolver)
+    return GuardedBackend(guard, inner), inner, resolver
 
 
 def test_a_public_name_rebound_to_loopback_is_refused_without_a_connection() -> None:
@@ -129,9 +140,10 @@ def test_a_public_name_rebound_to_loopback_is_refused_without_a_connection() -> 
         "backend_unavailable",
         503,
     )
+    # I-60: a public name answering an internal address was not confirmed.
     assert error.details == {
         "reason": "destination_refused",
-        "why": "public_to_internal",
+        "why": "internal_not_confirmed",
         "address_class": "internal",
     }
 
@@ -163,9 +175,13 @@ def test_special_addresses_are_refused_even_at_the_first_resolution(
     assert refused.value.details["why"] == "special_address"
 
 
+# I-60 (lot L8-p): ``catalogue.intranet``, a qualified name, was admitted
+# here by its first resolution; it now needs ``address_scope: internal``
+# (tests/security/test_v1_l8p_perimeter.py), and ``catalogue.internal``,
+# a reserved private name, takes its place.
 @pytest.mark.parametrize(
     ("host", "answer"),
-    [("localhost", ["127.0.0.1", "::1"]), ("catalogue.intranet", ["10.0.0.5"])],
+    [("localhost", ["127.0.0.1", "::1"]), ("catalogue.internal", ["10.0.0.5"])],
 )
 def test_an_internal_source_from_the_first_resolution_is_admitted(
     host: str, answer: list[str]
@@ -177,11 +193,15 @@ def test_an_internal_source_from_the_first_resolution_is_admitted(
     assert backend.guard.address_class(host) == "internal"
 
 
-def test_internal_then_public_is_admitted() -> None:
+def test_internal_then_public_is_refused() -> None:
+    # I-60 (lot L8-p) refuses the deviation both ways: admitted under I-58,
+    # a public answer for an internal host would send its credentials out.
     backend, inner, _ = _guarded(["10.0.0.5"], ["93.184.216.34"])
-    backend.connect_tcp("catalogue.example.org", 80)
-    backend.connect_tcp("catalogue.example.org", 80)
-    assert [c[0] for c in inner.connected] == ["10.0.0.5", "93.184.216.34"]
+    backend.connect_tcp("catalogue.internal", 80)
+    with pytest.raises(DestinationRefused) as refused:
+        backend.connect_tcp("catalogue.internal", 80)
+    assert [c[0] for c in inner.connected] == ["10.0.0.5"]
+    assert refused.value.details["why"] == "public_not_expected"
 
 
 def test_the_next_address_is_tried_when_one_does_not_answer() -> None:
@@ -193,7 +213,9 @@ def test_the_next_address_is_tried_when_one_does_not_answer() -> None:
             return httpcore.MockStream([])
 
     inner = _FirstDown()
-    backend = GuardedBackend(egress.DestinationGuard(_Resolver(["::1", "127.0.0.1"])), inner)
+    backend = GuardedBackend(
+        egress.DestinationGuard(Perimeter(), _Resolver(["::1", "127.0.0.1"])), inner
+    )
     backend.connect_tcp("localhost", 80)
     assert [c[0] for c in inner.connected] == ["::1", "127.0.0.1"]
 
@@ -202,7 +224,7 @@ def test_a_name_that_does_not_resolve_is_a_connection_error() -> None:
     def fails(host: str, port: int) -> list[str]:
         raise OSError("no such name")
 
-    backend = GuardedBackend(egress.DestinationGuard(fails), _Backend())
+    backend = GuardedBackend(egress.DestinationGuard(Perimeter(), fails), _Backend())
     with pytest.raises(httpcore.ConnectError):
         backend.connect_tcp("nowhere.invalid", 80)
 
@@ -248,7 +270,12 @@ def _server(context: ssl.SSLContext | None = None) -> Iterator[tuple[int, list[d
 
 def test_a_source_client_reaches_a_checked_address_and_keeps_the_host_name() -> None:
     resolver = _Resolver(["127.0.0.1"])
-    with _server() as (port, seen), source_client(timeout=5, resolver=resolver) as client:
+    # I-60 (lot L8-p): a qualified name answering loopback is confirmed internal.
+    perimeter = Perimeter.of("http://source.test", "internal")
+    with (
+        _server() as (port, seen),
+        source_client(perimeter=perimeter, timeout=5, resolver=resolver) as client,
+    ):
         response = client.get(f"http://source.test:{port}/")
     assert response.status_code == 200
     assert resolver.asked == ["source.test"]
@@ -263,7 +290,7 @@ def test_a_source_client_never_uses_an_environment_proxy(monkeypatch: pytest.Mon
         monkeypatch.setenv(name, "http://127.0.0.1:9")
     for name in ("NO_PROXY", "no_proxy"):
         monkeypatch.setenv(name, "")
-    with _server() as (port, seen), source_client(timeout=5) as client:
+    with _server() as (port, seen), source_client(perimeter=Perimeter(), timeout=5) as client:
         assert client.get(f"http://127.0.0.1:{port}/").status_code == 200
     assert len(seen) == 1
 
@@ -271,13 +298,19 @@ def test_a_source_client_never_uses_an_environment_proxy(monkeypatch: pytest.Mon
 def test_the_console_explains_a_refused_destination() -> None:
     from app.user_errors import catalogue_key
 
-    error = DestinationRefused("public_to_internal", "internal")
+    # I-60 (lot L8-p): each refusal is explained by why it refused.
+    error = DestinationRefused("special_address", "refused")
     key = catalogue_key(error.code, error.details)
     assert key == "errors.backend_unavailable.address_class"
+    for why in ("internal_not_confirmed", "public_not_expected"):
+        error = DestinationRefused(why, "internal")
+        assert catalogue_key(error.code, error.details) == f"errors.backend_unavailable.{why}"
 
 
 def test_a_refused_destination_is_a_503_for_the_adapter_without_detail_publicly() -> None:
-    client = source_client(timeout=5, resolver=_Resolver(["169.254.169.254"]))
+    client = source_client(
+        perimeter=Perimeter(), timeout=5, resolver=_Resolver(["169.254.169.254"])
+    )
     adapter = ElasticsearchAdapter("http://metadata.test", "records", client=client)
     with pytest.raises(ConnectorError) as raised:
         adapter.detect()
@@ -398,7 +431,8 @@ def test_the_connect_screen_says_it_without_asking(
     ):
         found = Found("http://catalogue.intranet/oai", "oai", product="oai-pmh")
         found.local_network = local
-        monkeypatch.setattr(detect, "find_source", lambda address, _f=found: _f)
+        # I-60 (lot L8-p): find_source also takes the declared scope.
+        monkeypatch.setattr(detect, "find_source", lambda address, _f=found, **_kw: _f)
         page = client.post(
             f"/admin/ui/setup/connect/detect?lang={lang}",
             data={"csrf_token": admin_ui_session, "address": "http://catalogue.intranet/oai"},

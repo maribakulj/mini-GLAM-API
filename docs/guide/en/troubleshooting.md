@@ -29,10 +29,13 @@ what each one means and what to do. The most frequent cases follow.
   tells whether it is back.
 - **Silene does not connect to a source on purpose.** A reserved
   address (such as the cloud metadata address `169.254.169.254`) is
-  never reached, and a source whose name pointed to a public address
-  cannot later point to the local network: check the address and the
-  name server. A new configuration version fixes the source's network
-  again. A certificate the system does not trust stops the connection
+  never reached. A source with a full name (`catalogue.museum.org`)
+  counts as on the internet: if that name leads to your local network,
+  Silene asks you once whether it is your server ("Internal network
+  server (intranet)"); answer yes in the assistant, expert mode, the
+  console or the dashboard. A source you confirmed on the local network
+  that then leads to the internet is refused too: check the address and
+  the name server. A certificate the system does not trust stops the connection
   before any password is sent.
 - **`backend_saturated`.** Silene already has as many searches at the
   source as `backend.max_concurrent_requests` allows (5 by default):

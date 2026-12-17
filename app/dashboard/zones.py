@@ -114,6 +114,16 @@ def _connection(r: Readings) -> Indicator:
         at = r.backend.at if r.backend is not None else None
         if at is None:
             return make("source.connection", "inconnu", "not_checked", None, value, "config")
+        if r.backend is not None and r.backend.detail == "internal_not_confirmed":
+            # Refused by its declared perimeter (I-60): one confirmation away.
+            return make(
+                "source.connection",
+                "incident",
+                "internal_not_confirmed",
+                at,
+                value,
+                "confirm_internal",
+            )
         state = "not_answering" if r.last_backend_success else "never_answered"
         return make("source.connection", "incident", state, at, value, "config")
     if r.mirror_sources is None:

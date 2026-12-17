@@ -51,6 +51,7 @@ from app.connectors.errors import ConnectorError
 from app.errors import AppError
 from app.logging import get_logger
 from app.mappers.schema_mapper import source_value
+from app.network.egress import AddressScope
 from app.publication.scope import (
     AuthorizedQuery,
     AuthorizedSuggestion,
@@ -138,6 +139,7 @@ class ElasticsearchAdapter(HttpEngineAdapter):
         max_concurrent_requests: int = _DEFAULT_MAX_CONCURRENT_REQUESTS,
         failure_threshold: int = _DEFAULT_FAILURE_THRESHOLD,
         open_seconds: float = _DEFAULT_OPEN_SECONDS,
+        address_scope: AddressScope = "auto",
     ) -> None:
         # Audit 2026-12 (P3.1): every backend field name comes from config.
         self.query_fields = query_fields or QueryFieldsConfig()
@@ -173,6 +175,7 @@ class ElasticsearchAdapter(HttpEngineAdapter):
             max_concurrent_requests=max_concurrent_requests,
             failure_threshold=failure_threshold,
             open_seconds=open_seconds,
+            address_scope=address_scope,
         )
 
     _MIN_SUPPORTED_MAJOR_VERSION = 7

@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 import app.connectors.registry as connector_registry
 from app import __version__
-from app.adapters.source_load import log_source_ceiling
+from app.adapters.source_load import log_source_ceiling, log_source_perimeter
 from app.admin_api.backups import router as admin_backups_router
 from app.admin_api.config_history import router as admin_config_history_router
 from app.admin_api.dashboard import router as admin_dashboard_router
@@ -222,6 +222,8 @@ async def _serving() -> AsyncIterator[None]:
     await asyncio.to_thread(prepare_configuration)
     # The effective ceiling of calls to the source, workers counted (I-53).
     await asyncio.to_thread(lambda: log_source_ceiling(container.config))
+    # The source's name against its declared perimeter, resolved only (I-60).
+    await asyncio.to_thread(lambda: log_source_perimeter(container.config))
     task = asyncio.create_task(_purge_loop())
     scheduler = build_scheduler()
     scheduler.start()

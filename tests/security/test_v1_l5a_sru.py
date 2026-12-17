@@ -896,6 +896,9 @@ def test_an_sru_source_names_its_format_and_runs_in_full(
         "connector": "sru",
         "record_format": "marc21",
         "id_index": "rec.id",
+        # Decision I-60 (lot L8-p): the job reads the source within its
+        # declared perimeter, which its parameters now carry.
+        "address_scope": "auto",
     }
 
 
@@ -981,8 +984,10 @@ def test_detection_needs_an_explain_that_describes_a_server() -> None:
     assert probes == ["?operation=explain&version=1.2"]
 
 
-def _answering(body: bytes) -> Callable[[], httpx.Client]:
-    return lambda: httpx.Client(
+def _answering(body: bytes) -> Callable[..., httpx.Client]:
+    # Decision I-60 (lot L8-p): the assistant's probe client takes the
+    # declared perimeter of the host; a recorded answer ignores it.
+    return lambda *_perimeter: httpx.Client(
         transport=httpx.MockTransport(
             lambda _r: httpx.Response(200, content=body, headers={"content-type": "text/xml"})
         )

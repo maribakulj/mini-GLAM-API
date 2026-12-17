@@ -43,6 +43,19 @@
   </form>
 </div>
 
+{% if confirm_internal %}
+<div class="panel" id="assistant-perimeter" aria-live="polite">
+  <p class="warning" role="status">{{ t('assistant.perimeter.question') }}</p>
+  <form class="inline-form" method="post" action="{{ prefix }}/connect/detect">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <input type="hidden" name="address" value="{{ address }}" />
+    <input type="hidden" name="address_scope" value="internal" />
+    <button type="submit">{{ t('assistant.perimeter.yes') }}</button>
+  </form>
+  <p><a href="#assistant-address-input">{{ t('assistant.perimeter.no') }}</a></p>
+</div>
+{% endif %}
+
 {% if found %}
 <div class="panel" id="assistant-found" aria-live="polite">
   {% if found.route == 'omeka' %}
@@ -76,6 +89,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
     <input type="hidden" name="address" value="{{ found.address }}" />
     <input type="hidden" name="route" value="{{ found.route }}" />
+    <input type="hidden" name="address_scope" value="{{ found.address_scope }}" />
     {% if found.route == 'oai' %}
     <label><input type="checkbox" name="acknowledge" value="yes" required /> {{ t('assistant.found.oai.acknowledge') }}</label>
     {% endif %}

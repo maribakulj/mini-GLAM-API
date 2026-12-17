@@ -860,6 +860,17 @@ variables are not used for a source (decision I-58: the destination of
 each connection is checked, which a proxy would hide). A source
 reachable only through an HTTP proxy is not supported.
 
+An intranet source reached by a qualified name (split DNS, such as
+`catalogue.museum.org` answering `10.0.0.5` inside the institution) is
+public by its name until an administrator confirms it (decision I-60):
+the wizard and the assistant ask once, the console has the box
+*Internal network server (intranet)* (`backend.address_scope: internal`;
+`address_scope` on an import source), and the dashboard offers the
+confirmation for a live source. Until then the source answers
+`backend_unavailable` (`internal_not_confirmed`) and the start logs
+`source_internal_not_confirmed`. A name without a dot, `localhost` and
+the suffixes `.local`, `.internal`, `.home.arpa` need nothing.
+
 If internet access is restricted, install from internal mirror/wheelhouse:
 
 ```bash

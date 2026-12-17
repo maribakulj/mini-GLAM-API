@@ -536,7 +536,8 @@ def test_imports_api_identify_works_for_oaipmh_ead(
         headers=admin_headers,
     ).json()
 
-    def _fake_identify(url: str):
+    # Decision I-60 (lot L8-p): identify also takes the source's declared scope.
+    def _fake_identify(url: str, **_kwargs: object):
         return {"repository_name": "Fake"}
 
     from app.admin_api import imports as imports_mod

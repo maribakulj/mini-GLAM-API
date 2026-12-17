@@ -47,6 +47,7 @@ from app.admin_ui.setup_service import (
     check_source_name,
     default_field_matrix,
     discover_backend_candidates,
+    draft_address_scope,
     draft_to_config,
     engine_form_problem,
     extract_index_choices,
@@ -64,6 +65,13 @@ from app.errors import AppError
 from app.i18n import Translator
 from app.l10n import format_date, format_number, format_size
 from app.logging import get_logger
+from app.network.egress import (
+    host_of,
+    perimeter_error,
+    preflight,
+    require_declared,
+    scope_of,
+)
 from app.publication import service as publication_service
 from app.publication.models import VisibilityConfig
 from app.user_errors import UiError, error_text, safe_error_text, ui_error
@@ -538,6 +546,20 @@ async def config_update(request: Request) -> Response:
         # carry over are server-held, so they must not follow a new origin
         # (audit 2026-12, C4). Drop them and let the binding policy explain.
         previous = container.config_manager.config
+        if not cfg.mirror_mode:
+            # The declared perimeter (decision I-60): the same check as the
+            # assistant's question, when the address or its scope changes.
+            cfg.backend.address_scope = (
+                "internal" if data.get("address_scope") == "internal" else "auto"
+            )
+            declared = (cfg.backend.url, cfg.backend.address_scope)
+            if declared != (previous.backend.url, previous.backend.address_scope):
+                await run_in_threadpool(
+                    require_declared,
+                    cfg.backend.url,
+                    cfg.backend.address_scope,
+                    field="backend.address_scope",
+                )
         if backend_origin(previous.backend.url) != backend_origin(cfg.backend.url):
             auth = cfg.backend.auth
             auth.password = auth.token = auth.password_env = auth.token_env = None
@@ -1033,6 +1055,13 @@ async def imports_add(request: Request) -> Response:
 
         next_run_at = compute_next_run_at(schedule)
 
+    address_scope = scope_of(data.get("address_scope"))
+    if url:
+        # Resolved only, nothing sent: the declared perimeter (decision I-60).
+        try:
+            await run_in_threadpool(require_declared, url, address_scope)
+        except AppError as exc:
+            return _render_imports(request, error=_error(request, exc), status_code=400)
     src = container.store.add_import_source(
         label=label,
         kind=kind,
@@ -1042,6 +1071,7 @@ async def imports_add(request: Request) -> Response:
         schema_profile=schema_profile,
         schedule=schedule,
         next_run_at=next_run_at,
+        address_scope=address_scope,
     )
     if kind == "collectiveaccess":
         from app.admin_api.imports import store_source_credential
@@ -1311,11 +1341,16 @@ def _draft_from_backend_form(data: dict[str, str], previous: SetupDraft) -> Setu
     problem = engine_form_problem(backend_type, url, mode)
     if problem is not None:
         raise AppError("invalid_parameter", problem, {"field": "backend"}, 400)
+    # A confirmation covers the host it was given for (decision I-60).
+    previous_url = str(previous.backend.get("url") or "")
+    same_host = bool(url) and host_of(url) == host_of(previous_url)
+    scope = draft_address_scope(previous) if same_host else "auto"
     draft = SetupDraft(
         backend={
             "type": backend_type,
             "url": url,
             "auth": auth,
+            "address_scope": scope,
         },
         source=dict(previous.source),
         detected_version=previous.detected_version,
@@ -1397,6 +1432,9 @@ async def setup_discover_use(request: Request) -> Response:
 
     svc = _setup_service()
     draft, _ = svc.load(key_id)
+    if host_of(chosen_url) != host_of(str(draft.backend.get("url") or "")):
+        # A confirmation covers the host it was given for (decision I-60).
+        draft.backend["address_scope"] = "auto"
     draft.backend["type"] = chosen_type
     draft.backend["url"] = chosen_url
     svc.save(key_id, draft, "backend")
@@ -1429,6 +1467,38 @@ async def setup_backend_submit(request: Request) -> Response:
         )
 
     action = data.get("action", "next")
+    if action == "confirm_internal":
+        # "Yes, it is our internal server" (decision I-60), then what was asked.
+        draft.backend["address_scope"] = "internal"
+        action = "test" if data.get("pending_action") == "test" else "next"
+    url = str(draft.backend.get("url") or "")
+    if url:
+        # The name is resolved only, before any request (so any credential)
+        # leaves; a qualified name leading to the internal network is asked
+        # about once (I-60).
+        scope = draft_address_scope(draft)
+        verdict = await run_in_threadpool(preflight, url, scope)
+        if verdict == "needs_confirmation":
+            svc.save(key_id, draft, "backend")
+            return _render_wizard(
+                request,
+                "setup/backend.html",
+                draft=draft,
+                current_step="backend",
+                confirm_internal=True,
+                pending_action=action,
+            )
+        if verdict == "refused":
+            svc.save(key_id, draft, "backend")
+            refused = perimeter_error(verdict, url, scope, field="backend.url")
+            return _render_wizard(
+                request,
+                "setup/backend.html",
+                draft=draft,
+                current_step="backend",
+                error=_error(request, refused),
+                status_code=refused.status_code,
+            )
     if action == "test":
         # Probe the candidate backend without committing the step.  On
         # success we record the version so the operator has feedback;

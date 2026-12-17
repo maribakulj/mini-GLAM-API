@@ -88,6 +88,7 @@ from app.connectors.detection import solr_system_finding
 from app.connectors.errors import ConnectorError
 from app.errors import AppError
 from app.mappers.schema_mapper import source_value
+from app.network.egress import AddressScope
 from app.publication.scope import AuthorizedQuery, AuthorizedSuggestion, PublicationScope
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -162,6 +163,7 @@ class SolrAdapter(HttpEngineAdapter):
         max_concurrent_requests: int = _DEFAULT_MAX_CONCURRENT_REQUESTS,
         failure_threshold: int = _DEFAULT_FAILURE_THRESHOLD,
         open_seconds: float = _DEFAULT_OPEN_SECONDS,
+        address_scope: AddressScope = "auto",
     ) -> None:
         for name, check, value in (
             ("backend.url", check_backend_url, base_url),
@@ -204,6 +206,7 @@ class SolrAdapter(HttpEngineAdapter):
             max_concurrent_requests=max_concurrent_requests,
             failure_threshold=failure_threshold,
             open_seconds=open_seconds,
+            address_scope=address_scope,
         )
 
     # ------------------------------------------------------------------

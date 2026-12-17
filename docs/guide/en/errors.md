@@ -27,7 +27,9 @@ The console shows, for the same code, the explanation below in the operator's la
 | `backend_rejected_request` | The source refused what Silene asked. Check that the configuration matches the source. |
 | `backend_saturated` | Silene already has as many requests at the source as it allows at once. Wait a moment, then try again. |
 | `backend_unavailable` | Silene could not reach the source. Check that it is running, and its address and credentials, then try again. |
-| `backend_unavailable` (`address_class`) | Silene did not connect to this source: its address is a reserved one (such as a cloud metadata address), or a public name now points to the local network. Check the source's address and its name server. |
+| `backend_unavailable` (`address_class`) | Silene did not connect to this source: its address is a reserved one (such as a cloud metadata address). Check the source's address and its name server. |
+| `backend_unavailable` (`internal_not_confirmed`) | Silene did not connect to this source: its name leads to the institution's internal network, which nobody confirmed. If it is your server, confirm it (dashboard, or “Internal network server (intranet)”); otherwise check its address and its name server. |
+| `backend_unavailable` (`public_not_expected`) | Silene did not connect to this source: declared on the internal network, its name now leads to a public address. Check its name server, or its address. |
 | `backup_config_invalid` | The configuration in this backup is not valid for this version of Silene. |
 | `backup_in_use` | This backup is the way back of the prepared restore. Cancel the restore first. |
 | `backup_insufficient_space` | Not enough free disk space for this backup. Free some space, then try again. |
@@ -73,8 +75,11 @@ The console shows, for the same code, the explanation below in the operator's la
 | `invalid_host` | This address is not one under which Silene is published. |
 | `invalid_parameter` | A value was refused. Check the form, then send it again. |
 | `invalid_parameter` (`field`) | A value of the configuration was refused. Check the field named in the form. |
+| `invalid_parameter` (`internal_not_confirmed`) | This address leads to a machine of the institution's internal network. If it is your server, tick “Internal network server (intranet)”; otherwise correct the address. |
 | `invalid_parameter` (`key_id`) | This key name is not valid: 1 to 64 characters, letters, digits, dot, underscore or dash. |
 | `invalid_parameter` (`parameter`) | A search parameter is missing or not valid. Check it, then try again. |
+| `invalid_parameter` (`public_not_expected`) | This address was declared on the internal network, but its name leads to a public address: Silene does not connect to it. Check the address and the name server, or untick “Internal network server (intranet)”. |
+| `invalid_parameter` (`special_address`) | This address is a reserved one (such as a cloud metadata address): Silene never connects to it. Correct the address. |
 | `job_failed` | The task failed. The server logs say why; run it again. |
 | `jobs_halted` | The synchronisations are stopped. Resume them on the page « Remove Silene » first. |
 | `jobs_running` | A task is still stopping. Try again in a moment. |

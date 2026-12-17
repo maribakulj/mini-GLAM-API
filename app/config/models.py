@@ -269,6 +269,12 @@ class BackendConfig(BaseModel):
     # (the effective ceiling is workers x this value), and the breaker.
     max_concurrent_requests: int = Field(default=5, ge=1, le=50)
     circuit_breaker: CircuitBreakerConfig = Field(default_factory=CircuitBreakerConfig)
+    # Decision I-60: ``internal`` once the administrator confirmed that a
+    # qualified name of the source leads to the institution's network
+    # (intranet with split DNS). ``auto``: the class comes from the name
+    # (literal address, localhost, no dot, .local, .internal, .home.arpa:
+    # internal; any other name: public).
+    address_scope: Literal["auto", "internal"] = "auto"
     auth: BackendAuthConfig = Field(default_factory=BackendAuthConfig)
 
     @model_validator(mode="after")
@@ -281,7 +287,7 @@ class BackendConfig(BaseModel):
         if self.type == "mirror":
             given = [
                 name
-                for name in ("url", "index", "max_concurrent_requests")
+                for name in ("url", "index", "max_concurrent_requests", "address_scope")
                 if getattr(self, name) != type(self).model_fields[name].default
             ]
             # The store is local: no source to protect (I-53).
@@ -294,6 +300,34 @@ class BackendConfig(BaseModel):
                     "backend.type 'mirror' reads Silene's own store: remove backend."
                     + ", backend.".join(given)
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _declared_perimeter(self) -> BackendConfig:
+        """A literal address is its own class (decision I-60).
+
+        A reserved one (cloud metadata, link-local...) is refused here,
+        before any connection; ``internal`` with a public literal address
+        contradicts itself.
+        """
+        if self.type == "mirror":
+            return self
+        from app.network.egress import classify, host_of, literal_address
+
+        literal = literal_address(host_of(self.url))
+        if literal is None:
+            return self
+        found = classify(literal)
+        if found == "refused":
+            raise ValueError(
+                "backend.url is a reserved address (link-local, cloud metadata, "
+                "multicast...): Silene never connects to it"
+            )
+        if self.address_scope == "internal" and found == "public":
+            raise ValueError(
+                "backend.address_scope 'internal' contradicts backend.url, a public "
+                "address: remove address_scope or correct the address"
+            )
         return self
 
     @model_validator(mode="after")

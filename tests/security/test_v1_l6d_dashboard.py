@@ -251,6 +251,11 @@ SCENARIOS: dict[str, Readings] = {
     "silent-engine-never": readings(
         PUBLIC, backend=Check(AT, False, "unavailable"), last_backend_success=None
     ),
+    # Decision I-60 (lot L8-p): a qualified name that leads to the internal
+    # network without confirmation; the page proposes to confirm it.
+    "engine-not-confirmed": readings(
+        PUBLIC, backend=Check(AT, False, "internal_not_confirmed"), last_backend_success=None
+    ),
     "suspended": readings(SUSPENDED, assessment=record("D", proof="absent")),
     "suspended-by-silene": readings(BY_SILENE),
     "level-c": readings(FRESH, assessment=record("C")),

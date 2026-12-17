@@ -27,7 +27,9 @@ La console affiche, pour le même code, l'explication ci-dessous dans la langue 
 | `backend_rejected_request` | La source a refusé ce que Silene lui demandait. Vérifiez que la configuration correspond à la source. |
 | `backend_saturated` | Silene a déjà auprès de la source autant de requêtes qu'il en permet à la fois. Patientez un instant, puis réessayez. |
 | `backend_unavailable` | Silene n'a pas pu joindre la source. Vérifiez qu'elle fonctionne, ainsi que son adresse et ses identifiants, puis réessayez. |
-| `backend_unavailable` (`address_class`) | Silene ne s'est pas connecté à cette source : son adresse est réservée (comme une adresse de métadonnées de nuage), ou un nom public désigne maintenant le réseau local. Vérifiez l'adresse de la source et son serveur de noms. |
+| `backend_unavailable` (`address_class`) | Silene ne s'est pas connecté à cette source : son adresse est réservée (comme une adresse de métadonnées de nuage). Vérifiez l'adresse de la source et son serveur de noms. |
+| `backend_unavailable` (`internal_not_confirmed`) | Silene ne s'est pas connecté à cette source : son nom mène au réseau interne de l'établissement, ce que personne n'a confirmé. Si c'est votre serveur, confirmez-le (tableau de bord, ou « Serveur du réseau interne (intranet) ») ; sinon vérifiez son adresse et son serveur de noms. |
+| `backend_unavailable` (`public_not_expected`) | Silene ne s'est pas connecté à cette source : déclarée sur le réseau interne, son nom mène maintenant à une adresse publique. Vérifiez son serveur de noms, ou son adresse. |
 | `backup_config_invalid` | La configuration de cette sauvegarde n'est pas valide pour cette version de Silene. |
 | `backup_in_use` | Cette sauvegarde est le retour en arrière de la restauration préparée. Annulez d'abord la restauration. |
 | `backup_insufficient_space` | Pas assez de place libre sur le disque pour cette sauvegarde. Libérez de la place, puis réessayez. |
@@ -73,8 +75,11 @@ La console affiche, pour le même code, l'explication ci-dessous dans la langue 
 | `invalid_host` | Cette adresse n'est pas une de celles sous lesquelles Silene est publié. |
 | `invalid_parameter` | Une valeur a été refusée. Vérifiez le formulaire, puis envoyez-le de nouveau. |
 | `invalid_parameter` (`field`) | Une valeur de la configuration a été refusée. Vérifiez le champ indiqué dans le formulaire. |
+| `invalid_parameter` (`internal_not_confirmed`) | Cette adresse mène à une machine du réseau interne de l'établissement. Si c'est votre serveur, cochez « Serveur du réseau interne (intranet) » ; sinon corrigez l'adresse. |
 | `invalid_parameter` (`key_id`) | Ce nom de clé n'est pas valide : 1 à 64 caractères, lettres, chiffres, point, tiret bas ou tiret. |
 | `invalid_parameter` (`parameter`) | Un paramètre de recherche manque ou n'est pas valide. Vérifiez-le, puis réessayez. |
+| `invalid_parameter` (`public_not_expected`) | Cette adresse a été déclarée sur le réseau interne, mais son nom mène à une adresse publique : Silene ne s'y connecte pas. Vérifiez l'adresse et le serveur de noms, ou décochez « Serveur du réseau interne (intranet) ». |
+| `invalid_parameter` (`special_address`) | Cette adresse est réservée (comme une adresse de métadonnées de nuage) : Silene ne s'y connecte jamais. Corrigez l'adresse. |
 | `job_failed` | La tâche a échoué. Les journaux du serveur disent pourquoi ; relancez-la. |
 | `jobs_halted` | Les synchronisations sont arrêtées. Reprenez-les d'abord depuis la page « Retirer Silene ». |
 | `jobs_running` | Une tâche est encore en train de s'arrêter. Réessayez dans un instant. |

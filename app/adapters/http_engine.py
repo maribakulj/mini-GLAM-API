@@ -39,7 +39,7 @@ from app.adapters.circuit import CircuitBreaker, Outcome, State, Ticket
 from app.connectors.errors import ConnectorError
 from app.logging import get_logger
 from app.metrics import backend_circuit_open, backend_errors, backend_inflight, backend_refusals
-from app.network.egress import source_client
+from app.network.egress import AddressScope, Perimeter, source_client
 
 if TYPE_CHECKING:  # pragma: no cover
     from app.config.models import BackendAuthConfig
@@ -188,6 +188,7 @@ class HttpEngineAdapter:
         max_concurrent_requests: int = _DEFAULT_MAX_CONCURRENT_REQUESTS,
         failure_threshold: int = _DEFAULT_FAILURE_THRESHOLD,
         open_seconds: float = _DEFAULT_OPEN_SECONDS,
+        address_scope: AddressScope = "auto",
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.max_retries = max(0, int(max_retries))
@@ -196,8 +197,13 @@ class HttpEngineAdapter:
         self.retry_deadline_seconds = max(0.0, float(retry_deadline_seconds))
         self._auth_headers, basic_auth = _build_auth_headers_and_basic(auth_config)
         # follow_redirects=False blocks SSRF via backend redirects to untrusted
-        # hosts; the destination is checked at each connection (I-58).
-        self.client = client or source_client(timeout=float(timeout_seconds), auth=basic_auth)
+        # hosts; the destination is checked at each connection against the
+        # perimeter the configuration declares (I-58, I-60).
+        self.client = client or source_client(
+            perimeter=Perimeter.of(self.base_url, address_scope),
+            timeout=float(timeout_seconds),
+            auth=basic_auth,
+        )
         # The load sent to the source (decision I-53): one ceiling and one
         # breaker per adapter, so per source and active revision; a new
         # revision builds a new adapter, its breaker closed.

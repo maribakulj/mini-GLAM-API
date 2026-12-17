@@ -47,6 +47,15 @@
   {% endif %}
   {% endif %}
 
+  {% if zone.id == 'source' and ctx.confirm_internal %}
+  <form method="post" action="/admin/ui/source/confirm-internal" class="stack" id="confirm-internal" aria-labelledby="confirm-internal-title">
+    <h4 id="confirm-internal-title">{{ t('dashboard.confirm_internal.title') }}</h4>
+    <p>{{ t('dashboard.confirm_internal.lead') }}</p>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <p><button type="submit">{{ t('dashboard.confirm_internal.submit') }}</button></p>
+  </form>
+  {% endif %}
+
   {% if zone.id == 'source' and ctx.can_check_source %}
   <form method="post" action="/admin/ui/support-level/check" class="inline-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />

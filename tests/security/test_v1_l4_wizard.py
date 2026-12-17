@@ -374,7 +374,10 @@ def test_an_address_that_is_not_omeka_s_takes_another_route(
     route: str,
 ) -> None:
     monkeypatch.setattr(
-        detect, "probe_client", lambda: httpx.Client(transport=httpx.MockTransport(answer))
+        # Decision I-60 (lot L8-p): the probe client takes the host's perimeter.
+        detect,
+        "probe_client",
+        lambda *_perimeter: httpx.Client(transport=httpx.MockTransport(answer)),
     )
     before = container.config_manager.config.model_dump()
     detected = client.post(

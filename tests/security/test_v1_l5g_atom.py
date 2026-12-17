@@ -648,6 +648,9 @@ def test_the_api_declares_an_atom_source(client: TestClient, admin_headers: dict
         "url": "https://atom.example.org/;oai",
         "connector": "atom",
         "set_spec": None,
+        # Decision I-60 (lot L8-p): how a source is read carries its declared
+        # perimeter.
+        "address_scope": "auto",
     }
     wrong = client.post(
         "/admin/v1/imports",

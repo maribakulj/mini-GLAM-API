@@ -219,6 +219,37 @@ marked BLOQUÉ (humain) in the plan.
     as derived from the reference machine, to be validated with the
     targets (I-52). Guides: three times the copy's size on disk, and
     slow first searches after a machine restart (I-56).
+- **Declared egress perimeter (L8-p).** Decision I-60; spec V1 SEC-11,
+  TST-10. Tests: `tests/security/test_v1_l8p_perimeter.py`,
+  `tests/browser/test_l8p_perimeter.py`.
+  - **Breaking change:** the class of a source's name is no longer
+    learned from its first resolution in each client (L8-m). It is
+    declared: `localhost`, `*.localhost`, a name without a dot and the
+    suffixes `.local`, `.internal`, `.home.arpa` are internal, a literal
+    address has its own class, any other name is public unless
+    confirmed internal. An intranet source reached by a qualified name
+    (split DNS) now needs that confirmation: until then it answers
+    `503 backend_unavailable` (`internal_not_confirmed`) and the start
+    logs `source_internal_not_confirmed`.
+  - New `backend.address_scope` (`auto` or `internal`; refused in a
+    `mirror` block, neutral for the widening check; a literal address
+    that contradicts it, or a reserved one, is refused by the
+    configuration) and `import_sources.address_scope` (migration 20,
+    existing sources `auto`; `address_scope` in the admin API's import
+    sources). `source_client(perimeter=...)` is required (mypy refuses
+    a call without it); the guard keeps no state; a confirmed internal
+    name is only connected to its internal addresses, and refused
+    (`public_not_expected`) if it resolves only public.
+  - `app.network.egress.preflight()` resolves a name without sending
+    anything: the wizard and the assistant ask once, before any
+    request, when a qualified name resolves internal; the console's
+    configuration and import forms have the box *Internal network
+    server (intranet)* and refuse a save that needs it with
+    `400 invalid_parameter` (`why`); the dashboard shows the incident
+    and offers the confirmation, which applies a new revision.
+  - The console's catalogue explains `internal_not_confirmed`,
+    `public_not_expected` and `special_address` (both guides'
+    catalogues regenerated).
 - **Review of L8.** An independent review found these, each fixed with a
   test that failed before the fix:
   - F1 and F3, the PR performance gate and the derived budgets: settled

@@ -30,6 +30,7 @@ from app.dependencies import container
 from app.errors import AppError
 from app.importers import OAIPMH_KINDS, PULLED_KINDS
 from app.importers.oaipmh import identify as oai_identify
+from app.network.egress import require_declared, scope_of
 
 # Windows opens a descriptor in text mode unless asked: bytes would be
 # rewritten (LF to CRLF), breaking digests and archives.
@@ -100,6 +101,10 @@ class CreateImportSourceRequest(_StrictModel):
     # Sprint 27: optional cadence for the background scheduler. ``None``
     # means manual-only (the default and only behaviour pre-Sprint-27).
     schedule: Literal["hourly", "6h", "daily", "weekly"] | None = None
+    # Decision I-60: ``internal`` confirms that the source's qualified name
+    # leads to the institution's network; ``auto`` takes the class from the
+    # name. Checked at creation by resolving the name only.
+    address_scope: Literal["auto", "internal"] = "auto"
 
     @model_validator(mode="after")
     def _harvested_sources_need_their_endpoint(self) -> CreateImportSourceRequest:
@@ -181,6 +186,7 @@ class ImportSourceResponse(_StrictModel):
     last_run_at: str | None = None
     schedule: str | None = None
     next_run_at: str | None = None
+    address_scope: str = "auto"
 
 
 def _serialize_source(src: Any) -> ImportSourceResponse:
@@ -254,6 +260,9 @@ def create_source(payload: CreateImportSourceRequest) -> ImportSourceResponse:
     if payload.kind == "collectiveaccess" and metadata_prefix != "1" and not payload.acknowledge:
         raise access_widening_required(metadata_prefix or "")
     next_run_at = compute_next_run_at(payload.schedule) if payload.schedule else None
+    if payload.url:
+        # The name is resolved only, nothing sent (decision I-60).
+        require_declared(payload.url, payload.address_scope)
     src = container.store.add_import_source(
         label=payload.label,
         kind=payload.kind,
@@ -263,6 +272,7 @@ def create_source(payload: CreateImportSourceRequest) -> ImportSourceResponse:
         schema_profile=payload.schema_profile,
         schedule=payload.schedule,
         next_run_at=next_run_at,
+        address_scope=payload.address_scope,
     )
     if payload.kind == "collectiveaccess":
         store_source_credential(src, payload.source_credential())
@@ -366,7 +376,7 @@ def identify_endpoint(source_id: int) -> dict[str, str]:
             {"source_id": source_id},
             status_code=400,
         )
-    return oai_identify(src.url)
+    return oai_identify(src.url, address_scope=scope_of(src.address_scope))
 
 
 _PARSER_BY_KIND = {
@@ -380,8 +390,13 @@ _PARSER_BY_KIND = {
 def pull_params(src: Any) -> dict[str, Any]:
     """How a pulled source is read: its sync job's parameters, without the mode.
 
-    Shared by synchronisation jobs and mapping samples (lot L4-c).
+    Shared by synchronisation jobs and mapping samples (lot L4-c); the
+    declared perimeter of its host goes with them (decision I-60).
     """
+    return {**_read_params(src), "address_scope": src.address_scope}
+
+
+def _read_params(src: Any) -> dict[str, Any]:
     if src.kind == "omeka_s":
         return {"url": src.url, "connector": "omeka_s"}
     if src.kind == "koha":

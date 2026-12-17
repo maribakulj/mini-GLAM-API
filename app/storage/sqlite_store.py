@@ -80,6 +80,9 @@ class ImportSource:
     # so the UI stays a dropdown non-technical operators can use).
     schedule: str | None = None
     next_run_at: str | None = None
+    # Decision I-60: ``internal`` once the administrator confirmed that the
+    # source's qualified name leads to the institution's network.
+    address_scope: str = "auto"
 
 
 # Public usage for the dashboard (lot L6-d): ``/v1/*`` without the probes.
@@ -690,15 +693,19 @@ class SQLiteStore:
         schema_profile: str = "library",
         schedule: str | None = None,
         next_run_at: str | None = None,
+        address_scope: str = "auto",
     ) -> ImportSource:
+        if address_scope not in {"auto", "internal"}:
+            raise ValueError("address_scope must be 'auto' or 'internal'")
         now = datetime.now(timezone.utc).isoformat()
         with self._connect() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO import_sources(
                     label, kind, url, metadata_prefix, set_spec,
-                    schema_profile, created_at, schedule, next_run_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    schema_profile, created_at, schedule, next_run_at,
+                    address_scope
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     label,
@@ -710,6 +717,7 @@ class SQLiteStore:
                     now,
                     schedule,
                     next_run_at,
+                    address_scope,
                 ),
             )
             row_id = int(cur.lastrowid or 0)
@@ -725,6 +733,7 @@ class SQLiteStore:
             last_run_at=None,
             schedule=schedule,
             next_run_at=next_run_at,
+            address_scope=address_scope,
         )
 
     def list_import_sources(self) -> list[ImportSource]:
@@ -733,7 +742,7 @@ class SQLiteStore:
                 """
                 SELECT id, label, kind, url, metadata_prefix, set_spec,
                        schema_profile, created_at, last_run_at,
-                       schedule, next_run_at
+                       schedule, next_run_at, address_scope
                 FROM import_sources
                 ORDER BY created_at DESC
                 """
@@ -746,7 +755,7 @@ class SQLiteStore:
                 """
                 SELECT id, label, kind, url, metadata_prefix, set_spec,
                        schema_profile, created_at, last_run_at,
-                       schedule, next_run_at
+                       schedule, next_run_at, address_scope
                 FROM import_sources WHERE id = ?
                 """,
                 (int(source_id),),
@@ -761,7 +770,7 @@ class SQLiteStore:
                 """
                 SELECT id, label, kind, url, metadata_prefix, set_spec,
                        schema_profile, created_at, last_run_at,
-                       schedule, next_run_at
+                       schedule, next_run_at, address_scope
                 FROM import_sources
                 WHERE next_run_at IS NOT NULL AND next_run_at <= ?
                 ORDER BY next_run_at ASC
@@ -784,6 +793,17 @@ class SQLiteStore:
             cur = conn.execute(
                 "UPDATE import_sources SET schedule = ?, next_run_at = ? WHERE id = ?",
                 (schedule, next_run_at, int(source_id)),
+            )
+        return int(cur.rowcount or 0) > 0
+
+    def set_import_source_address_scope(self, source_id: int, address_scope: str) -> bool:
+        """The declared perimeter of a source (decision I-60); ``True`` if it exists."""
+        if address_scope not in {"auto", "internal"}:
+            raise ValueError("address_scope must be 'auto' or 'internal'")
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE import_sources SET address_scope = ? WHERE id = ?",
+                (address_scope, int(source_id)),
             )
         return int(cur.rowcount or 0) > 0
 

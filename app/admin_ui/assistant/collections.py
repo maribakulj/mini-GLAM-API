@@ -40,7 +40,7 @@ from app.admin_ui.assistant.state import AssistantState, Listed
 from app.config.models import AppConfig
 from app.dependencies import container
 from app.errors import AppError
-from app.network.egress import source_client
+from app.network.egress import Perimeter, source_client
 from app.sync.harvest import NO_SET, SETS_FIELD
 
 # Collections listed at most (the scope holds 100, "without collection" included).
@@ -55,9 +55,13 @@ FILE_ID = "file"
 _ID_CHARS = re.compile(r"[^A-Za-z0-9_.-]")
 
 
-def default_client() -> httpx.Client:
-    """An anonymous client, as a synchronisation reads the source (no redirects)."""
-    return source_client(timeout=15.0, headers={"User-Agent": "Silene"})
+def default_client(src: Any) -> httpx.Client:
+    """An anonymous client, as a synchronisation reads ``src`` (no redirects, I-60)."""
+    return source_client(
+        perimeter=Perimeter.of(src.url, src.address_scope),
+        timeout=15.0,
+        headers={"User-Agent": "Silene"},
+    )
 
 
 def collection_id(spec: str) -> str:
@@ -197,7 +201,7 @@ def list_collections(
             )
         ]
     deadline = time.monotonic() + LIST_SECONDS
-    with (client_factory or default_client)() as client:
+    with (client_factory or (lambda: default_client(src)))() as client:
         if src.kind == OMEKA_KIND:
             listed = _list_omeka(client, str(src.url), deadline)
         else:

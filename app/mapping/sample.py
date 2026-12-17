@@ -41,7 +41,7 @@ import httpx
 
 from app.errors import AppError
 from app.importers import OAIPMH_KINDS
-from app.network.egress import source_client
+from app.network.egress import Perimeter, source_client
 
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
@@ -50,9 +50,13 @@ MAX_PAGES = 50
 MAX_SECONDS = 120.0
 
 
-def default_client() -> httpx.Client:
-    """An anonymous client, as a synchronisation job uses (no redirects)."""
-    return source_client(timeout=30.0)
+def default_client(params: dict[str, Any]) -> httpx.Client:
+    """An anonymous client, as a synchronisation job uses (no redirects).
+
+    Within the source's declared perimeter, which ``params`` carry (I-60).
+    """
+    perimeter = Perimeter.of(params.get("url"), str(params.get("address_scope") or "auto"))
+    return source_client(perimeter=perimeter, timeout=30.0)
 
 
 @dataclass(frozen=True)
@@ -325,7 +329,7 @@ def sample_source(
         raise _unavailable(kind)
     if not params.get("url"):
         raise _unavailable(kind)
-    factory = client_factory or default_client
+    factory = client_factory or (lambda: default_client(params))
     deadline = clock() + MAX_SECONDS
     with factory() as client:
         return Sample(kind, reader(client, params, limit, sleep, deadline, clock))

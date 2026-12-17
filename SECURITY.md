@@ -85,9 +85,12 @@ most 30 days away. Dependabot proposes the upgrades.
 Silene connects only to the sources an administrator configured, never
 to an address a public caller gives. Every connection to a source goes
 through a destination guard (decision I-58): link-local, cloud metadata
-and other special addresses are always refused, and a source whose name
-first resolved to a public address cannot later be pointed at the local
-network. A certificate the system does not trust stops the connection
+and other special addresses are always refused, and the network of a
+source is declared, never learned (decision I-60): a name is public
+unless its form says internal (`localhost`, a name without a dot,
+`.local`, `.internal`, `.home.arpa`) or an administrator confirmed it
+(`address_scope: internal`). A public name that resolves to the local
+network is refused, in every client and after every restart. A certificate the system does not trust stops the connection
 before any credential is sent. A private CA beside the system's trust
 store (SEC-10) is not configurable yet: `SSL_CERT_FILE` replaces the
 store.

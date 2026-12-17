@@ -23,6 +23,7 @@ from app.errors import AppError
 from app.publication.models import SERVING_STATUSES, LevelOverride
 
 ACK_REASON = "acknowledge level C"
+CONFIRM_INTERNAL_REASON = "confirm the source is the institution's internal server"
 WITHDRAW_REASON = "withdraw the level C acknowledgement"
 
 
@@ -60,6 +61,11 @@ def _context(r: Readings) -> dict[str, Any]:
         "level_c_form": level_c_form,
         "level_c_reasons": list(record.assessment.reasons) if level_c_form and record else [],
         "level_override": pub.level_override is not None,
+        "confirm_internal": (
+            not r.config.mirror_mode
+            and r.backend is not None
+            and r.backend.detail == "internal_not_confirmed"
+        ),
         "release_check": bool(r.release.get("enabled")),
         "html_url": (r.release.get("payload") or {}).get("html_url"),
         "paths": dict(r.paths),
@@ -133,3 +139,40 @@ def _apply_override(live: AppConfig, override: LevelOverride | None, note: Revis
         override.model_dump(mode="python") if override is not None else None
     )
     publication_service.apply_config(AppConfig.model_validate(payload), base=live, note=note)
+
+
+# ---------------------------------------------------------------------------
+# The source's declared perimeter (decision I-60)
+# ---------------------------------------------------------------------------
+
+
+def confirm_internal(*, key_id: str | None = None) -> AppConfig:
+    """Record that the source's qualified name is the institution's server.
+
+    A new revision with ``backend.address_scope: internal``, through
+    :func:`app.publication.service.apply_config` like any change. Its
+    name is resolved first, nothing sent: a reserved address or a public
+    answer is refused (``400 invalid_parameter``, with why).
+    """
+    from app.dependencies import container
+    from app.network.egress import perimeter_error, preflight
+    from app.publication import service as publication_service
+
+    live = container.config_manager.config
+    if live.mirror_mode:
+        raise AppError(
+            "conflict",
+            "Silene reads its own store: there is no source address to confirm",
+            status_code=409,
+        )
+    verdict = preflight(live.backend.url, "internal")
+    if verdict != "ok":
+        raise perimeter_error(verdict, live.backend.url, "internal", field="backend.url")
+    payload = live.model_dump(mode="python")
+    payload["backend"]["address_scope"] = "internal"
+    publication_service.apply_config(
+        AppConfig.model_validate(payload),
+        base=live,
+        note=RevisionNote(reason=CONFIRM_INTERNAL_REASON, key_id=key_id),
+    )
+    return container.config_manager.config

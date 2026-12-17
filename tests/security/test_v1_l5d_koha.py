@@ -904,6 +904,9 @@ def test_the_api_declares_a_koha_source(client: TestClient, admin_headers: dict[
         "marc_flavor": None,
         "include_items": False,
         "set_spec": None,
+        # Decision I-60 (lot L8-p): how a source is read carries its declared
+        # perimeter.
+        "address_scope": "auto",
     }
     one_set = client.post(
         "/admin/v1/imports",

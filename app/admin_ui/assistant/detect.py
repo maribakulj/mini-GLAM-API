@@ -35,7 +35,14 @@ import httpx
 from app.admin_ui.assistant.state import Found
 from app.connectors import detection
 from app.errors import AppError
-from app.network.egress import address_class, source_client
+from app.network.egress import (
+    AddressScope,
+    Perimeter,
+    address_class,
+    perimeter_error,
+    preflight,
+    source_client,
+)
 
 OMEKA = "omeka-s"
 KOHA = "koha"
@@ -46,10 +53,14 @@ SRU = "sru"
 _RANK = {"confirmed": 5, "unsupported": 4, "probable": 3, "protocol_recognized": 2}
 
 
-def probe_client() -> httpx.Client:
-    """The anonymous client detection uses: bounded, no redirects (CON-03, I-58)."""
+def probe_client(perimeter: Perimeter) -> httpx.Client:
+    """The anonymous client detection uses: bounded, no redirects (CON-03, I-58, I-60)."""
     budget = detection.ProbeBudget.from_env()
-    return source_client(timeout=budget.per_request_seconds, headers={"User-Agent": "Silene"})
+    return source_client(
+        perimeter=perimeter,
+        timeout=budget.per_request_seconds,
+        headers={"User-Agent": "Silene"},
+    )
 
 
 def _invalid(message: str) -> AppError:
@@ -123,25 +134,43 @@ def _route(
     return "sheet", "not_supported"
 
 
+def needs_confirmation(raw: str, address_scope: AddressScope = "auto") -> bool:
+    """Whether the operator must first say the host is the institution's (I-60).
+
+    The name is resolved only, before any request: a qualified name, not
+    confirmed, that leads to an internal address asks the question; a
+    reserved address, or a host confirmed internal that answers public,
+    is ``400 invalid_parameter`` (with why).
+    """
+    address = candidate_addresses(raw)[0]
+    verdict = preflight(address, address_scope)
+    if verdict == "refused":
+        raise perimeter_error(verdict, address, address_scope, field="address")
+    return verdict == "needs_confirmation"
+
+
 def find_source(
     raw: str,
     client_factory: Callable[[], httpx.Client] | None = None,
     *,
     clock: Callable[[], float] = time.monotonic,
+    address_scope: AddressScope = "auto",
 ) -> Found:
     """What answers at ``raw``, and the path it takes.
 
     Every address tried shares one probe budget (CON-03): requests and
     seconds spent on one are not available to the next. A confirmed
-    verdict ends the search.
+    verdict ends the search. ``address_scope`` is what the operator
+    declared for the host (I-60): every candidate address shares it.
     """
     addresses = candidate_addresses(raw)
+    perimeter = Perimeter.of(addresses[0], address_scope)
     budget = detection.ProbeBudget.from_env()
     started = clock()
     sent = 0
     best: tuple[int, str, str, str | None, str] | None = None  # rank, product, class, version, url
     auth_required = False
-    with (client_factory or probe_client)() as client:
+    with (client_factory or (lambda: probe_client(perimeter)))() as client:
         for url in addresses:
             seconds = budget.total_seconds - (clock() - started)
             if sent >= budget.max_requests or seconds <= 0:
@@ -162,12 +191,18 @@ def find_source(
                     )
             if best is not None and best[2] == "confirmed":
                 break
-        # The class the destination guard fixed for the host (I-58).
+        # The class the host is expected to have (I-60): said, not asked.
         host = urlsplit(addresses[0]).hostname or ""
         local = address_class(client, host) == "internal"
     if best is None:
         why = "auth_required" if auth_required else "unknown"
-        return Found(address=addresses[0], route="sheet", reason=why, local_network=local)
+        return Found(
+            address=addresses[0],
+            route="sheet",
+            reason=why,
+            local_network=local,
+            address_scope=address_scope,
+        )
     _rank, product, detection_class, version, url = best
     route, reason = _route(product, detection_class, version)
     if product == KOHA:
@@ -186,6 +221,7 @@ def find_source(
         version=version,
         reason=reason,
         local_network=local,
+        address_scope=address_scope,
     )
 
 
@@ -205,7 +241,10 @@ def require_route(found: Found, route: str) -> None:
 
 
 def propose_flavour(
-    address: str, client_factory: Callable[[], httpx.Client] | None = None
+    address: str,
+    client_factory: Callable[[], httpx.Client] | None = None,
+    *,
+    address_scope: AddressScope = "auto",
 ) -> str | None:
     """The MARC flavour Koha's first records show at ``address``, or ``None`` (I-46).
 
@@ -214,6 +253,7 @@ def propose_flavour(
     """
     from app.sync import koha
 
-    with (client_factory or probe_client)() as client:
+    perimeter = Perimeter.of(address, address_scope)
+    with (client_factory or (lambda: probe_client(perimeter)))() as client:
         chosen = koha.choose_prefix(client, address)
     return koha.propose_flavour(list(chosen.documents))

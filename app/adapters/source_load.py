@@ -34,3 +34,24 @@ def log_source_ceiling(config: AppConfig) -> None:
     ceiling = source_ceiling(config)
     if ceiling is not None:
         logger.info("source_concurrency_ceiling", **ceiling)
+
+
+def log_source_perimeter(config: AppConfig) -> str | None:
+    """The pre-flight of the source's name at start (decision I-60); its verdict.
+
+    The name only is resolved, nothing is sent. A qualified name that
+    leads to the internal network without confirmation is logged
+    (``source_internal_not_confirmed``): the source is then refused,
+    ``/v1/readyz`` is not ready and the dashboard proposes to confirm it.
+    """
+    if config.backend.type == "mirror":
+        return None
+    from app.network.egress import host_of, preflight
+
+    verdict = preflight(config.backend.url, config.backend.address_scope)
+    host = host_of(config.backend.url)
+    if verdict == "needs_confirmation":
+        logger.warning("source_internal_not_confirmed", host=host)
+    elif verdict == "refused":
+        logger.warning("source_perimeter_refused", host=host, scope=config.backend.address_scope)
+    return verdict

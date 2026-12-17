@@ -669,7 +669,9 @@ def _answering(body: bytes, status: int = 200) -> Any:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(status, content=body, headers={"content-type": kind})
 
-    return lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    # Decision I-60 (lot L8-p): the probe client takes the declared
+    # perimeter of the host; a recorded answer ignores it.
+    return lambda *_perimeter: httpx.Client(transport=httpx.MockTransport(handler))
 
 
 @pytest.mark.parametrize("name", sorted(ROUTED))

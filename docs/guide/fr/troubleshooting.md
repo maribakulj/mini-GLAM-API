@@ -31,10 +31,13 @@ suivent.
   appel suivant dit si elle est revenue.
 - **Silene refuse exprès de joindre une source.** Une adresse réservée
   (comme l'adresse de métadonnées de nuage `169.254.169.254`) n'est
-  jamais jointe, et une source dont le nom désignait une adresse
-  publique ne peut pas désigner ensuite le réseau local : vérifiez
-  l'adresse et le serveur de noms. Une nouvelle version de la
-  configuration refixe le réseau de la source. Un certificat auquel le
+  jamais jointe. Une source au nom complet (`catalogue.musee.fr`)
+  compte comme sur internet : si ce nom mène à votre réseau local,
+  Silene vous demande une fois s'il s'agit de votre serveur (« Serveur
+  du réseau interne (intranet) ») ; répondez oui dans l'assistant, le mode
+  expert, la console ou le tableau de bord. Une source
+  confirmée sur le réseau local qui mène ensuite à internet est refusée
+  aussi : vérifiez l'adresse et le serveur de noms. Un certificat auquel le
   système ne fait pas confiance arrête la connexion avant l'envoi de
   tout mot de passe.
 - **`backend_saturated`.** Silene a déjà auprès de la source autant de

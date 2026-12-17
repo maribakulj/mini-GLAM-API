@@ -1,4 +1,4 @@
-"""Outbound connections to a source: the destination guard (decision I-58, SEC-11).
+"""Outbound connections to a source: the destination guard (decisions I-58, I-60; SEC-11).
 
 Every HTTP client Silene opens towards a source (a search engine, an
 OAI-PMH or SRU server, Omeka S, Koha, AtoM, CollectiveAccess...) comes
@@ -9,23 +9,36 @@ the connection, so a name cannot pass the check on one address and
 connect to another. TLS keeps the original name (SNI and certificate
 check). Redirects are never followed.
 
-The rules:
+The perimeter is declared, never learned (decision I-60). The class a
+host is expected to have comes from what the administrator typed or
+confirmed, never from a DNS answer (:func:`expected_class`, no DNS):
 
-* **always refused**, even at the first resolution: unspecified
-  addresses, link-local (169.254.0.0/16, fe80::/10, so the cloud
-  metadata address 169.254.169.254), multicast, broadcast, reserved
-  (240.0.0.0/4), ``fd00:ec2::254``, and their IPv4 forms inside IPv6;
-* **internal** (loopback, RFC 1918, 100.64.0.0/10, fc00::/7) or
-  **public**: the class of a host name is fixed by its first successful
-  resolution within a client (an adapter lives one configuration
-  revision; a job's client lives one job). Afterwards a public name that
-  resolves to an internal address is refused (DNS rebinding); the
-  reverse is admitted.
+* a literal address has its own class;
+* ``localhost``, ``*.localhost``, a name without a dot (a Docker or
+  Compose service, a Windows host: the machine's search domains, held by
+  the institution, complete it) and the names reserved for private use,
+  never delegated in the public DNS (``.local``, ``.internal``,
+  ``.home.arpa``) are **internal**;
+* any other name is **public**, unless the administrator confirmed it
+  internal (``address_scope: internal``, an intranet with split DNS).
 
-The administrator typing the source's address is the explicit act: the
-class of its first resolution is the perimeter (SEC-11, "adresses
-internes permises seulement dans le périmètre explicitement configuré
-par l'admin"), without a setting of its own.
+The guard keeps no state. At each new connection:
+
+* an address of class ``refused`` (unspecified, link-local so the cloud
+  metadata address 169.254.169.254, multicast, broadcast, reserved,
+  ``fd00:ec2::254``, their IPv4 forms inside IPv6) refuses the whole
+  answer, even for a host confirmed internal (``special_address``);
+* expected public, an internal address in the answer refuses it
+  (``internal_not_confirmed``): the first resolution of a new client is
+  checked as strictly as a later one (DNS rebinding);
+* expected internal, only the internal addresses of the answer are
+  tried, in the resolver's order; none: refused (``public_not_expected``:
+  a public answer would send the source's credentials out of the
+  institution).
+
+Before any contact with a source, the console resolves its name only
+(:func:`preflight`): a qualified name that leads to an internal address
+is asked about once, before any request (so any credential) leaves.
 
 Source clients connect directly: the ``HTTP(S)_PROXY`` variables are
 not used for a source, whose destination could not be checked through a
@@ -38,19 +51,31 @@ from __future__ import annotations
 
 import ipaddress
 import socket
-import threading
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 import httpcore
 import httpx
 
 from app.connectors.errors import ConnectorError
+from app.errors import AppError
 
 AddressClass = Literal["internal", "public"]
+# ``refused`` for an address no source may have.
+Classification = Literal["refused", "internal", "public"]
+# How the administrator declared a source's host (decision I-60).
+AddressScope = Literal["auto", "internal"]
+ADDRESS_SCOPES: tuple[AddressScope, ...] = ("auto", "internal")
+Verdict = Literal["ok", "needs_confirmation", "refused"]
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 # ``socket.getaddrinfo``-like: (host, port) -> the addresses, as text.
 Resolver = Callable[[str, int], list[str]]
+
+# Names reserved for private use, never delegated in the public DNS: a
+# closed list (decision I-60; add a suffix only once it is reserved).
+PRIVATE_SUFFIXES: tuple[str, ...] = (".localhost", ".local", ".internal", ".home.arpa")
 
 _REFUSED_NETWORKS = tuple(
     ipaddress.ip_network(n)
@@ -83,11 +108,12 @@ _IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
 
 
 class DestinationRefused(ConnectorError):
-    """The source's address is outside what may be reached (decision I-58).
+    """The source's address is outside its declared perimeter (decisions I-58, I-60).
 
     ``unavailable`` of reason ``destination_refused``: a public caller
     gets the plain ``503 backend_unavailable`` (5xx carry no detail); the
-    administration sees the reason and the class, never a credential.
+    administration sees the reason (``why``) and the class, never a
+    credential.
     """
 
     def __init__(self, why: str, address_class: str) -> None:
@@ -108,7 +134,7 @@ def _embedded_ipv4(address: IPAddress) -> ipaddress.IPv4Address | None:
     return None
 
 
-def classify(address: str) -> str:
+def classify(address: str) -> Classification:
     """``refused``, ``internal`` or ``public`` for one address."""
     ip: IPAddress = ipaddress.ip_address(address.split("%", 1)[0])
     inner = _embedded_ipv4(ip)
@@ -121,6 +147,90 @@ def classify(address: str) -> str:
     return "public"
 
 
+def _host_key(host: str) -> str:
+    """``host`` as compared: lower case, without IPv6 brackets."""
+    return host.strip().strip("[]").lower()
+
+
+def literal_address(host: str) -> str | None:
+    """``host`` as an address when it is one, else ``None``."""
+    text = _host_key(host)
+    try:
+        ipaddress.ip_address(text.split("%", 1)[0])
+    except ValueError:
+        return None
+    return text
+
+
+def private_name(host: str) -> bool:
+    """A name internal by itself: ``localhost``, no dot, a reserved private suffix.
+
+    A name written absolute (a final dot) skips the search domains: it
+    is not taken as a name without a dot.
+    """
+    name = _host_key(host)
+    absolute = name.endswith(".")
+    name = name.rstrip(".")
+    if not name:
+        return False
+    if name == "localhost" or name.endswith(PRIVATE_SUFFIXES):
+        return True
+    return "." not in name and not absolute
+
+
+def expected_class(host: str, address_scope: AddressScope = "auto") -> Classification:
+    """The class ``host`` must resolve to, from its name alone (decision I-60).
+
+    No DNS: a literal address has its class; a private name is internal;
+    any other name is internal only once confirmed (``address_scope:
+    internal``), public otherwise.
+    """
+    literal = literal_address(host)
+    if literal is not None:
+        return classify(literal)
+    if private_name(host):
+        return "internal"
+    return "internal" if address_scope == "internal" else "public"
+
+
+def scope_of(value: object) -> AddressScope:
+    """A declared scope as stored or sent: ``internal`` only when said so."""
+    return "internal" if value == "internal" else "auto"
+
+
+def host_of(url: str) -> str:
+    """The host of ``url`` as compared (``""`` without one)."""
+    try:
+        return _host_key(urlsplit(url).hostname or "")
+    except ValueError:
+        return ""
+
+
+@dataclass(frozen=True)
+class Perimeter:
+    """The hosts the administrator confirmed internal, for one client (I-60).
+
+    Any other host (a link a source returned towards another host
+    included) has the class its name gives (:func:`expected_class`).
+    """
+
+    internal: frozenset[str] = frozenset()
+
+    @classmethod
+    def of(cls, url: str | None, address_scope: str = "auto") -> Perimeter:
+        """The perimeter of a source at ``url`` declared ``address_scope``."""
+        if address_scope not in ADDRESS_SCOPES:
+            raise ValueError(f"address_scope must be one of {', '.join(ADDRESS_SCOPES)}")
+        if address_scope != "internal" or not url:
+            return cls()
+        host = host_of(url)
+        return cls(frozenset({host})) if host else cls()
+
+    def expected(self, host: str) -> Classification:
+        confirmed = _host_key(host).rstrip(".") in {h.rstrip(".") for h in self.internal}
+        return expected_class(host, "internal" if confirmed else "auto")
+
+
 def system_resolver(host: str, port: int) -> list[str]:
     infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     found: list[str] = []
@@ -131,37 +241,135 @@ def system_resolver(host: str, port: int) -> list[str]:
     return found
 
 
+def _admitted(expected: Classification, addresses: list[str]) -> list[str]:
+    """The addresses a connection may use, or :class:`DestinationRefused`."""
+    classes = [classify(a) for a in addresses]
+    if expected == "refused" or "refused" in classes:
+        raise DestinationRefused("special_address", "refused")
+    if expected == "public":
+        if "internal" in classes:
+            raise DestinationRefused("internal_not_confirmed", "internal")
+        return addresses
+    internal = [a for a, c in zip(addresses, classes, strict=True) if c == "internal"]
+    if not internal:
+        raise DestinationRefused("public_not_expected", "public")
+    return internal
+
+
 class DestinationGuard:
-    """The class of each host name, fixed at its first resolution."""
+    """The addresses a connection may use, for a declared perimeter; no state."""
 
-    def __init__(self, resolver: Resolver | None = None) -> None:
+    def __init__(self, perimeter: Perimeter, resolver: Resolver | None = None) -> None:
+        self.perimeter = perimeter
         self._resolver = resolver or system_resolver
-        self._lock = threading.Lock()
-        self._classes: dict[str, AddressClass] = {}
 
-    def address_class(self, host: str) -> AddressClass | None:
-        """What the first resolution of ``host`` fixed; ``None``: not resolved yet."""
-        with self._lock:
-            return self._classes.get(host.lower())
+    def address_class(self, host: str) -> Classification:
+        """The class ``host`` is expected to have (never learned from DNS)."""
+        return self.perimeter.expected(host)
 
     def checked(self, host: str, port: int) -> list[str]:
         """The addresses of ``host`` a connection may use, or :class:`DestinationRefused`."""
+        expected = self.perimeter.expected(host)
+        if expected == "refused":
+            # A refused literal is never resolved, nor connected to.
+            raise DestinationRefused("special_address", "refused")
         try:
             addresses = self._resolver(host, port)
         except OSError as exc:
             raise httpcore.ConnectError(f"name resolution failed: {exc}") from exc
         if not addresses:
             raise httpcore.ConnectError("name resolution returned no address")
-        classes = {classify(a) for a in addresses}
-        if "refused" in classes:
-            raise DestinationRefused("special_address", "refused")
-        found: AddressClass = "internal" if "internal" in classes else "public"
-        with self._lock:
-            pinned = self._classes.setdefault(host.lower(), found)
-        if pinned == "public" and found == "internal":
-            # A public name now resolving to an internal address (rebinding).
-            raise DestinationRefused("public_to_internal", found)
-        return addresses
+        return _admitted(expected, addresses)
+
+
+def _default_port(url: str) -> int:
+    parts = urlsplit(url)
+    return parts.port or (443 if parts.scheme == "https" else 80)
+
+
+def preflight(
+    url: str, address_scope: AddressScope = "auto", *, resolver: Resolver | None = None
+) -> Verdict:
+    """Resolve the name of ``url`` only, before any contact (decision I-60).
+
+    No TCP connection, so no request and no credential: ``ok``,
+    ``needs_confirmation`` (a qualified name, not confirmed, that leads to
+    an internal address: the administrator is asked once) or ``refused``
+    (a special address, or a host confirmed internal whose answer holds
+    no internal address). A name that does not resolve is ``ok`` here:
+    the connection fails then, as unreachable, and the guard still checks
+    every connection.
+    """
+    host = host_of(url)
+    if not host:
+        return "ok"
+    expected = expected_class(host, address_scope)
+    if expected == "refused":
+        return "refused"
+    try:
+        addresses = (resolver or system_resolver)(host, _default_port(url))
+    except (OSError, UnicodeError):
+        return "ok"
+    if not addresses:
+        return "ok"
+    try:
+        _admitted(expected, addresses)
+    except DestinationRefused as exc:
+        why = exc.details["why"]
+        return "needs_confirmation" if why == "internal_not_confirmed" else "refused"
+    return "ok"
+
+
+def preflight_why(verdict: Verdict, url: str, address_scope: AddressScope = "auto") -> str:
+    """The ``why`` a refusal of :func:`preflight` names, for its message."""
+    if verdict == "needs_confirmation":
+        return "internal_not_confirmed"
+    if expected_class(host_of(url), address_scope) == "internal":
+        return "public_not_expected"
+    return "special_address"
+
+
+_PERIMETER_MESSAGES = {
+    "internal_not_confirmed": (
+        "This address leads to a machine of the internal network: confirm that it is "
+        "your server (address_scope: internal), or correct the address"
+    ),
+    "public_not_expected": (
+        "This address was declared on the internal network, but its name leads to a "
+        "public address: Silene does not connect to it"
+    ),
+    "special_address": (
+        "This address is a reserved one (link-local, cloud metadata...): Silene never "
+        "connects to it"
+    ),
+}
+
+
+def perimeter_error(
+    verdict: Verdict, url: str, address_scope: AddressScope = "auto", *, field: str
+) -> AppError:
+    """``400 invalid_parameter`` for a :func:`preflight` that is not ``ok``."""
+    why = preflight_why(verdict, url, address_scope)
+    return AppError(
+        "invalid_parameter", _PERIMETER_MESSAGES[why], {"field": field, "why": why}, 400
+    )
+
+
+def require_declared(
+    url: str,
+    address_scope: AddressScope = "auto",
+    *,
+    field: str = "address_scope",
+    resolver: Resolver | None = None,
+) -> None:
+    """The check at the saving of a source (console form, API): :func:`preflight`.
+
+    Where no question can be asked, a qualified name leading to the
+    internal network must come confirmed (``address_scope: internal``).
+    """
+    verdict = preflight(url, address_scope, resolver=resolver)
+    if verdict != "ok":
+        raise perimeter_error(verdict, url, address_scope, field=field)
 
 
 class GuardedBackend(httpcore.NetworkBackend):
@@ -214,19 +422,21 @@ class SourceClient(httpx.Client):
 
 def source_client(
     *,
+    perimeter: Perimeter,
     timeout: float | httpx.Timeout = 30.0,
     headers: dict[str, str] | None = None,
     auth: tuple[str, str] | None = None,
     resolver: Resolver | None = None,
     network_backend: httpcore.NetworkBackend | None = None,
 ) -> SourceClient:
-    """The only way to open an HTTP client towards a source (decision I-58).
+    """The only way to open an HTTP client towards a source (decisions I-58, I-60).
 
-    ``follow_redirects=False``: a source's redirect must not send Silene,
-    or its credentials, elsewhere. ``resolver`` and ``network_backend``
-    are for tests.
+    ``perimeter`` is required: no caller can forget what its source was
+    declared. ``follow_redirects=False``: a source's redirect must not
+    send Silene, or its credentials, elsewhere. ``resolver`` and
+    ``network_backend`` are for tests.
     """
-    guard = DestinationGuard(resolver)
+    guard = DestinationGuard(perimeter, resolver)
     transport = httpx.HTTPTransport()
     # httpx builds its httpcore pool without a network backend argument:
     # give the pool the guarded one before any connection exists.
@@ -242,7 +452,7 @@ def source_client(
     return client
 
 
-def address_class(client: httpx.Client, host: str) -> AddressClass | None:
-    """The class the first resolution of ``host`` fixed in ``client``, if guarded."""
+def address_class(client: httpx.Client, host: str) -> Classification | None:
+    """The class ``host`` is expected to have in ``client``, if guarded (I-60)."""
     guard = getattr(client, "egress", None)
     return guard.address_class(host) if isinstance(guard, DestinationGuard) else None
