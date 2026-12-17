@@ -1595,8 +1595,10 @@ dropped. `--enforce` exits 1 when any of them is missed or unknown. `--overload-
 the overload phase of lot L8-b: C clients in a closed loop for N seconds
 (under the one-minute quota window) past the public quota
 (`--public-quota`, four times the rate by default); every answer must be
-a 200 or a 429/503 with `Retry-After`, never more served than the quota,
-and the server must still answer after (spec V1 §15.1, "Charge
+a 200 or a 429/503 with `Retry-After`, never more served than the quota
+less the measured phases' requests still in its window, refusals with a
+p95 within 500 ms and served answers within 1 s, and the server must
+still answer after (spec V1 §15.1, "Charge
 source"). A quota the measured phases would reach, or an overload as
 long as the window, is refused before anything runs. The `Performance` workflow (`perf.yml`) runs it
 with `--enforce` every night at the reference scale (250 000 records,

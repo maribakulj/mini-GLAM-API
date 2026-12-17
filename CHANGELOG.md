@@ -233,6 +233,12 @@ marked BLOQUÉ (humain) in the plan.
     at 5 requests/s; the PR gate's 120 s sends exactly that), and, when
     `--drop-caches` was asked, a cache really dropped (`verdict.scale`,
     `verdict.os_cache`, both in the report).
+  - F7, the overload check (`app/perf/load.py`): the served answers are
+    bounded by the quota less the measured phases' requests still in the
+    limiter's window when the phase ends (`prior_in_window`, computed by
+    the bench from when each was due); the p95 of the refusals must stay
+    within 500 ms and that of the served answers within 1 s (the simple
+    and faceted targets of §15.1).
   - F9: L8-b's direct-mode test measured Silene's overhead as the p95 of
     the answers less the median of the searches, two populations; each
     search is now paired with its answer by request id (`X-Opaque-Id` at

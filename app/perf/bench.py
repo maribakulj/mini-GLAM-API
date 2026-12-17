@@ -49,7 +49,7 @@ from app.config.manager import ConfigManager
 from app.config.models import AppConfig
 from app.config.revisions import RevisionNote
 from app.perf.corpus import query_words, records
-from app.perf.load import closed_loop, summarize
+from app.perf.load import REFUSALS, closed_loop, summarize
 from app.storage.sqlite_store import SQLiteStore
 from app.store.mirror import MirrorStore
 from app.store.writer import MirrorWriter
@@ -108,6 +108,8 @@ class Sample:
     kind: str  # "simple" or "faceted"
     ms: float
     status: int  # 0: no answer (timeout, connection error)
+    # When it was due (``time.perf_counter``): what the limiter's window holds.
+    at: float = 0.0
 
 
 @dataclass
@@ -371,7 +373,7 @@ def drive(base: str, *, rate: float, count: int, seed: int) -> Phase:
                 status = 0
             ms = (time.perf_counter() - due) * 1000
             with lock:
-                phase.samples.append(Sample(kind, ms, status))
+                phase.samples.append(Sample(kind, ms, status, due))
                 phase.late_starts += int(late)
 
         with ThreadPoolExecutor(max_workers=DRIVE_WORKERS) as pool:
@@ -385,8 +387,14 @@ def drive(base: str, *, rate: float, count: int, seed: int) -> Phase:
     return phase
 
 
-def overload(base: str, settings: BenchSettings) -> dict[str, Any]:
-    """Closed-loop clients past the public quota (lot L8-b)."""
+def overload(
+    base: str, settings: BenchSettings, earlier: list[Sample] | None = None
+) -> dict[str, Any]:
+    """Closed-loop clients past the public quota (lot L8-b).
+
+    ``earlier``: the requests of the measured phases; those still in the
+    limiter's window when the phase ends shrink what may be served (F7).
+    """
     words = query_words(settings.seed + 2)
 
     def params(n: int) -> list[tuple[str, str]]:
@@ -402,12 +410,19 @@ def overload(base: str, settings: BenchSettings) -> dict[str, Any]:
         path="/v1/search",
         params_for=params,
     )
+    ended = time.perf_counter()
+    # When it was due is at most when the limiter counted it: a request of
+    # the window may be left out, never one outside it counted.
+    prior = sum(
+        1 for s in earlier or [] if s.status not in REFUSALS and s.at > ended - QUOTA_WINDOW_SECONDS
+    )
     found = summarize(
         outcomes,
         seconds=settings.overload_seconds,
         clients=settings.overload_clients,
         quota=settings.quota(),
         window=QUOTA_WINDOW_SECONDS,
+        prior=prior,
     )
     try:
         with httpx.Client(base_url=base, timeout=10.0) as client:
@@ -573,7 +588,7 @@ def run(settings: BenchSettings) -> dict[str, Any]:
         report["cold"]["late_starts"] = cold.late_starts
         report["warm"]["late_starts"] = warm.late_starts
         if settings.overload_seconds > 0:
-            report["overload"] = overload(base, settings)
+            report["overload"] = overload(base, settings, cold.samples + warm.samples)
         report["server_peak_memory_kib"] = peak_memory_kib(server.pid)
     finally:
         server.terminate()
@@ -666,11 +681,13 @@ def markdown(report: dict[str, Any]) -> str:
             "## Overload (lot L8-b)",
             "",
             f"- {o['clients']} clients in a closed loop for {o['seconds']} s, public quota"
-            f" {o['quota']} per {o['window_seconds']} s",
+            f" {o['quota']} per {o['window_seconds']} s, of which {o['prior_in_window']}"
+            " taken by the measured phases still in the window",
             f"- {o['requests']} answers ({o['answered_per_second']} per second): {o['served']}"
             f" served, {o['refused']} refused, {o['unexpected']} unexpected;"
             f" statuses {o['statuses']}",
-            f"- p95 served {o['served_p95_ms']} ms, refused {o['refused_p95_ms']} ms;"
+            f"- p95 served {o['served_p95_ms']} ms (at most {o['served_p95_target_ms']:.0f}),"
+            f" refused {o['refused_p95_ms']} ms (at most {o['refused_p95_target_ms']:.0f});"
             f" refusals without Retry-After: {o['refusals_without_retry_after']}",
             f"- Checks: {o['checks']} — {said(o['ok'])}",
             "",

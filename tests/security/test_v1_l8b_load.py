@@ -89,6 +89,42 @@ def test_an_uncontrolled_overload_fails(
     assert found["ok"] is False
 
 
+def test_earlier_requests_still_in_the_window_shrink_what_may_be_served() -> None:
+    # Review finding F7: the limiter also counts the earlier phases'
+    # requests still in its window; 35 served of a quota of 40 is one too
+    # many when 6 earlier requests are still counted.
+    spec = ((200, 35, False), (429, 10, True))
+    assert summarize(_outcomes(*spec), seconds=5, clients=4, quota=40, window=60, prior=5)["ok"]
+    found = summarize(_outcomes(*spec), seconds=5, clients=4, quota=40, window=60, prior=6)
+    assert found["prior_in_window"] == 6
+    assert found["checks"]["within_quota"] is False
+    assert found["ok"] is False
+
+
+@pytest.mark.parametrize(
+    ("served_ms", "refused_ms", "failing"),
+    [
+        # A refusal is cheaper than a simple search: as fast as its target.
+        (5.0, bench.SIMPLE_P95_TARGET_MS + 1, "refusals_fast"),
+        # What is served under overload stays within the faceted target.
+        (bench.FACETED_P95_TARGET_MS + 1, 5.0, "served_in_time"),
+    ],
+)
+def test_slow_answers_under_overload_fail(
+    served_ms: float, refused_ms: float, failing: str
+) -> None:
+    # Review finding F7: a refusal after 30 s, or a served answer after a
+    # minute, is not a controlled degradation.
+    outcomes = [Outcome(200, served_ms, False) for _ in range(20)] + [
+        Outcome(429, refused_ms, True) for _ in range(20)
+    ]
+    found = summarize(outcomes, seconds=5, clients=4, quota=40, window=60)
+    assert found["checks"][failing] is False
+    assert found["ok"] is False
+    assert found["served_p95_target_ms"] == bench.FACETED_P95_TARGET_MS
+    assert found["refused_p95_target_ms"] == bench.SIMPLE_P95_TARGET_MS
+
+
 # ---------------------------------------------------------------------------
 # The bench's overload phase, on Silene's own store
 # ---------------------------------------------------------------------------
@@ -119,7 +155,9 @@ def test_the_overload_phase_stays_controlled_and_enters_the_verdict(
     assert overload["ok"] is True, overload["checks"]
     assert overload["quota"] == 60
     assert overload["refused"] > 0
-    # The quota also counts the requests of the earlier phases.
+    # The quota also counts the requests of the earlier phases (F7: the
+    # bench passes them to the check, 2 cold and 10 warm, all in the window).
+    assert overload["prior_in_window"] == 12
     assert overload["served"] <= 60 - 12
     assert overload["unexpected"] == 0
     assert overload["alive_after"] is True
