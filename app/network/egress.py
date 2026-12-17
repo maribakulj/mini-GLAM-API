@@ -7,7 +7,8 @@ at each new TCP connection, checks every address it got, and connects to
 a checked address: there is no second resolution between the check and
 the connection, so a name cannot pass the check on one address and
 connect to another. TLS keeps the original name (SNI and certificate
-check). Redirects are never followed.
+check). Redirects are never followed. The connect time-out covers the
+whole name: its resolution and each of its addresses share it.
 
 The perimeter is declared, never learned (decision I-60). The class a
 host is expected to have comes from what the administrator typed or
@@ -56,8 +57,10 @@ it is a ``RuntimeError``, never an unguarded client.
 
 from __future__ import annotations
 
+import concurrent.futures
 import ipaddress
 import socket
+import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -296,19 +299,46 @@ class DestinationGuard:
         """The class ``host`` is expected to have (never learned from DNS)."""
         return self.perimeter.expected(host)
 
-    def checked(self, host: str, port: int) -> list[str]:
-        """The addresses of ``host`` a connection may use, or :class:`DestinationRefused`."""
+    def checked(self, host: str, port: int, timeout: float | None = None) -> list[str]:
+        """The addresses of ``host`` a connection may use, or :class:`DestinationRefused`.
+
+        With a ``timeout``, the resolution waits at most that long
+        (:func:`_resolve_within`).
+        """
         expected = self.perimeter.expected(host)
         if expected == "refused":
             # A refused literal is never resolved, nor connected to.
             raise DestinationRefused("special_address", "refused")
         try:
-            addresses = self._resolver(host, port)
+            addresses = _resolve_within(self._resolver, host, port, timeout)
         except OSError as exc:
             raise httpcore.ConnectError(f"name resolution failed: {exc}") from exc
         if not addresses:
             raise httpcore.ConnectError("name resolution returned no address")
         return _admitted(expected, addresses)
+
+
+# ``getaddrinfo`` takes no time-out: it runs on these threads, and the
+# connection waits for it no longer than its connect time-out. A resolution
+# given up on ends by itself (the system resolver's own time-outs); the
+# pool's size bounds how many can be left running.
+_RESOLVERS = concurrent.futures.ThreadPoolExecutor(
+    max_workers=16, thread_name_prefix="silene-resolve"
+)
+
+
+def _resolve_within(resolver: Resolver, host: str, port: int, timeout: float | None) -> list[str]:
+    """``resolver(host, port)``, waited for at most ``timeout`` seconds (F11)."""
+    if timeout is None:
+        return resolver(host, port)
+    if timeout <= 0:
+        raise httpcore.ConnectTimeout("name resolution timed out: no time left")
+    future = _RESOLVERS.submit(resolver, host, port)
+    try:
+        return future.result(timeout=timeout)
+    except concurrent.futures.TimeoutError:
+        future.cancel()  # still queued: never runs
+        raise httpcore.ConnectTimeout(f"name resolution timed out after {timeout:.1f} s") from None
 
 
 def _default_port(url: str) -> int:
@@ -416,13 +446,29 @@ class GuardedBackend(httpcore.NetworkBackend):
         local_address: str | None = None,
         socket_options: Iterable[Any] | None = None,
     ) -> httpcore.NetworkStream:
+        """A connection to the first checked address of ``host`` that answers.
+
+        ``timeout`` is the connect time-out of the whole name (F11): its
+        resolution and every address share it. Each address gets what is
+        left divided by the addresses still to try, so one that fails at
+        once leaves its time to the next, and the last gets all that is
+        left.
+        """
+        deadline = None if timeout is None else time.monotonic() + timeout
+        addresses = self.guard.checked(host, port, timeout)
         last: Exception | None = None
-        for address in self.guard.checked(host, port):
+        for index, address in enumerate(addresses):
+            share: float | None = None
+            if deadline is not None:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise httpcore.ConnectTimeout(f"no time left to connect to {host}")
+                share = left / (len(addresses) - index)
             try:
                 return self._inner.connect_tcp(
                     address,
                     port,
-                    timeout=timeout,
+                    timeout=share,
                     local_address=local_address,
                     socket_options=socket_options,
                 )

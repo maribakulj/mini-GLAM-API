@@ -3992,7 +3992,14 @@ la limite avec un TODO ?
 - **Budget global.** Chaque tentative reçoit le délai
   `min(timeout_seconds, temps restant de retry_deadline_seconds)` ;
   aucune ne commence le budget épuisé. Pire cas d'un appel :
-  `retry_deadline_seconds` plus 1 s d'attente de place.
+  `retry_deadline_seconds` plus 1 s d'attente de place. *Revu (seconde
+  revue de L8, F11)* : la borne vaut pour chaque attente d'une tentative
+  (place dans le pool, résolution du nom et connexion, toutes ses
+  adresses ensemble, envoi, chaque lecture), coupée à ce qui reste du
+  budget à son début ; les attentes s'additionnent, et une source qui
+  envoie lentement mais sans s'arrêter peut faire durer un appel
+  au-delà du budget. La résolution (`getaddrinfo`) est bornée par le
+  délai de connexion.
 - **Plusieurs workers.** Plafond par processus : le plafond effectif
   vers la source est `workers × max_concurrent_requests`. Il est écrit
   au journal au démarrage et affiché à côté du réglage (« valeur

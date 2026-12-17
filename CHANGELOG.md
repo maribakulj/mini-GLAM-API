@@ -145,8 +145,8 @@ marked BLOQUÉ (humain) in the plan.
     time-outs, refused connections, protocol and read errors, 5xx and
     429 still are. Each attempt gets `min(timeout_seconds, what is left
     of retry_deadline_seconds)`, and no backoff sleeps past the
-    deadline: a call lasts at most `retry_deadline_seconds` plus the
-    second of waiting for a place.
+    deadline (each wait of an attempt is bounded, not the whole call:
+    see F11 of the second review below).
   - Several workers: the effective ceiling is workers ×
     `max_concurrent_requests`, logged at start
     (`source_concurrency_ceiling`) and shown in `GET /admin/v1/status`
@@ -387,6 +387,17 @@ marked BLOQUÉ (humain) in the plan.
     not serve (not published, or suspended), without asking the source.
     `deploy/k8s/silene.yaml` and INSTALL say that the pod then leaves
     the Service's endpoints, and how to reach the console meanwhile.
+  - F11, the budget of a call: with several addresses for a name, each
+    got the whole connect time-out, and the name's resolution had none,
+    so "a call lasts at most `retry_deadline_seconds` plus one second"
+    was false. The resolution (`getaddrinfo` on a small pool of
+    threads, waited for no longer) and every address now share one
+    connect time-out; each address gets what is left divided by the
+    addresses still to try. The claim is reworded as what holds: no
+    attempt starts once the budget is spent, and each wait of an attempt
+    (pool, resolution and connection, sending, each read) is cut to what
+    was left; a source that keeps sending slowly can still make a call
+    outlast it.
 
 ### V1 conformity, lot L5: remaining profiles
 

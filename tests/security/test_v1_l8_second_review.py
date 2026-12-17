@@ -667,3 +667,116 @@ def test_the_kubernetes_example_says_what_readiness_follows() -> None:
     assert "not published or suspended" in manifest
     install = (root / "INSTALL.md").read_text(encoding="utf-8")
     assert "removes the pod from the Service's endpoints" in install
+
+
+# ---------------------------------------------------------------------------
+# F11. One connect time-out for the whole name: its resolution and every
+# address share it.
+# ---------------------------------------------------------------------------
+
+
+class _SlowConnect:
+    """An inner network backend whose every connection times out, after the time it is given."""
+
+    def __init__(self) -> None:
+        self.given: list[float | None] = []
+
+    def connect_tcp(self, host: str, port: int, timeout: float | None = None, **_: Any) -> Any:
+        import time
+
+        import httpcore
+
+        self.given.append(timeout)
+        time.sleep(timeout or 0)
+        raise httpcore.ConnectTimeout(f"{host} did not answer")
+
+    def sleep(self, seconds: float) -> None:
+        pass
+
+
+def _guarded(addresses: list[str], inner: Any, resolver: Any = None) -> Any:
+    from app.network import egress
+
+    guard = egress.DestinationGuard(
+        egress.Perimeter.of("http://source.internal", "internal"),
+        resolver or (lambda _h, _p: list(addresses)),
+    )
+    return egress.GuardedBackend(guard, inner)
+
+
+def test_the_addresses_of_a_name_share_one_connect_time_out() -> None:
+    import time
+
+    import httpcore
+
+    inner = _SlowConnect()
+    backend = _guarded(["10.0.0.1", "10.0.0.2", "10.0.0.3"], inner)
+    started = time.monotonic()
+    with pytest.raises(httpcore.ConnectTimeout):
+        backend.connect_tcp("source.internal", 9200, timeout=0.6)
+    spent = time.monotonic() - started
+    # Before: 0.6 s for each address, 1.8 s in all.
+    assert spent < 0.6 + 0.25, spent
+    assert len(inner.given) == 3
+    first = inner.given[0]
+    assert first is not None and 0.15 < first <= 0.2 + 1e-6
+    assert sum(t or 0 for t in inner.given) <= 0.6 + 1e-6
+
+
+def test_an_address_that_fails_at_once_leaves_its_time_to_the_next() -> None:
+    import httpcore
+
+    given: list[float | None] = []
+
+    class RefusedThenSlow(_SlowConnect):
+        def connect_tcp(self, host: str, port: int, timeout: float | None = None, **_: Any) -> Any:
+            given.append(timeout)
+            if len(given) == 1:
+                raise httpcore.ConnectError("refused")
+            return super().connect_tcp(host, port, timeout)
+
+    backend = _guarded(["10.0.0.1", "10.0.0.2"], RefusedThenSlow())
+    with pytest.raises(httpcore.ConnectTimeout):
+        backend.connect_tcp("source.internal", 9200, timeout=0.4)
+    assert given[0] is not None and given[0] <= 0.2 + 1e-6
+    assert given[1] is not None and given[1] > 0.3
+
+
+def test_name_resolution_is_bounded_by_the_connect_time_out() -> None:
+    import threading
+    import time
+
+    import httpcore
+
+    release = threading.Event()
+
+    def hanging(_host: str, _port: int) -> list[str]:
+        release.wait(10)
+        return ["10.0.0.1"]
+
+    inner = _SlowConnect()
+    backend = _guarded([], inner, resolver=hanging)
+    started = time.monotonic()
+    try:
+        with pytest.raises(httpcore.ConnectTimeout, match="resolution"):
+            backend.connect_tcp("source.internal", 9200, timeout=0.3)
+    finally:
+        release.set()
+    assert time.monotonic() - started < 0.3 + 0.25
+    assert inner.given == []
+
+
+def test_without_a_time_out_each_address_is_tried_as_before() -> None:
+    import httpcore
+
+    given: list[float | None] = []
+
+    class Refusing(_SlowConnect):
+        def connect_tcp(self, host: str, port: int, timeout: float | None = None, **_: Any) -> Any:
+            given.append(timeout)
+            raise httpcore.ConnectError("refused")
+
+    backend = _guarded(["10.0.0.1", "10.0.0.2"], Refusing())
+    with pytest.raises(httpcore.ConnectError):
+        backend.connect_tcp("source.internal", 9200, timeout=None)
+    assert given == [None, None]

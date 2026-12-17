@@ -945,7 +945,7 @@ Sous-lots (I-9, I-14 ; chacun avec sa preuve CI, les parties humaines à part) :
     - disjoncteur `backend.circuit_breaker` (`app/adapters/circuit.py`) : seuil d'échecs `unavailable` consécutifs (5), ouvert `open_seconds` (30 s) avec `503 backend_unavailable` et `Retry-After`, `/v1/readyz` non prêt sans appel, puis un seul essai ;
     - plus de nouvelle tentative après un délai de lecture ou d'écriture dépassé ; chaque tentative reçoit le reste du budget global ;
     - plafond effectif (workers × réglage) au journal de démarrage et dans `/admin/v1/status` ; métriques `silene_backend_inflight`, `silene_backend_circuit_open`, `silene_backend_refusals_total` ; code dans les deux catalogues.
-  - Acceptation : jamais plus de recherches ouvertes à la source que le plafond (source qui abandonne) ni que plafond + seuil (source qui n'abandonne pas) ; aucune requête pendant l'ouverture ; un seul essai ; une 4xx ne compte pas ; un appel dure au plus `retry_deadline_seconds` + 1 s.
+  - Acceptation : jamais plus de recherches ouvertes à la source que le plafond (source qui abandonne) ni que plafond + seuil (source qui n'abandonne pas) ; aucune requête pendant l'ouverture ; un seul essai ; une 4xx ne compte pas ; un appel dure au plus `retry_deadline_seconds` + 1 s (revu par F11 de la seconde revue : la borne vaut pour chaque attente d'une tentative, voir le bilan).
   - Preuve CI : pytest (`tests/security/test_v1_l8l_source_load.py`, test de L8-b à une tentative) ; suite sur moteurs réels (ES, OS, Solr).
 - [x] **L8-m** (a43bfee) Sortie réseau vers les sources (décision I-58 ; SEC-11, TST-10).
   - Contenu :
