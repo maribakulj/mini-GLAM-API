@@ -1406,6 +1406,14 @@ server {
 }
 ```
 
+How far each configuration is proven: CI serves the nginx one for real
+(job `tls-proxy`, decision I-59): a certificate from a throwaway CA, a
+real Silene behind it, links and redirects on the declared address,
+HSTS over HTTPS only, the console answering 404, an unknown `Host`
+refused, `X-Forwarded-*` from the client ignored, `/v1/readyz` following
+the publication, and a client without the CA refused. The Caddy and
+Apache configurations are generated the same way but not run in CI.
+
 ### Example: Apache httpd
 
 ```apache

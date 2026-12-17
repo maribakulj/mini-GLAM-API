@@ -540,7 +540,7 @@ Sondes d'exploitation, anonymes et minimales.
 #### Réponses
 
 - `GET /v1/livez` : `{"status": "ok"}` tant que le processus répond ; aucun appel au backend.
-- `GET /v1/readyz` : `{"status": "ready"}` quand l'index configuré répond à une recherche ; sinon `503` (`not_ready`) avec `Retry-After`. La santé du reste du cluster n'entre pas en compte ; la réponse est mise en cache quelques secondes, si bien qu'un afflux de sondes coûte au plus une recherche par période.
+- `GET /v1/readyz` : `{"status": "ready"}` quand l'index configuré répond à une recherche ; sinon `503` (`not_ready`) avec `Retry-After`. Une publication suspendue n'est pas prête non plus : `503` (`not_ready`), sans dire pourquoi (décision I-59, spec V1 OPS-05). La santé du reste du cluster n'entre pas en compte ; la réponse est mise en cache quelques secondes, si bien qu'un afflux de sondes coûte au plus une recherche par période.
 
 #### Règles métier
 

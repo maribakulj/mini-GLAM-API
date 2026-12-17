@@ -5,7 +5,7 @@ name: Release
 # only a pushed release tag (v<version of pyproject.toml>) signs installers
 # or publishes, after the approval of the protected `release` environment:
 #
-#   plan ─┬─ ci (ci.yml: lint, lockfiles, tests, browser, real-backend suites)
+#   plan ─┬─ ci (ci.yml: lint, lockfiles, advisories, tests, browser, TLS proxy, real backends)
 #         ├─ image (amd64, arm64: native runners) ─┬─ docker-e2e (TST-19, previous image)
 #         │                                         └─ image-index (merged by digest, local registry)
 #         ├─ server-archive (server-archive.yml) ─── archive-upgrade (TST-19, previous archive)
@@ -138,7 +138,8 @@ jobs:
   ci:
     name: Lint, tests, real backends
     # The real-backend suites (Elasticsearch, OpenSearch, Solr), the unit
-    # tests and the browser suite (L6-a), exactly as ci.yml runs them;
+    # tests, the browser suite (L6-a) and TLS behind nginx (L8-n), exactly
+    # as ci.yml runs them;
     # docker-e2e runs below, on the release candidate image rather than a
     # build of the tree.
     uses: ./.github/workflows/ci.yml

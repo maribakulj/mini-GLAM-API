@@ -181,6 +181,26 @@ marked BLOQUÉ (humain) in the plan.
   - Source clients no longer use `HTTP(S)_PROXY` (a proxy would hide the
     destination). A self-signed certificate is shown to fail the
     handshake before any `Authorization` header leaves.
+- **TLS behind a real reverse proxy (L8-n).** Decision I-59; spec V1
+  TST-20. Test: `tests/integration/test_tls_reverse_proxy.py`; CI job
+  `tls-proxy` (nginx from apt, `SILENE_TEST_TLS_PROXY=required`, also a
+  release gate through `ci.yml`).
+  - The nginx configuration of `app.network.snippets` serves a
+    certificate from a throwaway CA for `silene.test` in front of a real
+    uvicorn, as generated except the certificate paths and the ports 443
+    and 80 (an unprivileged test binds free high ports on the loopback).
+  - Proven: OAI-PMH `baseURL` and redirects on `https://silene.test:<port>`,
+    HSTS on HTTPS only, the console off the public address and the
+    session cookie `Secure`, `HttpOnly`, `SameSite` on the loopback, an
+    unknown `Host` refused, client `X-Forwarded-*` ignored, readiness
+    following the publication, no connection without the CA or with
+    another name.
+  - Two defects it found, fixed with their own tests: a redirect Silene
+    built on the `Host` header (the trailing slash) lost the declared
+    port behind nginx's `$host`, and is now moved onto
+    `network.public_base_url` (`app/network/links.py`); `/v1/readyz`
+    answered ready while the publication was suspended, and is now
+    `503 not_ready` (spec V1 OPS-05).
 - **Review of L8.** An independent review found these, each fixed with a
   test that failed before the fix:
   - F9: L8-b's direct-mode test measured Silene's overhead as the p95 of

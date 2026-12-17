@@ -12,6 +12,8 @@ Never an arbitrary ``Host`` header:
 
 from __future__ import annotations
 
+from urllib.parse import urlsplit, urlunsplit
+
 from starlette.requests import Request
 
 from app.config.models import NetworkConfig
@@ -33,3 +35,18 @@ def public_origin(request: Request, network: NetworkConfig) -> str:
     if port is not None and int(port) != default:
         netloc = f"{netloc}:{int(port)}"
     return f"{scheme}://{netloc}"
+
+
+def public_location(location: str, *, scheme: str, host_header: str, public_base_url: str) -> str:
+    """``location`` moved onto the declared address when built on the request's ``Host``.
+
+    Starlette builds the redirect of a trailing slash on the ``Host``
+    header, and a reverse proxy may pass that header without the port
+    (nginx's ``$host``): the link must be built on
+    ``network.public_base_url`` instead (L8-n, TST-20). A relative
+    location, or one towards another origin, is left as it is.
+    """
+    parts = urlsplit(location)
+    if parts.scheme != scheme or parts.netloc.lower() != host_header.strip().lower():
+        return location
+    return public_base_url + urlunsplit(("", "", parts.path or "/", parts.query, parts.fragment))

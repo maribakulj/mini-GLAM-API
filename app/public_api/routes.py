@@ -151,9 +151,10 @@ def readyz() -> dict[str, str]:
     about the backend beyond ready / not ready (spec V1, OPS-05): 503 when
     the configured index cannot answer a search. The answer is cached
     for a few seconds. Backend detail stays behind the admin API
-    (``/admin/v1/status``).
+    (``/admin/v1/status``). A suspended publication is not ready either
+    (decision I-59, spec V1 OPS-05): every public surface answers 503.
     """
-    if not _backend_ready():
+    if container.config.publication.status == "suspended" or not _backend_ready():
         raise AppError(
             "not_ready",
             "Service not ready",

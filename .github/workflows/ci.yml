@@ -156,6 +156,39 @@ jobs:
           path: axe-report
           if-no-files-found: warn
 
+  tls-proxy:
+    # Lot L8-n (decision I-59, TST-20): the nginx configuration Silene
+    # generates serves a real TLS certificate (throwaway CA, silene.test)
+    # in front of a real uvicorn. A missing nginx or openssl fails here
+    # (SILENE_TEST_TLS_PROXY=required) instead of skipping. Called by
+    # release.yml, so it is a release gate.
+    name: TLS behind nginx
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install project (dev extras)
+        run: |
+          python -m pip install --upgrade pip
+          ./scripts/lock-constraints.sh > constraints.txt
+          python -m pip install -c constraints.txt -e ".[dev]"
+
+      - name: Install nginx
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nginx
+
+      - name: Run the TLS reverse-proxy test
+        env:
+          SILENE_TEST_TLS_PROXY: required
+        run: pytest --no-cov tests/integration/test_tls_reverse_proxy.py
+
   integration:
     # Runs the public API, OAI-PMH and the wizard's capability check against
     # every backend version the README announces (phase 2, R2.17 / DP-5):

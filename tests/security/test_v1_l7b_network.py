@@ -517,6 +517,64 @@ def test_cookies_are_not_marked_https_only_on_plain_http() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Location headers on the declared address (L8-n, TST-20)
+# ---------------------------------------------------------------------------
+
+
+def _redirecting_app(network: NetworkConfig) -> FastAPI:
+    from fastapi.responses import RedirectResponse
+
+    app = FastAPI()
+
+    @app.get("/search")
+    def search() -> dict[str, str]:
+        return {}
+
+    @app.get("/elsewhere")
+    def elsewhere() -> RedirectResponse:
+        return RedirectResponse("https://iiif.example.org/manifest/1", status_code=302)
+
+    @app.get("/relative")
+    def relative() -> RedirectResponse:
+        return RedirectResponse("/search?q=a", status_code=303)
+
+    app.add_middleware(EdgeMiddleware, network_config=lambda: network)
+    return app
+
+
+def test_a_location_built_on_the_host_header_carries_the_declared_address() -> None:
+    # Found by the real nginx of L8-n: nginx passes ``Host $host`` (no
+    # port), and Starlette's slash redirect is built on that header, so
+    # the port of https://silene.test:8443 was lost.
+    network = NetworkConfig(
+        public_base_url="https://silene.test:8443", trusted_proxies=["127.0.0.1"]
+    )
+    client = TestClient(_redirecting_app(network), client=("127.0.0.1", 1234))
+    proxied = {"host": "silene.test", "x-forwarded-proto": "https"}
+    moved = client.get("/search/?q=a", headers=proxied, follow_redirects=False)
+    assert moved.status_code == 307
+    assert moved.headers["location"] == "https://silene.test:8443/search?q=a"
+    # Somewhere else, or relative: left as it is.
+    away = client.get("/elsewhere", headers=proxied, follow_redirects=False)
+    assert away.headers["location"] == "https://iiif.example.org/manifest/1"
+    near = client.get("/relative", headers=proxied, follow_redirects=False)
+    assert near.headers["location"] == "/search?q=a"
+
+
+def test_a_location_on_the_loopback_or_undeclared_keeps_its_origin() -> None:
+    declared = NetworkConfig(
+        public_base_url="https://silene.test:8443", trusted_proxies=["127.0.0.1"]
+    )
+    tunnel = TestClient(_redirecting_app(declared), client=("127.0.0.1", 1234))
+    # The SSH tunnel to the loopback stays on the loopback.
+    moved = tunnel.get("/search/", headers={"host": "127.0.0.1:8000"}, follow_redirects=False)
+    assert moved.headers["location"] == "http://127.0.0.1:8000/search"
+    undeclared = TestClient(_redirecting_app(NetworkConfig()), client=("198.51.100.7", 1))
+    moved = undeclared.get("/search/", headers={"host": "x.example"}, follow_redirects=False)
+    assert moved.headers["location"] == "http://x.example/search"
+
+
+# ---------------------------------------------------------------------------
 # Probe tokens
 # ---------------------------------------------------------------------------
 
