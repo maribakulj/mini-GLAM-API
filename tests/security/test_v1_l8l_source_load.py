@@ -55,6 +55,10 @@ from tests._uvicorn import UVICORN_ADMIN_KEY, running_app
 # The circuit breaker, on a simulated clock
 # ---------------------------------------------------------------------------
 
+# Decision I-61 (lot L8-q): ``record`` also takes the subject the call was
+# made for. Hard failures open the breaker from one subject, as here.
+SUBJECT = "ip:198.51.100.7"
+
 
 class _Clock:
     def __init__(self) -> None:
@@ -70,14 +74,14 @@ def test_the_breaker_opens_at_the_threshold_of_consecutive_failures() -> None:
     for _ in range(2):
         ticket = breaker.admit()
         assert ticket.allowed and not ticket.trial
-        breaker.record(ticket, "failure")
+        breaker.record(ticket, "failure", SUBJECT)
     assert breaker.state == "closed"
     # A success in between starts the count again.
-    breaker.record(breaker.admit(), "success")
+    breaker.record(breaker.admit(), "success", SUBJECT)
     for _ in range(2):
-        breaker.record(breaker.admit(), "failure")
+        breaker.record(breaker.admit(), "failure", SUBJECT)
     assert breaker.state == "closed"
-    breaker.record(breaker.admit(), "failure")
+    breaker.record(breaker.admit(), "failure", SUBJECT)
     assert breaker.state == "open"
     refused = breaker.admit()
     assert not refused.allowed
@@ -90,7 +94,7 @@ def test_the_breaker_opens_at_the_threshold_of_consecutive_failures() -> None:
 def test_after_the_open_time_one_trial_only_then_it_decides() -> None:
     clock = _Clock()
     breaker = CircuitBreaker(failure_threshold=1, open_seconds=5, clock=clock)
-    breaker.record(breaker.admit(), "failure")
+    breaker.record(breaker.admit(), "failure", SUBJECT)
     assert breaker.state == "open"
     clock.now += 5
     assert breaker.blocked_for() is None
@@ -102,12 +106,12 @@ def test_after_the_open_time_one_trial_only_then_it_decides() -> None:
     assert not other.allowed and other.retry_after >= 1
     assert breaker.blocked_for() is not None
     # A failed trial opens again, for the whole time.
-    breaker.record(trial, "failure")
+    breaker.record(trial, "failure", SUBJECT)
     assert breaker.state == "open"
     assert breaker.admit().retry_after == pytest.approx(5)
     clock.now += 5
     trial = breaker.admit()
-    breaker.record(trial, "success")
+    breaker.record(trial, "success", SUBJECT)
     assert breaker.state == "closed"
     assert breaker.admit().allowed
 
@@ -115,10 +119,10 @@ def test_after_the_open_time_one_trial_only_then_it_decides() -> None:
 def test_a_trial_that_ended_neither_way_frees_the_next_trial() -> None:
     clock = _Clock()
     breaker = CircuitBreaker(failure_threshold=1, open_seconds=1, clock=clock)
-    breaker.record(breaker.admit(), "failure")
+    breaker.record(breaker.admit(), "failure", SUBJECT)
     clock.now += 1
     trial = breaker.admit()
-    breaker.record(trial, "neutral")
+    breaker.record(trial, "neutral", SUBJECT)
     assert breaker.state == "half_open"
     assert breaker.admit().trial
 
@@ -127,13 +131,13 @@ def test_a_late_answer_does_not_close_an_open_breaker() -> None:
     clock = _Clock()
     breaker = CircuitBreaker(failure_threshold=2, open_seconds=10, clock=clock)
     early = breaker.admit()  # admitted while closed, answers late
-    breaker.record(breaker.admit(), "failure")
-    breaker.record(breaker.admit(), "failure")
+    breaker.record(breaker.admit(), "failure", SUBJECT)
+    breaker.record(breaker.admit(), "failure", SUBJECT)
     assert breaker.state == "open"
-    breaker.record(early, "success")
+    breaker.record(early, "success", SUBJECT)
     assert breaker.state == "open"
     clock.now += 3
-    breaker.record(early, "failure")
+    breaker.record(early, "failure", SUBJECT)
     # Nor does a late failure lengthen the open time.
     assert breaker.blocked_for() == pytest.approx(7)
 
@@ -408,11 +412,22 @@ def test_saturated_is_a_kind_of_its_own_with_its_503() -> None:
 
 @contextmanager
 def _silene(source: type[Engine], home: Path, **backend: Any) -> Iterator[str]:
+    # Decision I-61 (lot L8-q) changed these tests: one address now has a
+    # share of 2 calls at once, so the callers are distinct subjects, each
+    # named by X-Forwarded-For from the loopback, a declared proxy (the
+    # bounds of I-53 under test hold for distinct subjects). A ceiling of 2
+    # leaves a share of 1.
+    ceiling = int(backend.get("max_concurrent_requests", 5))
     config = published(
         {
             "backend": {"url": source.url, "index": "records", **backend},
             # Far above what these tests send: the quota is not under test.
-            "rate_limit": {"public_max_requests": 10_000, "public_window_seconds": 60},
+            "rate_limit": {
+                "public_max_requests": 10_000,
+                "public_window_seconds": 60,
+                "public_max_inflight": min(2, max(1, ceiling - 1)),
+            },
+            "network": {"trusted_proxies": ["127.0.0.1"]},
         }
     )
     with running_app(config, home) as port:
@@ -422,7 +437,11 @@ def _silene(source: type[Engine], home: Path, **backend: Any) -> Iterator[str]:
 def _call(base: str, n: int, timeout: float = 30.0) -> dict[str, Any]:
     began = time.perf_counter()
     with httpx.Client(base_url=base, timeout=timeout) as client:
-        response = client.get("/v1/search", params={"q": f"word{n}"})
+        # One subject per caller (decision I-61, see _silene).
+        caller = f"198.51.{n // 250}.{n % 250 + 1}"
+        response = client.get(
+            "/v1/search", params={"q": f"word{n}"}, headers={"X-Forwarded-For": caller}
+        )
     body = (
         response.json()
         if response.headers.get("content-type", "").startswith("application/json")

@@ -42,6 +42,7 @@ The console shows, for the same code, the explanation below in the operator's la
 | `cancelled` | The task was cancelled. |
 | `capability_check_failed` | The source cannot serve this configuration. Change the field uses, or the source, then publish again. |
 | `collection_selection_required` | Tick at least one collection to publish. |
+| `concurrency_exceeded` | Too many requests at once from the same caller. Wait for the previous ones to finish, then try again. |
 | `config_changed` | The configuration changed during the synchronisation: it stopped. Run it again. |
 | `config_file_invalid` | The configuration file is not valid. Correct it, then try again. |
 | `config_file_unreadable` | The configuration file cannot be read. Check it, then try again. |

@@ -250,6 +250,38 @@ marked BLOQUÉ (humain) in the plan.
   - The console's catalogue explains `internal_not_confirmed`,
     `public_not_expected` and `special_address` (both guides'
     catalogues regenerated).
+- **Each public caller's share of the source (L8-q).** Decision I-61;
+  spec V1 SEC-13, §9.2. Tests: `tests/security/test_v1_l8q_fair_share.py`
+  (a real `uvicorn` against the stand-in of L8-b, distinct callers by
+  key or by `X-Forwarded-For` from a declared proxy).
+  - **Breaking change:** on Elasticsearch and OpenSearch,
+    `simple_query_string` gets `flags: AND|OR|NOT|PHRASE|PRECEDENCE|WHITESPACE|ESCAPE`:
+    `*` (prefix) and `~` (fuzziness, proximity) are text, as on Solr.
+    Suggestions are unchanged.
+  - One subject for the quota and the share
+    (`app.auth.dependencies.public_subject`): `key:<key_id>`, else
+    `ip:<address>` with IPv6 grouped by /64 (an IPv4-mapped address is
+    its IPv4), else `anonymous`; kept in a context variable
+    (`app/auth/subject.py`), `system` for a call with no public caller.
+    `/v1/auth/whoami` names it.
+  - New `rate_limit.public_max_inflight` (2, 1 to 20; in direct mode at
+    most `max(1, backend.max_concurrent_requests - 1)`): past it,
+    `429 concurrency_exceeded` with `Retry-After: 1` at once, without
+    touching the source; the refusal counts for the quota. The place is
+    taken after the quota in `authorize_public_caller` and given back by
+    a pure ASGI middleware once the whole response is sent. Every gated
+    `/v1/*` route; not `/v1/livez`, `/v1/readyz` nor the console. Metric
+    `silene_public_concurrency_refusals_total`. The code is in the
+    console's catalogue, both guides' catalogues and the public OpenAPI
+    (a declared `429` with `Retry-After`).
+  - Circuit breaker: outcomes `success`, `neutral`, `failure`, `timeout`
+    (read or write time-out); a series opens it at the threshold only
+    with a hard failure in it or time-outs of two subjects; a success
+    resets everything; a trial reopens on any failure or time-out.
+  - L8-l's tests now send distinct callers (`X-Forwarded-For`); the test
+    server runs `--no-proxy-headers`, as `silene run` does. The bench
+    sets `public_max_inflight: 20` (all its requests come from one
+    address).
 - **Review of L8.** An independent review found these, each fixed with a
   test that failed before the fix:
   - F1 and F3, the PR performance gate and the derived budgets: settled

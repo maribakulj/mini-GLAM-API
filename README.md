@@ -411,7 +411,7 @@ settings (no source to protect).
 | `backend.retry_deadline_seconds` | 30 | — | Budget of one call, retries included: a call lasts at most this plus one second of waiting for a place |
 | `backend.address_scope` | `auto` | `auto`, `internal` | The network of the source (decision I-60): `auto` takes it from the name (internal for `localhost`, a name without a dot, `.local`, `.internal`, `.home.arpa`; public otherwise), `internal` confirms an intranet server reached by a qualified name. Set by the wizard's question, the console's *Internal network server (intranet)* box or the dashboard; neutral for the widening check |
 | `backend.max_concurrent_requests` | 5 | 1–50 | Calls at the source at once, **per process**; a call that finds no place within 1 s answers `503 backend_saturated` with `Retry-After: 1`, without touching the source. With several workers the effective ceiling is workers × this value: logged at start (`source_concurrency_ceiling`) and shown in `GET /admin/v1/status` (`backend.concurrency`) |
-| `backend.circuit_breaker.failure_threshold` | 5 | 1–100 | Consecutive failures (transport, time-out, 5xx or 429 after retries; never a 4xx) that open the breaker |
+| `backend.circuit_breaker.failure_threshold` | 5 | 1–100 | Consecutive failures (transport, time-out, 5xx or 429 after retries; never a 4xx) that open the breaker. Read time-outs open it only when the series holds time-outs of two public callers at least, or a hard failure (decision I-61): one caller with a costly search slows itself down, never closes the source to everyone |
 | `backend.circuit_breaker.open_seconds` | 30 | 1–600 | While open, every call answers `503 backend_unavailable` at once with `Retry-After` (the seconds left) and `/v1/readyz` is not ready, without a request to the source; then one trial call: success closes, failure opens again |
 
 Every read goes through the ceiling and the breaker: search, record,
@@ -420,6 +420,21 @@ public load a preview may get `backend_saturated`; the public quota is
 the first barrier). A new configuration revision builds a new adapter,
 its breaker closed. Metrics: `silene_backend_inflight`,
 `silene_backend_circuit_open`, `silene_backend_refusals_total{reason}`.
+
+**Share of each public caller** (decision I-61, spec V1 §9.2; direct and
+mirror mode). The subject of a public request is its key
+(`key:<key_id>`, from any address), else its address (`ip:<address>`,
+the one a declared proxy forwarded, IPv6 grouped by /64), else
+`anonymous`: one subject for the quota and the share alike.
+
+| Setting | Default | Bounds | Meaning |
+| --- | --- | --- | --- |
+| `rate_limit.public_max_inflight` | 2 | 1–20 | Public requests one subject has open at once, **per process**; past it, `429 concurrency_exceeded` with `Retry-After: 1` at once, without touching the source (the refusal still counts for the quota). In direct mode at most `max(1, backend.max_concurrent_requests - 1)`: one caller always leaves a place to the others. Covers every gated `/v1/*` route, not `/v1/livez`, `/v1/readyz` nor the console. With several workers the effective share is workers × this value |
+
+Three subjects or more (several IPv4 addresses, several /64) can still
+fill the ceiling, and two can still open the breaker with time-outs: a
+distributed attack is for an application firewall in front of Silene,
+outside V1. Metric: `silene_public_concurrency_refusals_total`.
 
 #### Solr
 
@@ -698,7 +713,7 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 - **Admin session cookie** defaults to `Secure=true` + `SameSite=strict` (SEC-14), with a configurable TTL (default 12 h) enforced at the DB level and purged on read. One exception (decision I-28): on the desktop launcher's own loopback server, a request from the machine itself (loopback `Host` and peer, no relay header), with no public address declared and `SameSite` `strict` or `lax`, gets the cookie without `Secure` (still `HttpOnly`), because WebKit may drop a `Secure` cookie on `http://127.0.0.1`. Only the launcher's in-memory flag enables it, never a variable or a configuration key; `silene run`, `silene start`, the server archive and the image always send `Secure`.
 - **Brute-force guard on `/admin/login`** — a dedicated per-IP rate limiter runs **before** credential verification (default 10 attempts / 5 min).
 - **SSRF hardening** — every client towards a source (engine, OAI-PMH, SRU, Omeka S, Koha, AtoM, CollectiveAccess; detection and the assistant included) comes from `app.network.egress.source_client` (decision I-58, SEC-11): redirects are never followed, and at each new connection the host name is resolved, every address checked, and a checked address connected to (no second resolution). Link-local (cloud metadata `169.254.169.254`, `fe80::/10`), unspecified, multicast, broadcast and reserved addresses, IPv4 inside IPv6 included, are always refused; the network of a source is declared, never learned (decision I-60): `localhost`, `*.localhost`, a name without a dot (Docker, Compose, Kubernetes services) and the suffixes `.local`, `.internal`, `.home.arpa` are internal by their name, a literal address by its own class, and any other name is public unless the operator ticks *Internal network server (intranet)* (`backend.address_scope: internal`, or `address_scope` on an import source). A public name that resolves to an internal address is refused (`internal_not_confirmed`: DNS rebinding, or an intranet name not yet confirmed), a confirmed internal name that resolves to a public address too (`public_not_expected`); the guard keeps no state, so the answer is the same in every client and after every restart. The wizard, the assistant and the console ask once when a qualified name resolves internal, before anything is sent; the dashboard offers the confirmation for a live source. A refusal is `503 backend_unavailable` (reason `destination_refused` on admin surfaces only). Source clients connect directly: `HTTP(S)_PROXY` is not used for a source, whose destination could not be checked through a proxy. TLS is verified with the system's trust store (or `SSL_CERT_FILE`): an untrusted certificate fails the handshake before any credential is sent.
-- **Bounded load on the source** (decision I-53) — at most `backend.max_concurrent_requests` calls at once per process, a circuit breaker after consecutive failures, no retry after a read time-out, and a global budget per call (see *Backend types*).
+- **Bounded load on the source** (decisions I-53, I-61) — at most `backend.max_concurrent_requests` calls at once per process, at most `rate_limit.public_max_inflight` requests at once per public caller, a circuit breaker after consecutive failures (time-outs of one caller alone never open it), no retry after a read time-out, a global budget per call, and no costly query operator (see *Backend types*).
 - **Security headers** — `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` + CSP on `/admin`, HSTS (`max-age=31536000`) when `network.public_base_url` is https and the request arrived over https (decision I-18).
 - **Host and forwarded headers** — once `network.public_base_url` is declared, any other `Host` (beyond `network.allowed_hosts`) gets `400 invalid_host` and links are built on the declared address, never on `Host`; `localhost`, `127.0.0.1` and `::1` pass only from a loopback TCP peer without any relay header, `Via` included (decision I-17); `X-Forwarded-For`/`-Proto` are believed only from `network.trusted_proxies` (IP addresses or networks), `Forwarded` never. The block was called `proxy` before decision I-16; a `proxy:` key is refused at load.
 - **CORS off by default** (`cors.mode: off`); enable via `allowlist` (explicit origins) or `wide_open` (`*`, credentials disabled).
@@ -738,6 +753,7 @@ Silene was hardened against a full audit; the highlights that matter most in pro
 | `silene_backend_inflight` | Gauge | — | Calls at the source holding a place of `backend.max_concurrent_requests` (per process) |
 | `silene_backend_circuit_open` | Gauge | — | 1 while the breaker towards the source refuses calls, else 0 |
 | `silene_backend_refusals_total` | Counter | `reason` (`saturated`/`circuit_open`) | Calls refused without touching the source |
+| `silene_public_concurrency_refusals_total` | Counter | — | Public requests refused `429 concurrency_exceeded`: their caller held `rate_limit.public_max_inflight` already (no caller label) |
 | `silene_rate_limit_hits_total` | Counter | `scope` (`public`/`admin`) | Incremented on every `429` |
 | `silene_rate_limit_redis_errors_total` | Counter | `scope` | Redis rate-limit backend unreachable: the limiter lets the request through (fails open), so alert on it |
 | `silene_usage_persist_errors_total` | Counter | — | Usage events that could not be written to SQLite |
@@ -856,6 +872,8 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 ### Allowed query parameters
 
 `q`, `page`, `page_size`, `sort`, `facet` (repeatable), `include_fields`, `type`, `collection`, `language`, `institution`, `subject`, `date_from`, `date_to`, `has_digital`, `has_iiif`. Any other key returns `400 invalid_parameter`.
+
+`q` is searched as words. On Elasticsearch and OpenSearch, `+`, `|`, `-`, quotes (phrase) and parentheses keep their meaning; `*` (prefix), `~` (fuzziness, proximity) are text since decision I-61, as on Solr, where every character is text (D-7).
 
 ---
 

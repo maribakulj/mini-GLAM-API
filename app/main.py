@@ -37,6 +37,7 @@ from app.admin_ui.network_routes import router as admin_ui_network_router
 from app.admin_ui.retirement_routes import router as admin_ui_retirement_router
 from app.admin_ui.routes import router as admin_ui_router
 from app.admin_ui.setup_service import SetupDraftService
+from app.auth.subject import PublicShareMiddleware
 from app.config.revisions import ServingLock
 from app.dependencies import container
 from app.env import env_str
@@ -560,6 +561,10 @@ def _install_edge_middlewares(app_instance: FastAPI) -> None:
     )
 
 
+# The per-subject share (decision I-61): outside every middleware that
+# answers or buffers, so a place is given back once the whole response,
+# a streamed body included, has been sent.
+app.add_middleware(PublicShareMiddleware, limiter=lambda: container.public_inflight)
 _install_edge_middlewares(app)
 
 

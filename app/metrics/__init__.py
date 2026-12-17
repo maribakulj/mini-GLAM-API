@@ -61,6 +61,12 @@ backend_circuit_open = Gauge(
     registry=registry,
 )
 
+public_concurrency_refusals = Counter(
+    "silene_public_concurrency_refusals_total",
+    "Public requests refused because their subject held rate_limit.public_max_inflight already.",
+    registry=registry,
+)
+
 backend_refusals = Counter(
     "silene_backend_refusals_total",
     "Calls refused without touching the source (saturated, circuit_open).",

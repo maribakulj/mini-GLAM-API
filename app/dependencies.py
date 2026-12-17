@@ -24,6 +24,7 @@ from app.mappers.schema_mapper import MappingHealthService, SchemaMapper
 from app.publication.policy import PublicationPolicy
 from app.publication.revision import publication_body, with_revision
 from app.query_policy.engine import QueryPolicyEngine
+from app.rate_limit.inflight import InflightLimiter
 from app.rate_limit.limiter import InMemoryRateLimiter
 from app.rate_limit.lockout import PublicAuthLockout
 from app.rate_limit.redis_limiter import RedisRateLimiter, build_rate_limiter
@@ -194,6 +195,9 @@ class Container:
         config_manager = ConfigManager(require_existing=False)
         self._state: ContainerState = _build_state(config_manager)
         self._public_lockout = _build_public_lockout(config_manager.config)
+        # Public requests in flight per subject (decision I-61): one for the
+        # process, so a place taken before a reload is given back to it.
+        self.public_inflight = InflightLimiter()
         # Last support-level assessment (decision I-2), for the dashboard;
         # ``None`` until a publication check or "check now" runs.
         self.support_assessment: AssessmentRecord | None = None

@@ -27,7 +27,7 @@ l'empreinte.
 
 `GET /v1/search` accepte :
 
-- `q` : les mots cherchés ;
+- `q` : les mots cherchés ; `"…"` cherche une expression, `-` exclut un mot, `|` veut dire ou ; `*` et `~` sont des caractères ordinaires ;
 - `page` et `page_size` : la page ; `page × page_size` reste dans la
   profondeur du profil de sécurité (2 000 par défaut), au-delà de
   laquelle la réponse est `400` ;
@@ -77,6 +77,9 @@ Chaque erreur a la même forme et un code stable, listé dans le
 ```
 
 - `429` : trop de requêtes ; `Retry-After` dit quand revenir.
+  `quota_exceeded` : le quota de la période est épuisé ;
+  `concurrency_exceeded` : deux requêtes du même appelant (clé ou
+  adresse) sont déjà en cours : attendez qu'elles finissent.
 - `503` : indisponible pour l'instant (source injoignable, publication
   suspendue ou en reconstruction) ; il porte toujours `Retry-After`.
 - Les réponses portent un `ETag` : renvoyez-le dans `If-None-Match` et

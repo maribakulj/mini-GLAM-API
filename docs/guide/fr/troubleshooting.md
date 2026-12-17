@@ -55,8 +55,15 @@ suivent.
 - **La reprise est refusée par `visibility_stale`.** Silene n'a pas
   vérifié depuis plus de 24 heures ce qui est encore public dans la
   source : lancez d'abord une synchronisation complète.
-- **Les appelants reçoivent 429.** Ils dépassent le quota : attendre
-  `Retry-After`, ou donner au partenaire une clé à son propre quota.
+- **Les appelants reçoivent 429.** Avec `quota_exceeded`, ils dépassent
+  le quota : attendre `Retry-After`, ou donner au partenaire une clé à
+  son propre quota. Avec `concurrency_exceeded`, un appelant (une clé,
+  une adresse) a déjà `rate_limit.public_max_inflight` requêtes en cours
+  (2 par défaut) : il doit attendre qu'elles finissent. Derrière un proxy
+  inverse, déclarez-le dans les réglages réseau, sinon tous les
+  appelants partagent l'adresse du proxy. Beaucoup d'appelants ensemble
+  peuvent encore remplir la source : un pare-feu applicatif devant
+  Silene y répond.
 
 ## Le poste
 

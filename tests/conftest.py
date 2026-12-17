@@ -19,6 +19,7 @@ from app.config.revisions import RevisionStore
 from app.dependencies import container
 from app.mappers.schema_mapper import SchemaMapper
 from app.query_policy.engine import QueryPolicyEngine
+from app.rate_limit.inflight import InflightLimiter
 from app.rate_limit.limiter import InMemoryRateLimiter
 from app.rate_limit.lockout import PublicAuthLockout
 from app.storage.sqlite_store import SQLiteStore
@@ -88,6 +89,8 @@ def reset_container(tmp_path, monkeypatch) -> None:
 
     monkeypatch.setattr(capability_check, "build_adapter", lambda _cfg: PermissiveCapsAdapter())
     container.rate_limiter = InMemoryRateLimiter()
+    # Decision I-61: no place of a previous test's requests is kept.
+    container.public_inflight = InflightLimiter()
     container.login_rate_limiter = InMemoryRateLimiter(max_requests=1000, window_seconds=60)
     # Published by default: most tests exercise the public surfaces. The
     # unpublished fresh install has its own tests (INS-05).

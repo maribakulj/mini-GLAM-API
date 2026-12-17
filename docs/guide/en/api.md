@@ -26,7 +26,7 @@ shown once, at its creation; Silene keeps only its fingerprint.
 
 `GET /v1/search` takes:
 
-- `q`: the words searched;
+- `q`: the words searched; `"…"` searches a phrase, `-` excludes a word, `|` means or; `*` and `~` are ordinary characters;
 - `page` and `page_size`: the page; `page × page_size` stays within the
   depth of the security profile (2 000 by default), beyond which the
   answer is `400`;
@@ -76,6 +76,9 @@ Every error has the same shape and a stable code, listed in the
 ```
 
 - `429`: too many requests; `Retry-After` says when to come back.
+  `quota_exceeded`: the quota of the period is spent;
+  `concurrency_exceeded`: two requests of the same caller (key or
+  address) are already running: wait for them to finish.
 - `503`: unavailable for now (source unreachable, publication suspended
   or rebuilding); it always carries `Retry-After`.
 - Answers carry an `ETag`: send it back in `If-None-Match` and get a

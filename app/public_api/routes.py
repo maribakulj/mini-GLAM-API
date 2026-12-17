@@ -14,6 +14,7 @@ from starlette.convertors import Convertor, register_url_convertor
 from app.auth.dependencies import (
     authorize_public_caller,
     enforce_public_auth,
+    public_subject,
     require_capability,
 )
 from app.dependencies import container
@@ -359,10 +360,10 @@ def whoami(
     identity = authorize_public_caller(request, x_api_key, None)
     publication = container.config.publication
     if identity is None:
-        client_ip = request.client.host if request.client else "anonymous"
         return {
             "authenticated": False,
-            "subject": f"ip:{client_ip}",
+            # The subject of the quota and the share (decision I-61).
+            "subject": public_subject(request, None),
             "capabilities": list(publication.anonymous_capabilities),
             "publication": publication.status,
         }

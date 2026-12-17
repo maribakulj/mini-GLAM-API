@@ -891,6 +891,26 @@ def test_query_syntax_reaches_solr_as_plain_words(live: TestClient, q: str, expe
     assert response.json()["total"] == expected, q
 
 
+@only_on(*SEARCH_ENGINES, reason="simple_query_string flags (Solr reads every word as text, D-7)")
+@pytest.mark.parametrize(
+    ("q", "expected"),
+    [
+        # Prefix and fuzziness used to find the ten atlases (flags ALL).
+        ("atl*", 0),
+        ("atlsa~", 0),
+        ("Atlas", 10),
+        ('"atlas of the coast"', 10),
+    ],
+)
+def test_wildcards_and_fuzziness_are_text_on_es_and_os(
+    live: TestClient, q: str, expected: int
+) -> None:
+    """Decision I-61: ``*`` and ``~`` are text, as on Solr; phrases stay."""
+    response = live.get("/v1/search", params={"q": q, "page_size": 10})
+    assert response.status_code == 200, response.text
+    assert response.json()["total"] == expected, q
+
+
 # ---------------------------------------------------------------------------
 # Lot L2-S review: wide scopes, long identifiers
 # ---------------------------------------------------------------------------

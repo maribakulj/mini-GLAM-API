@@ -36,6 +36,9 @@ class Engine(BaseHTTPRequestHandler):
     abandons: ClassVar[bool] = True
     # The status every search answers (200, or a 4xx / 5xx).
     status: ClassVar[int] = 200
+    # A search whose body holds one of these words takes that long instead
+    # of ``delay`` (decision I-61: one costly query among cheap ones).
+    slow: ClassVar[dict[str, float]] = {}
     url: ClassVar[str] = ""
     lock: ClassVar[threading.Lock]
     searches: ClassVar[list[dict[str, Any]]]
@@ -75,6 +78,10 @@ class Engine(BaseHTTPRequestHandler):
         body = json.loads(raw or b"{}")
         cls = type(self)
         delay, status = cls.delay, cls.status
+        text = raw.decode("utf-8", "replace")
+        for word, seconds in cls.slow.items():
+            if word in text:
+                delay = seconds
         began = time.perf_counter()
         cancelled = False
         try:
@@ -143,6 +150,7 @@ def engine(delay: float, *, abandons: bool = True, status: int = 200) -> Iterato
             "delay": delay,
             "abandons": abandons,
             "status": status,
+            "slow": {},
             "lock": threading.Lock(),
             "searches": [],
         },

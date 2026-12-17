@@ -106,4 +106,8 @@ to aggregators) and exports your data. See
   it). A call that finds no free place within a second answers
   `503 backend_saturated`. After `backend.circuit_breaker.failure_threshold`
   failures in a row (5), Silene stops calling the source for
-  `open_seconds` (30 s), then tries once.
+  `open_seconds` (30 s), then tries once. Searches slower than the
+  time-out stop it only when they come from two callers at least: one
+  caller with costly searches slows itself down, not everyone. Each
+  public caller has at most `rate_limit.public_max_inflight` requests
+  running at once (2), per process.

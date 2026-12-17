@@ -187,11 +187,25 @@ async def test_s3_8_event_loop_stays_responsive_under_load() -> None:
 async def test_s3_8_concurrent_search_does_not_deadlock() -> None:
     from app.main import app
 
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+    # Decision I-61 (lot L8-q): one caller holds at most
+    # ``rate_limit.public_max_inflight`` requests at once, so the thirty
+    # concurrent searches come from thirty callers (one address each).
+    clients = [
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=(f"198.51.100.{i + 1}", 123)),
+            base_url="http://test",
+        )
+        for i in range(30)
+    ]
+    try:
         started = time.monotonic()
-        responses = await asyncio.gather(*[ac.get(f"/v1/search?q=term{i}") for i in range(30)])
+        responses = await asyncio.gather(
+            *[ac.get(f"/v1/search?q=term{i}") for i, ac in enumerate(clients)]
+        )
         elapsed = time.monotonic() - started
+    finally:
+        for ac in clients:
+            await ac.aclose()
 
     assert all(r.status_code == 200 for r in responses)
     # Thirty requests against a FakeAdapter should finish comfortably under

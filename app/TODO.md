@@ -73,3 +73,12 @@ what is *still* deliberately deferred.
   always reachable from GitHub's runners: the CI caches the pinned
   archive (I-50); a mirror is needed only if two nightly runs in a row
   end « not run » with an empty cache.
+- TODO: Distributed load on the source (decision I-61). Each public
+  caller has its own share of calls at once and one caller's time-outs
+  never open the breaker, but three callers or more (several IPv4
+  addresses, several IPv6 /64) can still fill
+  `backend.max_concurrent_requests`, and two can still open the breaker
+  with time-outs. A distributed attack is for an application firewall in
+  front of Silene, outside V1. Also deferred: a share per key for a
+  partner serving many users through one key, and a bounded truncation
+  (`*`) common to the three engines, should a user ask for it.

@@ -51,8 +51,14 @@ what each one means and what to do. The most frequent cases follow.
 - **Resuming is refused with `visibility_stale`.** Silene has not checked
   for more than 24 hours what is still public at the source: run a full
   synchronisation first.
-- **Callers get 429.** They exceed the quota: wait for `Retry-After`, or
-  give the partner a key with its own quota.
+- **Callers get 429.** With `quota_exceeded`, they exceed the quota:
+  wait for `Retry-After`, or give the partner a key with its own quota.
+  With `concurrency_exceeded`, one caller (one key, one address) already
+  has `rate_limit.public_max_inflight` requests running (2 by default):
+  it should wait for them. Behind a reverse proxy, declare it in the
+  network settings, or every caller shares the proxy's address. Many
+  callers together can still fill the source: an application firewall
+  in front of Silene is the answer to that.
 
 ## The machine
 

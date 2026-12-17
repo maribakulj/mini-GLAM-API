@@ -421,6 +421,8 @@ WIDER_BY_DEFAULT = frozenset(
         "rate_limit.public_window_seconds",
         "rate_limit.admin_login_max_requests",
         "rate_limit.admin_login_window_seconds",
+        # Decision I-61 (lot L8-q): reviewed like the other public limits.
+        "rate_limit.public_max_inflight",
         "mirror.max_records",
         "mirror.visibility_max_age_hours",
         "publication.level_override",

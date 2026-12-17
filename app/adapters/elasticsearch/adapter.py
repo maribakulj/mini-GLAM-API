@@ -64,6 +64,12 @@ if TYPE_CHECKING:  # pragma: no cover
 
 logger = get_logger("silene.adapter.es")
 
+# The operators of ``simple_query_string`` the public may use (decision
+# I-61): boolean, phrase, grouping and escaping. Not PREFIX, FUZZY, NEAR
+# nor SLOP: the only query costs the public commanded, promised nowhere,
+# absent from Solr.
+QUERY_FLAGS = "AND|OR|NOT|PHRASE|PRECEDENCE|WHITESPACE|ESCAPE"
+
 # Re-exported for callers and tests that import them from here.
 __all__ = [
     "ElasticsearchAdapter",
@@ -323,7 +329,10 @@ class ElasticsearchAdapter(HttpEngineAdapter):
         # it runs in the backend, before scoring, pagination and aggregation.
         filter_clauses: list[dict[str, Any]] = compile_scope(authorized.scope)
         if query.q:
-            sqs: dict[str, Any] = {"query": query.q, "lenient": True}
+            # No prefix, fuzziness nor proximity (decision I-61): ``*`` and
+            # ``~`` are text, as on Solr, and no public query multiplies
+            # the work of the source.
+            sqs: dict[str, Any] = {"query": query.q, "lenient": True, "flags": QUERY_FLAGS}
             if self.search_fields:
                 sqs["fields"] = list(self.search_fields)
             else:

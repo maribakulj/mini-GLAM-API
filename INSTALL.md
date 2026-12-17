@@ -1512,6 +1512,13 @@ setting when you add workers in front of a small source. The circuit
 breaker is per process as well: each worker stops calling a failing
 source on its own count.
 
+The share of each public caller is per process too (decision I-61):
+`rate_limit.public_max_inflight` (2 by default) requests at once per
+caller and per worker, so up to `workers × public_max_inflight` with
+several workers. Behind a reverse proxy, declare it in
+`network.trusted_proxies`: otherwise every caller has the proxy's
+address and shares one share.
+
 ### Example: Traefik (static labels)
 
 ```yaml

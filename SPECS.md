@@ -1360,6 +1360,7 @@ Le système doit toujours répondre avec un code métier stable.
 - `missing_parameter`
 - `invalid_api_key`
 - `quota_exceeded`
+- `concurrency_exceeded` (trop de requêtes à la fois d'un même sujet, I-61)
 - `forbidden`
 - `not_found`
 - `backend_unavailable`
@@ -1473,7 +1474,7 @@ indéterminée. Une sorte fixe ses codes publics et son statut par défaut.
 - `409` → `configuration_error`, `conflict`, `imports_unavailable`, `upload_required`, `visibility_undeclared`, `no_active_generation`, `mirror_full`, `sample_unavailable`, `source_changed`, `duplicate_identifier`, `publication_in_service`, `other_sources_declared`, `sync_pending`, `level_c_not_measured`, `enumeration_refused`, `id_index_unusable`, `source_credentials_missing`
 - `413` → `payload_too_large`
 - `422` → `empty_generation`, `mapping_invalid`, `not_omeka_s`
-- `429` → `quota_exceeded`
+- `429` → `quota_exceeded`, `concurrency_exceeded`
 - `502` → `backend_access_denied`, `backend_rejected_request`, `bad_gateway`, `bad_resumption_token`, `record_schema_mismatch`, `source_access_breach`, et `backend_unavailable` quand une source lue par un import ou un échantillon (OAI-PMH, Omeka S, SRU, CollectiveAccess) ne répond pas ou répond de façon inexploitable : l'erreur est inscrite sur le job, ou rendue par l'API d'administration ; elle vaut `503` quand la source demande d'attendre au-delà de ce que Silene accepte (`Retry-After` répété ou dépassant le délai)
 - `503` → `publication_changed` (`Retry-After: 1`), `backend_unavailable`, `backend_quota_exceeded`, `security_undetermined`, `not_ready`, `unpublished`, `publication_suspended`, `unsupported_backend`, `unsupported_backend_version` ; tout `503` porte `Retry-After`
 - `500` → `internal_error`, `store_corrupt`

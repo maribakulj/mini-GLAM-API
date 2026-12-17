@@ -41,6 +41,10 @@ EN: dict[str, str] = {
     "errors.forbidden": "This action needs an administration key. Sign in again.",
     "errors.invalid_api_key": "This administration key is not valid. Check it and sign in again.",
     "errors.quota_exceeded": "Too many requests in a short time. Wait a moment, then try again.",
+    "errors.concurrency_exceeded": (
+        "Too many requests at once from the same caller. Wait for the previous ones to "
+        "finish, then try again."
+    ),
     "errors.rate_limited": "Too many requests in a short time. Wait a moment, then try again.",
     "errors.invalid_host": "This address is not one under which Silene is published.",
     # Values sent
@@ -451,6 +455,10 @@ FR: dict[str, str] = {
         "Cette clé d'administration n'est pas valide. Vérifiez-la et reconnectez-vous."
     ),
     "errors.quota_exceeded": "Trop de requêtes en peu de temps. Patientez un instant, puis réessayez.",
+    "errors.concurrency_exceeded": (
+        "Trop de requêtes à la fois depuis le même appelant. Attendez la fin des "
+        "précédentes, puis réessayez."
+    ),
     "errors.rate_limited": "Trop de requêtes en peu de temps. Patientez un instant, puis réessayez.",
     "errors.invalid_host": "Cette adresse n'est pas une de celles sous lesquelles Silene est publié.",
     # Valeurs envoyées

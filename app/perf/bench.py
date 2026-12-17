@@ -181,6 +181,11 @@ def bench_config(rate: float, quota: int | None = None) -> dict[str, Any]:
         "rate_limit": {
             "public_max_requests": quota or default_quota(rate),
             "public_window_seconds": QUOTA_WINDOW_SECONDS,
+            # Every request of the bench comes from one address: its share
+            # of requests at once (decision I-61) at the bound, so the warm
+            # phase measures the latency, not the share. The quota stays
+            # the limit the overload phase is about.
+            "public_max_inflight": 20,
         },
         "publication": {
             "status": "public",

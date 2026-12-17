@@ -116,4 +116,8 @@ agrégateurs) et exporte vos données. Voir
   répond `503 backend_saturated`. Après
   `backend.circuit_breaker.failure_threshold` échecs de suite (5),
   Silene cesse d'appeler la source pendant `open_seconds` (30 s), puis
-  essaie une fois.
+  essaie une fois. Des recherches plus lentes que le délai ne l'arrêtent
+  que si elles viennent d'au moins deux appelants : un appelant aux
+  recherches coûteuses ne ralentit que lui-même. Chaque appelant public a
+  au plus `rate_limit.public_max_inflight` requêtes en cours à la fois
+  (2), par processus.

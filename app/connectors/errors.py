@@ -94,3 +94,6 @@ class ConnectorError(AppError):
             headers=headers,
         )
         self.kind: ConnectorErrorKind = kind
+        # A read or write time-out at the source (decision I-61): for the
+        # circuit breaker only, never in the details nor the answer.
+        self.timed_out = False

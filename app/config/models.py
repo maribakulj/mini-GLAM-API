@@ -377,6 +377,11 @@ class RateLimitConfig(BaseModel):
 
     public_max_requests: int = 60
     public_window_seconds: int = 60
+    # Public requests one subject may have open at once (decision I-61,
+    # spec V1 §9.2): past it, 429 concurrency_exceeded at once. Per
+    # process, like the ceiling of calls to the source; in direct mode it
+    # leaves at least one place of that ceiling to the others.
+    public_max_inflight: int = Field(default=2, ge=1, le=20)
     admin_login_max_requests: int = 10
     admin_login_window_seconds: int = 300
 
@@ -760,6 +765,21 @@ class AppConfig(BaseModel):
             "creators": FieldMapping(source="creator_csv", mode="split_list", separator=";"),
         }
     )
+
+    @model_validator(mode="after")
+    def _share_leaves_a_place(self) -> AppConfig:
+        # Decision I-61: one subject alone never fills the ceiling of calls
+        # to the source, save a ceiling of one.
+        if self.backend.type != "mirror":
+            ceiling = self.backend.max_concurrent_requests
+            bound = max(1, ceiling - 1)
+            if self.rate_limit.public_max_inflight > bound:
+                raise ValueError(
+                    f"rate_limit.public_max_inflight ({self.rate_limit.public_max_inflight}) "
+                    f"must stay at most {bound}: one caller must leave a place of "
+                    f"backend.max_concurrent_requests ({ceiling}) to the others"
+                )
+        return self
 
     @property
     def mirror_mode(self) -> bool:

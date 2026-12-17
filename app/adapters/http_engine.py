@@ -36,6 +36,7 @@ import httpx
 import structlog
 
 from app.adapters.circuit import CircuitBreaker, Outcome, State, Ticket
+from app.auth.subject import current_subject
 from app.connectors.errors import ConnectorError
 from app.logging import get_logger
 from app.metrics import backend_circuit_open, backend_errors, backend_inflight, backend_refusals
@@ -92,6 +93,8 @@ _TRANSIENT_HTTP_EXCEPTIONS: tuple[type[BaseException], ...] = (
     httpx.ReadError,
     httpx.WriteError,
 )
+# A time-out at the source itself, not on the way to it (decision I-61).
+_SOURCE_TIMEOUTS: tuple[type[BaseException], ...] = (httpx.ReadTimeout, httpx.WriteTimeout)
 # Those retried: the request never reached the source, or the connection
 # broke without a time-out. A read or write time-out (and a write error)
 # is not: the source may have the request and keep working on it, so a
@@ -350,24 +353,26 @@ class HttpEngineAdapter:
             self._places.release()
 
     def _counted(self, ticket: Ticket, method: str, url: str, **kwargs: Any) -> httpx.Response:
-        """The call, its outcome told to the breaker.
+        """The call, its outcome and its subject told to the breaker.
 
-        A failure is an ``unavailable`` outcome: transport, time-out, and a
-        5xx or 429 still there after the retries. A 4xx is an answer of a
-        source that works: never a failure.
+        A failure is an ``unavailable`` outcome: transport, connection, and
+        a 5xx or 429 still there after the retries; a read or write
+        time-out is a ``timeout`` (decision I-61). A 4xx is an answer of a
+        source that works: never a failure. The subject is the public
+        caller the call is made for (:func:`app.auth.subject.current_subject`).
         """
         outcome: Outcome = "neutral"
         try:
             response = self._request_with_retries(method, url, **kwargs)
         except ConnectorError as exc:
             if exc.kind == "unavailable":
-                outcome = "failure"
+                outcome = "timeout" if exc.timed_out else "failure"
             raise
         else:
             outcome = "failure" if _is_transient(response.status_code) else "success"
             return response
         finally:
-            self.breaker.record(ticket, outcome)
+            self.breaker.record(ticket, outcome, current_subject())
 
     def _attempt_timeout(self, deadline: float | None) -> httpx.Timeout | None:
         """The client's time-outs, each cut to what is left of the deadline."""
@@ -433,9 +438,11 @@ class HttpEngineAdapter:
                 )
                 if not retried or attempt + 1 >= attempts or spent():
                     _record_backend_error("backend_unavailable")
-                    raise ConnectorError(
+                    error = ConnectorError(
                         "unavailable", "Backend is unavailable", {"reason": str(exc)}
-                    ) from exc
+                    )
+                    error.timed_out = isinstance(exc, _SOURCE_TIMEOUTS)
+                    raise error from exc
                 pause(attempt)
                 if spent():
                     break

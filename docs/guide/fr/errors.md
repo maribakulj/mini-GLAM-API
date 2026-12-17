@@ -42,6 +42,7 @@ La console affiche, pour le même code, l'explication ci-dessous dans la langue 
 | `cancelled` | La tâche a été annulée. |
 | `capability_check_failed` | La source ne peut pas servir cette configuration. Modifiez les usages des champs, ou la source, puis publiez de nouveau. |
 | `collection_selection_required` | Cochez au moins une collection à publier. |
+| `concurrency_exceeded` | Trop de requêtes à la fois depuis le même appelant. Attendez la fin des précédentes, puis réessayez. |
 | `config_changed` | La configuration a changé pendant la synchronisation : elle s'est arrêtée. Relancez-la. |
 | `config_file_invalid` | Le fichier de configuration n'est pas valide. Corrigez-le, puis réessayez. |
 | `config_file_unreadable` | Le fichier de configuration ne peut pas être lu. Vérifiez-le, puis réessayez. |

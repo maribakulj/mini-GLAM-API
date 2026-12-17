@@ -102,7 +102,19 @@ def running_app(
         env["PYTHONPATH"] = os.pathsep.join(p for p in (str(site), env.get("PYTHONPATH")) if p)
     log = (home / "uvicorn.log").open("wb")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port), "--no-access-log"],
+        # ``--no-proxy-headers`` as ``silene run`` (``proxy_headers=False``):
+        # uvicorn would otherwise apply X-Forwarded-For from the loopback
+        # itself, before ``network.trusted_proxies`` decides (decision I-61).
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "app.main:app",
+            "--port",
+            str(port),
+            "--no-access-log",
+            "--no-proxy-headers",
+        ],
         cwd=ROOT,
         env=env,
         stdout=log,
