@@ -874,7 +874,9 @@ def test_snippet_upstream_is_validated(client: TestClient, admin_ui_session: str
 def test_snippets_for_https_keep_the_console_private() -> None:
     rendered = snippets.render_all(PUBLIC, "127.0.0.1:8000")
     assert "server_name collections.example.org;" in rendered["nginx"]
-    assert "return 301 https://$host$request_uri;" in rendered["nginx"]
+    # Changed by finding F7 of the second L8 review: the plain HTTP
+    # redirect names the declared origin, never the client's ``$host``.
+    assert "return 301 https://collections.example.org$request_uri;" in rendered["nginx"]
     assert "proxy_set_header X-Forwarded-For $remote_addr;" in rendered["nginx"]
     assert "location ^~ /admin { return 404; }" in rendered["nginx"]
     assert rendered["caddy"].startswith("collections.example.org {")

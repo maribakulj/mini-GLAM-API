@@ -35,6 +35,7 @@ def check_upstream(value: str) -> str:
 
 def nginx(base_url: str, upstream: str) -> str:
     host = public_host(base_url)
+    origin = base_url.rstrip("/")
     https = public_scheme(base_url) == "https"
     listen = (
         "    listen 443 ssl;\n"
@@ -50,7 +51,8 @@ def nginx(base_url: str, upstream: str) -> str:
         "    listen 80;\n"
         "    listen [::]:80;\n"
         f"    server_name {host};\n"
-        "    return 301 https://$host$request_uri;\n"
+        "    # The declared origin, never a name the client sent.\n"
+        f"    return 301 {origin}$request_uri;\n"
         "}\n\n"
         if https
         else ""
@@ -62,7 +64,8 @@ def nginx(base_url: str, upstream: str) -> str:
         "    location ^~ /admin { return 404; }\n\n"
         "    location / {\n"
         f"        proxy_pass http://{upstream};\n"
-        "        proxy_set_header Host $host;\n"
+        "        # The Host as the client sent it, port included ($host drops it).\n"
+        "        proxy_set_header Host $http_host;\n"
         "        # Replace, never append: what the client sent proves nothing.\n"
         "        proxy_set_header X-Forwarded-For $remote_addr;\n"
         "        proxy_set_header X-Forwarded-Proto $scheme;\n"
@@ -97,6 +100,7 @@ def caddy(base_url: str, upstream: str) -> str:
 
 def apache(base_url: str, upstream: str) -> str:
     host = public_host(base_url)
+    origin = base_url.rstrip("/")
     https = public_scheme(base_url) == "https"
     proto = "https" if https else "http"
     tls = (
@@ -110,7 +114,7 @@ def apache(base_url: str, upstream: str) -> str:
     redirect = (
         "<VirtualHost *:80>\n"
         f"    ServerName {host}\n"
-        f"    Redirect permanent / https://{host}/\n"
+        f"    Redirect permanent / {origin}/\n"
         "</VirtualHost>\n\n"
         if https
         else ""

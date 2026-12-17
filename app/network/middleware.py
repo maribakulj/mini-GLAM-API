@@ -15,8 +15,9 @@ restart:
    (decision I-17);
 4. HSTS is sent only when the declared public address is https and the
    request's effective scheme is https (decision I-18, RFC 6797 §7.2);
-   a ``Location`` built on the ``Host`` of a request to the declared
-   host is moved onto ``network.public_base_url`` (L8-n);
+   the slash redirect Starlette builds on the ``Host`` of a request to
+   the declared host is moved onto ``network.public_base_url`` (L8-n),
+   and no other ``Location``;
 5. a signed network probe (:mod:`app.network.probe`) gets back what this
    layer saw, so the assistant can tell whether its request went through
    the declared proxy.
@@ -113,8 +114,9 @@ class EdgeMiddleware:
             if token and probe.verify(token)
             else None
         )
-        # A Location built on the request's Host is moved onto the declared
-        # address (L8-n): the loopback (an SSH tunnel) keeps its own.
+        # The slash redirect, built on the request's Host, is moved onto the
+        # declared address (L8-n); any other Location is left alone. The
+        # loopback (an SSH tunnel) keeps its own.
         host_header = headers.get("host") or ""
         public = cfg.public_base_url
         relink = (
@@ -136,8 +138,11 @@ class EdgeMiddleware:
                 if relink and public is not None and "location" in out:
                     out["location"] = public_location(
                         out["location"],
+                        status=int(message["status"]),
                         scheme=str(scope["scheme"]),
                         host_header=host_header,
+                        path=str(scope.get("path", "")),
+                        query=bytes(scope.get("query_string", b"")).decode("latin-1"),
                         public_base_url=public,
                     )
             await send(message)

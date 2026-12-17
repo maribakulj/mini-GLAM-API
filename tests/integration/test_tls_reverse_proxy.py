@@ -364,6 +364,10 @@ def test_links_and_location_carry_the_public_https_address(deployment: Deploymen
     moved = _through_proxy(deployment, "GET", "/v1/search/?q=carte")
     assert moved.status_code in {301, 302, 307, 308}
     assert moved.headers["location"].startswith(f"{public}/v1/search"), moved.headers
+    # A client that leaves the port out of its Host (F7): the slash redirect
+    # still names the declared port.
+    bare = _through_proxy(deployment, "GET", "/v1/search/?q=carte", headers={"Host": HOST})
+    assert bare.headers["location"] == f"{public}/v1/search?q=carte", bare.headers
 
     search = _through_proxy(deployment, "GET", "/v1/search?q=carte")
     assert search.status_code == 200
@@ -381,7 +385,9 @@ def test_hsts_over_https_only(deployment: Deployment) -> None:
     with httpx.Client(trust_env=False, timeout=10) as client:
         plain = client.get(f"http://127.0.0.1:{deployment.plain}/v1/livez", headers={"Host": HOST})
     assert plain.status_code == 301
-    assert plain.headers["location"].startswith(f"https://{HOST}")
+    # Made exact by finding F7 of the second L8 review: the declared origin,
+    # port included, and not the name the client sent.
+    assert plain.headers["location"] == f"{deployment.public}/v1/livez"
     assert "strict-transport-security" not in plain.headers
     # Silene on the loopback, plain HTTP: no HSTS either.
     direct = _loopback(deployment, "GET", "/v1/livez")

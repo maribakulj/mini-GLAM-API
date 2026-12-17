@@ -1393,7 +1393,8 @@ server {
     listen 80;
     listen [::]:80;
     server_name collections.example.org;
-    return 301 https://$host$request_uri;
+    # The declared origin, never a name the client sent.
+    return 301 https://collections.example.org$request_uri;
 }
 
 server {
@@ -1407,7 +1408,8 @@ server {
 
     location / {
         proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
+        # The Host as the client sent it, port included ($host drops it).
+        proxy_set_header Host $http_host;
         # Replace, never append: what the client sent proves nothing.
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;

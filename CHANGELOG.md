@@ -357,6 +357,15 @@ marked BLOQUÉ (humain) in the plan.
     headers included, on every public operation (`/v1/oai` among them);
     on Python 3.11 or later a missing validator fails instead of
     skipping.
+  - F7, `Location` and the proxy's `Host`: the edge moved any `Location`
+    built on the request's scheme and `Host` onto `public_base_url`, so a
+    record's IIIF manifest on Silene's own host name was rewritten. Only
+    the `307` Starlette builds for a trailing slash (same path with the
+    slash toggled, same query) is moved now. The nginx configuration
+    passes `Host $http_host` (the port included) and its plain HTTP
+    redirect, like Apache's, names the declared origin instead of the
+    client's `$host`; the real nginx test checks both on a non-default
+    port.
 
 ### V1 conformity, lot L5: remaining profiles
 

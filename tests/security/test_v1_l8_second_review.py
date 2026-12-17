@@ -325,3 +325,83 @@ def test_both_performance_jobs_meet_the_floor() -> None:
         assert rate >= bench.SPEC_RATE_PER_SECOND, name
         # Half of the warm requests are of each kind.
         assert rate * float(duration) / 2 >= bench.MIN_WARM_PER_KIND, name
+
+
+# ---------------------------------------------------------------------------
+# F7. Only the slash redirect Starlette builds on the ``Host`` header is
+# moved onto the declared address; nginx passes the port on and its plain
+# HTTP redirect names the declared origin.
+# ---------------------------------------------------------------------------
+
+ON_A_PORT = "https://silene.test:8443"
+
+
+def _relinking_app() -> Any:
+    from fastapi import FastAPI
+    from fastapi.responses import RedirectResponse
+    from fastapi.testclient import TestClient
+
+    from app.config.models import NetworkConfig
+    from app.network.middleware import EdgeMiddleware
+
+    network = NetworkConfig(public_base_url=ON_A_PORT, trusted_proxies=["127.0.0.1"])
+    app = FastAPI()
+
+    @app.get("/search")
+    def search() -> dict[str, str]:
+        return {}
+
+    @app.get("/folder/")
+    def folder() -> dict[str, str]:
+        return {}
+
+    @app.get("/manifest")
+    def manifest() -> RedirectResponse:
+        # A IIIF manifest kept on the same host name as Silene, as a
+        # record's ``links.iiif_manifest`` may name it.
+        return RedirectResponse("https://silene.test/iiif/1/manifest", status_code=302)
+
+    @app.get("/same-place")
+    def same_place() -> RedirectResponse:
+        # A handler's own 307 towards a URL built on the Host, but not the
+        # slash redirect: not Silene's to move.
+        return RedirectResponse("https://silene.test/elsewhere/", status_code=307)
+
+    app.add_middleware(EdgeMiddleware, network_config=lambda: network)
+    return TestClient(app, client=("127.0.0.1", 1234))
+
+
+PROXIED = {"host": "silene.test", "x-forwarded-proto": "https"}
+
+
+def test_the_slash_redirect_reaches_the_declared_port() -> None:
+    client = _relinking_app()
+    moved = client.get("/search/?q=a&b=c", headers=PROXIED, follow_redirects=False)
+    assert moved.status_code == 307
+    assert moved.headers["location"] == f"{ON_A_PORT}/search?q=a&b=c"
+    added = client.get("/folder?x=1", headers=PROXIED, follow_redirects=False)
+    assert added.status_code == 307
+    assert added.headers["location"] == f"{ON_A_PORT}/folder/?x=1"
+
+
+def test_a_redirect_of_a_handler_on_the_same_host_is_left_alone() -> None:
+    client = _relinking_app()
+    away = client.get("/manifest", headers=PROXIED, follow_redirects=False)
+    assert away.status_code == 302
+    assert away.headers["location"] == "https://silene.test/iiif/1/manifest"
+    own = client.get("/same-place", headers=PROXIED, follow_redirects=False)
+    assert own.headers["location"] == "https://silene.test/elsewhere/"
+
+
+def test_the_nginx_configuration_keeps_the_declared_port() -> None:
+    from app.network import snippets
+
+    rendered = snippets.render_all(ON_A_PORT, "127.0.0.1:8000")
+    nginx = rendered["nginx"]
+    # ``$host`` drops the port: the client's Host goes through whole.
+    assert "proxy_set_header Host $http_host;" in nginx
+    directives = [line for line in nginx.splitlines() if not line.strip().startswith("#")]
+    assert not [line for line in directives if "$host" in line]
+    # Plain HTTP goes to the declared origin, never to a name the client sent.
+    assert "return 301 https://silene.test:8443$request_uri;" in nginx
+    assert "Redirect permanent / https://silene.test:8443/" in rendered["apache"]
