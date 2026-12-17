@@ -1,4 +1,4 @@
-# Silene
+# Silène
 
 **A plug-and-play, safely-exposed public API for the collections of small heritage institutions (GLAM: Galleries, Libraries, Archives, Museums).**
 
