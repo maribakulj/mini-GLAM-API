@@ -30,14 +30,13 @@ from collections.abc import Callable
 from dataclasses import replace
 from urllib.parse import urlsplit, urlunsplit
 
-import httpx
-
 from app.admin_ui.assistant.state import Found
 from app.connectors import detection
 from app.errors import AppError
 from app.network.egress import (
     AddressScope,
     Perimeter,
+    SourceClient,
     address_class,
     perimeter_error,
     preflight,
@@ -53,7 +52,7 @@ SRU = "sru"
 _RANK = {"confirmed": 5, "unsupported": 4, "probable": 3, "protocol_recognized": 2}
 
 
-def probe_client(perimeter: Perimeter) -> httpx.Client:
+def probe_client(perimeter: Perimeter) -> SourceClient:
     """The anonymous client detection uses: bounded, no redirects (CON-03, I-58, I-60)."""
     budget = detection.ProbeBudget.from_env()
     return source_client(
@@ -151,7 +150,7 @@ def needs_confirmation(raw: str, address_scope: AddressScope = "auto") -> bool:
 
 def find_source(
     raw: str,
-    client_factory: Callable[[], httpx.Client] | None = None,
+    client_factory: Callable[[], SourceClient] | None = None,
     *,
     clock: Callable[[], float] = time.monotonic,
     address_scope: AddressScope = "auto",
@@ -242,7 +241,7 @@ def require_route(found: Found, route: str) -> None:
 
 def propose_flavour(
     address: str,
-    client_factory: Callable[[], httpx.Client] | None = None,
+    client_factory: Callable[[], SourceClient] | None = None,
     *,
     address_scope: AddressScope = "auto",
 ) -> str | None:

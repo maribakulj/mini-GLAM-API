@@ -372,6 +372,16 @@ marked BLOQUÉ (humain) in the plan.
     and the strictest class wins. `100.100.100.200` (Alibaba Cloud's
     metadata) and `192.0.0.0/24` are refused, `198.18.0.0/15`
     (benchmarking) is internal.
+  - F9, the egress scan: it saw only a call named `Client`,
+    `AsyncClient` or `HTTPTransport`, and exempted whole files (all of
+    `app/perf/`). `tests/_egress_scan.py` also sees httpx's module-level
+    helpers (`httpx.get`, `httpx.stream`...), an aliased import,
+    `functools.partial(httpx.Client, ...)`, the httpx module handed on as
+    a value, `urllib.request`, `http.client`, `requests`, `urllib3` and
+    `aiohttp`; the closed list names nine functions. The adapters,
+    `detection.detect` and the readers that hand them a client take a
+    `SourceClient`. Each new source client proves its connections use
+    the guarded backend, and stops with an error if httpcore moved it.
 
 ### V1 conformity, lot L5: remaining profiles
 

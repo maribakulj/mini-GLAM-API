@@ -484,3 +484,135 @@ def test_a_public_name_answering_a_nat64_metadata_address_is_refused() -> None:
     assert egress.preflight("https://source.example.org", resolver=rebinding) == (
         "needs_confirmation"
     )
+
+
+# ---------------------------------------------------------------------------
+# F9. The static egress test sees the ways around it; the guard checks it
+# is really installed.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import httpx\nhttpx.get('http://source')",
+        "import httpx\nhttpx.request('GET', 'http://source')",
+        "import httpx\nwith httpx.stream('GET', 'http://source') as r:\n    pass",
+        "import httpx as h\nh.Client()",
+        "from httpx import Client as Plain\nPlain()",
+        "from httpx import AsyncClient",
+        "from httpx import post",
+        "import functools\nimport httpx\nopen_ = functools.partial(httpx.Client, timeout=1)",
+        "import httpx\nopen_ = getattr(httpx, 'Cli' + 'ent')",
+        "import urllib.request\nurllib.request.urlopen('http://source')",
+        "from urllib.request import urlopen",
+        "from urllib import request",
+        "import http.client",
+        "from http import client",
+        "import requests",
+    ],
+)
+def test_the_egress_scan_sees_each_way_around_the_factory(source: str) -> None:
+    from tests._egress_scan import scan
+
+    assert scan(source, "app/x.py"), source
+
+
+def test_the_egress_scan_leaves_annotations_and_other_modules_alone() -> None:
+    from tests._egress_scan import scan
+
+    typed = (
+        "import httpx\nfrom http import HTTPStatus\nfrom urllib.parse import urlsplit\n"
+        "def f(c: httpx.Client | None) -> httpx.Response:\n"
+        "    x: httpx.Client = c\n    return c.get('/')\n"
+    )
+    assert scan(typed, "app/x.py") == []
+
+
+def test_the_closed_list_names_functions_not_files() -> None:
+    from pathlib import Path
+
+    from tests._egress_scan import ALLOWED, scan_tree
+
+    root = Path(__file__).resolve().parents[2]
+    assert set(scan_tree(root)) == ALLOWED
+    assert all(where != "<module>" for _path, where, _what in ALLOWED)
+
+
+def test_the_adapters_and_detection_take_a_source_client() -> None:
+    import inspect
+
+    from app.adapters.solr.adapter import SolrAdapter
+    from app.connectors import detection
+    from app.network.egress import SourceClient
+
+    for target in (
+        http_engine.HttpEngineAdapter.__init__,
+        ElasticsearchAdapter.__init__,
+        SolrAdapter.__init__,
+        detection.detect,
+    ):
+        # The annotations are text (``from __future__ import annotations``)
+        # and some names exist only for the type checker: read the text,
+        # and check that the name is the guarded class in the module.
+        annotation = inspect.signature(target).parameters["client"].annotation
+        assert annotation == "SourceClient | None", inspect.getsourcefile(target)
+        assert vars(inspect.getmodule(target))["SourceClient"] is SourceClient
+
+
+def test_the_guard_fails_loudly_when_httpcore_moved_its_backend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.network import egress
+
+    class Renamed:
+        """A pool whose backend attribute was renamed by a new httpcore."""
+
+        def __init__(self) -> None:
+            self._backend = object()
+
+    class Transport(httpx.HTTPTransport):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self._pool = Renamed()  # type: ignore[assignment]
+
+    monkeypatch.setattr(egress.httpx, "HTTPTransport", Transport)
+    with pytest.raises(RuntimeError, match="destination guard"):
+        egress.source_client(perimeter=egress.Perimeter())
+
+
+def test_the_guard_fails_loudly_when_a_connection_ignores_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpcore
+
+    from app.network import egress
+
+    class Ignoring(httpcore.ConnectionPool):
+        """A pool that keeps the attribute but builds its connections without it."""
+
+        def create_connection(self, origin: httpcore.Origin) -> httpcore.ConnectionInterface:
+            return httpcore.HTTPConnection(origin=origin, network_backend=httpcore.SyncBackend())
+
+    class Transport(httpx.HTTPTransport):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self._pool = Ignoring()
+
+    monkeypatch.setattr(egress.httpx, "HTTPTransport", Transport)
+    with pytest.raises(RuntimeError, match="destination guard"):
+        egress.source_client(perimeter=egress.Perimeter())
+
+
+def test_a_source_client_really_connects_through_the_guard() -> None:
+    import httpcore
+
+    from app.network import egress
+
+    client = egress.source_client(perimeter=egress.Perimeter())
+    try:
+        pool = client._transport._pool  # type: ignore[attr-defined]
+        made = pool.create_connection(httpcore.Origin(b"https", b"source.example.org", 443))
+        assert isinstance(made._network_backend, egress.GuardedBackend)
+    finally:
+        client.close()

@@ -46,8 +46,12 @@ is asked about once, before any request (so any credential) leaves.
 Source clients connect directly: the ``HTTP(S)_PROXY`` variables are
 not used for a source, whose destination could not be checked through a
 proxy. Clients that reach Silene itself, GitHub's release API or the
-local loopback keep ``httpx.Client`` (a closed list, checked by
-``tests/security/test_v1_l8m_egress.py``).
+local loopback keep ``httpx.Client``: a closed list of functions, checked
+by ``tests/security/test_v1_l8m_egress.py`` (``tests/_egress_scan.py``
+also sees httpx's module-level helpers, aliases, ``functools.partial``,
+``urllib.request`` and ``http.client``). The guarded backend is proven
+in use by each new client (:func:`_install`): a new httpcore that moved
+it is a ``RuntimeError``, never an unguarded client.
 """
 
 from __future__ import annotations
@@ -445,6 +449,34 @@ class SourceClient(httpx.Client):
     egress: DestinationGuard
 
 
+_GUARD_PROBE_ORIGIN = httpcore.Origin(b"https", b"guard-check.invalid", 443)
+
+
+def _install(transport: httpx.HTTPTransport, backend: GuardedBackend) -> None:
+    """Give ``transport``'s pool the guarded backend, and prove it is used.
+
+    httpx builds its httpcore pool without a network backend argument, so
+    the pool's attribute is replaced before any connection exists. A new
+    httpcore that renamed it would leave the guard unused without a word:
+    the attribute must be there before, and a connection the pool builds
+    (no socket is opened) must carry the guarded backend after. Else
+    :class:`RuntimeError`, never an unguarded client.
+    """
+    pool = getattr(transport, "_pool", None)
+    if pool is None or "_network_backend" not in vars(pool):
+        raise RuntimeError(
+            "httpx/httpcore changed: the destination guard cannot be installed "
+            "(no _network_backend on the connection pool)"
+        )
+    pool._network_backend = backend
+    connection = pool.create_connection(_GUARD_PROBE_ORIGIN)
+    if getattr(connection, "_network_backend", None) is not backend:
+        raise RuntimeError(
+            "httpx/httpcore changed: the destination guard is not used by the "
+            "connections of the pool"
+        )
+
+
 def source_client(
     *,
     perimeter: Perimeter,
@@ -463,9 +495,7 @@ def source_client(
     """
     guard = DestinationGuard(perimeter, resolver)
     transport = httpx.HTTPTransport()
-    # httpx builds its httpcore pool without a network backend argument:
-    # give the pool the guarded one before any connection exists.
-    transport._pool._network_backend = GuardedBackend(guard, network_backend)
+    _install(transport, GuardedBackend(guard, network_backend))
     client = SourceClient(
         timeout=timeout,
         follow_redirects=False,

@@ -14,8 +14,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import httpx
-
 from app.adapters.base import AliasLayout
 from app.adapters.http_engine import (
     _DEFAULT_FAILURE_THRESHOLD,
@@ -51,7 +49,7 @@ from app.connectors.errors import ConnectorError
 from app.errors import AppError
 from app.logging import get_logger
 from app.mappers.schema_mapper import source_value
-from app.network.egress import AddressScope
+from app.network.egress import AddressScope, SourceClient
 from app.publication.scope import (
     AuthorizedQuery,
     AuthorizedSuggestion,
@@ -130,7 +128,7 @@ class ElasticsearchAdapter(HttpEngineAdapter):
         self,
         base_url: str,
         index: str,
-        client: httpx.Client | None = None,
+        client: SourceClient | None = None,
         *,
         timeout_seconds: float = 15.0,
         max_retries: int = 2,

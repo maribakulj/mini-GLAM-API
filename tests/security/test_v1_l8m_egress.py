@@ -20,7 +20,6 @@ checked one:
 
 from __future__ import annotations
 
-import ast
 import shutil
 import ssl
 import subprocess
@@ -48,9 +47,9 @@ from app.network.egress import (
     classify,
     source_client,
 )
+from tests._egress_scan import ALLOWED, scan_tree
 
 ROOT = Path(__file__).resolve().parents[2]
-APP = ROOT / "app"
 
 # ---------------------------------------------------------------------------
 # Addresses
@@ -319,30 +318,15 @@ def test_a_refused_destination_is_a_503_for_the_adapter_without_detail_publicly(
 
 
 def test_every_source_client_comes_from_the_factory() -> None:
-    """Only the closed list opens an ``httpx.Client`` of its own (I-58)."""
-    allowed = {
-        # Silene itself (its own address, checked by the network assistant).
-        "app/network/probe.py",
-        # The factory.
-        "app/network/egress.py",
-        # GitHub's release API, a fixed host.
-        "app/admin_api/releases.py",
-        # The local loopback of an update.
-        "app/update/install.py",
-    }
-    offenders = []
-    for path in sorted(APP.rglob("*.py")):
-        rel = path.relative_to(ROOT).as_posix()
-        if rel in allowed or rel.startswith("app/perf/"):
-            continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
-                func = node.func
-                name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
-                if name in {"Client", "AsyncClient", "HTTPTransport"}:
-                    offenders.append(f"{rel}:{node.lineno}")
-    assert not offenders, offenders
+    """Only the closed list opens a client of its own (I-58)."""
+    # Tightened by finding F9 of the second L8 review: the closed list
+    # names functions, not whole files (``app/perf/`` was exempt as a
+    # folder), and the scan sees the module-level helpers of httpx, an
+    # aliased import, ``functools.partial(httpx.Client, ...)``,
+    # ``urllib.request`` and ``http.client`` (``tests/_egress_scan.py``).
+    found = set(scan_tree(ROOT))
+    assert found - ALLOWED == set(), sorted(found - ALLOWED)
+    assert ALLOWED - found == set(), "a stale entry of the closed list"
     # And the eight clients towards a source do use it.
     for rel in (
         "app/adapters/http_engine.py",

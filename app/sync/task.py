@@ -43,14 +43,12 @@ from dataclasses import dataclass, field
 from itertools import islice
 from typing import Any
 
-import httpx
-
 from app.config.models import AppConfig
 from app.connectors.contracts import ChangeBatch, Generation
 from app.errors import AppError
 from app.jobs.executor import Job, JobContext, discard_staged
 from app.mappers.schema_mapper import SchemaMapper
-from app.network.egress import Perimeter, source_client
+from app.network.egress import Perimeter, SourceClient, source_client
 from app.publication.models import SERVING_STATUSES
 from app.runtime_paths import staged_file
 from app.store.mirror import MirrorStore
@@ -185,7 +183,7 @@ class MirrorSyncTask:
         *,
         store: MirrorStore,
         config: Callable[[], AppConfig],
-        client_factory: Callable[[], httpx.Client] | None = None,
+        client_factory: Callable[[], SourceClient] | None = None,
         sleep: Callable[[float], None] | None = None,
     ) -> None:
         self.job = job
@@ -198,7 +196,7 @@ class MirrorSyncTask:
         if self.mode not in SYNC_MODES:
             raise AppError("invalid_parameter", f"Unknown sync mode: {self.mode}", status_code=400)
 
-    def _source_client(self) -> httpx.Client:
+    def _source_client(self) -> SourceClient:
         """A client within the perimeter declared for the job's source (I-60).
 
         Read from the source as it stands when the client opens: a scope

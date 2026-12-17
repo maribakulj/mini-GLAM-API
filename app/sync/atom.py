@@ -48,6 +48,7 @@ from app.connectors.errors import ConnectorError
 from app.connectors.levels import LevelAssessment, LiveChecks, SourceIdentity, support_level
 from app.connectors.registry import load_registry
 from app.importers.oaipmh import dc_record_to_doc
+from app.network.egress import SourceClient
 from app.sync import recheck
 from app.sync.koha import _identify, capabilities
 from app.sync.recheck import Repository
@@ -82,7 +83,7 @@ def on_interface_path(url: str) -> bool:
 
 
 def recognised(
-    url: str, *, client: httpx.Client, budget: ProbeBudget | None = None
+    url: str, *, client: SourceClient, budget: ProbeBudget | None = None
 ) -> SourceIdentity | None:
     """AtoM behind ``url``, as detection proves it, or ``None``."""
     if not on_interface_path(url):
@@ -94,7 +95,7 @@ def recognised(
     return None
 
 
-def assess(url: str, *, client: httpx.Client, budget: ProbeBudget | None = None) -> LevelAssessment:
+def assess(url: str, *, client: SourceClient, budget: ProbeBudget | None = None) -> LevelAssessment:
     """The level of an AtoM source read by the AtoM connector (I-2, I-43).
 
     Without the version proof the detection is probable: level C, with

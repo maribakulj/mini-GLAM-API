@@ -40,7 +40,7 @@ from app.auth.subject import current_subject
 from app.connectors.errors import ConnectorError
 from app.logging import get_logger
 from app.metrics import backend_circuit_open, backend_errors, backend_inflight, backend_refusals
-from app.network.egress import AddressScope, Perimeter, source_client
+from app.network.egress import AddressScope, Perimeter, SourceClient, source_client
 
 if TYPE_CHECKING:  # pragma: no cover
     from app.config.models import BackendAuthConfig
@@ -185,7 +185,7 @@ class HttpEngineAdapter:
     def __init__(
         self,
         base_url: str,
-        client: httpx.Client | None = None,
+        client: SourceClient | None = None,
         *,
         timeout_seconds: float = 15.0,
         max_retries: int = 2,

@@ -88,7 +88,7 @@ from app.connectors.detection import solr_system_finding
 from app.connectors.errors import ConnectorError
 from app.errors import AppError
 from app.mappers.schema_mapper import source_value
-from app.network.egress import AddressScope
+from app.network.egress import AddressScope, SourceClient
 from app.publication.scope import AuthorizedQuery, AuthorizedSuggestion, PublicationScope
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -148,7 +148,7 @@ class SolrAdapter(HttpEngineAdapter):
         self,
         base_url: str,
         index: str,
-        client: httpx.Client | None = None,
+        client: SourceClient | None = None,
         *,
         timeout_seconds: float = 15.0,
         max_retries: int = 2,

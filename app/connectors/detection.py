@@ -40,7 +40,7 @@ from defusedxml.ElementTree import fromstring as _safe_fromstring, iterparse as 
 from app.connectors.errors import ConnectorError
 from app.connectors.registry import load_registry, parse_version
 from app.env import env_str
-from app.network.egress import AddressScope, Perimeter, source_client
+from app.network.egress import AddressScope, Perimeter, SourceClient, source_client
 
 DetectionClass = Literal[
     "confirmed", "probable", "protocol_recognized", "auth_required", "unsupported", "unknown"
@@ -838,7 +838,7 @@ def detect(
     raw_url: str,
     *,
     budget: ProbeBudget | None = None,
-    client: httpx.Client | None = None,
+    client: SourceClient | None = None,
     clock: Callable[[], float] = time.monotonic,
     products: frozenset[str] | None = None,
     address_scope: AddressScope = "auto",
