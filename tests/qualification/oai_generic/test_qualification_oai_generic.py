@@ -795,6 +795,9 @@ def test_a_format_that_carries_canaries_never_reaches_silene(
             url=repo.url,
             metadata_prefix=repo.data.get("variant"),
             set_spec=None,
+            # Added by L8-p (decision I-60): a source row carries its
+            # declared perimeter, which ``pull_params`` passes on.
+            address_scope="auto",
         )
     )
     assert marcxml["metadata_prefix"] == "marcxml"
