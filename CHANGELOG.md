@@ -343,6 +343,11 @@ marked BLOQUÉ (humain) in the plan.
     `503 backend_unavailable` without an attempt. `backend.timeout_seconds`
     and `retry_deadline_seconds` must be above 0 and at most 600,
     `max_retries` 0 to 10, the two backoffs 0 to 60.
+  - F5, the sample of a verdict: the minimum was a minute's worth at the
+    rate asked, so `--rate 1` judged a p95 on 60 requests a kind. It is
+    now 300 a kind at least whatever the rate, and `--enforce` refuses a
+    rate under 5 requests/s (spec V1 §15.1). Both jobs of `perf.yml` are
+    checked to meet it (the gate sends exactly 300 a kind).
 
 ### V1 conformity, lot L5: remaining profiles
 

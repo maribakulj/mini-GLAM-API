@@ -78,6 +78,11 @@ DRIVE_WORKERS = 32
 # A verdict needs at least this many seconds of warm requests of each kind
 # at the measured rate (review finding F6): at 5 requests/s, 300 a kind.
 WARM_SAMPLE_SECONDS = 60.0
+# The rate of spec V1 §15.1 ("5 req/s"): ``--enforce`` refuses a lower
+# one, and whatever the rate a verdict needs this many warm requests of
+# each kind (second review of L8, F5: a low rate lowered the sample).
+SPEC_RATE_PER_SECOND = 5.0
+MIN_WARM_PER_KIND = 300
 LOAD_BATCH = 1000
 READY_TIMEOUT_SECONDS = 120.0
 CI_LABEL = "GitHub-hosted runner, not the reference workstation (decision I-14)"
@@ -539,7 +544,9 @@ def assess(report: dict[str, Any]) -> dict[str, Any]:
     # Enough warm requests of each kind for a p95 (review finding F6).
     env = report.get("environment", {})
     rate = env.get("rate_per_second")
-    required = math.ceil(float(rate) * WARM_SAMPLE_SECONDS) if rate else None
+    required = (
+        max(MIN_WARM_PER_KIND, math.ceil(float(rate) * WARM_SAMPLE_SECONDS)) if rate else None
+    )
     simple_n, faceted_n = warm["simple"]["requests"], warm["faceted"]["requests"]
     found["scale"] = {
         "required_per_kind": required,

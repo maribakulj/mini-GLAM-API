@@ -11,6 +11,7 @@ from pathlib import Path
 from app.perf.bench import (
     CI_LABEL,
     QUOTA_WINDOW_SECONDS,
+    SPEC_RATE_PER_SECOND,
     BenchSettings,
     measured_in_window,
     run,
@@ -66,6 +67,10 @@ def main(argv: list[str]) -> int:
             f"--public-quota {settings.quota()} is reached by the measured phases"
             f" ({measured_in_window(settings)} requests in one minute)"
         )
+    if args.enforce and args.rate < SPEC_RATE_PER_SECOND:
+        # A verdict at a lower rate than the spec's proves less than it says
+        # (second review of L8, F5).
+        parser.error(f"--enforce needs --rate {SPEC_RATE_PER_SECOND:g} at least (spec V1 §15.1)")
     if not 0 <= args.overload_seconds < QUOTA_WINDOW_SECONDS:
         parser.error(f"--overload-seconds must be under {QUOTA_WINDOW_SECONDS}")
     if args.overload_clients < 1:

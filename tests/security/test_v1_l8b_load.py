@@ -147,8 +147,11 @@ def test_the_overload_phase_stays_controlled_and_enters_the_verdict(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Review finding F6 asks a minute's worth of warm requests a kind; this
-    # one-second run alternates the two kinds: half a second's worth.
+    # one-second run alternates the two kinds: half a second's worth. The
+    # absolute floor of 300 a kind (second review of L8, F5) is lowered
+    # the same way, for a run this short.
     monkeypatch.setattr(bench, "WARM_SAMPLE_SECONDS", 0.5)
+    monkeypatch.setattr(bench, "MIN_WARM_PER_KIND", 1)
     code, report = _bench(tmp_path, "--enforce")
     overload = report["overload"]
     assert code == 0, (overload, report["verdict"])

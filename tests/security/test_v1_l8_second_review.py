@@ -265,3 +265,63 @@ def test_the_time_settings_of_the_source_are_bounded(field: str, value: float) -
 
     with pytest.raises(ValidationError, match=field):
         AppConfig.model_validate({"backend": {field: value}})
+
+
+# ---------------------------------------------------------------------------
+# F5. ``--enforce`` judges 300 warm requests a kind at least, at the rate
+# of the spec at least.
+# ---------------------------------------------------------------------------
+
+
+def test_a_low_rate_no_longer_lowers_the_sample_of_a_verdict() -> None:
+    from app.perf import bench
+    from tests.security.test_v1_l8a_perf import _phase, _report
+
+    # At 1 request/s, a minute was 60 a kind: a p95 of 60 passed.
+    report = _report()
+    report["environment"]["rate_per_second"] = 1.0
+    report["warm"]["simple"] = _phase(60, 0, 90.0)
+    report["warm"]["faceted"] = _phase(60, 0, 200.0)
+    found = bench.assess(report)
+    assert found["scale"]["required_per_kind"] == 300
+    assert found["scale"]["ok"] is False
+    assert found["met"] is False
+
+
+def test_enforce_is_refused_below_the_rate_of_the_spec(tmp_path: Any) -> None:
+    from app.perf.__main__ import main
+
+    with pytest.raises(SystemExit) as refused:
+        main(
+            [
+                "--rate", "4.9", "--enforce", "--records", "20", "--duration", "0.2",
+                "--cold-requests", "1", "--home", str(tmp_path / "home"),
+                "--out", str(tmp_path / "out"),
+            ]
+        )  # fmt: skip
+    assert refused.value.code == 2
+
+
+def test_both_performance_jobs_meet_the_floor() -> None:
+    import itertools
+    import shlex
+    from pathlib import Path
+
+    import yaml
+
+    from app.perf import bench
+
+    root = Path(__file__).resolve().parents[2]
+    workflow = yaml.safe_load((root / ".github/workflows/perf.yml").read_text(encoding="utf-8"))
+    for name in ("gate", "nightly"):
+        (step,) = [s for s in workflow["jobs"][name]["steps"] if "app.perf" in s.get("run", "")]
+        words = shlex.split(step["run"].replace("\\\n", " "))
+        options = dict(itertools.pairwise(words))
+        rate = float(options["--rate"])
+        duration = options["--duration"]
+        if duration.startswith("$"):
+            duration = step["env"]["DURATION"].split("'")[1]
+        assert "--enforce" in words
+        assert rate >= bench.SPEC_RATE_PER_SECOND, name
+        # Half of the warm requests are of each kind.
+        assert rate * float(duration) / 2 >= bench.MIN_WARM_PER_KIND, name

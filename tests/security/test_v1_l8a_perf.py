@@ -214,8 +214,11 @@ def test_a_run_within_the_targets_exits_0_and_records_the_verdict(
 ) -> None:
     # Review finding F6 asks a minute's worth of warm requests a kind; this
     # run lasts one second, alternating the two kinds, so its minimum is
-    # half a second's worth: the check still runs and must pass.
+    # half a second's worth: the check still runs and must pass. The
+    # absolute floor of 300 a kind (second review of L8, F5) is lowered
+    # the same way, for a run this short.
     monkeypatch.setattr(bench, "WARM_SAMPLE_SECONDS", 0.5)
+    monkeypatch.setattr(bench, "MIN_WARM_PER_KIND", 1)
     code, report = _small_run(tmp_path, "--enforce")
     assert code == 0, report["verdict"]
     verdict = report["verdict"]

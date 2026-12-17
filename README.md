@@ -1613,9 +1613,10 @@ a quarter of its 8 GiB, a store that fits three times in its 10 GiB of
 free disk. Latency counts from when each request was due, so time spent
 waiting for a free client is in it, and a request started more than one
 interval late is a late start (no coordinated omission). The verdict
-also asks a minute's worth of warm requests of each kind at the rate
-(300 each at 5 requests/s) and, with `--drop-caches`, an OS cache really
-dropped. `--enforce` exits 1 when any of them is missed or unknown. `--overload-seconds N --overload-clients C` adds
+also asks a minute's worth of warm requests of each kind at the rate,
+and 300 each at least whatever the rate, and, with `--drop-caches`, an
+OS cache really dropped; `--enforce` refuses a rate under the spec's 5
+requests/s. `--enforce` exits 1 when any of them is missed or unknown. `--overload-seconds N --overload-clients C` adds
 the overload phase of lot L8-b: C clients in a closed loop for N seconds
 (under the one-minute quota window) past the public quota
 (`--public-quota`, four times the rate by default); every answer must be
